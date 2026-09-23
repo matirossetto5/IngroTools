@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Runner de línea de comandos para el SPRFV de Edificio (Bloques
+1a-1f, CIRSOC 102-25).
+
+Este script NO es parte del núcleo de cálculo (que se mantiene Python
+puro, sin UI, ver ESTADO_PROYECTO.md secc. 7) -- es un ejemplo de uso
+para probar el pipeline con datos reales desde la terminal, sin tener
+que escribir un script nuevo cada vez ni leer los tests.
+
+Uso rápido (con valores por defecto de ejemplo):
+
+    python ejecutar_edificio_sprfv.py
+
+Uso con datos propios:
+
+    python ejecutar_edificio_sprfv.py \\
+        --cumbrera 40 --normal-cumbrera 20 --altura 8 --theta 15 \\
+        --v 45 --exposicion C --clasificacion cerrado
+
+Ver todas las opciones con:
+
+    python ejecutar_edificio_sprfv.py --help
+
+Limitaciones (heredadas del núcleo, ver ESTADO_PROYECTO.md secc. 8):
+- Sin estratificación de la pared a barlovento por altura (usa una
+  única qz en z=h).
+- Kzt se asume 1,0 salvo que se indique --kzt explícitamente (este
+  script no deriva Kzt de una geometría de colina/escarpa -- usar
+  ``topografia.calcular_kzt`` directamente para ese caso).
+- G se asume 0,85 (edificio rígido, Art. 1.9.1) salvo que se indique
+  --g explícitamente -- no se verifica acá si el edificio califica
+  como rígido (frecuencia natural >= 1 Hz).
+- La carga mínima (Art. 2.1.5) se informa como referencia, no se
+  calcula: requeriría integrar presión por área, que este proyecto no
+  deriva automáticamente de la geometría.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except AttributeError:
+    pass  # stdout/stderr sin reconfigure() (p. ej. redirigido a un objeto que no lo soporta)
+
+from viento102.edificio_sprfv.constantes_terreno import obtener_constantes_exposicion
+from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
+from viento102.edificio_sprfv.altitud import calcular_ke
+from viento102.edificio_sprfv.ensamblado import ZonaPresion, ensamblar_edificio
+from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido
+from viento102.edificio_sprfv.presion_dinamica import calcular_kz, calcular_qz
+from viento102.edificio_sprfv.tipos import (
+    CategoriaExposicion,
+    ClasificacionCerramiento,
+    DireccionViento,
+    PlantaEdificio,
+)
+
+_NOMBRES_CLASIFICACION = {
+    "abierto": ClasificacionCerramiento.ABIERTO,
+    "parcialmente_abierto": ClasificacionCerramiento.PARCIALMENTE_ABIERTO,
+    "parcialmente_cerrado": ClasificacionCerramiento.PARCIALMENTE_CERRADO,
+    "cerrado": ClasificacionCerramiento.CERRADO,
+}
+
+_NOMBRES_DIRECCION = {
+    DireccionViento.NORMAL_A_CUMBRERA: "Viento NORMAL a la cumbrera",
+    DireccionViento.PARALELA_A_CUMBRERA: "Viento PARALELO a la cumbrera",
+}
+
+
+def _parsear_argumentos() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Calcula las presiones de viento de diseño del SPRFV de un edificio (CIRSOC 102-25, Bloques 1a-1f).",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument("--cumbrera", type=float, default=40.0, help="Dimensión de planta paralela a la cumbrera, en m.")
+    parser.add_argument(
+        "--normal-cumbrera", type=float, default=20.0, dest="normal_cumbrera", help="Dimensión de planta normal a la cumbrera, en m."
+    )
+    parser.add_argument("--altura", type=float, default=8.0, help="Altura media de cubierta h, en m.")
+    parser.add_argument("--theta", type=float, default=15.0, help="Ángulo de la cubierta desde la horizontal, en grados.")
+    parser.add_argument("--v", type=float, default=45.0, help="Velocidad básica del viento V, en m/s.")
+    parser.add_argument(
+        "--exposicion", choices=["B", "C", "D"], default="C", help="Categoría de exposición del terreno (Art. 1.7.3)."
+    )
+    parser.add_argument(
+        "--clasificacion",
+        choices=sorted(_NOMBRES_CLASIFICACION),
+        default="cerrado",
+        help="Clasificación de cerramiento del edificio (Tabla 1.11-1).",
+    )
+    parser.add_argument("--kzt", type=float, default=1.0, help="Factor topográfico Kzt (Art. 1.8). 1,0 = sin efectos topográficos.")
+    parser.add_argument("--altitud", type=float, default=0.0, help="Altitud del terreno sobre el nivel del mar, en m (Art. 1.12).")
+    parser.add_argument(
+        "--altura-abertura",
+        type=float,
+        default=None,
+        dest="altura_abertura",
+        help="Altura de la abertura más alta que pueda afectar la presión interna, en m "
+        "(obligatorio si --clasificacion es parcialmente_abierto o parcialmente_cerrado).",
+    )
+    parser.add_argument(
+        "--g",
+        type=float,
+        default=None,
+        help="Factor de ráfaga G, si se quiere forzar un valor (por defecto: 0,85, edificio rígido, Art. 1.9.1).",
+    )
+    return parser.parse_args()
+
+
+class ErrorEntrada(ValueError):
+    """Error de datos de entrada, con una sugerencia opcional para el
+    usuario (mostrada tanto en la CLI como en la GUI)."""
+
+    def __init__(self, mensaje: str, sugerencia: str | None = None):
+        super().__init__(mensaje)
+        self.sugerencia = sugerencia
+
+
+@dataclass
+class ResultadoCalculo:
+    """Resultado completo del pipeline, antes de convertirlo a texto.
+
+    Se separó de ``generar_reporte`` para que la GUI pueda reusar los
+    mismos ``ZonaPresion`` (con su Cp/q/qi/GCpi/p_neta ya resueltos)
+    para dibujar el esquema de presiones, sin tener que releer el
+    reporte de texto ni duplicar el pipeline."""
+
+    args: argparse.Namespace
+    planta: PlantaEdificio
+    exposicion: CategoriaExposicion
+    clasificacion: ClasificacionCerramiento
+    kd: float
+    ke: float
+    kh: float
+    qh: float
+    g: float
+    qz_abertura: float | None
+    resultados: dict[DireccionViento, list[ZonaPresion]]
+
+
+def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
+    """Corre el pipeline completo (Bloques 1a-1f) y devuelve todos los
+    resultados intermedios y finales, sin formatearlos. Ante datos
+    inválidos levanta ``ErrorEntrada`` con el mensaje y, si
+    corresponde, una sugerencia para el usuario."""
+
+    try:
+        planta = PlantaEdificio(
+            dimension_cumbrera=args.cumbrera,
+            dimension_normal_cumbrera=args.normal_cumbrera,
+            h=args.altura,
+            theta=args.theta,
+        )
+    except ValueError as exc:
+        raise ErrorEntrada(f"Error en la geometría de planta: {exc}") from exc
+
+    try:
+        exposicion = CategoriaExposicion(args.exposicion)
+    except ValueError as exc:
+        raise ErrorEntrada(f"Categoría de exposición inválida: {args.exposicion!r}") from exc
+
+    try:
+        clasificacion = _NOMBRES_CLASIFICACION[args.clasificacion]
+    except KeyError as exc:
+        raise ErrorEntrada(f"Clasificación de cerramiento inválida: {args.clasificacion!r}") from exc
+
+    kd = obtener_kd_edificio()
+    ke = calcular_ke(args.altitud)
+    g = args.g if args.g is not None else calcular_g_rigido()
+
+    # De acá en más, cualquier ValueError (incluido el que levanta
+    # calcular_kz/calcular_qz si z queda fuera de [0, 1000] m, Art.
+    # 1.13.1) se envuelve en ErrorEntrada -- antes se escapaba crudo
+    # y rompía tanto la CLI como el redibujado en vivo de la GUI.
+    try:
+        kh = calcular_kz(args.altura, exposicion)
+
+        qz_abertura = None
+        if args.altura_abertura is not None:
+            qz_abertura = calcular_qz(args.altura_abertura, args.v, args.kzt, kd, ke, exposicion)
+
+        resultados = ensamblar_edificio(
+            planta, args.v, args.kzt, kd, ke, exposicion, clasificacion, g, qz_abertura=qz_abertura
+        )
+
+        qh = calcular_qz(args.altura, args.v, args.kzt, kd, ke, exposicion)
+    except ValueError as exc:
+        sugerencia = None
+        if "qz_abertura" in str(exc) or clasificacion in (
+            ClasificacionCerramiento.PARCIALMENTE_ABIERTO,
+            ClasificacionCerramiento.PARCIALMENTE_CERRADO,
+        ):
+            sugerencia = (
+                "Sugerencia: indicá la altura de la abertura más alta que pueda "
+                "afectar la presión interna (Art. 2.4.1)."
+            )
+        raise ErrorEntrada(f"Error: {exc}", sugerencia) from exc
+
+    return ResultadoCalculo(
+        args=args,
+        planta=planta,
+        exposicion=exposicion,
+        clasificacion=clasificacion,
+        kd=kd,
+        ke=ke,
+        kh=kh,
+        qh=qh,
+        g=g,
+        qz_abertura=qz_abertura,
+        resultados=resultados,
+    )
+
+
+_ANCHO = 82
+
+
+def _titulo(texto: str, relleno: str = "═") -> list[str]:
+    return [relleno * _ANCHO, texto, relleno * _ANCHO]
+
+
+def _subtitulo(texto: str) -> list[str]:
+    return ["", texto, "─" * _ANCHO]
+
+
+def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
+    """Sección 2 de la memoria: Kd, Ke, Kh, qh y G, paso a paso con
+    sustitución numérica y cita del artículo/tabla de origen. No
+    cambia por zona ni por dirección: h y la exposición son los mismos
+    en ambas direcciones (Art. 1.3 -- solo B/L se intercambian entre
+    direcciones), y ninguno de estos coeficientes depende de B/L."""
+
+    constantes = obtener_constantes_exposicion(r.exposicion)
+    args = r.args
+
+    lineas = _subtitulo("2. COEFICIENTES GENERALES (Cap. 1)")
+    lineas += [
+        "",
+        "  2.1 Kd — Factor de direccionalidad del viento",
+        "      Fuente: Art. 1.6, Tabla 1.6-1 (edificios, Procedimiento Direccional).",
+        f"      Kd = {r.kd:.3f}",
+        "",
+        "  2.2 Ke — Factor de elevación según la altitud del terreno",
+        "      Fuente: Art. 1.12.",
+        f"      Ke = Ke(altitud = {args.altitud:.0f} m) = {r.ke:.4f}",
+        "",
+        "  2.3 Kh — Coeficiente de exposición a z = h",
+        "      Fuente: Tabla 1.13-1 / Art. 1.13.1.",
+    ]
+    z_evaluacion = max(args.altura, 5.0)
+    if z_evaluacion <= constantes.zg:
+        lineas += [
+            f"      Kh = 2,41 · (z/zg)^(2/α),  z = h = {args.altura:.2f} m,  "
+            f"α = {constantes.alpha:.1f},  zg = {constantes.zg:.0f} m  (Exposición {r.exposicion.value}, Tabla 1.9-1)",
+            f"      Kh = 2,41 · ({z_evaluacion:.2f} / {constantes.zg:.0f})^(2/{constantes.alpha:.1f}) "
+            f"= {r.kh:.4f}",
+        ]
+    else:
+        lineas += [
+            f"      z = h = {args.altura:.2f} m supera zg = {constantes.zg:.0f} m "
+            f"(Exposición {r.exposicion.value}, Tabla 1.9-1)",
+            f"      Kh = 2,41 (tope de la Tabla 1.13-1, Nota 1: para zg < z <= 1000 m, Kh = 2,41 fijo) "
+            f"= {r.kh:.4f}",
+        ]
+    lineas += [
+        "",
+        "  2.4 qh — Presión dinámica a la altura media de cubierta",
+        "      Fuente: Art. 1.13.2, Ec. 1.13-1.",
+        "      qh = 0,613 · Kh · Kzt · Kd · Ke · V²",
+        f"      qh = 0,613 · {r.kh:.4f} · {args.kzt:.3f} · {r.kd:.3f} · {r.ke:.4f} · {args.v:.1f}²"
+        f" = {r.qh:.1f} N/m²",
+        "",
+        "  2.5 G — Factor de ráfaga",
+    ]
+    if args.g is None:
+        lineas.append("      Fuente: Art. 1.9.1 (edificio rígido, valor fijo — no se verificó acá si")
+        lineas.append("      el edificio califica como rígido, frecuencia natural ≥ 1 Hz).")
+        lineas.append(f"      G = {r.g:.3f}")
+    else:
+        lineas.append("      Forzado manualmente por el usuario (no calculado por Art. 1.9.1).")
+        lineas.append(f"      G = {r.g:.3f}")
+    if r.qz_abertura is not None:
+        lineas.append("")
+        lineas.append("  2.6 qz en la abertura más alta — presión interna positiva (Art. 2.4.1)")
+        lineas.append(
+            f"      qz(z={args.altura_abertura:.2f} m) = {r.qz_abertura:.1f} N/m²  "
+            "(edificio parcialmente cerrado/abierto)"
+        )
+    return lineas
+
+
+def _tabla_resumen(zonas: list[ZonaPresion]) -> list[str]:
+    lineas = [
+        "",
+        f"  {'Zona':<38}{'Cp':>7}{'q [N/m²]':>12}{'GCpi':>8}{'p [kN/m²]':>13}",
+        "  " + "-" * (_ANCHO - 2),
+    ]
+    for z in zonas:
+        lineas.append(
+            f"  {z.nombre:<38}{z.cp:>7.2f}{z.q_utilizado:>12.1f}{z.gcpi_utilizado:>8.2f}{z.p_neta / 1000.0:>13.3f}"
+        )
+    return lineas
+
+
+def _demostracion_zonas(zonas: list[ZonaPresion], g: float, titulo: str) -> list[str]:
+    lineas = ["", f"  Demostración — {titulo} (Ec. 2.4-1: p = q·G·Cp − qi·(GCpi)):"]
+    for z in zonas:
+        lineas.append(f"    · {z.nombre}  [{z.articulo_ref}]")
+        lineas.append(
+            f"        p = {z.q_utilizado:.1f} · {g:.3f} · ({z.cp:.2f}) − {z.qi_utilizado:.1f} · ({z.gcpi_utilizado:.2f})"
+        )
+        lineas.append(
+            f"        p = ({z.q_utilizado * g * z.cp:.1f}) − ({z.qi_utilizado * z.gcpi_utilizado:.1f}) "
+            f"= {z.p_neta:.1f} N/m² = {z.p_neta / 1000.0:.3f} kN/m²"
+        )
+    return lineas
+
+
+def generar_reporte(args: argparse.Namespace) -> str:
+    """Corre el pipeline completo y devuelve la memoria de cálculo
+    completa como texto, organizada en secciones numeradas (datos de
+    entrada, coeficientes generales, presiones por dirección, carga
+    mínima).
+
+    No imprime ni escribe a stdout/stderr -- eso es responsabilidad de
+    quien la llama (``ejecutar`` para la CLI, ``gui_edificio.py`` para
+    la ventana gráfica). Ante datos inválidos levanta ``ErrorEntrada``
+    con el mensaje y, si corresponde, una sugerencia para el usuario.
+    """
+
+    r = calcular_resultados(args)
+    args = r.args
+
+    lineas: list[str] = []
+    lineas += _titulo("MEMORIA DE CÁLCULO — SPRFV DE EDIFICIO")
+    lineas.append("CIRSOC 102-25 (Acción del Viento sobre las Construcciones, ed. julio 2025)")
+    lineas.append("Capítulos 1 y 2 — Bloques 1a-1f")
+
+    lineas += _subtitulo("1. DATOS DE ENTRADA")
+    lineas += [
+        "",
+        f"  Planta                     : {args.cumbrera:.2f} m (cumbrera) × {args.normal_cumbrera:.2f} m (normal a cumbrera)",
+        f"  Altura media de cubierta h : {args.altura:.2f} m",
+        f"  Ángulo de cubierta θ       : {args.theta:.1f}°",
+        f"  Velocidad básica V         : {args.v:.1f} m/s",
+        f"  Categoría de exposición    : {r.exposicion.value}",
+        f"  Clasificación de cerramiento: {r.clasificacion.value}",
+        f"  Factor topográfico Kzt     : {args.kzt:.3f}",
+        f"  Altitud                    : {args.altitud:.0f} m s.n.m.",
+    ]
+
+    lineas += _seccion_coeficientes_generales(r)
+
+    for n, direccion in enumerate(DireccionViento, start=3):
+        zonas = r.resultados[direccion]
+        lineas += _subtitulo(f"{n}. PRESIONES DE DISEÑO — {_NOMBRES_DIRECCION[direccion].upper()}")
+        lineas.append("   Fuente: Art. 2.4.1, Ec. 2.4-1 (p = q·G·Cp − qi·(GCpi)), Fig. 2.4-1.")
+        lineas.append("")
+        lineas.append("   Resumen:")
+        lineas += _tabla_resumen(zonas)
+        lineas += _demostracion_zonas(zonas, r.g, _NOMBRES_DIRECCION[direccion])
+
+    lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 1}. CARGA MÍNIMA DE REFERENCIA")
+    lineas += [
+        "",
+        "  Fuente: Art. 2.1.5. SOLO a título de advertencia -- no recorta el cálculo",
+        "  de arriba, y requiere integrar presión por área (no derivado",
+        "  automáticamente por este proyecto):",
+        "    Paredes : 0,75 kN/m² (proyectada sobre plano normal al viento)",
+        "    Cubierta: 0,40 kN/m² (proyectada sobre plano normal al viento)",
+    ]
+    lineas.append("")
+    lineas.append("═" * _ANCHO)
+    return "\n".join(lineas)
+
+
+def ejecutar(args: argparse.Namespace) -> int:
+    """Corre el pipeline completo e imprime el reporte a stdout. Recibe
+    un ``argparse.Namespace`` (o cualquier objeto con los mismos
+    atributos que ``_parsear_argumentos`` produce) -- reutilizado tanto
+    por la CLI de este script como por ``interactivo.py``."""
+
+    try:
+        reporte = generar_reporte(args)
+    except ErrorEntrada as exc:
+        print(str(exc), file=sys.stderr)
+        if exc.sugerencia:
+            print(exc.sugerencia, file=sys.stderr)
+        return 1
+
+    print(reporte)
+    return 0
+
+
+def main() -> int:
+    return ejecutar(_parsear_argumentos())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

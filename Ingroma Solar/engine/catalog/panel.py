@@ -1,0 +1,118 @@
+"""Modelo de panel fotovoltaico (parámetros de modelo de un diodo, formato CEC)."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any
+
+import pandas as pd
+from pvlib.pvsystem import calcparams_cec, singlediode
+from pydantic import BaseModel, Field
+
+
+class CellTechnology(StrEnum):
+    MONO_C_SI = "mono_c_si"
+    POLY_C_SI = "poly_c_si"
+    THIN_FILM_CDTE = "thin_film_cdte"
+    THIN_FILM_CIGS = "thin_film_cigs"
+    OTHER = "other"
+
+
+class PVModule(BaseModel):
+    """Panel fotovoltaico con los parámetros del modelo de un diodo (CEC),
+    suficientes para calcular su curva I-V en cualquier condición de
+    irradiancia y temperatura de celda."""
+
+    name: str
+    manufacturer: str = ""
+    technology: CellTechnology = CellTechnology.OTHER
+    bifacial: bool = False
+
+    stc_power_w: float = Field(gt=0)
+    v_oc_ref: float = Field(gt=0)
+    i_sc_ref: float = Field(gt=0)
+    v_mp_ref: float = Field(gt=0)
+    i_mp_ref: float = Field(gt=0)
+    cells_in_series: int = Field(gt=0)
+
+    alpha_sc: float = Field(description="Coef. de temperatura de Isc [A/°C]")
+    beta_oc: float = Field(description="Coef. de temperatura de Voc [V/°C]")
+    gamma_r: float = Field(description="Coef. de temperatura de Pmp [%/°C]")
+
+    a_ref: float
+    i_l_ref: float
+    i_o_ref: float
+    r_s: float
+    r_sh_ref: float
+    adjust: float = 0.0
+
+    length_m: float | None = Field(default=None, gt=0)
+    width_m: float | None = Field(default=None, gt=0)
+
+    @property
+    def area_m2(self) -> float | None:
+        if self.length_m is None or self.width_m is None:
+            return None
+        return self.length_m * self.width_m
+
+    def iv_curve(self, effective_irradiance: float, temp_cell: float) -> dict[str, float]:
+        """Calcula `i_sc`, `v_oc`, `i_mp`, `v_mp`, `p_mp` para las condiciones
+        de irradiancia efectiva [W/m2] y temperatura de celda [°C] dadas,
+        usando el modelo de un diodo (CEC)."""
+        params = calcparams_cec(
+            effective_irradiance,
+            temp_cell,
+            self.alpha_sc,
+            self.a_ref,
+            self.i_l_ref,
+            self.i_o_ref,
+            self.r_sh_ref,
+            self.r_s,
+            self.adjust,
+        )
+        return singlediode(*params)
+
+    @classmethod
+    def from_cec_series(cls, name: str, row: pd.Series) -> PVModule:
+        """Construye un `PVModule` a partir de una fila de la base CEC de
+        pvlib (`pvlib.pvsystem.retrieve_sam('CECMod')`)."""
+
+        def _get(field: str) -> Any:
+            value = row.get(field)
+            return None if value is None or (isinstance(value, float) and pd.isna(value)) else value
+
+        return cls(
+            name=name,
+            technology=_map_cec_technology(row.get("Technology", "")),
+            bifacial=bool(_get("Bifacial") or 0),
+            stc_power_w=float(row["STC"]),
+            v_oc_ref=float(row["V_oc_ref"]),
+            i_sc_ref=float(row["I_sc_ref"]),
+            v_mp_ref=float(row["V_mp_ref"]),
+            i_mp_ref=float(row["I_mp_ref"]),
+            cells_in_series=int(row["N_s"]),
+            alpha_sc=float(row["alpha_sc"]),
+            beta_oc=float(row["beta_oc"]),
+            gamma_r=float(row["gamma_r"]),
+            a_ref=float(row["a_ref"]),
+            i_l_ref=float(row["I_L_ref"]),
+            i_o_ref=float(row["I_o_ref"]),
+            r_s=float(row["R_s"]),
+            r_sh_ref=float(row["R_sh_ref"]),
+            adjust=float(_get("Adjust") or 0.0),
+            length_m=float(_get("Length")) if _get("Length") is not None else None,
+            width_m=float(_get("Width")) if _get("Width") is not None else None,
+        )
+
+
+def _map_cec_technology(value: str) -> CellTechnology:
+    text = (value or "").lower()
+    if "mono" in text:
+        return CellTechnology.MONO_C_SI
+    if "multi" in text or "poly" in text:
+        return CellTechnology.POLY_C_SI
+    if "cdte" in text:
+        return CellTechnology.THIN_FILM_CDTE
+    if "cigs" in text:
+        return CellTechnology.THIN_FILM_CIGS
+    return CellTechnology.OTHER

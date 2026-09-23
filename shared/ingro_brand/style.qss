@@ -1,0 +1,404 @@
+/* Tema visual de la plataforma INGROMA: paleta neutra (grises) con un único
+   acento apagado azul-acero, sin colores saturados ni iconografía vistosa.
+   Compartido por el shell y por cada módulo migrado a PySide6 (nació en
+   Ingroma Solar; cambios acá se propagan a toda la plataforma). */
+
+* {
+    font-family: "Segoe UI", "Inter", sans-serif;
+    font-size: 13px;
+    color: #212a35;
+}
+
+QMainWindow, QWidget {
+    background-color: #eef1f5;
+}
+
+#brandBar {
+    background-color: #ffffff;
+    border-bottom: 1px solid #dde2e8;
+}
+
+QTabWidget::pane {
+    border: none;
+    background-color: #eef1f5;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: transparent;
+    color: #64738a;
+    padding: 10px 22px;
+    margin-right: 4px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    font-weight: 600;
+}
+
+QTabBar::tab:selected {
+    background-color: #ffffff;
+    color: #1c2531;
+    border-bottom: 2px solid #3d5a80;
+}
+
+QTabBar::tab:hover:!selected {
+    color: #1c2531;
+    background-color: #e3e7ed;
+}
+
+#pageHeader {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1c2531;
+    padding-top: 4px;
+}
+
+#pageSubheader {
+    color: #64738a;
+    padding-bottom: 6px;
+}
+
+QGroupBox {
+    background-color: #ffffff;
+    border: 1px solid #dde2e8;
+    border-radius: 8px;
+    margin-top: 14px;
+    padding: 14px 10px 10px 10px;
+    font-weight: 600;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 12px;
+    padding: 0 6px;
+    color: #1c2531;
+}
+
+QPushButton {
+    background-color: #ffffff;
+    border: 1px solid #d3d9e0;
+    border-radius: 6px;
+    padding: 7px 16px;
+    font-weight: 600;
+    color: #33404f;
+}
+
+QPushButton:hover {
+    background-color: #eef1f5;
+    border-color: #b9c1cc;
+}
+
+QPushButton:pressed {
+    background-color: #e3e7ed;
+}
+
+QPushButton:disabled {
+    color: #a7afba;
+    background-color: #f4f6f8;
+    border-color: #e3e7ed;
+}
+
+QPushButton#primaryButton {
+    background-color: #3d5a80;
+    border: 1px solid #33496a;
+    color: #ffffff;
+}
+
+QPushButton#primaryButton:hover {
+    background-color: #46658f;
+}
+
+QPushButton#primaryButton:disabled {
+    background-color: #c7cfd9;
+    border-color: #c7cfd9;
+    color: #ffffff;
+}
+
+QPushButton#dangerButton {
+    background-color: #ffffff;
+    border: 1px solid #dcbcb8;
+    color: #a24f48;
+}
+
+QPushButton#dangerButton:hover {
+    background-color: #f7ece9;
+}
+
+QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox, QPlainTextEdit, QListWidget, QTableWidget {
+    background-color: #ffffff;
+    border: 1px solid #d3d9e0;
+    border-radius: 5px;
+    padding: 5px 8px;
+    selection-background-color: #3d5a80;
+    selection-color: #ffffff;
+}
+
+QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {
+    border: 1px solid #3d5a80;
+}
+
+QComboBox::drop-down {
+    border: none;
+    width: 22px;
+}
+
+/* Flechas finas en vez de los botones cuadrados por defecto de Fusion. */
+QAbstractSpinBox {
+    padding-right: 16px;
+}
+
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+    width: 15px;
+    border: none;
+    border-left: 1px solid #e5e9ee;
+    background: transparent;
+    subcontrol-origin: border;
+}
+
+QAbstractSpinBox::up-button {
+    subcontrol-position: top right;
+    border-top-right-radius: 5px;
+}
+
+QAbstractSpinBox::down-button {
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 5px;
+}
+
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {
+    background: #eef1f5;
+}
+
+QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed {
+    background: #e3e7ed;
+}
+
+QAbstractSpinBox::up-arrow {
+    width: 0; height: 0;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-bottom: 4px solid #78828e;
+}
+
+QAbstractSpinBox::up-arrow:disabled {
+    border-bottom-color: #c7cfd9;
+}
+
+QAbstractSpinBox::down-arrow {
+    width: 0; height: 0;
+    border-left: 3px solid transparent;
+    border-right: 3px solid transparent;
+    border-top: 4px solid #78828e;
+}
+
+QAbstractSpinBox::down-arrow:disabled {
+    border-top-color: #c7cfd9;
+}
+
+QLabel {
+    background-color: transparent;
+    border: none;
+}
+
+QTableWidget {
+    gridline-color: #eef1f5;
+}
+
+QHeaderView::section {
+    background-color: #eef1f5;
+    color: #55637a;
+    border: none;
+    padding: 6px;
+    font-weight: 600;
+}
+
+QScrollArea {
+    border: none;
+    background: transparent;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+}
+
+QScrollBar::handle:vertical {
+    background: #c7cfd9;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #aab3c0;
+}
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+}
+
+QScrollBar::handle:horizontal {
+    background: #c7cfd9;
+    border-radius: 5px;
+    min-width: 24px;
+}
+
+/* --- tablero de proyectos ------------------------------------------- */
+
+#projectCard {
+    background-color: #ffffff;
+    border: 1px solid #dde2e8;
+    border-radius: 8px;
+}
+
+#projectCard:hover {
+    border: 1px solid #3d5a80;
+}
+
+#projectCard[selected="true"] {
+    border: 2px solid #3d5a80;
+    background-color: #f2f5f9;
+}
+
+#projectCardTitle {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1c2531;
+}
+
+#projectCardSubtitle {
+    color: #64738a;
+    font-size: 12px;
+}
+
+#projectCardTypeBadge {
+    color: #55637a;
+    background-color: #eef1f5;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+#projectCardStatusBadge {
+    font-size: 11px;
+    font-weight: 600;
+    max-width: 110px;
+}
+
+#projectCardFooter {
+    color: #9aa4b2;
+    font-size: 11px;
+}
+
+#emptyStateLabel {
+    color: #8a94a6;
+    font-style: italic;
+    padding: 24px;
+}
+
+#mapCoordsLabel {
+    color: #55637a;
+    font-size: 12px;
+    padding-top: 2px;
+}
+
+#weatherStatus {
+    color: #55637a;
+    font-size: 12px;
+    padding-top: 6px;
+    font-weight: 600;
+}
+
+#weatherStats {
+    color: #1c2531;
+    font-size: 12px;
+}
+
+/* --- asistente de diseño por pasos ----------------------------------- */
+
+#stepIntro {
+    color: #55637a;
+    padding: 2px 0 10px 0;
+}
+
+#stepDot {
+    border-radius: 14px;
+    font-weight: 700;
+    background-color: #dde2e8;
+    color: #6b7688;
+    qproperty-alignment: AlignCenter;
+}
+
+#stepDot[state="current"] {
+    background-color: #3d5a80;
+    color: #ffffff;
+}
+
+#stepDot[state="done"] {
+    background-color: #c9d3dd;
+    color: #33404f;
+}
+
+#stepLabel {
+    color: #8a94a6;
+    font-size: 11px;
+}
+
+#stepLabel[current="true"] {
+    color: #1c2531;
+    font-weight: 600;
+}
+
+#stepConnector {
+    color: #c7cfd9;
+}
+
+/* --- shell de la plataforma: tablero de módulos ---------------------- */
+
+#moduleCard {
+    background-color: #ffffff;
+    border: 1px solid #dde2e8;
+    border-radius: 8px;
+}
+
+#moduleCard:hover {
+    border: 1px solid #3d5a80;
+}
+
+#moduleCard[disponible="false"] {
+    background-color: #f6f7f9;
+}
+
+#moduleCardTitle {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1c2531;
+}
+
+#moduleCardDescription {
+    color: #64738a;
+    font-size: 12px;
+}
+
+#moduleCardStatusBadge[ready="true"] {
+    color: #3f7d63;
+    background-color: #e8f2ec;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+#moduleCardStatusBadge[ready="false"] {
+    color: #9c7a3c;
+    background-color: #f5efe4;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+#shellSidebar {
+    background-color: #ffffff;
+    border-right: 1px solid #dde2e8;
+}

@@ -1,0 +1,106 @@
+"""Tests de ``ejecutar_edificio_sprfv.py`` (capa de runner/CLI, fuera
+del núcleo ``viento102/`` -- ver ESTADO_PROYECTO.md secc. 7).
+
+Cubre específicamente el bug encontrado en el análisis de la sesión:
+``calcular_resultados`` dejaba escapar un ``ValueError`` crudo (en vez
+de ``ErrorEntrada``) cuando ``h`` o la altura de abertura quedaban
+fuera del rango válido de ``calcular_kz`` ([0, 1000] m, Art. 1.13.1) --
+eso rompía tanto la CLI (traceback sin formatear) como el redibujado
+en vivo de la GUI (excepción no capturada en el callback de tkinter).
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import pytest
+
+from ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte
+
+
+def _args(**overrides) -> argparse.Namespace:
+    base = dict(
+        cumbrera=40.0,
+        normal_cumbrera=20.0,
+        altura=8.0,
+        theta=15.0,
+        v=45.0,
+        exposicion="C",
+        clasificacion="cerrado",
+        kzt=1.0,
+        altitud=0.0,
+        altura_abertura=None,
+        g=None,
+    )
+    base.update(overrides)
+    return argparse.Namespace(**base)
+
+
+def test_calcular_resultados_valores_por_defecto_no_falla():
+    r = calcular_resultados(_args())
+    assert r.qh > 0
+
+
+def test_altura_excesiva_levanta_error_entrada_no_value_error():
+    """h > 1000 m excede la validez del perfil de Kz (Art. 1.13.1) --
+    debe informarse como ErrorEntrada, no como ValueError crudo."""
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(altura=1500.0))
+
+
+def test_altura_abertura_negativa_levanta_error_entrada():
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(clasificacion="parcialmente_cerrado", altura_abertura=-5.0))
+
+
+def test_altura_abertura_excesiva_levanta_error_entrada():
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(clasificacion="parcialmente_cerrado", altura_abertura=1500.0))
+
+
+def test_theta_excesivo_levanta_error_entrada():
+    """theta >= 90° ahora se rechaza en PlantaEdificio (ver
+    viento102/tests/test_tipos.py) -- acá se verifica que el error
+    llegue envuelto en ErrorEntrada hasta la capa de reporte."""
+    with pytest.raises(ErrorEntrada):
+        generar_reporte(_args(theta=150.0))
+
+
+def test_exposicion_invalida_levanta_error_entrada_no_value_error():
+    """``CategoriaExposicion(args.exposicion)`` con un valor fuera de
+    B/C/D levantaba un ValueError crudo (p. ej. si args viene de un
+    lugar que no pasó por el ``choices`` de argparse, como la GUI) --
+    debe informarse como ErrorEntrada."""
+    try:
+        calcular_resultados(_args(exposicion="Z"))
+        pytest.fail("Se esperaba ErrorEntrada")
+    except ErrorEntrada:
+        pass
+    except ValueError:
+        pytest.fail("ValueError sin envolver escapó de calcular_resultados (bug no corregido)")
+
+
+def test_clasificacion_invalida_levanta_error_entrada_no_key_error():
+    """``_NOMBRES_CLASIFICACION[args.clasificacion]`` con una clave
+    inexistente levantaba un KeyError crudo -- debe informarse como
+    ErrorEntrada."""
+    try:
+        calcular_resultados(_args(clasificacion="no_existe"))
+        pytest.fail("Se esperaba ErrorEntrada")
+    except ErrorEntrada:
+        pass
+    except KeyError:
+        pytest.fail("KeyError sin envolver escapó de calcular_resultados (bug no corregido)")
+
+
+def test_generar_reporte_altura_excesiva_no_escapa_value_error_crudo():
+    """Reproduce el bug tal como lo dispararía la CLI/GUI: llamar
+    generar_reporte (lo que usan ejecutar() y gui_edificio._calcular)
+    con un dato fuera de rango debe dar ErrorEntrada, nunca un
+    ValueError sin envolver."""
+    try:
+        generar_reporte(_args(altura=1500.0))
+    except ErrorEntrada:
+        pass
+    except ValueError:
+        pytest.fail("ValueError sin envolver escapó de generar_reporte (bug no corregido)")

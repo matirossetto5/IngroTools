@@ -1,0 +1,20 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, Field
+
+from engine.models.enums import InstallationType
+from engine.models.site import Site
+
+
+class Project(BaseModel):
+    """Proyecto de diseño fotovoltaico. Contenedor raíz que irán completando las
+    próximas etapas (catálogo seleccionado, dimensionamiento, resultados, reportes)."""
+
+    id: UUID = Field(default_factory=uuid4)
+    name: str
+    client_name: str | None = None
+    installation_type: InstallationType
+    site: Site
+    created_at: datetime = Field(default_factory=datetime.now)
+    notes: str = ""

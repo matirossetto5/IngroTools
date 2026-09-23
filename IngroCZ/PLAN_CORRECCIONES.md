@@ -1,0 +1,95 @@
+# Plan de corrección — auditoría IngroCZ
+
+**Origen:** auditoría exhaustiva de todo `ingrocz/` (5 revisiones en paralelo, cotejadas línea por línea contra CIRSOC-303-Reglamento.pdf) realizada el 2026-08-06.
+**Estado:** PROPUESTA — cada fase se implementa y se valida con tests antes de pasar a la siguiente. No tocar nada de una fase posterior mientras la anterior no cierre.
+
+Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robustez (falla silenciosa) · 🟡 precisión técnica a decidir · 🟢 calidad/mantenibilidad.
+
+---
+
+## Fase A — 🔴 Errores no conservadores (primero, sin excepción)
+
+### A.1 — Espesor doble del solape: separar criterio de rigidez vs. resistencia
+**Archivos:** [ingrocz/dominio.py](ingrocz/dominio.py) (`perfil_con_espesor_doble`), [ingrocz/verif_aplastamiento.py](ingrocz/verif_aplastamiento.py), [ingrocz/geometria_seccion.py](ingrocz/geometria_seccion.py) (`J`), [ingrocz/main.py](ingrocz/main.py) (líneas ~553/561/687/930).
+
+- [ ] **Aplastamiento (C.3.4.1):** dejar de usar `perfil_con_espesor_doble` para esta verificación. Calcular `Pn` con el perfil de espesor nominal `t` y **sumar** dos veces (`Pn_total = 2 · Pn(t)`), tal como exige el reglamento para almas de dos o más chapas.
+- [ ] **Rigidez torsional J (LTB, C.3.1.2.1):** no derivar `J` de la zona de solape desde `propiedades_brutas(perfil_con_espesor_doble(...))`. Definir explícitamente `J_solape = 2 · J(t₀)` (chapas independientes superpuestas, no monolíticas) y exponerlo como parámetro separado en vez de heredarlo del t duplicado.
+- [ ] Confirmar que `A`, `Ix`, `Iy` (que sí escalan ~linealmente con t y están usados para rigidez EI del solape en `viga_continua`) siguen usando el camino de `perfil_con_espesor_doble` sin cambios — ese uso es correcto, solo J y aplastamiento están mal.
+- [ ] Test de regresión: fijar el criterio esperado de J y Pn en la zona de solape con un caso numérico concreto.
+- **Bloqueante:** ninguno. Es el ítem de mayor impacto — arrancar por acá.
+
+### A.2 — Combinaciones de carga: factor `f1` vs. 0.5 fijo
+**Archivo:** [ingrocz/cargas.py](ingrocz/cargas.py) (líneas ~245, ~263).
+
+- [ ] En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
+- [ ] Corregir `test_f1_igual_1` en `tests/test_cargas.py`, que hoy fija el comportamiento incorrecto como esperado.
+- [ ] Verificar A.4.3-5 (sismo) contra el texto exacto de **CIRSOC 101-2025** — el código incluye un término `Lr` que no está en la fórmula estándar ASCE7. Necesito que consigas el PDF de CIRSOC 101-2025 (no está en el repo) para confirmar si corresponde o hay que quitarlo.
+- [ ] Agregar tests que hoy faltan: A.4.3-5 y A.4.3-7 (industrial) no tienen ningún test.
+- **Bloqueante:** el punto de A.4.3-5 depende de que consigas el texto de CIRSOC 101-2025.
+
+---
+
+## Fase B — 🟠 Robustez / falla silenciosa
+
+### B.1 — Mostrar límites de validez ya calculados (no se ve nada hoy)
+**Archivos:** [ingrocz/main.py](ingrocz/main.py) (`LimitesR`, `LimitesAplastamiento`), [ingrocz/verif_ltb.py](ingrocz/verif_ltb.py) (`verificar_flexion_ala_traccionada_R`), [ingrocz/informe_pdf.py](ingrocz/informe_pdf.py), [ingrocz/app.py](ingrocz/app.py).
+
+- [ ] `verificar_flexion_ala_traccionada_R` debe embeber el resultado de `verificar_limites_R` en sus `notas`, igual que ya hace `verificar_aplastamiento`.
+- [ ] UI y PDF deben mostrar `reporte.limites_R` / `reporte.limites_aplastamiento` explícitamente (hoy se calculan y se descartan).
+- [ ] Agregar el chequeo faltante de la condición (6) de C.3.1.3: longitud de solape ≥ 1.5·d en apoyos interiores (dato ya disponible en `GeometriaPortico.solapes`).
+
+### B.2 — Propagar `convergio` de sección efectiva
+**Archivos:** [ingrocz/seccion_efectiva.py](ingrocz/seccion_efectiva.py), [ingrocz/seccion_efectiva_debil.py](ingrocz/seccion_efectiva_debil.py), [ingrocz/verif_flexion.py](ingrocz/verif_flexion.py), [ingrocz/verif_ltb.py](ingrocz/verif_ltb.py), [ingrocz/informe_pdf.py](ingrocz/informe_pdf.py).
+
+- [ ] Que los orquestadores consulten `resultado.convergio` y, si es `False`, agreguen una nota visible en el reporte (mínimo) o lancen una alerta clara.
+
+### B.3 — Reemplazar `except Exception` genéricos que esconden bugs
+**Archivos:** [ingrocz/informe_pdf.py:315](ingrocz/informe_pdf.py) (`generar_informe_proyecto`), [ingrocz/seleccion_catalogo.py:93](ingrocz/seleccion_catalogo.py), [ingrocz/app.py](ingrocz/app.py) (múltiples `except Exception` en `_calcular` y afines).
+
+- [ ] Definir una excepción de dominio (p.ej. `ErrorDeVerificacion` o similar) para "dato inválido / perfil fuera de rango", y capturar solo esa en los puntos donde hoy se atrapa `Exception` a secas.
+- [ ] `informe_pdf.py`: guardar `(nombre_correa, mensaje_excepción)` en vez de solo el nombre, y mostrarlo al usuario.
+- [ ] `app.py`: agregar `logging.exception(...)` antes de cada `messagebox.showerror`, para poder diagnosticar reportes de bugs sin pedir reproducción manual.
+- [ ] Chequeo de mecanismo (matriz singular) antes de `np.linalg.solve` en `viga_continua.resolver_viga_continua`, con mensaje de ingeniería en vez de traceback de numpy.
+
+### B.4 — Validación de entrada (geometría, límites Cap. B, solapes)
+**Archivos:** [ingrocz/dominio.py](ingrocz/dominio.py) (`PerfilCZ.__post_init__`, `GeometriaPortico.__post_init__`), [ingrocz/ancho_efectivo.py](ingrocz/ancho_efectivo.py), [ingrocz/geometria_seccion.py](ingrocz/geometria_seccion.py) (`_anchos_planos`), [ingrocz/viga_continua.py](ingrocz/viga_continua.py) (`construir_malla_correa`), [ingrocz/io_excel.py](ingrocz/io_excel.py).
+
+- [ ] `PerfilCZ.__post_init__`: validar H,B,D,t,R > 0, B2 > 0.
+- [ ] `_anchos_planos`: validar que los 4 anchos planos resultantes sean > 0.
+- [ ] `GeometriaPortico`: validar `separacion_porticos > 0`, `separacion_correas > 0`, `n_tillas >= 0`.
+- [ ] Validar límites de aplicabilidad del Cap. B (b/t ≤ 60/500 según B.1.1, h/t ≤ 200 según B.1.2) — decidir si es `ValueError` duro o advertencia visible en el reporte.
+- [ ] `construir_malla_correa`: validar que la suma de medias longitudes de solape no exceda la luz del tramo.
+- [ ] `io_excel.py`: validar celdas numéricas con mensaje de fila/hoja en vez de dejar que Python tire `ValueError` puro.
+
+---
+
+## Fase C — 🟡 Precisión técnica a decidir con vos
+
+Estos no son bugs claros — son puntos donde el código toma una decisión de ingeniería razonable pero no 100% literal del reglamento, o una extrapolación. Necesito tu criterio antes de tocarlos.
+
+- [ ] **`ro_centro_corte`** ([verif_ltb.py](ingrocz/verif_ltb.py)) incluye `y0²` además de `x0²` — el reglamento solo pide `x0²`. Afecta perfiles Z anidables con Bi≠Bj, del lado no conservador. Opciones: (a) sacar `y0²` y quedar estrictos al artículo, (b) dejarlo pero agregar advertencia visible cuando `y0≠0`.
+- [ ] **`Se` en flexión** ([verif_flexion.py](ingrocz/verif_flexion.py)) siempre del lado comprimido; el reglamento admite "comprimida o traccionada" (la que gobierna). Revisar contra un ejemplo AISI resuelto si aplica tomar el menor `Se` entre ambos lados para Z anidables asimétricos.
+- [ ] **Signo de M en el apoyo** ([main.py](ingrocz/main.py), `_reaccion_gobernante`): hoy se descarta el signo y se elige el ala efectiva de C.3.5 por comparación de máximos globales. Cambiar a conservar el signo real de M en el apoyo gobernante.
+- [ ] **`seccion_efectiva_debil.py`** (eje débil): documentar de forma más visible (no solo en docstring) que es una extensión de ingeniería propia, no transcripción de CIRSOC 303 Cap. B. Buscar segunda fuente de verificación numérica si es posible.
+
+---
+
+## Fase D — 🟢 Calidad / mantenibilidad (cuando A, B y C estén cerradas)
+
+- [ ] Decidir destino de `ingrocz/io_excel.py`: ¿vía alternativa soportada o legado a retirar? Documentarlo.
+- [ ] Decidir si se implementa DSM (descripto en `ARQUITECTURA_FASE0.md` pero inexistente en el código) o se actualiza el documento de arquitectura para reflejar que no está en el alcance actual.
+- [ ] Renombrar `unidades.G` (gravedad) para no colisionar con `Acero.G` (módulo de corte).
+- [ ] Renombrar variables cruzadas en `geometria_seccion.py` (`Ixx0`/`Iyy0` acumulan lo contrario de lo que su nombre sugiere).
+- [ ] Escritura atómica en `proyecto.guardar_proyecto` (archivo temporal + `os.replace`).
+- [ ] Tests directos para `ingrocz/app.py` (hoy sin cobertura) — al menos `_entrada_comun`/`_construir_entrada`/`_caso_por_defecto`, que no dependen de Tkinter.
+- [ ] Conseguir 1-2 ejemplos numéricos resueltos (AISI Cold-Formed Steel Design Manual, con conversión de unidades) y agregar tests de regresión que anclen `Mn`/`Vn`/`Pn`/`Ix_efectivo` contra esos valores — hoy toda la validación es por consistencia interna/simetría, salvo `torsion_seccion.py`.
+
+---
+
+## Orden de trabajo sugerido para mañana
+
+1. Fase A completa (A.1 y A.2, salvo la parte de A.4.3-5 que depende de que consigas CIRSOC 101-2025).
+2. Fase B.1 y B.2 (mostrar límites + convergencia) — bajo esfuerzo, cierra el hueco de "falla silenciosa" más visible.
+3. Fase B.3 y B.4 (excepciones + validación de entrada) — más extenso, tocar módulo por módulo con tests.
+4. Repasar juntos la Fase C antes de tocar código (son decisiones, no fixes mecánicos).
+5. Fase D al final, sin apuro.

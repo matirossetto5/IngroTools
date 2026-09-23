@@ -1,0 +1,16 @@
+# Ingrohydra: el nucleo de calculo no requiere dependencias externas.
+# - Interfaz grafica: tkinter (incluido en la instalacion estandar de Python en Windows).
+# - Calculo: solo libreria estandar de Python (>= 3.9).
+#
+# Dependencia opcional (exportar memorias a Word):
+python-docx>=1.1
+#
+# Para desarrollo / tests / build:
+pytest>=7.0
+openpyxl>=3.0        # leer la planilla de referencia (PC - Pluvial.xlsx)
+build>=1.0           # empaquetar (python -m build)
+#
+# Instalacion equivalente por extras (ver pyproject.toml):
+#   pip install -e .            (solo nucleo + GUI)
+#   pip install -e .[word]      (con exportacion a Word)
+#   pip install -e .[dev]       (todo lo de desarrollo)

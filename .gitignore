@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+
+# Virtualenvs
+.venv/
+venv/
+
+# Test / lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local Claude Code settings (machine-specific, not shared)
+.claude/settings.local.json
+
+# Logs / local DBs
+*.log
+*.db
+*.sqlite3
+
+# Ingroma Solar packaging output
+Ingroma Solar/packaging/dist_installer/
+
+# Zonda third-party installers (MikTeX/Pandoc, >100MB, not source code)
+Ingrowind/Zonda/Zonda Pro v1.0.0/

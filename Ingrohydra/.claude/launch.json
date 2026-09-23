@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Ingrohydra GUI (Tkinter)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["main.py"]
+    },
+    {
+      "name": "Tests (pytest)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "pytest", "tests/", "-q"]
+    }
+  ]
+}

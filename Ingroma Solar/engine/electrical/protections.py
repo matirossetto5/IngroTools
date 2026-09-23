@@ -1,0 +1,114 @@
+"""Dimensionamiento de protecciones DC/AC (fusibles de string, interruptores,
+corriente de cortocircuito) según criterios estándar de diseño FV.
+
+Las reglas usadas (factores 1.25, umbral de 3 strings en paralelo, etc.)
+son las habituales en IEC 60364-7-712 / NEC 690 y se usan aquí como buenas
+prácticas de diseño generales; la verificación puntual contra la normativa
+de cada país se resuelve en la Etapa 8."""
+
+from __future__ import annotations
+
+import math
+
+from engine.catalog.cabling import ProtectionDevice, ProtectionType
+from engine.electrical.standard_sizes import round_up_protection_rating
+
+CONTINUOUS_DUTY_FACTOR = 1.25
+DC_STRING_FUSE_SAFETY_FACTOR = CONTINUOUS_DUTY_FACTOR * CONTINUOUS_DUTY_FACTOR  # 1.5625
+MIN_PARALLEL_STRINGS_REQUIRING_OCPD = 3
+
+
+def requires_string_overcurrent_protection(strings_per_mppt: int) -> bool:
+    """Un string individual no necesita fusible propio si hay a lo sumo 2
+    strings en paralelo por MPPT (la corriente de falla que puede aportarle
+    el resto del arreglo no supera su propia Isc). Con 3 o más strings en
+    paralelo sí se requiere protección por string."""
+    return strings_per_mppt >= MIN_PARALLEL_STRINGS_REQUIRING_OCPD
+
+
+def size_dc_string_fuse_a(
+    i_sc_module_a: float,
+    safety_factor: float = DC_STRING_FUSE_SAFETY_FACTOR,
+    round_to_standard: bool = True,
+) -> float:
+    """Corriente nominal de fusible de string [A] a partir de la Isc del
+    panel, aplicando el factor de seguridad combinado (irradiancia >1000
+    W/m2 + servicio continuo)."""
+    raw = i_sc_module_a * safety_factor
+    return round_up_protection_rating(raw) if round_to_standard else raw
+
+
+def max_dc_short_circuit_current_a(
+    i_sc_module_a: float,
+    strings_in_parallel: int,
+    safety_factor: float = CONTINUOUS_DUTY_FACTOR,
+) -> float:
+    """Corriente de cortocircuito máxima esperada en el lado DC [A]: la
+    suma de la Isc de todos los strings en paralelo, con el factor de
+    seguridad por irradiancia sobre 1000 W/m2."""
+    if strings_in_parallel <= 0:
+        raise ValueError("strings_in_parallel debe ser positivo")
+    return i_sc_module_a * strings_in_parallel * safety_factor
+
+
+def size_breaker_a(
+    nominal_current_a: float,
+    safety_factor: float = CONTINUOUS_DUTY_FACTOR,
+    round_to_standard: bool = True,
+) -> float:
+    """Corriente nominal de interruptor/termomagnética [A] a partir de la
+    corriente nominal del circuito a proteger (DC principal o AC de salida)."""
+    raw = nominal_current_a * safety_factor
+    return round_up_protection_rating(raw) if round_to_standard else raw
+
+
+def compute_ac_short_circuit_current_a(
+    nominal_voltage_v: float,
+    source_impedance_ohm: float,
+    phases: int = 3,
+) -> float:
+    """Corriente de cortocircuito prospectiva en el punto de conexión AC,
+    a partir de la impedancia de la fuente (transformador + acometida)
+    vista desde ese punto. Trifásica: Icc = V / (√3 · Z); monofásica
+    (lazo fase-neutro): Icc = V / Z."""
+    if source_impedance_ohm <= 0:
+        raise ValueError("source_impedance_ohm debe ser positivo")
+    if phases not in (1, 3):
+        raise ValueError("phases debe ser 1 o 3")
+    denominator = math.sqrt(3) * source_impedance_ohm if phases == 3 else source_impedance_ohm
+    return nominal_voltage_v / denominator
+
+
+def select_protection_device(
+    candidates: list[ProtectionDevice],
+    protection_type: ProtectionType,
+    required_current_a: float,
+    required_voltage_v: float | None = None,
+    required_breaking_capacity_ka: float | None = None,
+) -> ProtectionDevice:
+    """Elige, entre `candidates`, el dispositivo del tipo pedido con menor
+    corriente nominal que cumpla los tres requisitos (corriente, tensión y
+    poder de corte). Lanza `ValueError` si ninguno alcanza."""
+    matches = [
+        device
+        for device in candidates
+        if device.protection_type == protection_type
+        and device.rated_current_a is not None
+        and device.rated_current_a >= required_current_a
+        and (
+            required_voltage_v is None
+            or device.rated_voltage_v is None
+            or device.rated_voltage_v >= required_voltage_v
+        )
+        and (
+            required_breaking_capacity_ka is None
+            or device.breaking_capacity_ka is None
+            or device.breaking_capacity_ka >= required_breaking_capacity_ka
+        )
+    ]
+    if not matches:
+        raise ValueError(
+            f"Ningún dispositivo de tipo '{protection_type}' en el catálogo cumple "
+            f"I>={required_current_a}A, V>={required_voltage_v}, Icc>={required_breaking_capacity_ka}kA"
+        )
+    return min(matches, key=lambda device: device.rated_current_a)

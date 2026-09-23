@@ -1,0 +1,180 @@
+import pytest
+
+from engine.catalog.cabling import CableSpec, ProtectionDevice, ProtectionType
+from engine.catalog.structure import MountingStructure, MountingType
+from engine.models import CountryCode, InstallationType, Project, Site
+from engine.regulations import DesignContext, get_regulation_package
+from engine.sizing.string_config import StringConfiguration
+
+
+def _sample_project() -> Project:
+    site = Site(
+        name="Sitio de prueba",
+        latitude=-32.9468,
+        longitude=-60.6393,
+        country=CountryCode.ARGENTINA,
+    )
+    return Project(
+        name="Proyecto de prueba",
+        installation_type=InstallationType.RESIDENTIAL,
+        site=site,
+    )
+
+
+def _bare_context(array_kwp: float = 5.0) -> DesignContext:
+    return DesignContext(project=_sample_project(), array_kwp=array_kwp)
+
+
+def test_argentina_package_is_registered():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    assert package.country == CountryCode.ARGENTINA
+
+
+def test_check_compliance_with_no_design_data_yields_no_issues():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    issues = package.check_compliance(_bare_context())
+    assert issues == []
+
+
+def test_unregistered_country_raises():
+    with pytest.raises(ValueError):
+        get_regulation_package("XX")  # type: ignore[arg-type]
+
+
+# --- puesta a tierra ----------------------------------------------------
+
+
+def test_grounding_flags_undersized_conductor():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.dc_cable = CableSpec(name="Cu 25mm2", cross_section_mm2=25, max_current_a=100, max_voltage_v=1000)
+    context.grounding_cable = CableSpec(name="Cu 6mm2", cross_section_mm2=6, max_current_a=41, max_voltage_v=1000)
+
+    issues = package.check_compliance(context)
+    assert any(issue.code == "ar_grounding_undersized" for issue in issues)
+
+
+def test_grounding_passes_when_adequate():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.dc_cable = CableSpec(name="Cu 25mm2", cross_section_mm2=25, max_current_a=100, max_voltage_v=1000)
+    context.grounding_cable = CableSpec(name="Cu 16mm2", cross_section_mm2=16, max_current_a=76, max_voltage_v=1000)
+
+    issues = package.check_compliance(context)
+    assert not any(issue.code == "ar_grounding_undersized" for issue in issues)
+
+
+# --- protección de strings ----------------------------------------------
+
+
+def test_missing_string_fuse_flagged_when_three_or_more_strings():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=3, n_panels=24)
+
+    issues = package.check_compliance(context)
+    assert any(issue.code == "ar_missing_string_fuse" for issue in issues)
+
+
+def test_string_fuse_not_required_with_two_strings():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=2, n_panels=16)
+
+    issues = package.check_compliance(context)
+    assert not any(issue.code == "ar_missing_string_fuse" for issue in issues)
+
+
+def test_string_fuse_present_clears_the_issue():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=3, n_panels=24)
+    context.protections = [
+        ProtectionDevice(name="Fusible string", protection_type=ProtectionType.FUSE, rated_current_a=15)
+    ]
+
+    issues = package.check_compliance(context)
+    assert not any(issue.code == "ar_missing_string_fuse" for issue in issues)
+
+
+# --- seccionador y DPS ----------------------------------------------------
+
+
+def test_missing_disconnect_switch_flagged_when_protections_present():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.protections = [
+        ProtectionDevice(name="Fusible string", protection_type=ProtectionType.FUSE, rated_current_a=15)
+    ]
+
+    issues = package.check_compliance(context)
+    assert any(issue.code == "ar_missing_disconnect_switch" for issue in issues)
+
+
+def test_disconnect_switch_present_clears_the_issue():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.protections = [
+        ProtectionDevice(name="Seccionador", protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=32)
+    ]
+
+    issues = package.check_compliance(context)
+    assert not any(issue.code == "ar_missing_disconnect_switch" for issue in issues)
+
+
+def test_surge_protection_recommended_above_threshold():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context(array_kwp=20)
+    context.protections = [
+        ProtectionDevice(name="Seccionador", protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=32)
+    ]
+
+    issues = package.check_compliance(context)
+    surge_issues = [issue for issue in issues if issue.code == "ar_missing_surge_protection"]
+    assert len(surge_issues) == 1
+    assert surge_issues[0].severity == "warning"
+
+
+def test_surge_protection_not_evaluated_below_threshold():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context(array_kwp=3)
+    context.protections = [
+        ProtectionDevice(name="Seccionador", protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=32)
+    ]
+
+    issues = package.check_compliance(context)
+    assert not any(issue.code == "ar_missing_surge_protection" for issue in issues)
+
+
+# --- cargas estructurales (delega en Etapa 5) ------------------------------
+
+
+def test_structural_check_is_delegated_and_flags_exceedance():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    context = _bare_context()
+    context.structure = MountingStructure(
+        name="Estructura liviana",
+        mounting_type=MountingType.ROOF_FLAT,
+        max_wind_speed_kmh=100,
+    )
+    context.design_wind_speed_kmh = 130
+
+    issues = package.check_compliance(context)
+    assert any(issue.code == "wind_exceeds_structure_rating" for issue in issues)
+
+
+# --- techo de potencia (Ley 27.424) ----------------------------------------
+
+
+def test_distributed_generation_threshold_not_exceeded():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    issues = package.check_compliance(_bare_context(array_kwp=50))
+    assert not any(issue.code == "ar_exceeds_simplified_regime" for issue in issues)
+
+
+def test_distributed_generation_threshold_exceeded():
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    issues = package.check_compliance(_bare_context(array_kwp=500))
+    matches = [issue for issue in issues if issue.code == "ar_exceeds_simplified_regime"]
+    assert len(matches) == 1
+    assert matches[0].severity == "warning"

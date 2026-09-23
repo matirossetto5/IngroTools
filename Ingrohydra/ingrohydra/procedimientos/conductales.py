@@ -1,0 +1,227 @@
+"""
+Calculo de una red de conductales pluviales por tramos (metodo racional).
+
+Replica la hoja "Conductuales" de la planilla `PC - Pluvial.xlsx`: la red se
+recorre tramo a tramo, acumulando la superficie de evacuacion aguas abajo, y en
+cada tramo se compara la capacidad del cano (Manning a seccion llena, ver
+`core.conductal`) con el caudal a evacuar acumulado (metodo racional).
+
+Por tramo:
+
+    Sti  = ancho_influencia * largo_influencia        superficie del tramo [m2]
+    Sta  = suma de Sti hasta el tramo (acumulada)      [m2]
+    Qbi  = Sta * I / (1000 * 3600)                     caudal a evacuar [m3/s]
+    A    = pi*d^2/4      P = pi*d      R = d/4          seccion llena
+    V    = (1/n)*R^(2/3)*S^(1/2)                        [m/s]
+    Qc   = cantidad * V * A                            capacidad [m3/s]
+    Ef   = Qc / Qbi                                    eficiencia (>=1 verifica)
+
+Cotas del cano (para la tapada):
+
+    Cf   = Ci - pendiente * longitud                   cota final (invert) [m]
+    ds   = Cp - Ci                                     desnivel al inicio [m]
+    t    = Cp - Ci - d                                 tapada al inicio [m]
+
+donde `Cp` es la cota de proyecto (terreno) al inicio del tramo y `Ci` la cota
+inferior (invert) del cano al inicio. Si un tramo no trae `cota_inicial`, se
+encadena con la cota final del tramo anterior (la red baja de forma continua).
+
+La pendiente se maneja internamente como fraccion (m/m), igual que la `S` de
+Manning.
+"""
+
+from __future__ import annotations
+from dataclasses import dataclass, field
+
+from ..core import conductal as _conductal
+from ..datos import conductales as _datos
+
+
+@dataclass
+class TramoConductal:
+    """Datos de entrada de un tramo de la red."""
+    nombre: str
+    longitud: float                       # Li: longitud del tramo [m]
+    ancho_influencia: float               # ai: ancho de influencia [m]
+    largo_influencia: float               # Li_infl: largo de influencia [m]
+    diametro_mm: float | None = None      # D [mm]; None => se elige automatico
+    pendiente: float = 0.01               # i: pendiente del cano [m/m]
+    n: float = 0.009                      # coef. de Manning
+    cantidad: int = 1                     # conductales en paralelo
+    cota_proyecto: float = 0.0            # Cp: cota de terreno al inicio [m]
+    cota_inicial: float | None = None     # Ci: invert al inicio [m] (o encadena)
+
+
+@dataclass
+class ResultadoTramo:
+    """Resultado hidraulico y de verificacion de un tramo."""
+    nombre: str
+    longitud: float
+    superficie_tramo: float               # Sti [m2]
+    superficie_acumulada: float           # Sta [m2]
+    diametro_mm: float                    # D adoptado [mm]
+    cantidad: int
+    pendiente: float                      # S [m/m]
+    n: float
+    area: float                           # A [m2]
+    perimetro: float                      # P [m]
+    radio_hidraulico: float               # R [m]
+    velocidad: float                      # V [m/s]
+    caudal_evacuar: float                 # Qbi [m3/s]
+    capacidad: float                      # Qc [m3/s]
+    eficiencia: float                     # Ef = Qc/Qbi
+    verifica: bool
+    cota_inicial: float                   # Ci [m]
+    cota_final: float                     # Cf [m]
+    desnivel: float                       # ds = Cp - Ci [m]
+    tapada: float                         # t = Cp - Ci - d [m]
+    detalle: dict = field(default_factory=dict)
+
+
+def seleccionar_diametro(caudal_evacuar_m3s: float, pendiente: float, n: float,
+                         cantidad: int = 1,
+                         diametros_mm: list[float] | None = None
+                         ) -> float:
+    """Menor diametro comercial [mm] cuya capacidad cubre el caudal a evacuar.
+
+    Si ninguno alcanza, devuelve el mayor disponible (queda a la vista que no
+    verifica y hay que revisar pendiente, cantidad o desdoblar la red).
+    """
+    if diametros_mm is None:
+        diametros_mm = _datos.diametros_comerciales()
+    if not diametros_mm:
+        raise ValueError("La lista de diametros comerciales esta vacia.")
+    for d in sorted(diametros_mm):
+        _, qc = _conductal.capacidad(d / 1000.0, pendiente, n, cantidad)
+        if qc >= caudal_evacuar_m3s:
+            return d
+    return max(diametros_mm)
+
+
+def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
+                   intensidad_mmh: float,
+                   diametros_mm: list[float] | None = None) -> ResultadoTramo:
+    """Resuelve un tramo dado el area acumulada aguas arriba y la intensidad.
+
+    `superficie_acumulada_m2` es la superficie que ya aportaba antes de este
+    tramo; se le suma la superficie propia del tramo para obtener `Sta`.
+    """
+    sti = tramo.ancho_influencia * tramo.largo_influencia
+    sta = superficie_acumulada_m2 + sti
+    qbi = _conductal.caudal_racional(sta, intensidad_mmh)
+
+    if tramo.diametro_mm is None:
+        d_mm = seleccionar_diametro(qbi, tramo.pendiente, tramo.n,
+                                    tramo.cantidad, diametros_mm)
+    else:
+        d_mm = tramo.diametro_mm
+
+    sec = _conductal.seccion_llena(d_mm / 1000.0)
+    v, qc = _conductal.capacidad(d_mm / 1000.0, tramo.pendiente, tramo.n,
+                                 tramo.cantidad)
+    ef = qc / qbi if qbi > 0 else float("inf")
+
+    if tramo.cota_inicial is None:
+        raise ValueError(
+            "El primer tramo requiere una cota inicial definida "
+            f"(tramo '{tramo.nombre}' no trae cota_inicial ni la hereda de "
+            "un tramo anterior).")
+    ci = tramo.cota_inicial
+    cf = ci - tramo.pendiente * tramo.longitud
+    ds = tramo.cota_proyecto - ci
+    d_m = d_mm / 1000.0
+    tapada = tramo.cota_proyecto - ci - d_m
+
+    return ResultadoTramo(
+        nombre=tramo.nombre,
+        longitud=tramo.longitud,
+        superficie_tramo=sti,
+        superficie_acumulada=sta,
+        diametro_mm=d_mm,
+        cantidad=tramo.cantidad,
+        pendiente=tramo.pendiente,
+        n=tramo.n,
+        area=sec.area,
+        perimetro=sec.perimetro,
+        radio_hidraulico=sec.radio_hidraulico,
+        velocidad=v,
+        caudal_evacuar=qbi,
+        capacidad=qc,
+        eficiencia=ef,
+        verifica=qc >= qbi,
+        cota_inicial=ci,
+        cota_final=cf,
+        desnivel=ds,
+        tapada=tapada,
+        detalle={"ancho_influencia": tramo.ancho_influencia,
+                 "largo_influencia": tramo.largo_influencia,
+                 "intensidad_mmh": intensidad_mmh,
+                 "auto_diametro": tramo.diametro_mm is None})
+
+
+def calcular_red(tramos: list[TramoConductal], intensidad_mmh: float,
+                 diametros_mm: list[float] | None = None) -> list[ResultadoTramo]:
+    """Resuelve la red completa acumulando superficie y encadenando cotas.
+
+    La superficie de evacuacion se acumula tramo a tramo (aguas abajo recibe lo
+    de aguas arriba). Si un tramo no trae `cota_inicial`, se toma la cota final
+    del tramo anterior (red continua). Devuelve un `ResultadoTramo` por tramo,
+    en el mismo orden.
+    """
+    resultados: list[ResultadoTramo] = []
+    acumulada = 0.0
+    cota_previa: float | None = None
+    for tramo in tramos:
+        if tramo.cota_inicial is None and cota_previa is not None:
+            tramo = _con_cota(tramo, cota_previa)
+        r = calcular_tramo(tramo, acumulada, intensidad_mmh, diametros_mm)
+        resultados.append(r)
+        acumulada = r.superficie_acumulada
+        cota_previa = r.cota_final
+    return resultados
+
+
+def resumen_costos(resultados: list[ResultadoTramo],
+                   precios: dict[float, float] | None = None) -> dict:
+    """Computa longitudes y costo por diametro para la red.
+
+    Devuelve un dict con:
+      - `por_diametro`: {d_mm: {"longitud": m, "precio": $/m, "costo": $}}
+      - `longitud_total`: longitud total de la red [m]
+      - `costo_total`: costo total [$] (0 para los diametros sin precio)
+      - `sin_precio`: lista de diametros usados sin precio cargado
+    """
+    if precios is None:
+        precios = _datos.PRECIO_POR_METRO
+    por_diametro: dict[float, dict] = {}
+    sin_precio: list[float] = []
+    for r in resultados:
+        d = r.diametro_mm
+        entrada = por_diametro.setdefault(
+            d, {"longitud": 0.0, "precio": precios.get(d), "costo": 0.0})
+        entrada["longitud"] += r.longitud
+    longitud_total = 0.0
+    costo_total = 0.0
+    for d, e in por_diametro.items():
+        longitud_total += e["longitud"]
+        if e["precio"] is None:
+            if d not in sin_precio:
+                sin_precio.append(d)
+        else:
+            e["costo"] = e["longitud"] * e["precio"]
+            costo_total += e["costo"]
+    return {"por_diametro": dict(sorted(por_diametro.items())),
+            "longitud_total": longitud_total,
+            "costo_total": costo_total,
+            "sin_precio": sorted(sin_precio)}
+
+
+def _con_cota(tramo: TramoConductal, cota_inicial: float) -> TramoConductal:
+    """Copia del tramo con la cota inicial encadenada."""
+    return TramoConductal(
+        nombre=tramo.nombre, longitud=tramo.longitud,
+        ancho_influencia=tramo.ancho_influencia,
+        largo_influencia=tramo.largo_influencia,
+        diametro_mm=tramo.diametro_mm, pendiente=tramo.pendiente,
+        n=tramo.n, cantidad=tramo.cantidad,
+        cota_proyecto=tramo.cota_proyecto, cota_inicial=cota_inicial)

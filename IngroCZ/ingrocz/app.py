@@ -1,0 +1,1732 @@
+"""
+Aplicación de escritorio — IngroCZ (reemplaza el flujo de Excel de
+`io_excel.py` como interfaz principal, a pedido del usuario: "quiero que
+no sea un Excel, sino una herramienta tipo software").
+
+Interfaz gráfica de escritorio (Tkinter, incluido con Python — sin
+dependencias nuevas) que reproduce exactamente los mismos 5 bloques de
+entrada que tenía el Excel (Perfil, Geometría, Hipótesis, Opciones,
+Configuración) más una pestaña de Resultado, llamando directamente a
+`main.calcular_correa()` — el mismo motor de cálculo, sin fórmulas vivas
+ni celdas: cada "Calcular" corre Python de punta a punta.
+
+Persistencia: "Guardar caso" / "Abrir caso" en un archivo .json plano
+(reemplaza al .xlsx como formato de guardado — no son fórmulas, son solo
+los datos de entrada de las 5 hojas, serializados).
+
+Cómo correrla:
+    python app.py     (desde la raíz del proyecto)
+"""
+
+from __future__ import annotations
+
+import json
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, simpledialog
+
+import matplotlib
+matplotlib.use("TkAgg")
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+
+from .dominio import (
+    Acero, PerfilCZ, GeometriaPortico, Solape, TipoAccion,
+    OpcionesCombinacion, ConfiguracionArmado, TipoArmado,
+)
+from .cargas import carga_correa_local, pasos_hipotesis, pasos_de_combinacion
+from .materiales import CATALOGO_ACEROS, acero as acero_por_nombre
+from .catalogo import CATALOGO_C, CATALOGO_Z, buscar_c, buscar_z
+from .main import (
+    calcular_correa, calcular_correa_dos_secciones, ReporteCorrea, ReporteCorreaDosSecciones,
+    calcular_correa_verificacion_empalmes, ReporteCorreaVerificacionEmpalmes,
+)
+from .seleccion_catalogo import proponer_perfil_catalogo, CandidatoCatalogo, ResultadoSeleccionCatalogo
+from .proyecto import (
+    TIPOS_CORREA, NOMBRES_TIPO_CORREA, CorreaProyecto, Proyecto,
+    proyecto_nuevo, cargar_proyecto, guardar_proyecto,
+)
+from .ui_dibujos import (
+    dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_elevacion_correa, dibujar_pendiente,
+    dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
+)
+from .entrada import (
+    caso_por_defecto as _caso_por_defecto,
+    f_opt as _f_opt,
+    solapes_automaticos as _solapes_automaticos,
+    armado_desde_perfil_dict as _armado_desde_perfil_dict,
+    longitud_solape_de_geometria as _longitud_solape_de_geometria,
+    entrada_comun as _entrada_comun,
+    construir_entrada as _construir_entrada,
+)
+
+TIPOS_ELEMENTO_FLECHA = ["cubierta", "lateral", "entrepiso"]
+TIPOS_ACCION = [t.value for t in TipoAccion]
+
+# La traducción "caso dict -> dataclasses de entrada" (_caso_por_defecto,
+# _f_opt, _solapes_automaticos, _armado_desde_perfil_dict,
+# _longitud_solape_de_geometria, _entrada_comun, _construir_entrada) es
+# lógica pura sin nada de Tkinter: vive en `entrada.py` para que
+# `informe_pdf.py` (y cualquier otro consumidor) la use sin tener que
+# importar esta GUI. Se re-exportan acá con los mismos nombres para no
+# tocar el resto del archivo.
+
+
+# ===========================================================================
+#  Helpers de layout
+# ===========================================================================
+def _fila(parent, r, etiqueta, widget_factory, **kw):
+    """Etiqueta en columna 0 + widget (armado por `widget_factory`) en
+    columna 1, en la fila `r` de `parent` (grid). Devuelve el widget."""
+    ttk.Label(parent, text=etiqueta).grid(row=r, column=0, sticky="w", padx=(8, 6), pady=3)
+    w = widget_factory(parent)
+    w.grid(row=r, column=1, sticky="we", padx=(0, 8), pady=3, **kw)
+    return w
+
+
+def _entry(var):
+    return lambda parent: ttk.Entry(parent, textvariable=var, width=22)
+
+
+def _combo(var, values, state="readonly"):
+    return lambda parent: ttk.Combobox(parent, textvariable=var, values=values, state=state, width=20)
+
+
+def _check(var, texto=""):
+    return lambda parent: ttk.Checkbutton(parent, variable=var, text=texto)
+
+
+# ===========================================================================
+#  Diálogo modal: alta/edición de una hipótesis de carga
+# ===========================================================================
+class DialogoHipotesis(tk.Toplevel):
+    def __init__(self, master, inicial: dict | None = None):
+        super().__init__(master)
+        self.title("Hipótesis de carga")
+        self.resizable(False, False)
+        self.transient(master)
+        self.grab_set()
+        self.resultado: dict | None = None
+
+        inicial = inicial or {"tipo": "D", "nombre": "", "valor_ton": 0.0, "es_valor_lineal": False}
+        self.v_tipo = tk.StringVar(value=inicial["tipo"])
+        self.v_nombre = tk.StringVar(value=inicial["nombre"])
+        self.v_valor = tk.DoubleVar(value=inicial["valor_ton"])
+        self.v_lineal = tk.BooleanVar(value=inicial["es_valor_lineal"])
+
+        frm = ttk.Frame(self, padding=12)
+        frm.pack(fill="both", expand=True)
+        _fila(frm, 0, "Tipo (D/L/Lr/W/E/S/R/H/F/T)", _combo(self.v_tipo, TIPOS_ACCION))
+        _fila(frm, 1, "Nombre", _entry(self.v_nombre))
+        _fila(frm, 2, "Valor [Ton/m² o Ton/m]", _entry(self.v_valor))
+        _fila(frm, 3, "Es valor lineal (Ton/m, no Ton/m²)", _check(self.v_lineal))
+        ttk.Label(frm, text="Signo: + hacia la cubierta, - succión/levantamiento.",
+                  foreground="#666").grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 8))
+
+        botones = ttk.Frame(frm)
+        botones.grid(row=5, column=0, columnspan=2, sticky="e")
+        ttk.Button(botones, text="Cancelar", command=self.destroy).pack(side="right", padx=4)
+        ttk.Button(botones, text="Aceptar", command=self._aceptar).pack(side="right")
+
+    def _aceptar(self):
+        try:
+            valor = float(self.v_valor.get())
+        except (tk.TclError, ValueError):
+            messagebox.showerror("Dato inválido", "El valor debe ser numérico.", parent=self)
+            return
+        nombre = self.v_nombre.get().strip()
+        if not nombre:
+            messagebox.showerror("Dato inválido", "El nombre no puede estar vacío.", parent=self)
+            return
+        self.resultado = {
+            "tipo": self.v_tipo.get(), "nombre": nombre,
+            "valor_ton": valor, "es_valor_lineal": bool(self.v_lineal.get()),
+        }
+        self.destroy()
+
+
+# ===========================================================================
+#  Diálogo modal: resultado de "Proponer sección de catálogo..."
+# ===========================================================================
+class DialogoPropuestaCatalogo(tk.Toplevel):
+    """Muestra TODOS los candidatos del catálogo recorrido (ordenados por
+    área/peso, ver `seleccion_catalogo.ResultadoSeleccionCatalogo`), con la
+    propuesta (el más liviano que verifica) resaltada, y permite aplicar
+    cualquier fila al perfil actual con doble clic o el botón "Usar este
+    perfil" — no solo la propuesta, por si el usuario prefiere otro
+    candidato que también verifica (p.ej. por disponibilidad de stock)."""
+
+    def __init__(self, master, resultado: ResultadoSeleccionCatalogo, on_elegir):
+        super().__init__(master)
+        self.resultado = resultado
+        self.on_elegir = on_elegir
+        self.title(f"Propuesta de sección de catálogo — {resultado.tipo}")
+        self.geometry("620x520")
+        self.transient(master)
+
+        propuesta = resultado.propuesta
+        n_total = len(resultado.candidatos)
+        n_verifica = sum(1 for c in resultado.candidatos if c.verifica)
+        if propuesta is not None:
+            texto_resumen = (
+                f"Propuesta: {propuesta.nombre}  (área {propuesta.area:.2f} cm², "
+                f"ratio {propuesta.reporte.ratio_max_global:.3f})\n"
+                f"{n_verifica} de {n_total} perfiles {resultado.tipo} verifican — "
+                "se muestra el de MENOR área (proxy de peso) entre los que verifican."
+            )
+        else:
+            texto_resumen = (
+                f"Ningún perfil {resultado.tipo} del catálogo verifica para esta correa "
+                f"({n_total} evaluados) — probá con Z, otro acero, u otra configuración."
+            )
+        ttk.Label(self, text=texto_resumen, wraplength=590, justify="left",
+                  padding=10).pack(fill="x")
+
+        cols = ("nombre", "area", "ratio", "estado")
+        tree = ttk.Treeview(self, columns=cols, show="headings", height=18)
+        for c, t, w in zip(cols, ["Perfil", "Área [cm²]", "Ratio", "Estado"], [200, 90, 80, 200]):
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor="w")
+        tree.pack(fill="both", expand=True, padx=10)
+
+        self._por_item: dict[str, CandidatoCatalogo] = {}
+        for c in resultado.candidatos:
+            if c.reporte is not None:
+                ratio_txt = f"{c.reporte.ratio_max_global:.3f}"
+                estado = "VERIFICA" if c.verifica else "NO VERIFICA"
+            else:
+                ratio_txt = "—"
+                estado = f"ERROR: {c.error}"
+            item = tree.insert("", "end", values=(c.nombre, f"{c.area:.2f}", ratio_txt, estado))
+            self._por_item[item] = c
+            if propuesta is not None and c is propuesta:
+                tree.selection_set(item)
+                tree.see(item)
+                tree.item(item, tags=("propuesta",))
+        tree.tag_configure("propuesta", background="#dff0d8")
+        self.tree = tree
+        tree.bind("<Double-1>", lambda e: self._usar_seleccionado())
+
+        botones = ttk.Frame(self, padding=10)
+        botones.pack(fill="x")
+        ttk.Button(botones, text="Cerrar", command=self.destroy).pack(side="right")
+        ttk.Button(botones, text="Usar este perfil",
+                   command=self._usar_seleccionado).pack(side="right", padx=(0, 6))
+
+    def _usar_seleccionado(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo("Elegí un perfil", "Seleccioná una fila de la lista.", parent=self)
+            return
+        candidato = self._por_item[sel[0]]
+        if not candidato.verifica:
+            if not messagebox.askyesno(
+                "Perfil que no verifica",
+                f"{candidato.nombre} NO verifica para esta correa. ¿Usarlo igual?",
+                parent=self,
+            ):
+                return
+        self.on_elegir(candidato)
+        self.destroy()
+
+
+# ===========================================================================
+#  EDITOR DE UNA CORREA — las pestañas Perfil/Geometría/Hipótesis/Opciones/
+#  Configuración/Resultado, para el caso de UNA correa del proyecto.
+# ===========================================================================
+class EditorCorreaFrame(ttk.Frame):
+    """Reproduce las mismas pestañas de entrada que antes tenía la
+    ventana principal, ahora embebidas en un Frame para poder editar
+    UNA correa dentro de un `Proyecto` (Bloque 1). No conoce archivos
+    ni proyectos: solo edita el dict `caso` recibido y lo devuelve
+    con `obtener_caso()`."""
+
+    def __init__(self, master, caso: dict):
+        super().__init__(master)
+        self.caso = caso
+
+        self._construir_barra_superior()
+        self._construir_notebook()
+        self._cargar_caso_en_widgets()
+
+        self.status = tk.StringVar(value="Listo.")
+        ttk.Label(self, textvariable=self.status, anchor="w",
+                  relief="sunken", padding=(6, 2)).pack(side="bottom", fill="x")
+
+    def _construir_barra_superior(self):
+        barra = ttk.Frame(self, padding=(8, 8))
+        barra.pack(side="top", fill="x")
+        ttk.Button(barra, text="Calcular", command=self._calcular).pack(side="left")
+        ttk.Label(barra, text="  Cargá los datos en las pestañas y presioná Calcular para ver el Resultado.",
+                  foreground="#666").pack(side="left")
+
+    def obtener_caso(self) -> dict:
+        return self._volcar_widgets_en_caso()
+
+    def _construir_notebook(self):
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+        self.tab_perfil_geo = self._crear_tab_scrollable("Perfil y geometría")
+        self.tab_cargas = self._crear_tab_scrollable("Cargas")
+        self.tab_cfg = self._crear_tab_scrollable("Configuración")
+        self.tab_res = self._crear_tab_scrollable("Resultado")
+        self.tab_diag = self._crear_tab_scrollable("Diagramas")
+
+        self._armar_tab_perfil_geometria()
+        self._armar_tab_cargas()
+        self._armar_tab_configuracion()
+        self._armar_tab_resultado()
+        self._armar_tab_diagramas()
+
+    def _crear_tab_scrollable(self, texto: str) -> ttk.Frame:
+        """Crea una pestaña nueva del notebook con scroll VERTICAL (rueda del
+        mouse + scrollbar) — necesario porque varias pestañas (Cargas,
+        Configuración, Diagramas) ya no entran completas en la ventana. Cada
+        `_armar_tab_*` sigue armando su contenido exactamente igual, solo
+        cambia el contenedor raíz: el `Frame` devuelto acá (no el que se
+        agrega directamente al notebook, que solo hospeda el `Canvas`).
+        `self.nb.select(...)` debe usar el atributo `.tab_exterior` del frame
+        devuelto (ver `_calcular`), no el frame en sí, porque el que está
+        agregado al notebook es el exterior."""
+        exterior = ttk.Frame(self.nb)
+        self.nb.add(exterior, text=texto)
+
+        canvas = tk.Canvas(exterior, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(exterior, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        interior = ttk.Frame(canvas, padding=10)
+        interior.tab_exterior = exterior
+        ventana_id = canvas.create_window((0, 0), window=interior, anchor="nw")
+
+        interior.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(ventana_id, width=e.width))
+
+        def _rueda_mouse(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _rueda_mouse))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+
+        return interior
+
+    # -- Tab Perfil + Geometría (fusionadas, con esquemas) -------------------
+    def _armar_tab_perfil_geometria(self):
+        contenedor = self.tab_perfil_geo
+        contenedor.columnconfigure(0, weight=0)
+        contenedor.columnconfigure(1, weight=1)
+        contenedor.rowconfigure(0, weight=1)
+
+        entrada = ttk.Frame(contenedor)
+        entrada.grid(row=0, column=0, sticky="ns")
+        col_perfil = ttk.Frame(entrada)
+        col_perfil.pack(fill="x")
+        col_geo = ttk.Frame(entrada)
+        col_geo.pack(fill="x", pady=(12, 0))
+
+        self._armar_bloque_perfil(col_perfil)
+        self._armar_bloque_geometria(col_geo)
+        self._armar_esquemas(contenedor)
+
+        # Redibuja los esquemas cada vez que cambia cualquier dato de perfil
+        # o geometría (perfil, acero, geometría del pórtico) — se registra
+        # acá porque recién ahora existen TODAS las variables involucradas.
+        for var in (
+            self.v_p_modo, self.v_p_tipo_cat, self.v_p_nombre_cat, self.v_p_tipo_man,
+            self.v_p_H, self.v_p_B, self.v_p_B2, self.v_p_D, self.v_p_t, self.v_p_R,
+            self.v_p_armado_tipo, self.v_p_armado_sep_mm,
+            self.v_a_modo, self.v_a_nombre, self.v_a_Fy, self.v_a_Fu,
+            self.v_g_sep_porticos, self.v_g_sep_correas, self.v_g_n_tillas,
+            self.v_g_condicion, self.v_g_n_porticos, self.v_g_pendiente,
+            self.v_g_longitud_solape, self.v_g_correa_lateral,
+        ):
+            var.trace_add("write", self._actualizar_esquemas)
+        self._actualizar_esquemas()
+
+    def _armar_bloque_perfil(self, f):
+        self.v_p_modo = tk.StringVar()
+        modo_frame = ttk.Frame(f)
+        modo_frame.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        ttk.Radiobutton(modo_frame, text="Catálogo", variable=self.v_p_modo, value="catalogo",
+                         command=self._on_perfil_modo).pack(side="left")
+        ttk.Radiobutton(modo_frame, text="Manual", variable=self.v_p_modo, value="manual",
+                         command=self._on_perfil_modo).pack(side="left", padx=(12, 0))
+
+        # -- bloque catálogo --
+        self.frame_cat = ttk.LabelFrame(f, text="Perfil de catálogo (PENTA-KA)", padding=8)
+        self.frame_cat.grid(row=1, column=0, columnspan=2, sticky="we", pady=4)
+        self.v_p_tipo_cat = tk.StringVar(value="C")
+        tf = ttk.Frame(self.frame_cat)
+        tf.grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(tf, text="C", variable=self.v_p_tipo_cat, value="C",
+                         command=self._refrescar_lista_catalogo).pack(side="left")
+        ttk.Radiobutton(tf, text="Z", variable=self.v_p_tipo_cat, value="Z",
+                         command=self._refrescar_lista_catalogo).pack(side="left", padx=(8, 0))
+
+        self.v_p_nombre_cat = tk.StringVar()
+        ttk.Label(self.frame_cat, text="Perfil (escribí para filtrar)").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        self.combo_cat = ttk.Combobox(self.frame_cat, textvariable=self.v_p_nombre_cat, width=32)
+        self.combo_cat.grid(row=2, column=0, sticky="we", pady=(0, 4))
+        self.combo_cat.bind("<KeyRelease>", self._filtrar_catalogo)
+        self._refrescar_lista_catalogo()
+
+        ttk.Button(self.frame_cat, text="Proponer sección de catálogo...",
+                   command=self._proponer_seccion_catalogo).grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+        # -- bloque manual --
+        self.frame_man = ttk.LabelFrame(f, text="Dimensiones manuales (mm, exteriores)", padding=8)
+        self.frame_man.grid(row=2, column=0, columnspan=2, sticky="we", pady=4)
+        self.v_p_tipo_man = tk.StringVar(value="C")
+        self.v_p_H = tk.DoubleVar(value=180.0)
+        self.v_p_B = tk.DoubleVar(value=100.0)
+        self.v_p_B2 = tk.StringVar(value="")
+        self.v_p_D = tk.DoubleVar(value=30.0)
+        self.v_p_t = tk.DoubleVar(value=2.5)
+        self.v_p_R = tk.DoubleVar(value=2.5)
+        _fila(self.frame_man, 0, "Tipo (C/Z)", _combo(self.v_p_tipo_man, ["C", "Z"]))
+        _fila(self.frame_man, 1, "H (altura alma) [mm]", _entry(self.v_p_H))
+        _fila(self.frame_man, 2, "B (ancho ala sup.) [mm]", _entry(self.v_p_B))
+        _fila(self.frame_man, 3, "B2 (ancho ala inf., vacío=B) [mm]", _entry(self.v_p_B2))
+        _fila(self.frame_man, 4, "D (longitud labio) [mm]", _entry(self.v_p_D))
+        _fila(self.frame_man, 5, "t (espesor) [mm]", _entry(self.v_p_t))
+        _fila(self.frame_man, 6, "R (radio interior) [mm]", _entry(self.v_p_R))
+
+        # -- acero --
+        self.frame_acero = ttk.LabelFrame(f, text="Acero", padding=8)
+        self.frame_acero.grid(row=3, column=0, columnspan=2, sticky="we", pady=4)
+        self.v_a_modo = tk.StringVar(value="catalogo")
+        af = ttk.Frame(self.frame_acero)
+        af.grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(af, text="Catálogo", variable=self.v_a_modo, value="catalogo",
+                         command=self._on_acero_modo).pack(side="left")
+        ttk.Radiobutton(af, text="Manual (Fy/Fu)", variable=self.v_a_modo, value="manual",
+                         command=self._on_acero_modo).pack(side="left", padx=(12, 0))
+        self.v_a_nombre = tk.StringVar(value="F-24")
+        self.combo_acero = _combo(self.v_a_nombre, sorted(CATALOGO_ACEROS))(self.frame_acero)
+        self.combo_acero.grid(row=1, column=0, sticky="w", pady=4)
+        self.v_a_Fy = tk.DoubleVar(value=23.5)
+        self.v_a_Fu = tk.DoubleVar(value=41.0)
+        self.frame_acero_manual = ttk.Frame(self.frame_acero)
+        self.frame_acero_manual.grid(row=2, column=0, sticky="w")
+        _fila(self.frame_acero_manual, 0, "Fy [kN/cm²]", _entry(self.v_a_Fy))
+        _fila(self.frame_acero_manual, 1, "Fu [kN/cm²]", _entry(self.v_a_Fu))
+
+        # -- armado (perfil simple / sección compuesta espalda-con-espalda) --
+        self.frame_armado = ttk.LabelFrame(f, text="Configuración de armado", padding=8)
+        self.frame_armado.grid(row=4, column=0, columnspan=2, sticky="we", pady=4)
+        self.v_p_armado_tipo = tk.StringVar(value="simple")
+        combo_armado = _fila(
+            self.frame_armado, 0, "Armado",
+            _combo(self.v_p_armado_tipo, ["simple", "espalda_espalda"]))
+        combo_armado.bind("<<ComboboxSelected>>", lambda e: self._on_armado_tipo())
+        self.v_p_armado_sep_mm = tk.DoubleVar(value=0.0)
+        self.entry_armado_sep = _fila(
+            self.frame_armado, 1, "Separación entre almas [mm]", _entry(self.v_p_armado_sep_mm))
+        ttk.Label(self.frame_armado,
+                  text="Espalda con espalda: dos perfiles idénticos al de arriba, unidos "
+                       "alma con alma, formando una I. 0 mm = almas en contacto directo "
+                       "(caso típico). El caso \"tubo\" (sección cerrada) no está implementado.",
+                  foreground="#666", wraplength=320, justify="left").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self._on_armado_tipo()
+
+        self.v_p_modo.set("catalogo")
+        self._on_perfil_modo()
+        self._on_acero_modo()
+
+    def _on_armado_tipo(self):
+        activo = self.v_p_armado_tipo.get() == "espalda_espalda"
+        self.entry_armado_sep.configure(state="normal" if activo else "disabled")
+
+    def _refrescar_lista_catalogo(self):
+        entradas = CATALOGO_C if self.v_p_tipo_cat.get() == "C" else CATALOGO_Z
+        self._nombres_catalogo_actual = [e.nombre for e in entradas]
+        self.combo_cat["values"] = self._nombres_catalogo_actual
+
+    def _filtrar_catalogo(self, event=None):
+        if event is not None and event.keysym in ("Up", "Down", "Left", "Right", "Return"):
+            return
+        texto = self.v_p_nombre_cat.get().upper()
+        filtrados = [n for n in self._nombres_catalogo_actual if texto in n.upper()]
+        self.combo_cat["values"] = filtrados or self._nombres_catalogo_actual
+
+    def _on_perfil_modo(self):
+        if self.v_p_modo.get() == "catalogo":
+            self.frame_cat.grid()
+            self.frame_man.grid_remove()
+        else:
+            self.frame_cat.grid_remove()
+            self.frame_man.grid()
+
+    def _on_acero_modo(self):
+        if self.v_a_modo.get() == "catalogo":
+            self.combo_acero.grid()
+            self.frame_acero_manual.grid_remove()
+        else:
+            self.combo_acero.grid_remove()
+            self.frame_acero_manual.grid()
+
+    # -- Bloque Geometría ------------------------------------------------------
+    def _armar_bloque_geometria(self, f):
+        self.v_g_sep_porticos = tk.DoubleVar(value=6.0)
+        self.v_g_sep_correas = tk.DoubleVar(value=1.5)
+        self.v_g_n_tillas = tk.IntVar(value=0)
+        self.v_g_condicion = tk.StringVar(value="simple")
+        # n_porticos = n_luces + 1 (cada pórtico es un apoyo; en Z continua
+        # cada pórtico ES apoyo). El caso/JSON sigue guardando n_luces, la UI
+        # ahora pide n_porticos y se convierte al volcar/cargar widgets.
+        self.v_g_n_porticos = tk.IntVar(value=2)
+        self.v_g_pendiente = tk.DoubleVar(value=10.0)
+        self.v_g_lu = tk.StringVar(value="—")
+
+        _fila(f, 0, "Luz entre pórticos [m]", _entry(self.v_g_sep_porticos))
+        _fila(f, 1, "Separación entre correas [m]", _entry(self.v_g_sep_correas))
+        _fila(f, 2, "Cantidad de tillas", _entry(self.v_g_n_tillas))
+        combo_cond = _fila(f, 3, "Condición de apoyo", _combo(self.v_g_condicion, ["simple", "continua"]))
+        combo_cond.bind("<<ComboboxSelected>>", lambda e: self._on_condicion_apoyo())
+        self.entry_n_porticos = _fila(f, 4, "Cantidad de pórticos", _entry(self.v_g_n_porticos))
+        _fila(f, 5, "Pendiente del techo [grados]", _entry(self.v_g_pendiente))
+
+        self.v_g_correa_lateral = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            f, text="Correa lateral (cerramiento de pared, sin proyección por pendiente)",
+            variable=self.v_g_correa_lateral).grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Label(f, text="Si está activo: el viento sigue yendo al eje fuerte, pero las cargas "
+                          "gravitatorias (D, L, Lr, S, R) ya NO se proyectan con la pendiente "
+                          "de arriba (no aplica a un paramento vertical).",
+                  foreground="#666", wraplength=320, justify="left").grid(
+            row=7, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
+        fila_lu = ttk.Frame(f)
+        fila_lu.grid(row=8, column=0, columnspan=2, sticky="w", pady=(6, 10))
+        ttk.Label(fila_lu, text="Separación entre tillas (Lu, long. no arriostrada) = ").pack(side="left")
+        ttk.Label(fila_lu, textvariable=self.v_g_lu, font=("", 9, "bold")).pack(side="left")
+
+        # -- Solape (solo Z continua) — automático en TODOS los apoyos internos,
+        # el usuario solo indica la longitud de empalme. --
+        self.frame_solapes = ttk.LabelFrame(f, text="Solape (solo Z continua)", padding=8)
+        self.frame_solapes.grid(row=9, column=0, columnspan=2, sticky="we")
+        self.v_g_longitud_solape = tk.DoubleVar(value=0.0)
+        self.entry_longitud_solape = _fila(
+            self.frame_solapes, 0, "Longitud de empalme [m]", _entry(self.v_g_longitud_solape))
+        ttk.Label(self.frame_solapes,
+                  text="Se aplica automáticamente en todos los apoyos internos "
+                       "(entre pórticos). 0 = sin solape.",
+                  foreground="#666", wraplength=320, justify="left").grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        self.v_g_verificar_empalme = tk.BooleanVar(value=False)
+        self.check_verificar_empalme = ttk.Checkbutton(
+            self.frame_solapes, text="Verificar tramo de empalme por separado (perfil a doble espesor)",
+            variable=self.v_g_verificar_empalme, command=self._on_verificar_empalme)
+        self.check_verificar_empalme.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        ttk.Label(self.frame_solapes,
+                  text="Da DOS reportes: el tramo con empalme (zona de solape, perfil a "
+                       "doble espesor) y el tramo sin empalme (perfil simple), cada uno "
+                       "verificado solo contra sus propias solicitaciones. No se puede "
+                       "combinar con \"vanos intermedios\" de abajo.",
+                  foreground="#666", wraplength=320, justify="left").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        # -- Vanos intermedios (solo Z continua) — mismo perfil (H,B,D,R),
+        # solo cambia el espesor respecto de los vanos EXTREMOS (1er y
+        # último — siempre los más solicitados, ver `main.py`). --
+        self.frame_dos_secciones = ttk.LabelFrame(
+            f, text="Vanos intermedios (solo Z continua, opcional)", padding=8)
+        self.frame_dos_secciones.grid(row=10, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        self.v_g_usar_t_intermedio = tk.BooleanVar(value=False)
+        self.check_usar_t_intermedio = ttk.Checkbutton(
+            self.frame_dos_secciones, text="Usar espesor distinto en los vanos intermedios",
+            variable=self.v_g_usar_t_intermedio, command=self._on_usar_t_intermedio)
+        self.check_usar_t_intermedio.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.v_g_t_intermedio_mm = tk.DoubleVar(value=2.5)
+        self.entry_t_intermedio = _fila(
+            self.frame_dos_secciones, 1, "Espesor vanos intermedios, t [mm]",
+            _entry(self.v_g_t_intermedio_mm))
+        ttk.Label(self.frame_dos_secciones,
+                  text="Mismo perfil (H, B, D, R) que el definido arriba, solo cambia el "
+                       "espesor. Los vanos extremos (1° y último — siempre los más "
+                       "solicitados) SIEMPRE usan el espesor del perfil de arriba.",
+                  foreground="#666", wraplength=320, justify="left").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+
+        self._on_condicion_apoyo()
+
+    def _on_condicion_apoyo(self):
+        if self.v_g_condicion.get() == "simple":
+            self.v_g_n_porticos.set(2)
+            self.entry_n_porticos.configure(state="disabled")
+            self.v_g_longitud_solape.set(0.0)
+            self.entry_longitud_solape.configure(state="disabled")
+            self.v_g_usar_t_intermedio.set(False)
+            self.check_usar_t_intermedio.configure(state="disabled")
+            self.v_g_verificar_empalme.set(False)
+            self.check_verificar_empalme.configure(state="disabled")
+        else:
+            if self.v_g_n_porticos.get() < 3:
+                self.v_g_n_porticos.set(3)
+            self.entry_n_porticos.configure(state="normal")
+            self.entry_longitud_solape.configure(state="normal")
+            self.check_usar_t_intermedio.configure(state="normal")
+            self.check_verificar_empalme.configure(state="normal")
+        self._on_usar_t_intermedio()
+        self._on_verificar_empalme()
+
+    def _on_usar_t_intermedio(self):
+        activo = self.v_g_condicion.get() == "continua" and self.v_g_usar_t_intermedio.get()
+        self.entry_t_intermedio.configure(state="normal" if activo else "disabled")
+        # Mutuamente excluyente con "verificar empalme por separado" (ver
+        # `main.calcular_correa_verificacion_empalmes` vs.
+        # `calcular_correa_dos_secciones` — son dos formas distintas de
+        # partir el reporte, no se combinan en esta UI).
+        if activo and self.v_g_verificar_empalme.get():
+            self.v_g_verificar_empalme.set(False)
+            self._on_verificar_empalme()
+
+    def _on_verificar_empalme(self):
+        if self.v_g_condicion.get() == "continua" and self.v_g_verificar_empalme.get():
+            if self.v_g_usar_t_intermedio.get():
+                self.v_g_usar_t_intermedio.set(False)
+                self._on_usar_t_intermedio()
+
+    # -- Esquemas (matplotlib) -------------------------------------------------
+    def _armar_esquemas(self, contenedor):
+        marco = ttk.Frame(contenedor)
+        marco.grid(row=0, column=1, sticky="nsew", padx=(16, 0))
+
+        self.fig_esquemas = Figure(figsize=(5.4, 8.6), dpi=90)
+        self.ax_seccion = self.fig_esquemas.add_subplot(3, 1, 1)
+        self.ax_elevacion = self.fig_esquemas.add_subplot(3, 1, 2)
+        self.ax_pendiente = self.fig_esquemas.add_subplot(3, 1, 3)
+        self.fig_esquemas.tight_layout(pad=2.5)
+
+        self.canvas_esquemas = FigureCanvasTkAgg(self.fig_esquemas, master=marco)
+        self.canvas_esquemas.get_tk_widget().pack(fill="both", expand=True)
+
+    def _acero_actual(self) -> Acero:
+        """El `Acero` armado a partir de los widgets de la pestaña (catálogo
+        o Fy/Fu manual) — reusado por `_perfil_actual` y por la propuesta de
+        sección de catálogo (`_proponer_seccion_catalogo`)."""
+        if self.v_a_modo.get() == "catalogo":
+            return acero_por_nombre(self.v_a_nombre.get())
+        return Acero(Fy=float(self.v_a_Fy.get()), Fu=float(self.v_a_Fu.get()))
+
+    def _perfil_actual(self) -> PerfilCZ:
+        """Arma el `PerfilCZ` a partir de los widgets de la pestaña, para
+        vista previa en los esquemas. Puede lanzar excepción si los campos
+        están incompletos/inválidos mientras el usuario todavía está
+        tipeando — el llamador la ignora y deja el último dibujo válido."""
+        ac = self._acero_actual()
+        if self.v_p_modo.get() == "catalogo":
+            nombre = self.v_p_nombre_cat.get().strip()
+            if nombre.upper().startswith("C"):
+                return buscar_c(nombre).a_perfil_cz(ac)
+            elif nombre.upper().startswith("Z"):
+                return buscar_z(nombre).a_perfil_cz(ac)
+            raise ValueError(f"nombre_catalogo {nombre!r} no empieza con 'C' ni 'Z'.")
+        B2_mm = _f_opt(self.v_p_B2.get())
+        return PerfilCZ(
+            tipo=self.v_p_tipo_man.get(), H=float(self.v_p_H.get()) / 10.0,
+            B=float(self.v_p_B.get()) / 10.0,
+            B2=(B2_mm / 10.0 if B2_mm is not None else None),
+            D=float(self.v_p_D.get()) / 10.0, t=float(self.v_p_t.get()) / 10.0,
+            R=float(self.v_p_R.get()) / 10.0, acero=ac,
+        )
+
+    def _proponer_seccion_catalogo(self):
+        """Corre `seleccion_catalogo.proponer_perfil_catalogo` sobre TODO el
+        catálogo del tipo (C/Z) actualmente seleccionado, con la geometría,
+        hipótesis de carga y configuración YA cargadas en las otras
+        pestañas (no requiere haber elegido antes un perfil puntual, a
+        diferencia de "Calcular") — abre `DialogoPropuestaCatalogo` con el
+        resultado."""
+        try:
+            caso = self._volcar_widgets_en_caso()
+            geo, hipotesis, opciones, config = _entrada_comun(caso)
+            if not hipotesis:
+                raise ValueError(
+                    "Cargá al menos una hipótesis de carga (pestaña 'Cargas') "
+                    "antes de proponer una sección.")
+            ac = self._acero_actual()
+        except Exception as exc:
+            messagebox.showerror("Error", str(exc))
+            return
+
+        tipo = self.v_p_tipo_cat.get()
+        self.status.set(f"Recorriendo catálogo {tipo} ({len(CATALOGO_C if tipo == 'C' else CATALOGO_Z)} perfiles)...")
+        self.update_idletasks()
+        resultado = proponer_perfil_catalogo(tipo, geo, hipotesis, opciones, config, ac)
+        self.status.set("Listo.")
+
+        DialogoPropuestaCatalogo(self, resultado, on_elegir=self._aplicar_perfil_propuesto)
+
+    def _aplicar_perfil_propuesto(self, candidato: CandidatoCatalogo):
+        """Vuelca el perfil propuesto/elegido en los widgets de catálogo
+        (modo Catálogo) — no cambia acero ni ninguna otra pestaña."""
+        self.v_p_modo.set("catalogo")
+        self._on_perfil_modo()
+        self.v_p_nombre_cat.set(candidato.nombre)
+        self.status.set(f"Perfil aplicado: {candidato.nombre}")
+
+    def _geo_actual(self) -> GeometriaPortico:
+        """Ídem `_perfil_actual`, para `GeometriaPortico`."""
+        n_porticos = int(self.v_g_n_porticos.get())
+        n_luces = n_porticos - 1
+        solapes = _solapes_automaticos(n_luces, float(self.v_g_longitud_solape.get()))
+        return GeometriaPortico(
+            separacion_porticos=float(self.v_g_sep_porticos.get()),
+            separacion_correas=float(self.v_g_sep_correas.get()),
+            n_tillas=int(self.v_g_n_tillas.get()), condicion_apoyo=self.v_g_condicion.get(),
+            n_luces=n_luces, pendiente_grados=float(self.v_g_pendiente.get()),
+            solapes=solapes, correa_lateral=bool(self.v_g_correa_lateral.get()),
+        )
+
+    def _armado_actual(self) -> ConfiguracionArmado:
+        """Ídem `_perfil_actual`, para `ConfiguracionArmado` (pestaña Perfil,
+        bloque "Configuración de armado")."""
+        return ConfiguracionArmado(
+            tipo=TipoArmado(self.v_p_armado_tipo.get()),
+            separacion_almas=float(self.v_p_armado_sep_mm.get()) / 10.0,
+        )
+
+    def _actualizar_esquemas(self, *_):
+        if not hasattr(self, "fig_esquemas") or not hasattr(self, "v_g_longitud_solape"):
+            return
+        try:
+            perfil = self._perfil_actual()
+        except Exception:
+            perfil = None
+        try:
+            geo = self._geo_actual()
+        except Exception:
+            geo = None
+
+        if perfil is not None:
+            try:
+                armado = self._armado_actual()
+            except Exception:
+                armado = ConfiguracionArmado()
+            if armado.tipo == TipoArmado.SIMPLE:
+                dibujar_seccion(self.ax_seccion, perfil)
+            else:
+                dibujar_seccion_espalda_espalda(self.ax_seccion, perfil, armado.separacion_almas)
+        if geo is not None:
+            dibujar_elevacion_correa(self.ax_elevacion, geo)
+            dibujar_pendiente(self.ax_pendiente, geo)
+            self.v_g_lu.set(f"{geo.longitud_no_arriostrada:.3f} m")
+        else:
+            self.v_g_lu.set("—")
+        self.fig_esquemas.tight_layout(pad=2.5)
+        self.canvas_esquemas.draw_idle()
+
+    # -- Tab Cargas (Hipótesis + Opciones + combinación gobernante) -----------
+    def _armar_tab_cargas(self):
+        f = self.tab_cargas
+
+        ttk.Label(f, text="Hipótesis de carga", font=("", 10, "bold")).pack(anchor="w")
+        ttk.Label(f, text="Tipo: D/L/Lr/W/E/S/R/H/F/T. Valor en Ton/m² (o Ton/m si es_valor_lineal). "
+                          "Signo: + hacia la cubierta, - succión/levantamiento.",
+                  foreground="#666", wraplength=700, justify="left").pack(anchor="w", pady=(0, 8))
+
+        cols = ("tipo", "nombre", "valor_ton", "es_valor_lineal")
+        self.tree_hip = ttk.Treeview(f, columns=cols, show="headings", height=7)
+        titulos = ["Tipo", "Nombre", "Valor [Ton]", "¿Lineal?"]
+        anchos = [70, 260, 110, 80]
+        for c, t, a in zip(cols, titulos, anchos):
+            self.tree_hip.heading(c, text=t)
+            self.tree_hip.column(c, width=a, anchor="center" if c != "nombre" else "w")
+        self.tree_hip.pack(fill="both", expand=True)
+        self.tree_hip.bind("<Double-1>", lambda e: self._editar_hipotesis())
+
+        botones = ttk.Frame(f)
+        botones.pack(fill="x", pady=8)
+        ttk.Button(botones, text="Agregar", command=self._agregar_hipotesis).pack(side="left")
+        ttk.Button(botones, text="Editar seleccionada", command=self._editar_hipotesis).pack(side="left", padx=6)
+        ttk.Button(botones, text="Eliminar seleccionada", command=self._eliminar_hipotesis).pack(side="left")
+
+        self._armar_bloque_opciones(f)
+        self._armar_bloque_gobernantes(f)
+
+    def _agregar_hipotesis(self):
+        d = DialogoHipotesis(self)
+        self.wait_window(d)
+        if d.resultado:
+            h = d.resultado
+            self.tree_hip.insert("", "end", values=(h["tipo"], h["nombre"], h["valor_ton"],
+                                                      "sí" if h["es_valor_lineal"] else "no"))
+
+    def _editar_hipotesis(self):
+        sel = self.tree_hip.selection()
+        if not sel:
+            return
+        item = sel[0]
+        tipo, nombre, valor, lineal = self.tree_hip.item(item, "values")
+        d = DialogoHipotesis(self, inicial={
+            "tipo": tipo, "nombre": nombre, "valor_ton": float(valor),
+            "es_valor_lineal": str(lineal).strip().lower() in ("sí", "si", "true"),
+        })
+        self.wait_window(d)
+        if d.resultado:
+            h = d.resultado
+            self.tree_hip.item(item, values=(h["tipo"], h["nombre"], h["valor_ton"],
+                                              "sí" if h["es_valor_lineal"] else "no"))
+
+    def _eliminar_hipotesis(self):
+        for item in self.tree_hip.selection():
+            self.tree_hip.delete(item)
+
+    # -- Bloque Opciones de combinación (dentro de la pestaña Cargas) --------
+    def _armar_bloque_opciones(self, contenedor):
+        f = ttk.LabelFrame(contenedor, text="Opciones de combinación", padding=8)
+        f.pack(fill="x", pady=(14, 0))
+        f.columnconfigure(1, weight=1)
+
+        d = OpcionesCombinacion()
+        self.v_o_f1 = tk.DoubleVar(value=d.f1)
+        self.v_o_f2 = tk.DoubleVar(value=d.f2)
+        self.v_o_fviento = tk.DoubleVar(value=d.factor_viento)
+        self.v_o_industrial = tk.BooleanVar(value=d.incluir_industrial)
+
+        _fila(f, 0, "f1", _entry(self.v_o_f1))
+        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
+                  text="Factor de combinación de la SOBRECARGA (L) en combinaciones que ya incluyen "
+                       "viento o sismo (W/E) — reduce L porque es poco probable que la sobrecarga máxima "
+                       "y el viento máximo ocurran juntos. CIRSOC 101, default 0,5."
+                  ).grid(row=1, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+
+        _fila(f, 2, "f2", _entry(self.v_o_f2))
+        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
+                  text="Igual que f1, pero para la sobrecarga DE CUBIERTA (Lr) en combinaciones con W/E. "
+                       "Default 0,2 (Lr se reduce más que L porque es aún más improbable que coincida con "
+                       "el viento de diseño)."
+                  ).grid(row=3, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+
+        _fila(f, 4, "factor_viento", _entry(self.v_o_fviento))
+        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
+                  text="Convierte el viento (W) de ASD a LRFD SOLO si la hipótesis de viento se cargó en "
+                       "ASD (norma de viento clásica). Default 1,6. Si tu valor de W ya está en LRFD, "
+                       "poné 1,0."
+                  ).grid(row=5, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+
+        _fila(f, 6, "Incluir combinaciones industriales", _check(self.v_o_industrial))
+        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
+                  text="Agrega las combinaciones adicionales de CIRSOC 101 para naves industriales "
+                       "(cargas de puente grúa, etc.). Dejalo sin marcar para correas de cubierta/pared "
+                       "convencionales."
+                  ).grid(row=7, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 4))
+
+    # -- Bloque "combinación gobernante" (se completa después de Calcular) --
+    def _armar_bloque_gobernantes(self, contenedor):
+        f = ttk.LabelFrame(contenedor, text="Combinación pésima (se completa al presionar Calcular)", padding=8)
+        f.pack(fill="x", pady=(14, 0))
+
+        self.v_gob_Mpos = tk.StringVar(value="—")
+        self.v_gob_Mneg = tk.StringVar(value="—")
+        self.v_gob_V = tk.StringVar(value="—")
+        self.v_gob_flecha = tk.StringVar(value="—")
+        filas = [
+            ("M+ (gravedad, ala superior comprimida) — plano ÚLTIMA", self.v_gob_Mpos),
+            ("M- (succión, ala inferior comprimida) — plano ÚLTIMA", self.v_gob_Mneg),
+            ("V (corte) — plano ÚLTIMA", self.v_gob_V),
+            ("Flecha — plano SERVICIO", self.v_gob_flecha),
+        ]
+        for i, (etq, var) in enumerate(filas):
+            ttk.Label(f, text=etq + ":").grid(row=i, column=0, sticky="w", padx=(4, 8), pady=2)
+            ttk.Label(f, textvariable=var, font=("", 9, "bold")).grid(row=i, column=1, sticky="w", pady=2)
+
+    def _mostrar_gobernantes(self, r: ReporteCorrea):
+        def _fmt(valor, unidad, c):
+            if c is None:
+                return "— (sin combinaciones de este tipo)"
+            return f'{c.nombre} → {valor:.4f} {unidad}'
+
+        self.v_gob_Mpos.set(_fmt(r.M_pos_max, "kN·m", r.c_M_pos))
+        self.v_gob_Mneg.set(_fmt(r.M_neg_min, "kN·m", r.c_M_neg))
+        self.v_gob_V.set(_fmt(r.V_max_abs, "kN", r.c_V))
+        self.v_gob_flecha.set(_fmt(r.flecha_max, "m", r.c_flecha))
+
+    # -- Tab Configuración --------------------------------------------------
+    def _armar_tab_configuracion(self):
+        f = self.tab_cfg
+        f.columnconfigure(0, weight=1)
+        f.columnconfigure(1, weight=1)
+
+        def _ayuda(parent, r, texto, wrap=330):
+            ttk.Label(parent, text=texto, foreground="#666", wraplength=wrap,
+                      justify="left").grid(row=r, column=0, columnspan=2, sticky="w",
+                                            padx=(8, 8), pady=(0, 8))
+
+        fg = ttk.LabelFrame(f, text="LTB gravedad (ala SUPERIOR comprimida)", padding=8)
+        fg.grid(row=0, column=0, sticky="wen", pady=4)
+        ttk.Label(fg, text="Pandeo lateral-torsional cuando la cubierta empuja hacia abajo (gravedad): "
+                            "se verifica la capacidad del ala SUPERIOR, que queda comprimida.",
+                  foreground="#666", wraplength=330, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+        self.v_c_ltbg_metodo = tk.StringVar(value="abulonada")
+        self.v_c_ltbg_sep_tornillos = tk.DoubleVar(value=30.0)
+        self.v_c_ltbg_Ly = tk.StringVar(value="")
+        self.v_c_ltbg_Lt = tk.StringVar(value="")
+        self.v_c_ltbg_Cb = tk.DoubleVar(value=1.0)
+        _fila(fg, 1, "Método", _combo(self.v_c_ltbg_metodo, ["abulonada", "general"]))
+        _ayuda(fg, 2, "'abulonada' (art. C.3.1.4): el ala comprimida está atornillada a la chapa de "
+                      "cubierta — es el caso normal. 'general' (art. C.3.1.2.1): el ala comprimida "
+                      "queda libre, sin arriostrar.")
+        _fila(fg, 3, "Separación entre tornillos (si método abulonada) [cm]", _entry(self.v_c_ltbg_sep_tornillos))
+        _ayuda(fg, 4, "Distancia entre fijaciones de la chapa al ala superior. Se usa como longitud "
+                      "no arriostrada (el doble de este valor, según C.3.1.4).")
+        _fila(fg, 5, "Long. no arriostrada a flexión lateral, Ly (si método general) [cm]", _entry(self.v_c_ltbg_Ly))
+        _fila(fg, 6, "Long. no arriostrada a torsión, Lt (si método general) [cm]", _entry(self.v_c_ltbg_Lt))
+        _ayuda(fg, 7, "Ly/Lt: si se dejan vacías, se usa automáticamente la separación entre tillas "
+                      "ya calculada en Perfil y geometría (longitud real sin arriostrar del ala libre).")
+        _fila(fg, 8, "Coeficiente de gradiente de momento, Cb", _entry(self.v_c_ltbg_Cb))
+        _ayuda(fg, 9, "Cb (C.3.1.2.1-8): corrige la fórmula según cómo varía el momento a lo largo del "
+                      "tramo sin arriostrar. Cb=1,0 es el valor conservador (momento uniforme); usar 1,0 "
+                      "si no se calculó el diagrama de momento del tramo.")
+
+        fs = ttk.LabelFrame(f, text="LTB succión (ala INFERIOR comprimida)", padding=8)
+        fs.grid(row=1, column=0, sticky="wen", pady=4)
+        ttk.Label(fs, text="Pandeo lateral-torsional cuando el viento succiona (levanta) la cubierta: "
+                           "se verifica el ala INFERIOR, libre, que queda comprimida.",
+                  foreground="#666", wraplength=330, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+        self.v_c_ltbs_metodo = tk.StringVar(value="factor_R")
+        self.v_c_ltbs_continua = tk.BooleanVar(value=False)
+        self.v_c_ltbs_raislacion = tk.DoubleVar(value=1.0)
+        self.v_c_ltbs_Ly = tk.StringVar(value="")
+        self.v_c_ltbs_Lt = tk.StringVar(value="")
+        self.v_c_ltbs_Cb = tk.DoubleVar(value=1.0)
+        _fila(fs, 1, "Método", _combo(self.v_c_ltbs_metodo, ["factor_R", "general"]))
+        _ayuda(fs, 2, "'factor_R' (art. C.3.1.3, Tabla C.3-1): el ala SUPERIOR (traccionada en "
+                      "succión) está atornillada a la cubierta — caso normal, suele gobernar el diseño. "
+                      "'general' (art. C.3.1.2.1): ninguna ala está arriostrada.")
+        _fila(fs, 3, "Correa continua sobre varios apoyos (Tabla C.3-1)", _check(self.v_c_ltbs_continua))
+        _ayuda(fs, 4, "Marcar si la correa se apoya en 3 o más pórticos sin discontinuar (afecta qué "
+                      "fila de la Tabla C.3-1 se usa, solo aplica al método factor_R).")
+        _fila(fs, 5, "Factor de corrección por aislación térmica, Rc (C.3.1.3-2)", _entry(self.v_c_ltbs_raislacion))
+        _ayuda(fs, 6, "Reduce el factor R de la Tabla C.3-1 cuando hay manta aislante entre la chapa y "
+                      "el ala atornillada (roza el contacto directo). Sin aislación, dejar en 1,0.")
+        _fila(fs, 7, "Long. no arriostrada a flexión lateral, Ly (si método general) [cm]", _entry(self.v_c_ltbs_Ly))
+        _fila(fs, 8, "Long. no arriostrada a torsión, Lt (si método general) [cm]", _entry(self.v_c_ltbs_Lt))
+        _ayuda(fs, 9, "Ly/Lt: si se dejan vacías, se usa automáticamente la separación entre tillas.")
+        _fila(fs, 10, "Coeficiente de gradiente de momento, Cb", _entry(self.v_c_ltbs_Cb))
+
+        ff = ttk.LabelFrame(f, text="Servicio", padding=8)
+        ff.grid(row=0, column=1, sticky="wen", pady=4, padx=(10, 0))
+        self.v_c_tipo_flecha = tk.StringVar(value="cubierta")
+        _fila(ff, 0, "Tipo de elemento (límite de flecha admisible)", _combo(self.v_c_tipo_flecha, TIPOS_ELEMENTO_FLECHA))
+        _ayuda(ff, 1, "Define el límite L/xxx de flecha admisible: 'cubierta' y 'lateral' (pared) usan "
+                      "L/150; 'entrepiso' usa L/300 (más exigente, es piso transitable). L = luz entre "
+                      "pórticos.", wrap=330)
+
+        fa = ttk.LabelFrame(f, text="Apoyo — aplastamiento C.3.4.1 / interacción C.3.5", padding=8)
+        fa.grid(row=1, column=1, sticky="wen", pady=4, padx=(10, 0))
+        self.v_c_apoyo_incluir = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fa, text="Incluir estas 2 verificaciones", variable=self.v_c_apoyo_incluir,
+                         command=self._on_apoyo_incluir).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(fa, text="Verifica que el alma no colapse localmente bajo la reacción de apoyo. "
+                           "Requiere el detalle constructivo real del apoyo (no se puede derivar de la "
+                           "geometría de la correa) — si no se completa, estas 2 verificaciones se omiten.",
+                  foreground="#666", wraplength=330, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(4, 4))
+        self.v_c_apoyo_N = tk.DoubleVar(value=10.0)
+        self.v_c_apoyo_union = tk.StringVar(value="sin_unir")
+        self.v_c_apoyo_caso = tk.StringVar(value="un_ala")
+        self.v_c_apoyo_pos = tk.StringVar(value="interior")
+        self.v_c_apoyo_theta = tk.DoubleVar(value=90.0)
+        self.frame_apoyo_detalle = ttk.Frame(fa)
+        self.frame_apoyo_detalle.grid(row=2, column=0, columnspan=2, sticky="we")
+        _fila(self.frame_apoyo_detalle, 0, "Longitud real de apoyo, N [cm]", _entry(self.v_c_apoyo_N))
+        _ayuda(self.frame_apoyo_detalle, 1, "Largo de la superficie de contacto entre la correa y el "
+                                             "pórtico/tilla de apoyo, medido a lo largo de la correa.")
+        _fila(self.frame_apoyo_detalle, 2, "Unión al apoyo", _combo(self.v_c_apoyo_union, ["unida", "sin_unir"]))
+        _ayuda(self.frame_apoyo_detalle, 3, "'unida': el ala está atornillada al apoyo. 'sin_unir': "
+                                             "apenas apoyada, sin fijación que la sujete al apoyo.")
+        _fila(self.frame_apoyo_detalle, 4, "Caso de carga (Tablas C.3-3/C.3-4)", _combo(self.v_c_apoyo_caso, ["un_ala", "dos_alas"]))
+        _ayuda(self.frame_apoyo_detalle, 5, "'un_ala': la distancia libre a la próxima carga/reacción de "
+                                             "sentido contrario es mayor a 1,5×h (altura del alma). "
+                                             "'dos_alas': esa distancia es menor o igual a 1,5×h.")
+        _fila(self.frame_apoyo_detalle, 6, "Posición del apoyo en la correa", _combo(self.v_c_apoyo_pos, ["extrema", "interior"]))
+        _ayuda(self.frame_apoyo_detalle, 7, "'extrema': apoyo a menos de 1,5×h del extremo de la barra "
+                                             "(típicamente el primer/último apoyo). 'interior': cualquier "
+                                             "otro apoyo intermedio.")
+        _fila(self.frame_apoyo_detalle, 8, "Ángulo entre alma y superficie de apoyo, θ [grados]", _entry(self.v_c_apoyo_theta))
+        _ayuda(self.frame_apoyo_detalle, 9, "90° = correa apoyada plana sobre la estructura (caso "
+                                             "normal). Solo cambia si el alma no es perpendicular al "
+                                             "apoyo.")
+        self._on_apoyo_incluir()
+
+        fe = ttk.LabelFrame(f, text="Avanzado (opcional)", padding=8)
+        fe.grid(row=2, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Label(fe, text="Solo para tramos SOLAPADOS (dos correas superpuestas sobre un pórtico): "
+                           "permite indicar una rigidez a flexión (EI) distinta a la del tramo simple, "
+                           "para el cálculo de flecha. Dejar vacío en el caso normal — con longitud de "
+                           "empalme indicada, el EI del solape ya se autocalcula (perfil a doble "
+                           "espesor); este campo solo hace falta para forzar otro criterio.",
+                  foreground="#666", wraplength=700, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
+        self.v_c_EI_solape = tk.StringVar(value="")
+        self.v_c_EI_debil_solape = tk.StringVar(value="")
+        _fila(fe, 1, "Rigidez a flexión en el solape, eje fuerte, EI [kN·m²] (vacío = usa el EI normal)", _entry(self.v_c_EI_solape))
+        _fila(fe, 2, "Rigidez a flexión en el solape, eje débil, EI [kN·m²] (vacío = ídem, eje débil)", _entry(self.v_c_EI_debil_solape))
+
+    def _on_apoyo_incluir(self):
+        estado = "normal" if self.v_c_apoyo_incluir.get() else "disabled"
+        for child in self.frame_apoyo_detalle.winfo_children():
+            child.configure(state=estado)
+
+    # -- Tab Resultado ------------------------------------------------------
+    def _armar_tab_resultado(self):
+        f = self.tab_res
+
+        # Selector de sección (solo visible con dos secciones, ver
+        # `_calcular`): permite ver por separado las verificaciones de los
+        # vanos extremos y las de los vanos intermedios, cada una contra
+        # SUS propias solicitaciones.
+        self._reportes: dict[str, ReporteCorrea | None] = {
+            "extremo": None, "intermedio": None, "con_empalme": None, "sin_empalme": None,
+        }
+        self.frame_seccion = ttk.Frame(f)
+        self.frame_seccion.pack(fill="x", pady=(0, 6))
+        ttk.Label(self.frame_seccion, text="Sección:").pack(side="left")
+        self.v_r_seccion = tk.StringVar(value="Vanos extremos")
+        self.combo_seccion = ttk.Combobox(self.frame_seccion, textvariable=self.v_r_seccion,
+                                           state="readonly", width=20, values=["Vanos extremos"])
+        self.combo_seccion.pack(side="left", padx=(6, 0))
+        self.combo_seccion.bind("<<ComboboxSelected>>", lambda e: self._mostrar_reporte_seleccionado())
+        self.frame_seccion.pack_forget()   # se muestra solo si hay dos secciones (ver _calcular)
+
+        self.frame_resumen = resumen = ttk.LabelFrame(f, text="Resumen", padding=8)
+        resumen.pack(fill="x")
+        self.v_r_gobernante = tk.StringVar(value="—")
+        self.v_r_articulo = tk.StringVar(value="—")
+        self.v_r_ratio = tk.StringVar(value="—")
+        self.v_r_verifica = tk.StringVar(value="—")
+        for i, (etq, var) in enumerate([
+            ("Verificación gobernante", self.v_r_gobernante), ("Artículo", self.v_r_articulo),
+            ("Ratio máximo", self.v_r_ratio), ("Verifica", self.v_r_verifica),
+        ]):
+            ttk.Label(resumen, text=etq + ":").grid(row=0, column=2 * i, sticky="w", padx=(0, 4))
+            ttk.Label(resumen, textvariable=var, font=("", 10, "bold")).grid(row=0, column=2 * i + 1, sticky="w", padx=(0, 16))
+
+        ttk.Label(f, text="Verificaciones normativas (CIRSOC 303, vinculantes)",
+                  font=("", 10, "bold")).pack(anchor="w", pady=(10, 2))
+        cols = ("nombre", "articulo", "plano", "demanda", "capacidad", "ratio", "verifica")
+        self.tree_res = ttk.Treeview(f, columns=cols, show="headings", height=9)
+        titulos = ["Nombre", "Artículo", "Plano", "Demanda", "Capacidad", "Ratio", "Verifica"]
+        anchos = [230, 170, 80, 80, 80, 70, 80]
+        for c, t, a in zip(cols, titulos, anchos):
+            self.tree_res.heading(c, text=t)
+            self.tree_res.column(c, width=a, anchor="center" if c not in ("nombre", "articulo") else "w")
+        self.tree_res.tag_configure("ok", foreground="#1E7B1E")
+        self.tree_res.tag_configure("no", foreground="#B00020")
+        self.tree_res.pack(fill="both", expand=True)
+        self.tree_res.bind("<<TreeviewSelect>>", self._mostrar_detalle)
+
+        ttk.Label(f, text="Notas de la verificación seleccionada:").pack(anchor="w", pady=(8, 2))
+        self.txt_notas = tk.Text(f, height=4, wrap="word", state="disabled")
+        self.txt_notas.pack(fill="x")
+
+        ttk.Label(f, text="Fórmula:").pack(anchor="w", pady=(8, 2))
+        self.fig_formula = Figure(figsize=(7, 0.9), dpi=100)
+        self.ax_formula = self.fig_formula.add_subplot(1, 1, 1)
+        self.ax_formula.axis("off")
+        self.canvas_formula = FigureCanvasTkAgg(self.fig_formula, master=f)
+        self.canvas_formula.get_tk_widget().pack(fill="x")
+
+        ttk.Label(f, text="Memoria de cálculo — términos intermedios:").pack(anchor="w", pady=(8, 2))
+        cols_pasos = ("variable", "descripcion", "valor", "unidad", "origen")
+        self.tree_pasos = ttk.Treeview(f, columns=cols_pasos, show="headings", height=6)
+        titulos_pasos = ["Variable", "Descripción", "Valor", "Unidad", "Origen"]
+        anchos_pasos = [70, 320, 90, 70, 260]
+        for c, t, a in zip(cols_pasos, titulos_pasos, anchos_pasos):
+            self.tree_pasos.heading(c, text=t)
+            self.tree_pasos.column(c, width=a, anchor="center" if c in ("variable", "valor", "unidad") else "w")
+        self.tree_pasos.pack(fill="x")
+
+        self._notas_por_item: dict[str, str] = {}
+        self._pasos_por_item: dict[str, list] = {}
+        self._formula_por_item: dict[str, str] = {}
+
+        # -- Análisis de cargas: desarrollo numérico completo, sin dejar
+        # nada reducido al resultado final (PASO 1 = cada hipótesis de
+        # carga convertida a q_fuerte/q_debil; PASO 2 = cada combinación
+        # CIRSOC 101, término a término) — ver `cargas.py::pasos_hipotesis`
+        # / `pasos_de_combinacion`.
+        ttk.Label(f, text="Análisis de cargas — desarrollo completo (hipótesis y combinaciones)",
+                  font=("", 10, "bold")).pack(anchor="w", pady=(14, 2))
+        cols_carga = ("item", "tipo", "q_fuerte", "q_debil")
+        self.tree_cargas = ttk.Treeview(f, columns=cols_carga, show="headings", height=10)
+        titulos_carga = ["Hipótesis / Combinación", "Tipo", "q_fuerte [kN/m]", "q_débil [kN/m]"]
+        anchos_carga = [340, 90, 110, 110]
+        for c, t, a in zip(cols_carga, titulos_carga, anchos_carga):
+            self.tree_cargas.heading(c, text=t)
+            self.tree_cargas.column(c, width=a, anchor="center" if c != "item" else "w")
+        self.tree_cargas.tag_configure("titulo", font=("", 9, "bold"))
+        self.tree_cargas.pack(fill="both", expand=True)
+        self.tree_cargas.bind("<<TreeviewSelect>>", self._mostrar_detalle_carga)
+
+        ttk.Label(f, text="Desarrollo numérico del ítem seleccionado (nada queda sin mostrar):").pack(
+            anchor="w", pady=(8, 2))
+        self.tree_pasos_cargas = ttk.Treeview(f, columns=cols_pasos, show="headings", height=8)
+        for c, t, a in zip(cols_pasos, titulos_pasos, anchos_pasos):
+            self.tree_pasos_cargas.heading(c, text=t)
+            self.tree_pasos_cargas.column(c, width=a, anchor="center" if c in ("variable", "valor", "unidad") else "w")
+        self.tree_pasos_cargas.pack(fill="x")
+
+        self._pasos_por_item_cargas: dict[str, list] = {}
+
+    def _mostrar_detalle_carga(self, event=None):
+        sel = self.tree_cargas.selection()
+        key = sel[0] if sel else None
+        for row in self.tree_pasos_cargas.get_children():
+            self.tree_pasos_cargas.delete(row)
+        pasos = self._pasos_por_item_cargas.get(key, []) if key else []
+        for p in pasos:
+            self.tree_pasos_cargas.insert("", "end", values=(
+                p.variable, p.descripcion, f"{p.valor:.4f}", p.unidad, p.origen,
+            ))
+
+    def _poblar_analisis_cargas(self, r: ReporteCorrea):
+        for item in self.tree_cargas.get_children():
+            self.tree_cargas.delete(item)
+        self._pasos_por_item_cargas.clear()
+
+        self.tree_cargas.insert("", "end", tags=("titulo",),
+                                 values=("— PASO 1: hipótesis de carga → q_fuerte/q_debil —", "", "", ""))
+        for h in r.hipotesis:
+            s = carga_correa_local(h, r.geo)
+            item = self.tree_cargas.insert("", "end", values=(
+                f"{h.tipo.value} — {h.nombre}", h.tipo.etiqueta,
+                f"{s.q_fuerte:.4f}", f"{s.q_debil:.4f}",
+            ))
+            self._pasos_por_item_cargas[item] = pasos_hipotesis(h, r.geo)
+
+        self.tree_cargas.insert("", "end", tags=("titulo",),
+                                 values=("— PASO 2: combinaciones CIRSOC 101 —", "", "", ""))
+        for c in r.combinaciones:
+            item = self.tree_cargas.insert("", "end", values=(
+                c.nombre, "Servicio" if c.es_servicio else "Última",
+                f"{c.q_fuerte:.4f}", f"{c.q_debil:.4f}",
+            ))
+            self._pasos_por_item_cargas[item] = pasos_de_combinacion(c)
+
+    def _mostrar_detalle(self, event=None):
+        sel_res = self.tree_res.selection()
+        key = ("res", sel_res[0]) if sel_res else None
+        texto = self._notas_por_item.get(key, "") if key else ""
+        self.txt_notas.configure(state="normal")
+        self.txt_notas.delete("1.0", "end")
+        self.txt_notas.insert("1.0", texto)
+        self.txt_notas.configure(state="disabled")
+
+        formula_tex = self._formula_por_item.get(key, "") if key else ""
+        self.ax_formula.clear()
+        self.ax_formula.axis("off")
+        if formula_tex:
+            self.ax_formula.text(0.5, 0.5, f"${formula_tex}$", fontsize=15, ha="center", va="center")
+        self.canvas_formula.draw_idle()
+
+        for row in self.tree_pasos.get_children():
+            self.tree_pasos.delete(row)
+        pasos = self._pasos_por_item.get(key, []) if key else []
+        for p in pasos:
+            self.tree_pasos.insert("", "end", values=(
+                p.variable, p.descripcion, f"{p.valor:.4f}", p.unidad, p.origen,
+            ))
+
+    # -- Tab Diagramas (carga + M/V por combinación, se completa al Calcular) --
+    def _armar_tab_diagramas(self):
+        f = self.tab_diag
+        self._resultados_combinaciones: list = []
+        self._geo_reporte: GeometriaPortico | None = None
+
+        barra = ttk.Frame(f)
+        barra.pack(fill="x", pady=(0, 8))
+        ttk.Label(barra, text="Combinación:").pack(side="left")
+        self.v_diag_combo = tk.StringVar()
+        self.combo_diag = ttk.Combobox(barra, textvariable=self.v_diag_combo, state="readonly", width=55)
+        self.combo_diag.pack(side="left", padx=(6, 0))
+        self.combo_diag.bind("<<ComboboxSelected>>", lambda e: self._dibujar_diagrama_seleccionado())
+        ttk.Label(barra, text="  Calculá primero (pestaña Resultado) para poblar esta lista.",
+                  foreground="#666").pack(side="left", padx=(10, 0))
+
+        self.fig_diagramas = Figure(figsize=(8.6, 7.2), dpi=90)
+        self.ax_diag_carga = self.fig_diagramas.add_subplot(3, 1, 1)
+        self.ax_diag_M = self.fig_diagramas.add_subplot(3, 1, 2)
+        self.ax_diag_V = self.fig_diagramas.add_subplot(3, 1, 3)
+        self.fig_diagramas.tight_layout(pad=2.5)
+
+        self.canvas_diagramas = FigureCanvasTkAgg(self.fig_diagramas, master=f)
+        self.canvas_diagramas.get_tk_widget().pack(fill="both", expand=True)
+
+    def _actualizar_lista_diagramas(self, r: ReporteCorrea):
+        """Puebla el combo con TODAS las combinaciones resueltas (plano
+        fuerte — el dominante; ver `EnvolventeCorrea`), etiquetadas
+        ELU/Servicio + nombre, y dibuja la que gobierna el momento (o la
+        primera disponible si no hay ninguna ÚLTIMA)."""
+        self._resultados_combinaciones = list(r.envolvente.resultados)
+        self._geo_reporte = r.geo
+
+        etiquetas = [
+            f"[{'ELU' if res.combinacion.es_ultima else 'Servicio'}] {res.combinacion.nombre}"
+            for res in self._resultados_combinaciones
+        ]
+        self.combo_diag["values"] = etiquetas
+        if not etiquetas:
+            self.v_diag_combo.set("")
+            return
+
+        gobernante = r.envolvente.gobernante_momento or r.envolvente.gobernante_flecha
+        idx = next((i for i, res in enumerate(self._resultados_combinaciones) if res is gobernante), 0)
+        self.combo_diag.current(idx)
+        self._dibujar_diagrama_seleccionado()
+
+    def _dibujar_diagrama_seleccionado(self):
+        idx = self.combo_diag.current()
+        if idx < 0 or not self._resultados_combinaciones or self._geo_reporte is None:
+            return
+        res = self._resultados_combinaciones[idx]
+        dibujar_carga_correa(self.ax_diag_carga, self._geo_reporte, res.combinacion.q_fuerte,
+                              res.resultado.reacciones, plano_label="fuerte")
+        dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M, plano_label="fuerte")
+        dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V, plano_label="fuerte")
+        self.fig_diagramas.tight_layout(pad=2.5)
+        self.canvas_diagramas.draw_idle()
+
+    # -- volcar resultado a la pestaña ---------------------------------------
+    _ETIQUETAS_A_CLAVE = {
+        "Vanos intermedios": "intermedio",
+        "Tramo con empalme": "con_empalme",
+        "Tramo sin empalme": "sin_empalme",
+    }
+    _ETIQUETA_CLAVE_A_MOSTRAR = {
+        "extremo": "vanos extremos", "intermedio": "vanos intermedios",
+        "con_empalme": "tramo con empalme", "sin_empalme": "tramo sin empalme",
+    }
+
+    def _mostrar_reporte_seleccionado(self):
+        """Redibuja la pestaña Resultado con el `ReporteCorrea` de la
+        sección elegida en `self.combo_seccion` (extremo/intermedio o
+        con/sin empalme, ver `_calcular` — son dos modos de split
+        mutuamente excluyentes en esta UI, nunca coexisten en
+        `self._reportes` al mismo tiempo)."""
+        clave = self._ETIQUETAS_A_CLAVE.get(self.v_r_seccion.get(), "extremo")
+        r = self._reportes.get(clave)
+        if r is not None:
+            self._mostrar_reporte(r)
+
+    def _mostrar_reporte(self, r: ReporteCorrea):
+        self._mostrar_gobernantes(r)
+        self._actualizar_lista_diagramas(r)
+        self._poblar_analisis_cargas(r)
+        self.v_r_gobernante.set(r.gobernante.nombre)
+        self.v_r_articulo.set(r.gobernante.articulo)
+        self.v_r_ratio.set(f"{r.ratio_max_global:.3f}")
+        self.v_r_verifica.set("SÍ" if r.verifica_global else "NO")
+
+        for item in self.tree_res.get_children():
+            self.tree_res.delete(item)
+        self._notas_por_item.clear()
+        self._pasos_por_item.clear()
+        self._formula_por_item.clear()
+
+        for v in r.verificaciones_normativas:
+            tag = "ok" if v.verifica else "no"
+            item = self.tree_res.insert("", "end", tags=(tag,), values=(
+                v.nombre, v.articulo, v.plano, f"{v.demanda:.4f}", f"{v.capacidad:.4f}",
+                f"{v.ratio:.4f}", "OK" if v.verifica else "NO VERIFICA",
+            ))
+            self._notas_por_item[("res", item)] = v.notas
+            self._pasos_por_item[("res", item)] = v.pasos
+            self._formula_por_item[("res", item)] = v.formula_tex
+
+    # -- caso <-> widgets ---------------------------------------------------
+    def _volcar_widgets_en_caso(self) -> dict:
+        c = {"perfil": {}, "geometria": {}, "hipotesis": [], "opciones": {}, "configuracion": {}}
+        c["perfil"] = {
+            "modo": self.v_p_modo.get(), "nombre_catalogo": self.v_p_nombre_cat.get(),
+            "tipo": self.v_p_tipo_man.get(), "H_mm": self.v_p_H.get(), "B_mm": self.v_p_B.get(),
+            "B2_mm": self.v_p_B2.get(), "D_mm": self.v_p_D.get(), "t_mm": self.v_p_t.get(),
+            "R_mm": self.v_p_R.get(),
+            "acero_modo": self.v_a_modo.get(), "acero_nombre": self.v_a_nombre.get(),
+            "Fy": self.v_a_Fy.get(), "Fu": self.v_a_Fu.get(),
+            "armado_tipo": self.v_p_armado_tipo.get(),
+            "armado_separacion_almas_mm": self.v_p_armado_sep_mm.get(),
+        }
+        c["geometria"] = {
+            "separacion_porticos_m": self.v_g_sep_porticos.get(),
+            "separacion_correas_m": self.v_g_sep_correas.get(),
+            "n_tillas": self.v_g_n_tillas.get(), "condicion_apoyo": self.v_g_condicion.get(),
+            "n_luces": self.v_g_n_porticos.get() - 1, "pendiente_grados": self.v_g_pendiente.get(),
+            "longitud_solape_m": self.v_g_longitud_solape.get(),
+            "usar_t_intermedio": bool(self.v_g_usar_t_intermedio.get()),
+            "t_intermedio_mm": self.v_g_t_intermedio_mm.get(),
+            "verificar_empalme": bool(self.v_g_verificar_empalme.get()),
+            "correa_lateral": bool(self.v_g_correa_lateral.get()),
+        }
+        for i in self.tree_hip.get_children():
+            tipo, nombre, valor, lineal = self.tree_hip.item(i, "values")
+            c["hipotesis"].append({
+                "tipo": tipo, "nombre": nombre, "valor_ton": float(valor),
+                "es_valor_lineal": str(lineal).strip().lower() in ("sí", "si", "true"),
+            })
+        c["opciones"] = {
+            "f1": self.v_o_f1.get(), "f2": self.v_o_f2.get(),
+            "factor_viento": self.v_o_fviento.get(), "incluir_industrial": bool(self.v_o_industrial.get()),
+        }
+        c["configuracion"] = {
+            "ltb_gravedad_metodo": self.v_c_ltbg_metodo.get(),
+            "ltb_gravedad_separacion_tornillos_cm": self.v_c_ltbg_sep_tornillos.get(),
+            "ltb_gravedad_Ly_cm": self.v_c_ltbg_Ly.get(), "ltb_gravedad_Lt_cm": self.v_c_ltbg_Lt.get(),
+            "ltb_gravedad_Cb": self.v_c_ltbg_Cb.get(),
+            "ltb_succion_metodo": self.v_c_ltbs_metodo.get(),
+            "ltb_succion_continua": bool(self.v_c_ltbs_continua.get()),
+            "ltb_succion_factor_r_aislacion": self.v_c_ltbs_raislacion.get(),
+            "ltb_succion_Ly_cm": self.v_c_ltbs_Ly.get(), "ltb_succion_Lt_cm": self.v_c_ltbs_Lt.get(),
+            "ltb_succion_Cb": self.v_c_ltbs_Cb.get(),
+            "tipo_elemento_flecha": self.v_c_tipo_flecha.get(),
+            "apoyo_incluir": bool(self.v_c_apoyo_incluir.get()), "apoyo_N_cm": self.v_c_apoyo_N.get(),
+            "apoyo_union_apoyo": self.v_c_apoyo_union.get(), "apoyo_caso_carga": self.v_c_apoyo_caso.get(),
+            "apoyo_posicion": self.v_c_apoyo_pos.get(), "apoyo_theta_grados": self.v_c_apoyo_theta.get(),
+            "EI_solape_kNm2": self.v_c_EI_solape.get(), "EI_debil_solape_kNm2": self.v_c_EI_debil_solape.get(),
+        }
+        return c
+
+    def _cargar_caso_en_widgets(self):
+        c = self.caso
+        p = c["perfil"]
+        self.v_p_modo.set(p["modo"])
+        self.v_p_nombre_cat.set(p["nombre_catalogo"])
+        self.v_p_tipo_man.set(p["tipo"])
+        self.v_p_H.set(p["H_mm"]); self.v_p_B.set(p["B_mm"]); self.v_p_B2.set(p["B2_mm"])
+        self.v_p_D.set(p["D_mm"]); self.v_p_t.set(p["t_mm"]); self.v_p_R.set(p["R_mm"])
+        self.v_a_modo.set(p["acero_modo"]); self.v_a_nombre.set(p["acero_nombre"])
+        self.v_a_Fy.set(p["Fy"]); self.v_a_Fu.set(p["Fu"])
+        self.v_p_armado_tipo.set(p.get("armado_tipo", "simple"))
+        self.v_p_armado_sep_mm.set(p.get("armado_separacion_almas_mm", 0.0))
+        self._on_armado_tipo()
+        self._on_perfil_modo(); self._on_acero_modo()
+
+        g = c["geometria"]
+        self.v_g_sep_porticos.set(g["separacion_porticos_m"]); self.v_g_sep_correas.set(g["separacion_correas_m"])
+        self.v_g_n_tillas.set(g["n_tillas"]); self.v_g_condicion.set(g["condicion_apoyo"])
+        self.v_g_n_porticos.set(g["n_luces"] + 1); self.v_g_pendiente.set(g["pendiente_grados"])
+        self.v_g_longitud_solape.set(_longitud_solape_de_geometria(g))
+        self.v_g_usar_t_intermedio.set(bool(g.get("usar_t_intermedio", False)))
+        self.v_g_t_intermedio_mm.set(g.get("t_intermedio_mm", 2.5))
+        self.v_g_verificar_empalme.set(bool(g.get("verificar_empalme", False)))
+        self.v_g_correa_lateral.set(bool(g.get("correa_lateral", False)))
+        self._on_condicion_apoyo()
+        self._actualizar_esquemas()
+
+        for item in self.tree_hip.get_children():
+            self.tree_hip.delete(item)
+        for h in c["hipotesis"]:
+            self.tree_hip.insert("", "end", values=(h["tipo"], h["nombre"], h["valor_ton"],
+                                                      "sí" if h["es_valor_lineal"] else "no"))
+
+        o = c["opciones"]
+        self.v_o_f1.set(o["f1"]); self.v_o_f2.set(o["f2"])
+        self.v_o_fviento.set(o["factor_viento"]); self.v_o_industrial.set(o["incluir_industrial"])
+
+        cf = c["configuracion"]
+        self.v_c_ltbg_metodo.set(cf["ltb_gravedad_metodo"])
+        self.v_c_ltbg_sep_tornillos.set(cf["ltb_gravedad_separacion_tornillos_cm"])
+        self.v_c_ltbg_Ly.set(cf["ltb_gravedad_Ly_cm"]); self.v_c_ltbg_Lt.set(cf["ltb_gravedad_Lt_cm"])
+        self.v_c_ltbg_Cb.set(cf["ltb_gravedad_Cb"])
+        self.v_c_ltbs_metodo.set(cf["ltb_succion_metodo"]); self.v_c_ltbs_continua.set(cf["ltb_succion_continua"])
+        self.v_c_ltbs_raislacion.set(cf["ltb_succion_factor_r_aislacion"])
+        self.v_c_ltbs_Ly.set(cf["ltb_succion_Ly_cm"]); self.v_c_ltbs_Lt.set(cf["ltb_succion_Lt_cm"])
+        self.v_c_ltbs_Cb.set(cf["ltb_succion_Cb"])
+        self.v_c_tipo_flecha.set(cf["tipo_elemento_flecha"])
+        self.v_c_apoyo_incluir.set(cf["apoyo_incluir"]); self.v_c_apoyo_N.set(cf["apoyo_N_cm"])
+        self.v_c_apoyo_union.set(cf["apoyo_union_apoyo"]); self.v_c_apoyo_caso.set(cf["apoyo_caso_carga"])
+        self.v_c_apoyo_pos.set(cf["apoyo_posicion"]); self.v_c_apoyo_theta.set(cf["apoyo_theta_grados"])
+        self._on_apoyo_incluir()
+        self.v_c_EI_solape.set(cf["EI_solape_kNm2"]); self.v_c_EI_debil_solape.set(cf["EI_debil_solape_kNm2"])
+
+    # -- acciones -------------------------------------------------------------
+    def _calcular(self):
+        try:
+            caso = self._volcar_widgets_en_caso()
+            perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado = \
+                _construir_entrada(caso)
+            if not hipotesis:
+                raise ValueError("Cargá al menos una hipótesis de carga (pestaña 'Hipótesis de carga').")
+            if armado.tipo != TipoArmado.SIMPLE and (verificar_empalme or perfil_intermedio is not None):
+                raise ValueError(
+                    "La sección ARMADA (espalda con espalda) todavía no está soportada junto con "
+                    "\"vanos intermedios\" ni \"verificar tramo de empalme\" — desactivá esas "
+                    "opciones en la pestaña Geometría, o volvé el armado a \"Simple\" en Perfil."
+                )
+            if verificar_empalme:
+                emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
+                reportes = {"con_empalme": emp.con_empalme, "sin_empalme": emp.sin_empalme}
+                valores_combo = ["Tramo con empalme", "Tramo sin empalme"]
+                primero = emp.con_empalme
+            elif perfil_intermedio is None:
+                reportes = {"extremo": calcular_correa(perfil, geo, hipotesis, opciones, config, armado=armado)}
+                valores_combo = ["Vanos extremos"]
+                primero = reportes["extremo"]
+            else:
+                dos = calcular_correa_dos_secciones(perfil, perfil_intermedio, geo, hipotesis,
+                                                      opciones, config)
+                reportes = {"extremo": dos.extremo}
+                valores_combo = ["Vanos extremos"]
+                if dos.intermedio is not None:
+                    reportes["intermedio"] = dos.intermedio
+                    valores_combo.append("Vanos intermedios")
+                primero = dos.extremo
+        except Exception as exc:
+            messagebox.showerror("Error al calcular", str(exc))
+            self.status.set(f"Error: {exc}")
+            return
+
+        self._reportes = {"extremo": None, "intermedio": None, "con_empalme": None, "sin_empalme": None}
+        self._reportes.update(reportes)
+        if len(valores_combo) == 1:
+            self.frame_seccion.pack_forget()
+        else:
+            self.frame_seccion.pack(fill="x", pady=(0, 6), before=self.frame_resumen)
+        self.combo_seccion["values"] = valores_combo
+        self.v_r_seccion.set(valores_combo[0])
+        self._mostrar_reporte(primero)
+        self.nb.select(self.tab_res.tab_exterior)
+
+        peor = max(reportes.values(), key=lambda r: r.ratio_max_global)
+        etiqueta_peor = ""
+        if len(reportes) > 1:
+            clave_peor = next(k for k, r in reportes.items() if r is peor)
+            etiqueta_peor = f" ({self._ETIQUETA_CLAVE_A_MOSTRAR.get(clave_peor, clave_peor)})"
+        self.status.set(
+            f"Calculado. Gobernante: {peor.gobernante.nombre}{etiqueta_peor} "
+            f"(ratio {peor.ratio_max_global:.3f}) — "
+            + ("VERIFICA" if all(r.verifica_global for r in reportes.values()) else "NO VERIFICA"))
+
+
+# ===========================================================================
+#  Ventana de edición de UNA correa del proyecto (hospeda EditorCorreaFrame)
+# ===========================================================================
+class VentanaCorrea(tk.Toplevel):
+    def __init__(self, master, correa: CorreaProyecto, on_guardar):
+        super().__init__(master)
+        self.correa = correa
+        self.on_guardar = on_guardar
+        self.title(f"IngroCZ — {correa.nombre} [{NOMBRES_TIPO_CORREA[correa.tipo_correa]}]")
+        self.geometry("1080x760")
+        self.minsize(900, 600)
+        self.transient(master)
+
+        self.editor = EditorCorreaFrame(self, correa.caso)
+        self.editor.pack(fill="both", expand=True)
+
+        barra = ttk.Frame(self, padding=(8, 6))
+        barra.pack(side="bottom", fill="x")
+        ttk.Button(barra, text="Guardar y cerrar", command=self._guardar_y_cerrar).pack(side="right")
+        ttk.Button(barra, text="Cerrar sin guardar", command=self.destroy).pack(side="right", padx=(0, 6))
+
+        self.protocol("WM_DELETE_WINDOW", self._guardar_y_cerrar)
+
+    def _guardar_y_cerrar(self):
+        try:
+            caso = self.editor.obtener_caso()
+        except Exception as exc:
+            messagebox.showerror("Error al guardar", str(exc), parent=self)
+            return
+        self.on_guardar(caso)
+        self.destroy()
+
+
+# ===========================================================================
+#  Diálogo modal: alta/edición de una correa (nombre + tipo) en el proyecto
+# ===========================================================================
+class DialogoCorrea(tk.Toplevel):
+    def __init__(self, master, inicial: dict | None = None):
+        super().__init__(master)
+        self.title("Correa")
+        self.resizable(False, False)
+        self.transient(master)
+        self.grab_set()
+        self.resultado: dict | None = None
+
+        inicial = inicial or {"nombre": "", "tipo_correa": "cubierta"}
+        self.v_nombre = tk.StringVar(value=inicial["nombre"])
+        self.v_tipo = tk.StringVar(value=inicial["tipo_correa"])
+
+        frm = ttk.Frame(self, padding=12)
+        frm.pack(fill="both", expand=True)
+        _fila(frm, 0, "Nombre", _entry(self.v_nombre))
+        _fila(frm, 1, "Tipo de correa", _combo(self.v_tipo, TIPOS_CORREA))
+
+        botones = ttk.Frame(frm)
+        botones.grid(row=2, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        ttk.Button(botones, text="Cancelar", command=self.destroy).pack(side="right", padx=4)
+        ttk.Button(botones, text="Aceptar", command=self._aceptar).pack(side="right")
+
+    def _aceptar(self):
+        nombre = self.v_nombre.get().strip()
+        if not nombre:
+            messagebox.showerror("Dato inválido", "El nombre no puede estar vacío.", parent=self)
+            return
+        self.resultado = {"nombre": nombre, "tipo_correa": self.v_tipo.get()}
+        self.destroy()
+
+
+# ===========================================================================
+#  VENTANA DE PROYECTO — lista de correas del proyecto; Archivo opera sobre
+#  el proyecto completo (no sobre una correa suelta).
+# ===========================================================================
+class VentanaProyecto(tk.Tk):
+    def __init__(self, proyecto: Proyecto, ruta_actual: str | None = None):
+        super().__init__()
+        self.proyecto = proyecto
+        self.ruta_actual = ruta_actual
+
+        self.title("IngroCZ — Proyecto")
+        self.geometry("720x480")
+        self.minsize(560, 360)
+
+        self._construir_menu()
+        self._construir_cuerpo()
+        self._refrescar_titulo()
+        self._refrescar_lista()
+
+        self.status = tk.StringVar(value="Listo.")
+        ttk.Label(self, textvariable=self.status, anchor="w",
+                  relief="sunken", padding=(6, 2)).pack(side="bottom", fill="x")
+
+    def _refrescar_titulo(self):
+        ruta = f" — {self.ruta_actual}" if self.ruta_actual else ""
+        self.title(f"IngroCZ — Proyecto: {self.proyecto.nombre_proyecto}{ruta}")
+
+    # -- menú -------------------------------------------------------------
+    def _construir_menu(self):
+        m = tk.Menu(self)
+        archivo = tk.Menu(m, tearoff=0)
+        archivo.add_command(label="Nuevo proyecto", command=self._nuevo_proyecto)
+        archivo.add_command(label="Abrir proyecto...", command=self._abrir_proyecto)
+        archivo.add_command(label="Guardar proyecto", command=self._guardar_proyecto)
+        archivo.add_command(label="Guardar proyecto como...", command=self._guardar_proyecto_como)
+        archivo.add_separator()
+        archivo.add_command(label="Exportar informe (PDF)...", command=self._exportar_informe_pdf)
+        archivo.add_separator()
+        archivo.add_command(label="Salir", command=self.destroy)
+        m.add_cascade(label="Archivo", menu=archivo)
+        self.config(menu=m)
+
+    # -- cuerpo -------------------------------------------------------------
+    def _construir_cuerpo(self):
+        f = ttk.Frame(self, padding=10)
+        f.pack(fill="both", expand=True)
+
+        ttk.Label(f, text="Correas del proyecto (doble clic para editar):",
+                  font=("", 10, "bold")).pack(anchor="w", pady=(0, 6))
+
+        cols = ("tipo", "nombre")
+        self.tree = ttk.Treeview(f, columns=cols, show="headings", height=12)
+        for c, t, a in zip(cols, ["Tipo", "Nombre"], [160, 300]):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=a, anchor="w")
+        self.tree.pack(fill="both", expand=True)
+        self.tree.bind("<Double-1>", lambda e: self._editar_correa())
+
+        botones = ttk.Frame(f)
+        botones.pack(fill="x", pady=8)
+        ttk.Button(botones, text="Agregar correa", command=self._agregar_correa).pack(side="left")
+        ttk.Button(botones, text="Editar", command=self._editar_correa).pack(side="left", padx=6)
+        ttk.Button(botones, text="Duplicar", command=self._duplicar_correa).pack(side="left")
+        ttk.Button(botones, text="Renombrar / tipo", command=self._renombrar_correa).pack(side="left", padx=6)
+        ttk.Button(botones, text="Eliminar", command=self._eliminar_correa).pack(side="left")
+
+    def _refrescar_lista(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for correa in self.proyecto.correas:
+            self.tree.insert("", "end", iid=str(correa.id),
+                              values=(NOMBRES_TIPO_CORREA[correa.tipo_correa], correa.nombre))
+
+    def _correa_seleccionada(self) -> CorreaProyecto | None:
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        id_ = int(sel[0])
+        return next((c for c in self.proyecto.correas if c.id == id_), None)
+
+    # -- acciones sobre correas -----------------------------------------------
+    def _agregar_correa(self):
+        d = DialogoCorrea(self)
+        self.wait_window(d)
+        if not d.resultado:
+            return
+        correa = CorreaProyecto(
+            id=self.proyecto.siguiente_id(), tipo_correa=d.resultado["tipo_correa"],
+            nombre=d.resultado["nombre"], caso=_caso_por_defecto(),
+        )
+        self.proyecto.correas.append(correa)
+        self._refrescar_lista()
+        self.status.set(f"Correa agregada: {correa.nombre}")
+
+    def _editar_correa(self):
+        correa = self._correa_seleccionada()
+        if correa is None:
+            return
+
+        def _on_guardar(caso: dict):
+            correa.caso = caso
+            self.status.set(f"Correa actualizada: {correa.nombre}")
+
+        VentanaCorrea(self, correa, on_guardar=_on_guardar)
+
+    def _duplicar_correa(self):
+        correa = self._correa_seleccionada()
+        if correa is None:
+            return
+        copia = CorreaProyecto(
+            id=self.proyecto.siguiente_id(), tipo_correa=correa.tipo_correa,
+            nombre=f"{correa.nombre} (copia)", caso=json.loads(json.dumps(correa.caso)),
+        )
+        self.proyecto.correas.append(copia)
+        self._refrescar_lista()
+        self.status.set(f"Correa duplicada: {copia.nombre}")
+
+    def _renombrar_correa(self):
+        correa = self._correa_seleccionada()
+        if correa is None:
+            return
+        d = DialogoCorrea(self, inicial={"nombre": correa.nombre, "tipo_correa": correa.tipo_correa})
+        self.wait_window(d)
+        if not d.resultado:
+            return
+        correa.nombre = d.resultado["nombre"]
+        correa.tipo_correa = d.resultado["tipo_correa"]
+        self._refrescar_lista()
+
+    def _eliminar_correa(self):
+        correa = self._correa_seleccionada()
+        if correa is None:
+            return
+        if not messagebox.askyesno("Eliminar correa", f"¿Eliminar la correa \"{correa.nombre}\"?", parent=self):
+            return
+        self.proyecto.correas.remove(correa)
+        self._refrescar_lista()
+
+    # -- archivo (proyecto completo) ------------------------------------------
+    def _nuevo_proyecto(self):
+        nombre = simpledialog.askstring("Nuevo proyecto", "Nombre del proyecto:", parent=self)
+        if not nombre:
+            return
+        self.proyecto = proyecto_nuevo(nombre)
+        self.ruta_actual = None
+        self._refrescar_titulo()
+        self._refrescar_lista()
+        self.status.set("Proyecto nuevo.")
+
+    def _abrir_proyecto(self):
+        ruta = filedialog.askopenfilename(filetypes=[("Proyecto IngroCZ (JSON)", "*.json")])
+        if not ruta:
+            return
+        try:
+            self.proyecto = cargar_proyecto(ruta)
+            self.ruta_actual = ruta
+            self._refrescar_titulo()
+            self._refrescar_lista()
+            self.status.set(f"Proyecto abierto: {ruta}")
+        except Exception as exc:
+            messagebox.showerror("Error al abrir", str(exc), parent=self)
+
+    def _guardar_proyecto(self):
+        if not self.ruta_actual:
+            self._guardar_proyecto_como()
+            return
+        try:
+            guardar_proyecto(self.proyecto, self.ruta_actual)
+            self.status.set(f"Proyecto guardado: {self.ruta_actual}")
+        except Exception as exc:
+            messagebox.showerror("Error al guardar", str(exc), parent=self)
+
+    def _guardar_proyecto_como(self):
+        ruta = filedialog.asksaveasfilename(
+            defaultextension=".json", filetypes=[("Proyecto IngroCZ (JSON)", "*.json")],
+            initialfile="proyecto_correas.json",
+        )
+        if not ruta:
+            return
+        try:
+            guardar_proyecto(self.proyecto, ruta)
+            self.ruta_actual = ruta
+            self._refrescar_titulo()
+            self.status.set(f"Proyecto guardado: {ruta}")
+        except Exception as exc:
+            messagebox.showerror("Error al guardar", str(exc), parent=self)
+
+    def _exportar_informe_pdf(self):
+        if not self.proyecto.correas:
+            messagebox.showinfo("Sin correas", "El proyecto no tiene correas para exportar.", parent=self)
+            return
+        ruta = filedialog.asksaveasfilename(
+            defaultextension=".pdf", filetypes=[("Informe PDF", "*.pdf")],
+            initialfile=f"{self.proyecto.nombre_proyecto}.pdf",
+        )
+        if not ruta:
+            return
+        from .informe_pdf import generar_informe_proyecto
+        try:
+            saltadas = generar_informe_proyecto(self.proyecto, ruta)
+        except Exception as exc:
+            messagebox.showerror("Error al exportar", str(exc), parent=self)
+            return
+        if saltadas:
+            messagebox.showwarning(
+                "Informe generado con advertencias",
+                "No se pudieron calcular (datos incompletos o inválidos) y se omitieron del informe:\n"
+                + "\n".join(f"- {n}" for n in saltadas),
+                parent=self,
+            )
+        self.status.set(f"Informe exportado: {ruta}")
+        messagebox.showinfo("Informe exportado", f"Informe generado en:\n{ruta}", parent=self)
+
+
+# ===========================================================================
+#  PANTALLA INICIAL — Nuevo proyecto / Abrir proyecto...
+# ===========================================================================
+class PantallaInicial(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("IngroCZ — Cálculo de correas C/Z (CIRSOC 303-2009)")
+        self.geometry("460x260")
+        self.resizable(False, False)
+
+        f = ttk.Frame(self, padding=30)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="IngroCZ", font=("", 18, "bold")).pack(pady=(0, 4))
+        ttk.Label(f, text="Cálculo de correas C/Z — CIRSOC 303-2009",
+                  foreground="#666").pack(pady=(0, 24))
+        ttk.Button(f, text="Nuevo proyecto", command=self._nuevo_proyecto, width=28).pack(pady=4)
+        ttk.Button(f, text="Abrir proyecto...", command=self._abrir_proyecto, width=28).pack(pady=4)
+
+    def _nuevo_proyecto(self):
+        nombre = simpledialog.askstring("Nuevo proyecto", "Nombre del proyecto:", parent=self) \
+            or "Proyecto sin nombre"
+        proyecto = proyecto_nuevo(nombre)
+        self.destroy()
+        VentanaProyecto(proyecto).mainloop()
+
+    def _abrir_proyecto(self):
+        ruta = filedialog.askopenfilename(filetypes=[("Proyecto IngroCZ (JSON)", "*.json")])
+        if not ruta:
+            return
+        try:
+            proyecto = cargar_proyecto(ruta)
+        except Exception as exc:
+            messagebox.showerror("Error al abrir", str(exc), parent=self)
+            return
+        self.destroy()
+        VentanaProyecto(proyecto, ruta_actual=ruta).mainloop()
+
+
+def main():
+    app = PantallaInicial()
+    app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,371 @@
+"""Smoke tests de la UI de escritorio (PySide6): construyen los widgets y
+disparan el pipeline completo sin mostrar una ventana real (`offscreen`).
+
+Se saltan automáticamente si PySide6 no está instalado (extra opcional
+`ui`), para no romper la suite del motor cuando no se instaló esa extra.
+"""
+
+import os
+
+import pytest
+
+pytest.importorskip("PySide6")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+
+from engine.catalog import Inverter
+from engine.models import CountryCode, InstallationType, Project, Site
+from engine.storage.repository import ProjectRepository
+from ui.dialogs.new_project_dialog import NewProjectDialog
+from ui.main_window import MainWindow
+from ui.pages.catalog_page import CatalogPage
+from ui.pages.design_page import DesignPage
+from ui.pages.projects_page import ProjectsPage
+from ui.state import AppState
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def _suppress_message_boxes(monkeypatch):
+    """Evita que un QMessageBox bloquee el test esperando un click real."""
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+
+
+@pytest.fixture
+def state(tmp_path):
+    return AppState(repository=ProjectRepository(":memory:"), catalog_dir=tmp_path / "catalog")
+
+
+@pytest.fixture
+def rosario_project() -> Project:
+    site = Site(
+        name="Casa Rosario", latitude=-32.9468, longitude=-60.6393, altitude_m=25,
+        country=CountryCode.ARGENTINA,
+    )
+    return Project(name="Proyecto UI test", installation_type=InstallationType.RESIDENTIAL, site=site)
+
+
+@pytest.fixture
+def ui_test_inverter() -> Inverter:
+    return Inverter(
+        name="UI Test Inverter 5kW", pac_max_w=5000, pdc0_w=5200, vdc0_v=360, pso_w=15,
+        c0=0, c1=0, c2=0, c3=0, pnt_w=1, vdc_max_v=550, idc_max_a=20, mppt_low_v=80,
+        mppt_high_v=500, vac_nominal_v=400,
+    )
+
+
+# --- ventana principal --------------------------------------------------
+
+
+def test_main_window_has_expected_tabs(qapp, state):
+    window = MainWindow(state)
+    assert window.tabs.count() == 3
+    assert "Proyectos" in window.tabs.tabText(0)
+    assert "Diseño" in window.tabs.tabText(1)
+    assert "Catálogo" in window.tabs.tabText(2)
+
+
+# --- diálogo de nuevo proyecto ------------------------------------------
+
+
+def test_new_project_dialog_builds_valid_project(qapp):
+    dialog = NewProjectDialog()
+    dialog.project_name_edit.setText("Mi proyecto")
+    dialog.client_name_edit.setText("Cliente X")
+    dialog.site_name_edit.setText("Techo casa")
+    dialog.latitude_spin.setValue(-32.9468)
+    dialog.longitude_spin.setValue(-60.6393)
+    dialog._on_accept()
+
+    assert dialog.project is not None
+    assert dialog.project.name == "Mi proyecto"
+    assert dialog.project.site.latitude == pytest.approx(-32.9468)
+    assert dialog.client_name == "Cliente X"
+
+
+def test_new_project_dialog_rejects_empty_name(qapp):
+    dialog = NewProjectDialog()
+    dialog._on_accept()
+    assert dialog.project is None
+
+
+def test_new_project_dialog_prefills_and_edits_existing_project(qapp, rosario_project):
+    dialog = NewProjectDialog(project=rosario_project, client_name="Cliente original")
+    assert dialog.project_name_edit.text() == rosario_project.name
+    assert dialog.client_name_edit.text() == "Cliente original"
+    assert dialog.latitude_spin.value() == pytest.approx(rosario_project.site.latitude)
+
+    dialog.project_name_edit.setText("Nombre editado")
+    dialog._on_accept()
+
+    assert dialog.project is not None
+    assert dialog.project.id == rosario_project.id  # sigue siendo el mismo proyecto (upsert)
+    assert dialog.project.name == "Nombre editado"
+
+
+# --- pestaña de proyectos ---------------------------------------------
+
+
+def test_projects_page_lists_saved_projects(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    page = ProjectsPage(state)
+    assert len(page._records) == 1
+    assert page._records[0].project.name == rosario_project.name
+    assert len(page._cards) == 1
+
+
+def test_projects_page_open_emits_selected_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    page = ProjectsPage(state)
+    page._select(page._records[0])
+
+    received = {}
+    page.project_opened.connect(lambda proj, cid: received.update(project=proj, client_id=cid))
+    page._open_selected()
+
+    assert received["project"].id == rosario_project.id
+
+
+def test_projects_page_edit_updates_project_preserving_status(qapp, state, rosario_project, monkeypatch):
+    import ui.pages.projects_page as projects_page_module
+    from engine.storage.status import ProjectStatus
+
+    state.repository.save_project(rosario_project, status=ProjectStatus.APPROVED)
+    page = ProjectsPage(state)
+    page._select(page._records[0])
+
+    received = {}
+    page.project_edited.connect(lambda proj, cid: received.update(project=proj, client_id=cid))
+
+    edited_project = rosario_project.model_copy(update={"name": "Proyecto renombrado"})
+
+    class _FakeEditDialog:
+        Accepted = NewProjectDialog.Accepted
+
+        def __init__(self, parent=None, *, project=None, client_name=""):
+            self.project = edited_project
+            self.client_name = ""
+
+        def exec(self):
+            return self.Accepted
+
+    monkeypatch.setattr(projects_page_module, "NewProjectDialog", _FakeEditDialog)
+    page._edit_selected()
+
+    updated = state.repository.get_project(rosario_project.id)
+    assert updated.project.name == "Proyecto renombrado"
+    assert updated.status == ProjectStatus.APPROVED  # el estado no se pisa al editar
+    assert received["project"].name == "Proyecto renombrado"
+
+
+# --- pipeline completo de diseño ----------------------------------------
+
+
+class _FakeWeatherWorker(QObject):
+    """Sustituto de `_WeatherFetchWorker` para tests: entrega el resultado
+    en un ciclo del event loop (vía `QTimer.singleShot`) en lugar de un
+    hilo de SO real, para no depender del scheduler del entorno de test."""
+
+    succeeded = Signal(object)
+    failed = Signal(object, str)
+    finished = Signal()
+
+    def __init__(self, site, parent=None):
+        super().__init__(parent)
+        self._site = site
+
+    def start(self) -> None:
+        QTimer.singleShot(0, self._run)
+
+    def _run(self) -> None:
+        import ui.pages.design_page as design_page_module
+
+        try:
+            weather = design_page_module.load_pvgis_tmy(self._site)
+        except Exception as exc:  # noqa: BLE001 - misma semántica que el worker real
+            self.failed.emit(design_page_module._synthetic_clearsky_weather(self._site), str(exc))
+        else:
+            self.succeeded.emit(weather)
+        self.finished.emit()
+
+
+def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    import ui.pages.design_page as design_page_module
+
+    def _no_network(*_args, **_kwargs):
+        raise ConnectionError("sin red (test)")
+
+    monkeypatch.setattr(design_page_module, "load_pvgis_tmy", _no_network)
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _FakeWeatherWorker)
+
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+
+    page = DesignPage(state)
+    page.load_project()
+    page.panel_combo.addItem("Advance_Power_API_M310")
+    page.inverter_combo.addItem(ui_test_inverter.name)
+
+    page.prelim_consumption_spin.setValue(6000)
+    page._run_preliminary_sizing()
+    QTest.qWait(200)
+    assert "Potencia estimada" in page.prelim_result_label.text()
+    assert "estimación de cielo despejado" in page.prelim_result_label.text()
+    assert state.design.sizing_result is None  # el predimensionado no toca el dimensionamiento detallado
+
+    page._run_sizing()
+    # El clima ya quedó cacheado por el predimensionado (mismo sitio), así
+    # que este paso no dispara una segunda descarga.
+    QTest.qWait(200)
+    assert state.design.sizing_result is not None
+    assert state.design.sizing_result.n_panels > 0
+
+    page._run_simulation()
+    assert state.design.simulation_summary is not None
+    assert state.design.simulation_summary.total_ac_energy_kwh > 0
+
+    page._run_economics()
+    assert state.design.economic_result is not None
+
+    page._run_compliance()
+    assert isinstance(state.design.compliance_issues, list)
+
+    html = page._build_report_html()
+    assert html is not None
+    assert "<!DOCTYPE html>" in html
+    assert rosario_project.name in html
+
+    page._save_version()
+    versions = state.repository.list_versions(rosario_project.id)
+    assert len(versions) == 1
+    assert versions[0].design_snapshot["n_panels"] == state.design.sizing_result.n_panels
+
+
+def test_design_page_report_is_none_without_sizing(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    assert page._build_report_html() is None
+
+
+# --- interacción real de mouse (no solo llamar al método) ------------------
+
+
+def test_real_mouse_click_on_refresh_updates_projects_table(qapp, state, rosario_project):
+    """Confirma que el signal `clicked` de un botón está realmente conectado
+    al handler, disparando un click de mouse de verdad (no solo invocando el
+    método `_open_selected`/`refresh` directamente como hacen los demás
+    tests de este archivo)."""
+    page = ProjectsPage(state)
+    assert len(page._records) == 0
+
+    state.repository.save_project(rosario_project)
+    assert len(page._records) == 0  # todavía no se refrescó el tablero
+
+    refresh_button = next(b for b in page.findChildren(QPushButton) if b.text() == "Actualizar")
+    QTest.mouseClick(refresh_button, Qt.LeftButton)
+
+    assert len(page._records) == 1
+    assert page._records[0].project.name == rosario_project.name
+
+
+# --- pestaña de catálogo (baterías/paneles/inversores por formulario) ------
+
+
+def test_catalog_editor_choice_field_round_trips_the_enum_value(qapp, state):
+    """Regresión: el combo de un campo `kind='choice'` debía mostrar la
+    etiqueta legible pero enviar el valor (enum) al modelo; antes de este
+    fix estaba invertido y agregar una batería tiraba un error de
+    validación apenas se tocaba el combo."""
+    from engine.catalog.battery import BatteryChemistry
+    from ui.pages.catalog_page import _CHEMISTRY_LABELS
+
+    page = CatalogPage(state)
+    battery_editor = next(
+        w for w in page.findChildren(object)
+        if w.__class__.__name__ == "CatalogEditorWidget" and "chemistry" in getattr(w, "_inputs", {})
+    )
+
+    chemistry_combo = battery_editor._inputs["chemistry"]
+    assert chemistry_combo.currentText() in _CHEMISTRY_LABELS.values()
+    assert chemistry_combo.currentData() in BatteryChemistry
+
+    battery_editor._inputs["name"].setText("Batería de prueba")
+    battery_editor._add_item()
+
+    assert state.catalog.batteries.get("Batería de prueba").chemistry == chemistry_combo.currentData()
+
+
+def test_catalog_page_adds_panel_from_datasheet_form(qapp, state):
+    """El alta de un panel propio usa datos típicos de ficha técnica
+    (potencias, tensiones, corrientes, coeficientes de temperatura) y
+    ajusta el modelo eléctrico solo, sin pedir CSV ni parámetros del
+    modelo de un diodo."""
+    page = CatalogPage(state)
+    panel_editor = page._panel_editor
+
+    panel_editor._inputs["name"].setText("Panel de prueba 550W")
+    panel_editor._add_item()
+
+    panel = state.catalog.panels.custom.get("Panel de prueba 550W")
+    assert panel.stc_power_w == pytest.approx(550)
+    assert panel.a_ref > 0
+    assert panel.r_s > 0
+    assert panel.r_sh_ref > 0
+
+    curve = panel.iv_curve(1000, 25)
+    assert curve["p_mp"] == pytest.approx(panel.stc_power_w, rel=0.03)
+
+
+def test_catalog_page_adds_inverter_from_datasheet_form(qapp, state):
+    page = CatalogPage(state)
+    inverter_editor = page._inverter_editor
+
+    inverter_editor._inputs["name"].setText("Inversor de prueba 5kW")
+    inverter_editor._add_item()
+
+    inverter = state.catalog.inverters.custom.get("Inversor de prueba 5kW")
+    assert inverter.pac_max_w == pytest.approx(5000)
+    assert inverter.ac_power(360, 4000) > 0
+
+
+def test_catalog_editor_survives_disk_error_on_save(qapp, state):
+    """Si falla el guardado a disco (disco lleno, permisos, etc.) al agregar
+    o borrar un ítem, se avisa con un diálogo en vez de tirar abajo la UI
+    con una excepción sin manejar."""
+
+    def _broken_save():
+        raise OSError("disco lleno (simulado)")
+
+    from engine.catalog.battery import Battery, BatteryChemistry
+    from ui.pages.catalog_page import _BATTERY_FIELDS
+    from ui.widgets.catalog_editor import CatalogEditorWidget
+
+    catalog = state.catalog.batteries
+    catalog.add(
+        Battery(
+            name="Preexistente", chemistry=BatteryChemistry.LFP, nominal_capacity_kwh=5,
+            nominal_voltage_v=48, max_charge_power_kw=5, max_discharge_power_kw=5,
+        )
+    )
+
+    editor = CatalogEditorWidget(catalog, Battery, _BATTERY_FIELDS, on_change=_broken_save)
+
+    editor._inputs["name"].setText("Batería nueva")
+    editor._add_item()  # no debe lanzar, aunque el guardado falle
+    assert catalog.get("Batería nueva") is not None  # se agregó en memoria igual
+
+    editor.table.selectRow(0)
+    editor._delete_selected()  # tampoco debe lanzar

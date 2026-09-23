@@ -1,0 +1,70 @@
+"""Tests de `ingrocz/informe_pdf.py` — exportación del informe de proyecto a PDF."""
+
+from __future__ import annotations
+
+import copy
+
+from ingrocz.app import _caso_por_defecto
+from ingrocz.proyecto import Proyecto, CorreaProyecto
+from ingrocz.informe_pdf import generar_informe_proyecto
+
+
+def _proyecto_de_prueba() -> Proyecto:
+    return Proyecto(nombre_proyecto="Proyecto de prueba", correas=[
+        CorreaProyecto(id=1, tipo_correa="cubierta", nombre="Correa 1", caso=_caso_por_defecto()),
+        CorreaProyecto(id=2, tipo_correa="lateral", nombre="Correa 2", caso=copy.deepcopy(_caso_por_defecto())),
+    ])
+
+
+def test_genera_pdf_con_todas_las_correas(tmp_path):
+    ruta = tmp_path / "informe.pdf"
+    saltadas = generar_informe_proyecto(_proyecto_de_prueba(), str(ruta))
+
+    assert saltadas == []
+    assert ruta.exists()
+    assert ruta.stat().st_size > 0
+
+
+def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
+    """El informe debe traer el desarrollo completo del análisis de cargas
+    (PASO 1 por hipótesis + PASO 2 por CADA combinación), no solo el
+    resumen de verificaciones — ver `informe_pdf._paginas_analisis_cargas`."""
+    from pypdf import PdfReader
+    from ingrocz.app import _construir_entrada
+    from ingrocz.main import calcular_correa
+    from ingrocz.cargas import generar_todas
+
+    proyecto = Proyecto(nombre_proyecto="Proyecto de prueba", correas=[
+        CorreaProyecto(id=1, tipo_correa="cubierta", nombre="Correa 1", caso=_caso_por_defecto()),
+    ])
+    ruta = tmp_path / "informe.pdf"
+    saltadas = generar_informe_proyecto(proyecto, str(ruta))
+    assert saltadas == []
+
+    perfil, geo, hipotesis, opciones, config, _, _, _ = _construir_entrada(_caso_por_defecto())
+    n_hipotesis = len(hipotesis)
+    n_combinaciones = len(generar_todas(hipotesis, geo, opciones))
+    r = calcular_correa(perfil, geo, hipotesis, opciones, config)
+    n_verificaciones = len(r.verificaciones_normativas)
+
+    lector = PdfReader(str(ruta))
+    # portada + esquemas + diagramas + (hipótesis + combinaciones) + verificaciones
+    esperado_min = 3 + n_hipotesis + n_combinaciones + n_verificaciones
+    assert len(lector.pages) >= esperado_min
+
+    texto_pagina4 = lector.pages[3].extract_text()
+    assert "Análisis de cargas" in texto_pagina4
+
+
+def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):
+    proyecto = _proyecto_de_prueba()
+    proyecto.correas.append(
+        CorreaProyecto(id=3, tipo_correa="entrepiso", nombre="Correa rota", caso={"perfil": {}})
+    )
+    ruta = tmp_path / "informe.pdf"
+
+    saltadas = generar_informe_proyecto(proyecto, str(ruta))
+
+    assert saltadas == ["Correa rota"]
+    assert ruta.exists()
+    assert ruta.stat().st_size > 0

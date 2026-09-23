@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+
+from ui.branding import app_icon, wordmark_pixmap
+from ui.pages.catalog_page import CatalogPage
+from ui.pages.design_page import DesignPage
+from ui.pages.projects_page import ProjectsPage
+from ui.state import AppState
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, state: AppState):
+        super().__init__()
+        self._state = state
+        self.setWindowTitle("Ingroma Solar")
+        self.setWindowIcon(app_icon())
+        self.resize(1000, 800)
+
+        self.tabs = QTabWidget()
+        self.projects_page = ProjectsPage(state)
+        self.design_page = DesignPage(state)
+        self.catalog_page = CatalogPage(state)
+        self.tabs.addTab(self.projects_page, "Proyectos")
+        self.tabs.addTab(self.design_page, "Diseño")
+        self.tabs.addTab(self.catalog_page, "Catálogo")
+
+        self.projects_page.project_opened.connect(self._on_project_opened)
+        self.projects_page.project_edited.connect(self._on_project_edited)
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_brand_bar())
+        layout.addWidget(self.tabs)
+        self.setCentralWidget(central)
+
+    def _build_brand_bar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("brandBar")
+        logo = QLabel()
+        pixmap = wordmark_pixmap(26)
+        if not pixmap.isNull():
+            logo.setPixmap(pixmap)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.addWidget(logo)
+        row.addStretch()
+        return bar
+
+    def _on_project_opened(self, project, client_id) -> None:
+        self._state.select_project(project, client_id)
+        self.design_page.load_project()
+        self.tabs.setCurrentWidget(self.design_page)
+
+    def _on_project_edited(self, project, client_id) -> None:
+        current = self._state.current_project
+        if current is not None and current.id == project.id:
+            # El proyecto editado es el que está abierto en Diseño: se
+            # actualiza el sitio/nombre en memoria sin perder el progreso
+            # del diseño en curso (panel/inversor elegidos, dimensionamiento, etc.).
+            self._state.current_project = project
+            self._state.current_client_id = client_id
+            self.design_page.refresh_project_header()

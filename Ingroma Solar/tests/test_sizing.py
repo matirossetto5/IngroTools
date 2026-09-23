@@ -1,0 +1,257 @@
+import pytest
+
+from engine.catalog.structure import MountingType
+from engine.sizing import (
+    StringLimits,
+    compute_string_limits,
+    compute_tracker_row_spacing,
+    estimate_monthly_specific_yield_kwh_per_kwp_day,
+    estimate_specific_yield_kwh_per_kwp,
+    pick_string_configuration,
+    quick_preliminary_sizing,
+    size_commercial_industrial,
+    size_off_grid,
+    size_residential_on_grid,
+    size_utility_scale,
+)
+
+# --- string_config ----------------------------------------------------------
+
+
+def test_compute_string_limits_are_consistent(sample_panel, sample_inverter):
+    limits = compute_string_limits(sample_panel, sample_inverter)
+    assert limits.min_panels_per_string <= limits.max_panels_per_string
+    assert limits.max_strings_per_mppt >= 1
+
+
+def test_pick_string_configuration_uses_all_panels(sample_panel, sample_inverter):
+    limits = compute_string_limits(sample_panel, sample_inverter)
+    n_panels = limits.min_panels_per_string * 2
+    config = pick_string_configuration(n_panels, limits)
+    assert config.panels_per_string * config.strings_per_mppt >= n_panels
+    assert config.n_panels == n_panels
+
+
+def test_pick_string_configuration_raises_below_minimum(sample_panel, sample_inverter):
+    limits = compute_string_limits(sample_panel, sample_inverter)
+    with pytest.raises(ValueError):
+        pick_string_configuration(limits.min_panels_per_string - 1, limits)
+
+
+def test_pick_string_configuration_uneven_division_reports_real_panel_count():
+    # 13 paneles no es múltiplo exacto de ningún tamaño de string entre 4 y 6:
+    # el resultado debe reflejar los paneles realmente cableados (6 x 3 = 18),
+    # no el objetivo original, para que BOM/cableado no subestimen el array.
+    limits = StringLimits(min_panels_per_string=4, max_panels_per_string=6, max_strings_per_mppt=10)
+    config = pick_string_configuration(13, limits)
+    assert config.panels_per_string == 6
+    assert config.strings_per_mppt == 3
+    assert config.n_panels == config.panels_per_string * config.strings_per_mppt
+    assert config.n_panels >= 13
+
+
+def test_tracker_row_spacing_matches_gcr_definition():
+    pitch = compute_tracker_row_spacing(collector_width_m=4.0, gcr=0.4)
+    assert pitch == pytest.approx(10.0)
+
+
+def test_tracker_row_spacing_rejects_invalid_gcr():
+    with pytest.raises(ValueError):
+        compute_tracker_row_spacing(collector_width_m=4.0, gcr=0.0)
+
+
+# --- energy_yield -------------------------------------------------------
+
+
+def test_specific_yield_is_positive(representative_year_weather):
+    yield_kwh_per_kwp = estimate_specific_yield_kwh_per_kwp(
+        representative_year_weather, tilt_deg=33, azimuth_deg=0
+    )
+    assert yield_kwh_per_kwp > 0
+
+
+def test_monthly_yield_has_twelve_entries_and_winter_is_lower(representative_year_weather):
+    monthly = estimate_monthly_specific_yield_kwh_per_kwp_day(
+        representative_year_weather, tilt_deg=33, azimuth_deg=0
+    )
+    assert len(monthly) == 12
+    # Rosario (hemisferio sur): junio (invierno) produce menos que diciembre (verano).
+    assert monthly.loc[6] < monthly.loc[12]
+
+
+# --- residencial ----------------------------------------------------------
+
+
+def test_residential_sizing_meets_target_coverage(
+    representative_year_weather, sample_panel, sample_inverter
+):
+    result = size_residential_on_grid(
+        annual_consumption_kwh=4000,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        inverter=sample_inverter,
+        target_coverage=0.8,
+    )
+    assert result.n_panels > 0
+    assert result.array_kwp > 0
+    assert 0 < result.estimated_coverage_ratio <= 1.0
+    assert result.string_configuration.n_panels == result.n_panels
+
+
+def test_residential_sizing_with_battery_sizes_bank(
+    representative_year_weather, sample_panel, sample_inverter, sample_battery
+):
+    result = size_residential_on_grid(
+        annual_consumption_kwh=4000,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        inverter=sample_inverter,
+        battery=sample_battery,
+        autonomy_hours=12,
+    )
+    assert result.n_batteries >= 1
+    assert result.battery_bank_usable_kwh >= (4000 / 365) * 0.5
+
+
+def test_residential_sizing_rejects_invalid_coverage(
+    representative_year_weather, sample_panel, sample_inverter
+):
+    with pytest.raises(ValueError):
+        size_residential_on_grid(
+            annual_consumption_kwh=4000,
+            weather=representative_year_weather,
+            panel=sample_panel,
+            inverter=sample_inverter,
+            target_coverage=1.5,
+        )
+
+
+def test_residential_sizing_rejects_invalid_consumption(
+    representative_year_weather, sample_panel, sample_inverter
+):
+    with pytest.raises(ValueError):
+        size_residential_on_grid(
+            annual_consumption_kwh=0,
+            weather=representative_year_weather,
+            panel=sample_panel,
+            inverter=sample_inverter,
+        )
+
+
+# --- comercial/industrial -------------------------------------------------
+
+
+def test_commercial_industrial_splits_across_multiple_inverters(
+    representative_year_weather, sample_panel, sample_inverter
+):
+    result = size_commercial_industrial(
+        target_kwp=40,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        inverter=sample_inverter,
+    )
+    assert result.n_inverters > 1
+    total_group_kwp = sum(group.array_kwp for group in result.inverter_groups)
+    assert total_group_kwp == pytest.approx(result.array_kwp, rel=0.02)
+
+
+def test_commercial_industrial_single_inverter_for_small_target(
+    representative_year_weather, sample_panel, sample_inverter
+):
+    result = size_commercial_industrial(
+        target_kwp=2,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        inverter=sample_inverter,
+    )
+    assert result.n_inverters == 1
+
+
+# --- utility-scale ----------------------------------------------------------
+
+
+def test_utility_scale_layout_is_consistent(representative_year_weather, sample_panel):
+    result = size_utility_scale(
+        target_kwp=500,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        panels_per_table=28,
+        table_length_m=20.0,
+        table_width_m=4.0,
+        tables_per_row=10,
+        mounting_type=MountingType.TRACKER_1AXIS,
+    )
+    assert result.n_tables * result.panels_per_table == result.n_panels
+    assert result.n_rows == pytest.approx(result.n_tables / 10, abs=1)
+    assert result.land_area_m2 > 0
+
+
+def test_utility_scale_tracker_yields_more_than_fixed(representative_year_weather, sample_panel):
+    common_kwargs = {
+        "target_kwp": 100,
+        "weather": representative_year_weather,
+        "panel": sample_panel,
+        "panels_per_table": 28,
+        "table_length_m": 20.0,
+        "table_width_m": 4.0,
+        "tables_per_row": 10,
+    }
+    tracker = size_utility_scale(mounting_type=MountingType.TRACKER_1AXIS, **common_kwargs)
+    fixed = size_utility_scale(mounting_type=MountingType.GROUND_FIXED, **common_kwargs)
+    assert tracker.specific_yield_kwh_per_kwp > fixed.specific_yield_kwh_per_kwp
+
+
+# --- off-grid ---------------------------------------------------------------
+
+
+def test_off_grid_sizing_covers_autonomy(representative_year_weather, sample_panel, sample_battery):
+    result = size_off_grid(
+        daily_consumption_kwh=5,
+        autonomy_days=3,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        battery=sample_battery,
+    )
+    assert result.n_panels > 0
+    assert result.battery_bank_usable_kwh >= 5 * 3
+    assert result.worst_month_specific_yield_kwh_per_kwp_day > 0
+
+
+def test_off_grid_uses_worst_month(representative_year_weather, sample_panel, sample_battery):
+    result = size_off_grid(
+        daily_consumption_kwh=5,
+        autonomy_days=2,
+        weather=representative_year_weather,
+        panel=sample_panel,
+        battery=sample_battery,
+    )
+    monthly = estimate_monthly_specific_yield_kwh_per_kwp_day(
+        representative_year_weather, result.tilt_deg, result.azimuth_deg
+    )
+    assert result.worst_month_specific_yield_kwh_per_kwp_day == pytest.approx(
+        monthly.min(), rel=0.01
+    )
+
+
+# --- preliminary --------------------------------------------------------
+
+
+def test_quick_preliminary_sizing_covers_consumption(representative_year_weather):
+    result = quick_preliminary_sizing(
+        weather=representative_year_weather, annual_consumption_kwh=6000, target_coverage=0.8
+    )
+    assert result.n_panels_estimate > 0
+    assert result.array_kwp_estimate > 0
+    assert result.estimated_annual_production_kwh > 0
+    assert result.estimated_cost > 0
+    assert result.estimated_area_m2 > 0
+    assert 0 < result.estimated_coverage_ratio <= 1.0
+
+
+def test_quick_preliminary_sizing_rejects_invalid_inputs(representative_year_weather):
+    with pytest.raises(ValueError):
+        quick_preliminary_sizing(representative_year_weather, annual_consumption_kwh=0)
+    with pytest.raises(ValueError):
+        quick_preliminary_sizing(
+            representative_year_weather, annual_consumption_kwh=1000, target_coverage=1.5
+        )

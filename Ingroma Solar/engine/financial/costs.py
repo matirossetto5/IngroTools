@@ -1,0 +1,53 @@
+"""Estructura de costos de inversión (CAPEX) y operación (OPEX)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+
+
+@dataclass
+class CapexBreakdown:
+    """Desglose de la inversión inicial. Todos los valores en la misma
+    moneda (la que use el resto del análisis económico)."""
+
+    modules: float = 0.0
+    inverters: float = 0.0
+    structure: float = 0.0
+    electrical_bos: float = 0.0
+    """Balance of system eléctrico: cableado, protecciones, tablero, medidor."""
+    installation_labor: float = 0.0
+    engineering: float = 0.0
+    other: float = 0.0
+
+    def __post_init__(self) -> None:
+        for f in fields(self):
+            if getattr(self, f.name) < 0:
+                raise ValueError(f"{f.name} no puede ser negativo")
+
+    @property
+    def total(self) -> float:
+        return sum(getattr(self, f.name) for f in fields(self))
+
+
+@dataclass
+class OpexParameters:
+    """Costos anuales de operación y mantenimiento."""
+
+    annual_om_cost: float
+    """Costo de O&M del primer año (limpieza, mantenimiento preventivo, monitoreo)."""
+    om_cost_escalation: float = 0.0
+    """Incremento anual esperado del costo de O&M."""
+    insurance_rate_of_capex: float = 0.0
+    """Prima de seguro anual, como fracción del CAPEX total."""
+
+    def __post_init__(self) -> None:
+        if self.annual_om_cost < 0:
+            raise ValueError("annual_om_cost no puede ser negativo")
+        if self.insurance_rate_of_capex < 0:
+            raise ValueError("insurance_rate_of_capex no puede ser negativo")
+
+    def annual_cost(self, capex_total: float, year: int) -> float:
+        """Costo total de O&M + seguro para el año dado (1-indexado)."""
+        om = self.annual_om_cost * (1 + self.om_cost_escalation) ** (year - 1)
+        insurance = capex_total * self.insurance_rate_of_capex
+        return om + insurance

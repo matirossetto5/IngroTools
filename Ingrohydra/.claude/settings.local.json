@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -la \"C:/Users/mrossetto.SOLANASRL/Desktop/Ingrohydra\" 2>/dev/null; echo \"---DESKTOP---\"; ls \"C:/Users/mrossetto.SOLANASRL/Desktop\" 2>/dev/null)",
+      "Bash(python -c ' *)",
+      "Bash(PYTHONIOENCODING=utf-8 python -c ' *)",
+      "Bash(sed 's/\\\\xff//g')"
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+"""Estado compartido de la aplicación de escritorio: conexión a la base de
+datos local y el proyecto/diseño que se está editando en un momento dado."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from engine.catalog.catalog import ComponentCatalog
+from engine.models.project import Project
+from engine.storage.repository import ProjectRepository
+
+DEFAULT_DB_PATH = Path.home() / ".ingroma_solar" / "ingroma_solar.db"
+DEFAULT_CATALOG_DIR = Path.home() / ".ingroma_solar" / "catalog"
+
+
+@dataclass
+class DesignSession:
+    """Resultados intermedios del diseño en curso para el proyecto
+    seleccionado, en memoria hasta que el usuario guarda una versión."""
+
+    panel_name: str | None = None
+    inverter_name: str | None = None
+    sizing_result: Any = None
+    simulation_summary: Any = None
+    economic_result: Any = None
+    capex: Any = None
+    compliance_issues: list[Any] = field(default_factory=list)
+
+    def to_snapshot(self) -> dict[str, Any]:
+        """Reduce el estado del diseño a un dict serializable a JSON, para
+        guardarlo como versión (Etapa 11)."""
+        snapshot: dict[str, Any] = {}
+        if self.panel_name:
+            snapshot["panel_name"] = self.panel_name
+        if self.inverter_name:
+            snapshot["inverter_name"] = self.inverter_name
+        if self.sizing_result is not None:
+            snapshot["array_kwp"] = round(self.sizing_result.array_kwp, 3)
+            snapshot["n_panels"] = self.sizing_result.n_panels
+            snapshot["tilt_deg"] = round(self.sizing_result.tilt_deg, 1)
+            snapshot["azimuth_deg"] = round(self.sizing_result.azimuth_deg, 1)
+        if self.simulation_summary is not None:
+            snapshot["specific_yield_kwh_per_kwp"] = round(
+                self.simulation_summary.specific_yield_kwh_per_kwp, 1
+            )
+            snapshot["performance_ratio"] = round(self.simulation_summary.performance_ratio, 4)
+        if self.economic_result is not None:
+            snapshot["npv"] = round(self.economic_result.npv, 2)
+            snapshot["irr"] = (
+                round(self.economic_result.irr, 4) if self.economic_result.irr is not None else None
+            )
+            snapshot["lcoe_per_kwh"] = round(self.economic_result.lcoe_per_kwh, 4)
+        return snapshot
+
+
+@dataclass
+class AppState:
+    repository: ProjectRepository
+    catalog: ComponentCatalog = field(default_factory=ComponentCatalog)
+    current_project: Project | None = None
+    current_client_id: Any = None
+    design: DesignSession = field(default_factory=DesignSession)
+    catalog_dir: Path = DEFAULT_CATALOG_DIR
+
+    @classmethod
+    def create(cls, db_path: Path = DEFAULT_DB_PATH, catalog_dir: Path = DEFAULT_CATALOG_DIR) -> AppState:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        state = cls(repository=ProjectRepository(db_path), catalog_dir=catalog_dir)
+        state.catalog.load_custom_from(catalog_dir)
+        return state
+
+    def save_catalog(self) -> None:
+        """Persiste los catálogos propios (custom) a disco. Llamar después
+        de agregar, editar o borrar un ítem desde la pestaña Catálogo."""
+        self.catalog.save_custom_to(self.catalog_dir)
+
+    def select_project(self, project: Project, client_id: Any = None) -> None:
+        self.current_project = project
+        self.current_client_id = client_id
+        self.design = DesignSession()
