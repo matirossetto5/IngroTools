@@ -17,6 +17,14 @@ from pathlib import Path
 # Raíz del monorepo (…/IngroTools), dos niveles arriba de este archivo.
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 
+# Placeholder que `launcher._module_python` reemplaza por el intérprete
+# propio del módulo (venv o `python`/`pythonw` del PATH). Usar SIEMPRE este
+# sentinel como primer token de `command` (nunca "python3" ni una ruta
+# absoluta) — `launcher.launch` solo sustituye una coincidencia exacta con
+# este valor, así que cualquier otra forma cae silenciosamente al `python`
+# global sin pasar por el venv del módulo.
+PYTHON_PLACEHOLDER = "python"
+
 
 @dataclass(frozen=True)
 class ModuleInfo:
@@ -34,7 +42,7 @@ MODULES: list[ModuleInfo] = [
         name="Ingroma Solar",
         description="Diseño y cálculo de instalaciones fotovoltaicas.",
         cwd=ROOT_DIR / "Ingroma Solar",
-        command=["python", "-m", "ui.app"],
+        command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
     ),
     ModuleInfo(
@@ -42,7 +50,7 @@ MODULES: list[ModuleInfo] = [
         name="Ingrohydra",
         description="Cálculo de instalaciones pluviales e hidráulicas.",
         cwd=ROOT_DIR / "Ingrohydra",
-        command=["python", "-m", "ui.app"],
+        command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
     ),
     ModuleInfo(
@@ -50,7 +58,7 @@ MODULES: list[ModuleInfo] = [
         name="Ingrowind",
         description="Acción del viento sobre construcciones (CIRSOC 102).",
         cwd=ROOT_DIR / "Ingrowind",
-        command=["python", "gui_edificio.py"],
+        command=[PYTHON_PLACEHOLDER, "main.py"],
         ready=False,
     ),
     ModuleInfo(
@@ -58,7 +66,7 @@ MODULES: list[ModuleInfo] = [
         name="Ingroma Fundar",
         description="Diseño y cálculo de fundaciones.",
         cwd=ROOT_DIR / "Ingroma-Fundar-main",
-        command=["python", "run_ui.py"],
+        command=[PYTHON_PLACEHOLDER, "run_ui.py"],
         ready=False,
     ),
     ModuleInfo(
@@ -66,7 +74,7 @@ MODULES: list[ModuleInfo] = [
         name="IngroCZ",
         description="Verificación de correas C y Z (CIRSOC 303).",
         cwd=ROOT_DIR / "IngroCZ",
-        command=["python", "app.py"],
+        command=[PYTHON_PLACEHOLDER, "app.py"],
         ready=False,
     ),
 ]
