@@ -68,10 +68,12 @@ original. Requiere el extra `ui` (`pip install -e ".[ui]"`, agrega
 PySide6) — el Tkinter original (`gui/`, `python main.py`) se dejó intacto
 y sigue funcionando igual que antes.
 
-**Pendiente, no migrado en esta pasada:** los esquemas en vivo (sección del
-canal, planta de captación) que dibujaba `gui/diagrama.py` — la nueva UI
-muestra los mismos resultados numéricos y la misma memoria, pero todavía
-sin el dibujo esquemático.
+**Esquemas en vivo migrados** (`ui/widgets/diagrama.py`): sección del canal
+(rectangular/trapezoidal/circular), esquema de captación (techo ->
+canaleta) y perfil longitudinal de conductales, portados de Canvas de
+Tkinter a `QPainter` — misma geometría, colores y API (`mostrar()`/
+`limpiar()`) que `gui/diagrama.py` (sin tocar), para que el reemplazo en
+`ui/pages/canales_page.py` y `ui/pages/conductales_page.py` fuera directo.
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 
@@ -103,11 +105,10 @@ orden pendiente. Por ahora:
    `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`): sigue "Geometría y
    datos", después Vista 3D, Cómputos e Informe, y por último
    `app_combinada.py`/`proyectos.py`.
-3. Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
-   PySide6 (QPainter o matplotlib + `FigureCanvasQTAgg`, como ya usan
-   Solar e Ingrowind).
-4. Una vez que 2+ módulos estén en PySide6 (ya son 2: Solar e Ingrohydra,
-   más Fundar en curso), evaluar si conviene que el shell los embeba en
-   pestañas dentro de una sola ventana en vez de lanzarlos como procesos
-   aparte (hoy se prefirió procesos aparte por ser más simple y más
-   seguro mientras se migra).
+3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
+   PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
+4. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
+   de una sola ventana en vez de lanzarlos como procesos aparte (hoy se
+   prefirió procesos aparte por ser más simple y más seguro mientras se
+   migra) — ya hay 2 módulos completos en PySide6 (Solar, Ingrohydra) más
+   Fundar en curso.
