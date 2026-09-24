@@ -25,6 +25,7 @@ plano con "/".
 from __future__ import annotations
 
 import functools
+import logging
 from io import BytesIO
 
 from ..calculo.pipeline import ResultadoZapata
@@ -36,6 +37,8 @@ from .informe import (
 from .memoria import _ICONO_NEGRO, _LOGO_NEGRO, _resolver_logo
 
 __all__ = ["memoria_docx", "memoria_docx_combinada", "memoria_docx_proyecto"]
+
+logger = logging.getLogger(__name__)
 
 # Misma paleta que memoria.py (reportlab usa "#rrggbb"; python-docx quiere
 # "RRGGBB" sin numeral).
@@ -493,11 +496,14 @@ def _campo_pagina(paragraph) -> None:
 # ===========================================================================
 def _computo_de_zapata(rz):
     """Cómputo de materiales de una zapata, tolerante a fallos (devuelve []
-    si el resultado no tiene la geometría esperada)."""
+    si el resultado no tiene la geometría esperada). El error se loguea
+    siempre — un [] silencioso no debe confundirse, sin rastro, con "no hay
+    materiales que computar"."""
     from ..calculo.computos import computar_materiales
     try:
         return computar_materiales(rz)
     except Exception:
+        logger.exception("No se pudo computar materiales de la zapata")
         return []
 
 
@@ -559,7 +565,9 @@ def _bloque_computo_materiales_docx(doc, items, *, titulo="Cómputo de materiale
 
 def _bloque_computo_total_obra_docx(doc, proyecto, resultados) -> None:
     """Sección "Cómputo total de la obra" en Word: materiales de todas las
-    fundaciones sumados por su cantidad en el plano."""
+    fundaciones sumados por su cantidad en el plano. Si el cómputo falló
+    (excepción interna), el informe deja una nota explícita en vez de
+    omitir la sección en silencio."""
     from ..calculo.computos import computar_materiales_proyecto
 
     grilla = getattr(proyecto, "grilla", None)
@@ -571,8 +579,10 @@ def _bloque_computo_total_obra_docx(doc, proyecto, resultados) -> None:
         conteo = {n: 1 for n in nombres}
     try:
         items = computar_materiales_proyecto(resultados, conteo)
-    except Exception:
-        items = []
+    except Exception as exc:
+        logger.exception("No se pudo computar el cómputo total de la obra")
+        doc.add_paragraph(f"Cómputo total de la obra: no se pudo calcular ({exc}).")
+        return
     if not items:
         return
     partes = ", ".join(f"{n} ×{c}" for n, c in conteo.items())
