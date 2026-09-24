@@ -57,13 +57,23 @@ def figura_mapa_viento(categoria_riesgo: CategoriaRiesgo) -> str:
     return _FIGURA_POR_CATEGORIA_RIESGO[categoria_riesgo]
 
 
+_V_PLAUSIBLE_MIN = 30.0  # m/s — por debajo de esto es sospechoso de error de tipeo/unidad
+_V_PLAUSIBLE_MAX = 70.0  # m/s — el mapa de CIRSOC 102-25 no supera este orden de magnitud
+
+
 def validar_velocidad_basica(v: float, categoria_riesgo: CategoriaRiesgo) -> float:
     """Valida una velocidad básica de viento V (m/s) leída por el usuario.
 
-    Fuente: CIRSOC 102-25, Art. 1.5.1. Solo verifica que el valor sea
+    Fuente: CIRSOC 102-25, Art. 1.5.1. Verifica que el valor sea
     físicamente plausible (positivo) y deja constancia, vía el mensaje de
     error, de qué figura debía haberse consultado. No reemplaza la
     lectura del mapa: este núcleo no digitaliza las Figuras 1.5-1 A/B/C.
+
+    Además emite un `UserWarning` (no bloqueante) si `v` cae fuera del
+    rango [30, 70] m/s: el mapa normativo no digitalizado no se puede
+    acotar con una excepción dura, pero un valor fuera de ese rango es en
+    la práctica casi siempre un error de tipeo o de unidad (p. ej. cargar
+    km/h en vez de m/s) y conviene advertirlo.
 
     Parameters
     ----------
@@ -80,5 +90,14 @@ def validar_velocidad_basica(v: float, categoria_riesgo: CategoriaRiesgo) -> flo
             f"La velocidad básica de viento V debe ser positiva. "
             f"Verificar el valor leído en {figura} (Art. 1.5.1) "
             f"para Categoría de Riesgo {categoria_riesgo.value}."
+        )
+    if not (_V_PLAUSIBLE_MIN <= v <= _V_PLAUSIBLE_MAX):
+        import warnings
+        figura = figura_mapa_viento(categoria_riesgo)
+        warnings.warn(
+            f"Velocidad básica de viento V={v:g} m/s fuera del rango habitual "
+            f"[{_V_PLAUSIBLE_MIN:g}, {_V_PLAUSIBLE_MAX:g}] m/s del mapa de {figura}. "
+            "Verificar unidades (¿se cargó km/h en vez de m/s?) y el valor leído.",
+            stacklevel=2,
         )
     return v
