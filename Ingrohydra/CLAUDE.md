@@ -60,15 +60,26 @@ ingrohydra/                 Paquete de calculo (core sin dependencias externas)
     └── mathmarkup.py       Marcado matematico (\frac, ^{}, _{}, \sqrt) puro:
                             parse() + to_plain() + to_runs() (sin tkinter)
 
-gui/app.py                  Ventana Tkinter (panel de datos + Notebook)
+gui/app.py                  Ventana Tkinter (panel de datos + Notebook) — interfaz ORIGINAL
 gui/widgets.py              Fabricas de controles reutilizables (campo, combo, tabla)
 gui/memoria_view.py         Render de la memoria (tags + Canvas de formulas)
 gui/panel_conductales.py    Pestana autonoma de la red de conductales
 gui/mathtext.py             Render del marcado matematico en un Canvas
 gui/diagrama.py             Esquemas en vivo (captacion + seccion del canal)
-main.py                     Punto de entrada
-tests/                      pytest (validado contra la planilla de origen)
-PC - Pluvial.xlsx           Planilla de origen con la logica de calculo
+
+ui/app.py                   Interfaz PySide6 ("look INGROMA", ver pyproject.toml) EN PARALELO
+                             con `gui/` — reimplementa el mismo flujo (paneles, diagrama,
+                             memoria, export Word) en Qt/QPainter en vez de Tkinter/Canvas.
+                             Entry point propio: `ingrohydra-ui` (pyproject.toml). NO
+                             reemplaza a `gui/` todavia: ambas coexisten y hay que revisar
+                             las dos si se corrige un bug de calculo/dibujo compartido
+                             (p.ej. `ui/widgets/diagrama.py` duplica `gui/diagrama.py`).
+ui/widgets/diagrama.py       Version PySide6/QPainter de gui/diagrama.py (misma logica de dibujo)
+ui/pages/                    Paginas de la ventana principal Qt
+
+main.py                      Punto de entrada de gui/app.py (interfaz Tkinter)
+tests/                        pytest (validado contra la planilla de origen)
+PC - Pluvial.xlsx             Planilla de origen con la logica de calculo
 ```
 
 **Convencion GUI (a partir de v0.2)**: los helpers de controles viven en

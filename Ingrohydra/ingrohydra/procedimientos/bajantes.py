@@ -63,6 +63,11 @@ def seleccionar(aporte_m3s: float, tramo: str = "",
         comerciales = _datos.diametros_comerciales()
     if not comerciales:
         raise ValueError("La lista de diametros comerciales esta vacia.")
+    # El algoritmo de abajo asume `comerciales` ordenados de menor a mayor
+    # diametro interno (busca el "primer diametro que alcanza"); se ordena
+    # siempre aca para no depender de que quien llame con una lista propia
+    # la haya ordenado (si no, el resultado podria no ser el menor real).
+    comerciales = sorted(comerciales, key=lambda par: par[1])
 
     d_teorico = _bajante.diametro_requerido(aporte_m3s, factor_llenado,
                                             rugosidad_mm)
