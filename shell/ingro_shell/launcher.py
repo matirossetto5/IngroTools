@@ -18,12 +18,20 @@ from ingro_shell.modules import ModuleInfo
 def _module_python(module_name: str, cwd: Path) -> str:
     """Intérprete propio del módulo si tiene un venv (`.venv`), para no
     forzarle las dependencias del shell (cada módulo instala las suyas).
-    Sin venv propio, cae al `python` del PATH — el mismo que usa el usuario
-    hoy para correr la herramienta a mano."""
+    Sin venv propio, cae al `python`/`pythonw` del PATH — el mismo que usa el
+    usuario hoy para correr la herramienta a mano.
+
+    En Windows se prefiere `pythonw.exe`: es el mismo intérprete pero sin
+    subsistema de consola, así no aparece una terminal negra detrás de la
+    ventana Qt de cada módulo."""
     venv_dir = cwd / ".venv"
-    venv_python = venv_dir / ("Scripts" if sys.platform == "win32" else "bin") / (
-        "python.exe" if sys.platform == "win32" else "python"
-    )
+    if sys.platform == "win32":
+        exe_name = "pythonw.exe"
+        scripts_dir = venv_dir / "Scripts"
+    else:
+        exe_name = "python"
+        scripts_dir = venv_dir / "bin"
+    venv_python = scripts_dir / exe_name
     if venv_dir.exists():
         if not venv_python.exists():
             raise FileNotFoundError(
@@ -31,7 +39,7 @@ def _module_python(module_name: str, cwd: Path) -> str:
                 f"intérprete esperado en: {venv_python}"
             )
         return str(venv_python)
-    return "python"
+    return "pythonw" if sys.platform == "win32" else "python"
 
 
 def launch(module: ModuleInfo) -> subprocess.Popen:
