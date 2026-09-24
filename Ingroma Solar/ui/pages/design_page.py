@@ -223,6 +223,7 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Revisá si el diseño cumple con la normativa vigente para el país del sitio."))
+        layout.addWidget(self._build_structural_group())
         self.compliance_button = QPushButton("Chequear normativa")
         self.compliance_button.setObjectName("primaryButton")
         self.compliance_button.clicked.connect(self._run_compliance)
@@ -231,6 +232,37 @@ class DesignPage(QWidget):
         layout.addWidget(QLabel("Cumplimiento normativo:"))
         layout.addWidget(self.compliance_list)
         return _wrap_scroll(container)
+
+    def _build_structural_group(self) -> QGroupBox:
+        """Datos estructurales del sitio (Etapa 5, CIRSOC/AEA): la velocidad
+        de viento de diseño y la carga de nieve de diseño NO se calculan
+        solas — salen del mapa normativo de viento/nieve del reglamento
+        local para la ubicación del proyecto, y las carga el ingeniero
+        responsable (igual que en IngroCZ/Ingrowind). Sin estos dos datos
+        más una estructura de catálogo elegida, `_check_structural_loads`
+        no tiene con qué verificar y no reporta nada (comportamiento previo
+        de este proyecto, pero antes no había ni siquiera dónde cargarlos)."""
+        group = QGroupBox("Estructura de montaje y cargas de diseño del sitio")
+        form = QFormLayout(group)
+
+        self.structure_combo = QComboBox()
+        form.addRow("Estructura elegida", self.structure_combo)
+
+        self.design_wind_speed_spin = NoScrollDoubleSpinBox()
+        self.design_wind_speed_spin.setRange(0, 300)
+        self.design_wind_speed_spin.setSingleStep(1)
+        self.design_wind_speed_spin.setSuffix(" km/h")
+        self.design_wind_speed_spin.setSpecialValueText("(sin definir)")
+        form.addRow("Velocidad de viento de diseño", self.design_wind_speed_spin)
+
+        self.design_snow_load_spin = NoScrollDoubleSpinBox()
+        self.design_snow_load_spin.setRange(0, 500)
+        self.design_snow_load_spin.setSingleStep(5)
+        self.design_snow_load_spin.setSuffix(" kg/m²")
+        self.design_snow_load_spin.setSpecialValueText("(sin definir)")
+        form.addRow("Carga de nieve de diseño", self.design_snow_load_spin)
+
+        return group
 
     def _build_report_step(self) -> QWidget:
         container = QWidget()
@@ -355,7 +387,20 @@ class DesignPage(QWidget):
         self._weather = None
         self.results_text.clear()
         self.compliance_list.clear()
+        self._refresh_structure_combo()
         self.stepper.go_to(0)
+
+    def _refresh_structure_combo(self) -> None:
+        """Repuebla el combo de estructuras con lo que haya en el catálogo
+        en este momento (puede haber cambiado desde la pestaña Catálogo),
+        preservando la selección previa si sigue existiendo."""
+        seleccion_previa = self.structure_combo.currentText()
+        self.structure_combo.clear()
+        self.structure_combo.addItem("")  # sin estructura elegida
+        self.structure_combo.addItems(self._state.catalog.structures.list_names())
+        idx = self.structure_combo.findText(seleccion_previa)
+        if idx >= 0:
+            self.structure_combo.setCurrentIndex(idx)
 
     def refresh_project_header(self) -> None:
         """Actualiza el encabezado con los datos del proyecto tras editarlo
@@ -654,9 +699,19 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta el dimensionamiento", "Calculá el dimensionamiento primero.")
             return
 
+        structure_name = self.structure_combo.currentText().strip()
+        structure = self._state.catalog.structures.get(structure_name) if structure_name else None
+        # (0, "sin definir") en los spin de carga de diseño equivale a "sin dato" —
+        # ver `_build_structural_group`: no calculamos estos valores solos, los
+        # carga el ingeniero desde el mapa normativo de viento/nieve del sitio.
+        design_wind_speed_kmh = self.design_wind_speed_spin.value() or None
+        design_snow_load_kg_m2 = self.design_snow_load_spin.value() or None
         context = DesignContext(
             project=project, array_kwp=design.sizing_result.array_kwp,
             string_configuration=design.sizing_result.string_configuration,
+            structure=structure,
+            design_wind_speed_kmh=design_wind_speed_kmh,
+            design_snow_load_kg_m2=design_snow_load_kg_m2,
         )
         try:
             issues = get_regulation_package(project.site.country).check_compliance(context)

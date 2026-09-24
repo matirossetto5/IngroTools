@@ -16,6 +16,20 @@ import numpy as np
 DEFAULT_GUST_FACTOR = 0.85
 VELOCITY_PRESSURE_CONSTANT = 0.613  # SI: qz [Pa] = 0.613 * Kz * Kzt * Kd * I * V[m/s]^2
 
+
+def kmh_to_ms(speed_kmh: float) -> float:
+    """km/h -> m/s. Este módulo trabaja en m/s (`basic_wind_speed_ms`),
+    mientras que el catálogo de estructuras (`MountingStructure.max_wind_speed_kmh`)
+    y `structural_check.py` trabajan en km/h — usar SIEMPRE esta conversión
+    explícita al cruzar de un sistema a otro, nunca comparar los valores
+    crudos (error de ×3.6 si se olvida)."""
+    return speed_kmh / 3.6
+
+
+def ms_to_kmh(speed_ms: float) -> float:
+    """m/s -> km/h. Ver `kmh_to_ms`."""
+    return speed_ms * 3.6
+
 # Alturas de referencia [m] y coeficiente de exposición Kz por categoría de
 # terreno (B: urbano/suburbano: C: abierto/rural; D: costero/planicie
 # extendida), valores de referencia típicos de tablas ASCE7/CIRSOC 102.
