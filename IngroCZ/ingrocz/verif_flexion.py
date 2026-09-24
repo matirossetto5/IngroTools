@@ -105,7 +105,10 @@ def verificar_flexion_arriostrada(
         ratio=ratio,
         verifica=ratio <= 1.0,
         notas=(f"lado comprimido: {resultado_efectiva.lado_comprimido}; "
-               f"Se={Se:.3f} cm³; Mn={Mn:.3f} kN·m; phi_b={phi_b}"),
+               f"Se={Se:.3f} cm³; Mn={Mn:.3f} kN·m; phi_b={phi_b}"
+               + ("" if resultado_efectiva.convergio
+                  else " — ADVERTENCIA: la iteración de ancho efectivo NO convergió "
+                       f"(iteraciones={resultado_efectiva.iteraciones}); resultado a revisar")),
         formula="Mu ≤ φb·Mn",
         formula_tex=r"M_u \leq \phi_b M_n",
         pasos=[

@@ -583,6 +583,7 @@ def _construir_reporte(
     apoyos_permitidos: list[int] | None = None,
     filtrar_succion_fuera_solapes: bool = True,
     armado: ConfiguracionArmado = ConfiguracionArmado(),
+    perfil_aplastamiento: PerfilCZ | None = None,
 ) -> ReporteCorrea:
     """
     Arma el `ReporteCorrea` completo (todas las verificaciones normativas)
@@ -731,27 +732,34 @@ def _construir_reporte(
 
     # -- Aplastamiento del alma + interacción flexión-aplastamiento (opcional) --
     # En el apoyo siempre hay solape constructivo (dos perfiles superpuestos),
-    # por lo que el espesor de chapa que resiste el aplastamiento es el doble
-    # del espesor nominal del perfil — mismo criterio que `EI_solape`, ver
-    # `dominio.perfil_con_espesor_doble`.
+    # cada uno con su espesor NOMINAL, resistiendo en paralelo. Pn no es
+    # lineal en `t` (términos en t² y raíces de R/t, N/t, h/t), así que la
+    # resistencia combinada se obtiene con `factor_capas=2.0` sobre el
+    # perfil nominal — NUNCA duplicando `t` (eso subestima/sobrestima Pn del
+    # lado no conservador; ver nota en `verif_aplastamiento.py`). El perfil
+    # a doble espesor (`dominio.perfil_con_espesor_doble`) sigue siendo el
+    # criterio correcto para rigidez (EI/J), no para esta resistencia.
     v_aplastamiento = None
     v_interaccion_aplastamiento = None
     limites_aplastamiento = None
     if config.apoyo is not None:
         ap = config.apoyo
-        perfil_apoyo = perfil_con_espesor_doble(perfil)
+        FACTOR_CAPAS_SOLAPE = 2.0
+        perfil_ap = perfil_aplastamiento if perfil_aplastamiento is not None else perfil
         v_aplastamiento = verificar_aplastamiento(
-            perfil_apoyo, Pu=Pu_max, N=ap.N_cm, union_apoyo=ap.union_apoyo,
+            perfil_ap, Pu=Pu_max, N=ap.N_cm, union_apoyo=ap.union_apoyo,
             caso_carga=ap.caso_carga, posicion=ap.posicion, theta_grados=ap.theta_grados,
+            factor_capas=FACTOR_CAPAS_SOLAPE,
         )
         limites_aplastamiento = verificar_limites_aplastamiento(
-            perfil_apoyo, N=ap.N_cm, union_apoyo=ap.union_apoyo, caso_carga=ap.caso_carga,
+            perfil_ap, N=ap.N_cm, union_apoyo=ap.union_apoyo, caso_carga=ap.caso_carga,
             posicion=ap.posicion, theta_grados=ap.theta_grados,
         )
         Pn = resistencia_nominal_aplastamiento(
-            perfil_apoyo, ap.N_cm, ap.union_apoyo, ap.caso_carga, ap.posicion, ap.theta_grados,
+            perfil_ap, ap.N_cm, ap.union_apoyo, ap.caso_carga, ap.posicion, ap.theta_grados,
+            factor_capas=FACTOR_CAPAS_SOLAPE,
         )
-        phi_w = _fila_tabla(perfil_apoyo, ap.union_apoyo, ap.caso_carga, ap.posicion).phi_w
+        phi_w = _fila_tabla(perfil_ap, ap.union_apoyo, ap.caso_carga, ap.posicion).phi_w
         # El ala comprimida en la sección del apoyo depende del signo real del
         # momento ahí; se usa la sección efectiva C.3.1.1 del lado con mayor
         # |Mu_en_apoyo|-consistente (conservador: si Mu_en_apoyo=0, cualquiera
@@ -986,7 +994,12 @@ def calcular_correa_verificacion_empalmes(
     `filtrar_succion_fuera_solapes=False` a `_construir_reporte` (ver esa
     función): ahí el perfil YA es el doblado y `rangos_x` ya está
     restringido a DENTRO del solape, así que la búsqueda de M- y de los
-    picos biaxiales debe mirar justo esa zona, no excluirla.
+    picos biaxiales debe mirar justo esa zona, no excluirla. Para
+    aplastamiento se pasa además `perfil_aplastamiento=perfil` (el perfil
+    NOMINAL, no el doblado): Pn no es lineal en `t`, así que la resistencia
+    de las dos chapas superpuestas del solape se combina escalando
+    Pn(t_nominal) por `factor_capas=2.0` dentro de `_construir_reporte`, no
+    duplicando `t` (ver nota en `verif_aplastamiento.py`).
     """
     if not geo.solapes:
         raise ValueError("calcular_correa_verificacion_empalmes requiere geo.solapes no vacío")
@@ -1010,7 +1023,7 @@ def calcular_correa_verificacion_empalmes(
         perfil_doble, geo, combinaciones, config, bruta_doble, torsion_doble,
         envolvente, envolvente_debil, hipotesis,
         rangos_x=_rangos_x_dentro_solapes(geo), apoyos_permitidos=_apoyos_de_solape(geo, con_solape=True),
-        filtrar_succion_fuera_solapes=False)
+        filtrar_succion_fuera_solapes=False, perfil_aplastamiento=perfil)
 
     reporte_sin_empalme = _construir_reporte(
         perfil, geo, combinaciones, config, bruta, torsion,

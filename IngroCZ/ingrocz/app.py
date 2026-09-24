@@ -21,6 +21,7 @@ Cómo correrla:
 from __future__ import annotations
 
 import json
+import logging
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
@@ -69,6 +70,9 @@ TIPOS_ACCION = [t.value for t in TipoAccion]
 # `informe_pdf.py` (y cualquier otro consumidor) la use sin tener que
 # importar esta GUI. Se re-exportan acá con los mismos nombres para no
 # tocar el resto del archivo.
+
+
+logger = logging.getLogger(__name__)
 
 
 # ===========================================================================
@@ -652,6 +656,7 @@ class EditorCorreaFrame(ttk.Frame):
                     "antes de proponer una sección.")
             ac = self._acero_actual()
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error", str(exc))
             return
 
@@ -698,16 +703,19 @@ class EditorCorreaFrame(ttk.Frame):
         try:
             perfil = self._perfil_actual()
         except Exception:
+            logger.debug("Redibujado en vivo: perfil incompleto/inválido", exc_info=True)
             perfil = None
         try:
             geo = self._geo_actual()
         except Exception:
+            logger.debug("Redibujado en vivo: geometría incompleta/inválida", exc_info=True)
             geo = None
 
         if perfil is not None:
             try:
                 armado = self._armado_actual()
             except Exception:
+                logger.debug("Redibujado en vivo: armado incompleto/inválido", exc_info=True)
                 armado = ConfiguracionArmado()
             if armado.tipo == TipoArmado.SIMPLE:
                 dibujar_seccion(self.ax_seccion, perfil)
@@ -1377,6 +1385,7 @@ class EditorCorreaFrame(ttk.Frame):
                     valores_combo.append("Vanos intermedios")
                 primero = dos.extremo
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al calcular", str(exc))
             self.status.set(f"Error: {exc}")
             return
@@ -1430,6 +1439,7 @@ class VentanaCorrea(tk.Toplevel):
         try:
             caso = self.editor.obtener_caso()
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al guardar", str(exc), parent=self)
             return
         self.on_guardar(caso)
@@ -1631,6 +1641,7 @@ class VentanaProyecto(tk.Tk):
             self._refrescar_lista()
             self.status.set(f"Proyecto abierto: {ruta}")
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al abrir", str(exc), parent=self)
 
     def _guardar_proyecto(self):
@@ -1641,6 +1652,7 @@ class VentanaProyecto(tk.Tk):
             guardar_proyecto(self.proyecto, self.ruta_actual)
             self.status.set(f"Proyecto guardado: {self.ruta_actual}")
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al guardar", str(exc), parent=self)
 
     def _guardar_proyecto_como(self):
@@ -1656,6 +1668,7 @@ class VentanaProyecto(tk.Tk):
             self._refrescar_titulo()
             self.status.set(f"Proyecto guardado: {ruta}")
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al guardar", str(exc), parent=self)
 
     def _exportar_informe_pdf(self):
@@ -1672,6 +1685,7 @@ class VentanaProyecto(tk.Tk):
         try:
             saltadas = generar_informe_proyecto(self.proyecto, ruta)
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al exportar", str(exc), parent=self)
             return
         if saltadas:
@@ -1717,6 +1731,7 @@ class PantallaInicial(tk.Tk):
         try:
             proyecto = cargar_proyecto(ruta)
         except Exception as exc:
+            logger.exception("Error en la interfaz")
             messagebox.showerror("Error al abrir", str(exc), parent=self)
             return
         self.destroy()
