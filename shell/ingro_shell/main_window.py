@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -15,6 +17,8 @@ from ingro_brand.flow_layout import FlowLayout
 from ingro_shell.launcher import launch
 from ingro_shell.module_card import ModuleCard
 from ingro_shell.modules import MODULES, ModuleInfo
+
+logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
@@ -78,6 +82,11 @@ class MainWindow(QMainWindow):
         try:
             process = launch(module)
         except (FileNotFoundError, OSError) as exc:
+            QMessageBox.critical(self, "No se pudo abrir", f"{module.name}: {exc}")
+            return
+        except Exception as exc:  # defensa en profundidad: un ModuleInfo mal
+            # formado (p.ej. TypeError/AttributeError) no debe tumbar el shell.
+            logger.exception("Error inesperado al abrir el módulo %s", module.name)
             QMessageBox.critical(self, "No se pudo abrir", f"{module.name}: {exc}")
             return
         # Antes de sumar el nuevo proceso, descartamos los que ya terminaron

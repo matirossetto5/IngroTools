@@ -18,6 +18,7 @@ posterior, más prolijo pero con dependencia extra).
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import re
 import subprocess
@@ -80,6 +81,21 @@ _DIRECCIONES_VISTA = {
     "Normal a la cumbrera": DireccionViento.NORMAL_A_CUMBRERA,
     "Paralela a la cumbrera": DireccionViento.PARALELA_A_CUMBRERA,
 }
+
+logger = logging.getLogger(__name__)
+try:
+    # En la GUI empaquetada (pythonw, sin consola) stderr no lo ve nadie:
+    # además del traceback en stderr (ver `_actualizar_todo`), se deja un
+    # archivo de log en el directorio del usuario para poder diagnosticar
+    # errores reportados por usuarios sin acceso a una terminal.
+    _LOG_PATH = Path.home() / ".ingrowind" / "errores.log"
+    _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        filename=str(_LOG_PATH), level=logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+except OSError:
+    pass  # sin permisos de escritura en el home: se sigue solo con stderr
 
 # -- formato del reporte (pestaña "Reporte / memoria de cálculo") -----------
 _PATRON_SECCION = re.compile(r"^\d+\.\s")
@@ -504,6 +520,7 @@ class VentanaPrincipal(tk.Tk):
             # que ante un ErrorEntrada normal.
             print("Error inesperado en _actualizar_todo:", file=sys.stderr)
             traceback.print_exc()
+            logger.exception("Error inesperado en _actualizar_todo")
             self._ultimo_resultado = None
 
         direccion = _DIRECCIONES_VISTA[self._var_direccion_vista.get()]

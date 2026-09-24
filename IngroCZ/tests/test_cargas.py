@@ -93,8 +93,14 @@ def test_factor_viento_configurable():
 
 
 def test_f1_igual_1():
+    # f1 solo debe afectar el término L de A.4.3-3/A.4.3-4 (nunca Lr, que
+    # usa siempre el factor fijo 0.5 en A.4.3-2/A.4.3-4 — CIRSOC 101 A.4.3).
     combos = generar_ultimas(_base(), GEO0, OpcionesCombinacion(f1=1.0))
-    assert _find_qf(combos, 220.0) is not None   # 1.2·100+1.6·50+1.0·20
+    c = _find_qf(combos, 202.0)   # A.4.3-3: 1.2·100 + 1.6·20 + 1.0·50
+    assert c is not None
+    assert "A.4.3-3" in c.nombre
+    # A.4.3-2 no debe cambiar con f1: Lr sigue con factor fijo 0.5.
+    assert _find_qf(combos, 210.0) is not None   # 1.2·100 + 1.6·50 + 0.5·20
 
 
 def test_suma_dentro_de_tipo():

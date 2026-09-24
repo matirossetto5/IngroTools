@@ -8,6 +8,7 @@ PySide6) compartan una única fuente de verdad en vez de copiar archivos."""
 from __future__ import annotations
 
 import base64
+import logging
 from functools import lru_cache
 from pathlib import Path
 
@@ -23,24 +24,33 @@ ICON_WHITE = _ASSETS_DIR / "icon-white.webp"
 WORDMARK_BLACK = _ASSETS_DIR / "wordmark-black.webp"
 WORDMARK_WHITE = _ASSETS_DIR / "wordmark-white.webp"
 
+logger = logging.getLogger(__name__)
+
 
 @lru_cache(maxsize=1)
 def app_icon() -> QIcon:
+    if not ICON_BLACK.exists():
+        logger.warning("Asset de marca faltante: %s (se usará un ícono vacío)", ICON_BLACK)
     return QIcon(str(ICON_BLACK))
 
 
 @lru_cache(maxsize=8)
 def wordmark_pixmap(height: int = 28, variant: str = "black") -> QPixmap:
     path = WORDMARK_BLACK if variant == "black" else WORDMARK_WHITE
+    if not path.exists():
+        logger.warning("Asset de marca faltante: %s (se usará un pixmap vacío)", path)
     pixmap = QPixmap(str(path))
     if pixmap.isNull():
         return pixmap
     return pixmap.scaledToHeight(height, Qt.SmoothTransformation)
 
 
+@lru_cache(maxsize=2)
 def logo_data_uri(variant: str = "black") -> str | None:
     """Devuelve el isologo como data URI, para incrustarlo en membretes de
-    reportes HTML que deben quedar autocontenidos."""
+    reportes HTML que deben quedar autocontenidos. Cacheado: el archivo no
+    cambia en tiempo de ejecución y esto puede llamarse una vez por reporte
+    generado."""
     path = WORDMARK_BLACK if variant == "black" else WORDMARK_WHITE
     if not path.exists():
         return None

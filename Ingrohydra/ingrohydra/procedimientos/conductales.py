@@ -26,6 +26,12 @@ donde `Cp` es la cota de proyecto (terreno) al inicio del tramo y `Ci` la cota
 inferior (invert) del cano al inicio. Si un tramo no trae `cota_inicial`, se
 encadena con la cota final del tramo anterior (la red baja de forma continua).
 
+NOTA sobre `t`: la planilla origen rotula esta fila como "t = Cp - Cf"
+(usando la cota FINAL), pero se confirmo contra los valores de la planilla
+que el resultado realmente reproducido usa la cota INICIAL menos el
+diametro (`t = Cp - Ci - d`, la formula de arriba): es una decision
+consciente de este puerto, no un error de tipeo (ver tambien CLAUDE.md).
+
 La pendiente se maneja internamente como fraccion (m/m), igual que la `S` de
 Manning.
 """

@@ -253,7 +253,14 @@ def resolver_viga_continua(malla: MallaViga) -> ResultadoVigaContinua:
     if libres:
         K_ll = K[np.ix_(libres, libres)]
         F_l = F[libres]
-        d[libres] = np.linalg.solve(K_ll, F_l)
+        try:
+            d[libres] = np.linalg.solve(K_ll, F_l)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError(
+                "No se pudo resolver el sistema de la viga continua: la matriz de "
+                "rigidez es singular (mecanismo/geometría inválida — revisar apoyos "
+                "y elementos definidos en la malla)."
+            ) from exc
 
     # Reacciones: fuerza total requerida en cada GDL restringido para
     # equilibrar K·d - F (incluye el efecto de las cargas equivalentes).

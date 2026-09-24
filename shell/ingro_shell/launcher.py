@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ingro_shell.modules import ModuleInfo
+from ingro_shell.modules import PYTHON_PLACEHOLDER, ModuleInfo
 
 
 def _module_python(module_name: str, cwd: Path) -> str:
@@ -46,7 +46,7 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
     if not module.cwd.exists():
         raise FileNotFoundError(f"No se encontró la carpeta del módulo: {module.cwd}")
     command = list(module.command)
-    if command and command[0] == "python":
+    if command and command[0] == PYTHON_PLACEHOLDER:
         command[0] = _module_python(module.name, module.cwd)
     try:
         return subprocess.Popen(command, cwd=str(module.cwd))

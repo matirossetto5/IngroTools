@@ -15,8 +15,11 @@ Convención de gravedad: g = 9.80665 m/s²  ->  1 tonf = 9.80665 kN.
 
 from __future__ import annotations
 
-G = 9.80665           # m/s² — aceleración de la gravedad normal
-TON_A_KN = G          # 1 Ton (tonf, fuerza) = 9.80665 kN
+GRAVEDAD_NORMAL = 9.80665  # m/s² — aceleración de la gravedad normal
+# Nombre completo (no "G") a propósito: `dominio.Acero.G` es el módulo de
+# corte del acero (kN/cm²), un significado totalmente distinto — evitar la
+# colisión de identificadores entre ambos módulos.
+TON_A_KN = GRAVEDAD_NORMAL          # 1 Ton (tonf, fuerza) = 9.80665 kN
 
 
 def ton_a_kN(valor_ton: float) -> float:

@@ -110,19 +110,30 @@ def _fila_tabla(perfil: PerfilCZ, union_apoyo: str, caso_carga: str, posicion: s
 # ---------------------------------------------------------------------------
 def resistencia_nominal_aplastamiento(
     perfil: PerfilCZ, N: float, union_apoyo: str, caso_carga: str, posicion: str,
-    theta_grados: float = THETA_APOYO_GRADOS,
+    theta_grados: float = THETA_APOYO_GRADOS, factor_capas: float = 1.0,
 ) -> float:
     """
     Pn [kN], art. C.3.4.1-1. `N` es la longitud real de apoyo [cm] (no menor
     que 2 cm, art. C.3.4.1). `theta_grados` es el ángulo entre el plano del
     alma y el plano de apoyo (45°<=θ<=90°; 90° = caso estándar de correa
     apoyada plana, ver `THETA_APOYO_GRADOS`).
+
+    `factor_capas` (default 1.0): cantidad de chapas independientes que
+    resisten en paralelo en la sección verificada (p.ej. 2.0 en una zona de
+    solape, donde hay DOS perfiles superpuestos, cada uno con su propio
+    espesor nominal `t`). Pn NO es lineal en `t` (hay términos en `t²` y
+    raíces de `R/t`, `N/t`, `h/t`), así que la resistencia combinada de
+    varias chapas se obtiene escalando linealmente Pn(t_nominal) por la
+    cantidad de capas — NUNCA calculando Pn con un espesor `t` multiplicado
+    (eso subestima/sobrestima el resultado; ver `perfil_con_espesor_doble`
+    en `dominio.py`, que sigue siendo válido para propiedades de rigidez
+    A/Ix/Iy/J pero NO para esta resistencia).
     """
     fila = _fila_tabla(perfil, union_apoyo, caso_carga, posicion)
     h, t, R = altura_plana_alma(perfil), perfil.t, perfil.R
     Fy = perfil.acero.Fy  # kN/cm² — ver nota de unidades en el encabezado del módulo
     theta = math.radians(theta_grados)
-    return (
+    return factor_capas * (
         fila.C * t ** 2 * Fy * math.sin(theta)
         * (1.0 - fila.CR * math.sqrt(R / t))
         * (1.0 + fila.CN * math.sqrt(N / t))
@@ -178,7 +189,7 @@ def verificar_limites_aplastamiento(
 def verificar_aplastamiento(
     perfil: PerfilCZ, Pu: float, N: float, union_apoyo: str, caso_carga: str, posicion: str,
     theta_grados: float = THETA_APOYO_GRADOS, plano: str = "MAYORADA",
-    nombre: str = "Aplastamiento del alma",
+    nombre: str = "Aplastamiento del alma", factor_capas: float = 1.0,
 ) -> ResultadoVerificacion:
     """
     Verifica Pu <= φw·Pn (art. C.3.4.1). `Pu` es la carga concentrada o
@@ -186,10 +197,13 @@ def verificar_aplastamiento(
     `EnvolventeCorrea`/`ResultadoVigaContinua.reacciones`, ver
     `analisis_correa.py`), en valor absoluto. `N`, `union_apoyo`,
     `caso_carga`, `posicion` describen el apoyo real (detalle constructivo,
-    responsabilidad del usuario — ver encabezado del módulo).
+    responsabilidad del usuario — ver encabezado del módulo). `factor_capas`
+    ver `resistencia_nominal_aplastamiento` — para una zona de solape, pasar
+    `perfil` con espesor NOMINAL (no doblado) y `factor_capas=2.0`.
     """
     fila = _fila_tabla(perfil, union_apoyo, caso_carga, posicion)
-    Pn = resistencia_nominal_aplastamiento(perfil, N, union_apoyo, caso_carga, posicion, theta_grados)
+    Pn = resistencia_nominal_aplastamiento(
+        perfil, N, union_apoyo, caso_carga, posicion, theta_grados, factor_capas=factor_capas)
     Pd = fila.phi_w * Pn
     ratio = abs(Pu) / Pd if Pd > 0 else float("inf")
     limites = verificar_limites_aplastamiento(perfil, N, union_apoyo, caso_carga, posicion, theta_grados)

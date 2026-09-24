@@ -108,6 +108,13 @@ class PerfilCZ:
                 "Por ahora solo se soportan labios a 90°. "
                 "El labio inclinado se incorporará en un bloque posterior."
             )
+        for nombre, valor in (("H", self.H), ("B", self.B), ("D", self.D), ("t", self.t)):
+            if not (valor > 0):
+                raise ValueError(f"PerfilCZ.{nombre} debe ser > 0, se recibió {valor!r}")
+        if self.R < 0:
+            raise ValueError(f"PerfilCZ.R debe ser >= 0, se recibió {self.R!r}")
+        if self.B2 is not None and not (self.B2 > 0):
+            raise ValueError(f"PerfilCZ.B2 debe ser > 0, se recibió {self.B2!r}")
         if self.B2 is None:
             self.B2 = self.B
 
@@ -428,6 +435,12 @@ class GeometriaPortico:
             raise ValueError("condicion_apoyo='simple' implica n_luces=1 (un único tramo)")
         if self.condicion_apoyo == "continua" and self.n_luces < 2:
             raise ValueError("condicion_apoyo='continua' requiere n_luces >= 2")
+        if not (self.separacion_porticos > 0):
+            raise ValueError(f"separacion_porticos debe ser > 0, se recibió {self.separacion_porticos!r}")
+        if not (self.separacion_correas > 0):
+            raise ValueError(f"separacion_correas debe ser > 0, se recibió {self.separacion_correas!r}")
+        if self.n_tillas < 0:
+            raise ValueError(f"n_tillas debe ser >= 0, se recibió {self.n_tillas!r}")
         for s in self.solapes:
             if not (0 <= s.apoyo_id <= self.n_luces):
                 raise ValueError(

@@ -250,12 +250,14 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
                         [_Term(1.4, "D", R[TipoAccion.D]), _Term(1.4, "F", R[TipoAccion.F])],
                         [])
 
-    # A.4.3-2: 1.2(D+F+T) + 1.6(L+H) + (f1·Lr ó 0.5·S ó 0.5·R)
+    # A.4.3-2: 1.2(D+F+T) + 1.6(L+H) + 0.5·(Lr ó S ó R)
+    # (el factor 0.5 es fijo para todo el grupo (Lr,S,R) en esta combinación;
+    # f1 solo se aplica al término L, no a Lr — CIRSOC 101/ASCE 7 art. A.4.3-2)
     combos += _combinar("A.4.3-2", U,
         [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.2, "F", R[TipoAccion.F]),
          _Term(1.2, "T", R[TipoAccion.T]),
          _Term(1.6, "L", R[TipoAccion.L]), _Term(1.6, "H", R[TipoAccion.H])],
-        [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
+        [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
           _Term(0.5, "R", R[TipoAccion.R])]])
 
     # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)
@@ -267,13 +269,14 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
           _Term(1.6, "R", R[TipoAccion.R])],
          grupo_w])
 
-    # A.4.3-4: 1.2D + fw·W + f1·L + (f1·Lr ó 0.5·S ó 0.5·R)   [una por hipótesis W]
+    # A.4.3-4: 1.2D + fw·W + f1·L + 0.5·(Lr ó S ó R)   [una por hipótesis W]
+    # (mismo criterio que A.4.3-2: 0.5 fijo para el grupo (Lr,S,R), f1 solo en L)
     for h, s in W_list:
         combos += _combinar("A.4.3-4", U,
             [_Term(1.2, "D", R[TipoAccion.D]),
              _Term(fw, f"W:{h.nombre}", s),
              _Term(f1, "L", R[TipoAccion.L])],
-            [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
+            [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
               _Term(0.5, "R", R[TipoAccion.R])]])
 
     # A.4.3-5: 1.2D + 1.0E + f1·(L+Lr) + f2·S   [una por hipótesis E]

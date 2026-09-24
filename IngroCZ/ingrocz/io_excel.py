@@ -77,6 +77,21 @@ def _leer_valor_opcional(ws: Worksheet, etiqueta: str):
     return None if (v is None or str(v).strip() == "") else v
 
 
+def _leer_float(ws: Worksheet, etiqueta: str) -> float:
+    """Como `_leer_valor` + `float(...)`, pero con contexto (hoja, etiqueta,
+    valor recibido) en el error si la celda no se puede convertir a número —
+    en vez del `ValueError: could not convert string to float` crudo de
+    Python, sin ninguna pista de dónde está el dato mal tipeado."""
+    valor = _leer_valor(ws, etiqueta)
+    try:
+        return float(valor)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"Valor inválido para {etiqueta!r} en la hoja {ws.title!r}: "
+            f"se esperaba un número y se recibió {valor!r}."
+        ) from exc
+
+
 def _bool_desde_celda(v) -> bool:
     if isinstance(v, bool):
         return v
@@ -121,12 +136,12 @@ def _leer_perfil(ws: Worksheet) -> PerfilCZ:
         B2_mm = _leer_valor_opcional(ws, "B2_mm")
         return PerfilCZ(
             tipo=str(_leer_valor(ws, "tipo")).strip(),
-            H=float(_leer_valor(ws, "H_mm")) / 10.0,
-            B=float(_leer_valor(ws, "B_mm")) / 10.0,
+            H=_leer_float(ws, "H_mm") / 10.0,
+            B=_leer_float(ws, "B_mm") / 10.0,
             B2=(float(B2_mm) / 10.0 if B2_mm is not None else None),
-            D=float(_leer_valor(ws, "D_mm")) / 10.0,
-            t=float(_leer_valor(ws, "t_mm")) / 10.0,
-            R=float(_leer_valor(ws, "R_mm")) / 10.0,
+            D=_leer_float(ws, "D_mm") / 10.0,
+            t=_leer_float(ws, "t_mm") / 10.0,
+            R=_leer_float(ws, "R_mm") / 10.0,
             acero=ac,
         )
     raise ValueError(f"Perfil.modo debe ser 'catalogo' o 'manual', se leyó {modo!r}.")
@@ -167,12 +182,12 @@ def _leer_geometria(ws: Worksheet) -> GeometriaPortico:
         solapes.append(Solape(apoyo_id=int(a), longitud=float(b)))
 
     return GeometriaPortico(
-        separacion_porticos=float(_leer_valor(ws, "separacion_porticos_m")),
-        separacion_correas=float(_leer_valor(ws, "separacion_correas_m")),
+        separacion_porticos=_leer_float(ws, "separacion_porticos_m"),
+        separacion_correas=_leer_float(ws, "separacion_correas_m"),
         n_tillas=int(_leer_valor(ws, "n_tillas")),
         condicion_apoyo=str(_leer_valor(ws, "condicion_apoyo")).strip(),
         n_luces=int(_leer_valor(ws, "n_luces")),
-        pendiente_grados=float(_leer_valor(ws, "pendiente_grados")),
+        pendiente_grados=_leer_float(ws, "pendiente_grados"),
         solapes=solapes,
     )
 
@@ -244,9 +259,9 @@ def _escribir_hoja_opciones(wb: openpyxl.Workbook) -> None:
 
 def _leer_opciones(ws: Worksheet) -> OpcionesCombinacion:
     return OpcionesCombinacion(
-        f1=float(_leer_valor(ws, "f1")),
-        f2=float(_leer_valor(ws, "f2")),
-        factor_viento=float(_leer_valor(ws, "factor_viento")),
+        f1=_leer_float(ws, "f1"),
+        f2=_leer_float(ws, "f2"),
+        factor_viento=_leer_float(ws, "factor_viento"),
         incluir_industrial=_bool_desde_celda(_leer_valor(ws, "incluir_industrial")),
     )
 
@@ -299,15 +314,15 @@ def _leer_configuracion(ws: Worksheet) -> ConfiguracionCorrea:
         separacion_tornillos_cm=_f("ltb_gravedad_separacion_tornillos_cm"),
         Ly_cm=_f("ltb_gravedad_Ly_cm"),
         Lt_cm=_f("ltb_gravedad_Lt_cm"),
-        Cb=float(_leer_valor(ws, "ltb_gravedad_Cb")),
+        Cb=_leer_float(ws, "ltb_gravedad_Cb"),
     )
     ltb_s = ConfigLTBSuccion(
         metodo=str(_leer_valor(ws, "ltb_succion_metodo")).strip(),
         continua=_bool_desde_celda(_leer_valor(ws, "ltb_succion_continua")),
-        factor_r_aislacion=float(_leer_valor(ws, "ltb_succion_factor_r_aislacion")),
+        factor_r_aislacion=_leer_float(ws, "ltb_succion_factor_r_aislacion"),
         Ly_cm=_f("ltb_succion_Ly_cm"),
         Lt_cm=_f("ltb_succion_Lt_cm"),
-        Cb=float(_leer_valor(ws, "ltb_succion_Cb")),
+        Cb=_leer_float(ws, "ltb_succion_Cb"),
     )
 
     apoyo = None
@@ -318,7 +333,7 @@ def _leer_configuracion(ws: Worksheet) -> ConfiguracionCorrea:
             union_apoyo=str(_leer_valor(ws, "apoyo_union_apoyo")).strip(),
             caso_carga=str(_leer_valor(ws, "apoyo_caso_carga")).strip(),
             posicion=str(_leer_valor(ws, "apoyo_posicion")).strip(),
-            theta_grados=float(_leer_valor(ws, "apoyo_theta_grados")),
+            theta_grados=_leer_float(ws, "apoyo_theta_grados"),
         )
 
     return ConfiguracionCorrea(

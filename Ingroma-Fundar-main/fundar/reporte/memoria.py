@@ -17,6 +17,7 @@ con combinaciones críticas, fallas y recomendaciones). Este módulo produce:
 from __future__ import annotations
 
 import functools
+import logging
 import os
 from io import BytesIO
 from xml.sax.saxutils import escape
@@ -33,6 +34,8 @@ __all__ = [
     "memoria_texto_combinada", "memoria_pdf_combinada",
     "memoria_docx", "memoria_docx_combinada", "memoria_docx_proyecto",
 ]
+
+logger = logging.getLogger(__name__)
 
 # Logo de marca por defecto, usado cuando el proyecto no tiene uno propio
 # configurado (`meta["logo_path"]`). Opcional: si el archivo no está
@@ -641,18 +644,27 @@ def _computo_total_obra(proyecto, resultados):
     if not conteo:
         # Sin plano asignado: al menos una de cada fundación calculada.
         conteo = {n: 1 for n in nombres}
+    error = None
     try:
         items = computar_materiales_proyecto(resultados, conteo)
-    except Exception:
-        items = []
-    return items, conteo
+    except Exception as exc:
+        logger.exception("No se pudo computar el cómputo total de la obra")
+        items, error = [], str(exc)
+    return items, conteo, error
 
 
 def _bloque_computo_total_obra(proyecto, resultados, estilos):
     """Sección "Cómputo total de la obra": planilla de materiales sumando
-    todas las fundaciones por su cantidad en el plano. Devuelve [] si no se
-    pudo computar."""
-    items, conteo = _computo_total_obra(proyecto, resultados)
+    todas las fundaciones por su cantidad en el plano. Si el cómputo falló
+    (excepción interna), el informe deja una nota explícita en vez de
+    omitir la sección en silencio — así no se confunde con "no hay
+    materiales que computar"."""
+    items, conteo, error = _computo_total_obra(proyecto, resultados)
+    if error is not None:
+        return [Paragraph(
+            escape(f"Cómputo total de la obra: no se pudo calcular ({error})."),
+            estilos["indent"],
+        )]
     if not items:
         return []
     partes = ", ".join(f"{n} ×{c}" for n, c in conteo.items())
@@ -747,11 +759,13 @@ def _bloque_computo_materiales(items, estilos, *, titulo="Cómputo de materiales
 def _computo_de_zapata(rz):
     """Cómputo de materiales de una zapata, tolerante a fallos (devuelve []
     si el resultado no tiene la geometría esperada, p. ej. otro tipo de
-    fundación)."""
+    fundación). El error se loguea siempre — un [] silencioso no debe
+    confundirse, sin rastro, con "no hay materiales que computar"."""
     from ..calculo.computos import computar_materiales
     try:
         return computar_materiales(rz)
     except Exception:
+        logger.exception("No se pudo computar materiales de la zapata")
         return []
 
 
