@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -29,6 +30,7 @@ from ingrohydra.procedimientos import conductales as proc_conductales
 from ingrohydra.reporte import memoria_conductales as memoria_cond
 from ingrohydra.reporte import word as word_mod
 
+from ..widgets.diagrama import DiagramaConductales
 from ..widgets.fields import combo_buscable, spin_float
 from ..widgets.memoria_view import render_memoria
 
@@ -123,7 +125,11 @@ class ConductalesPage(QWidget):
         self.resumen_costos.setObjectName("pageSubheader")
         self.resumen_costos.setWordWrap(True)
 
+        tabs = QTabWidget()
+        self.diagrama_perfil = DiagramaConductales(height=280)
+        tabs.addTab(self.diagrama_perfil, "Perfil longitudinal")
         self.memoria_browser = QTextBrowser()
+        tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
         self.boton_txt = QPushButton("Exportar memoria (.txt)")
@@ -138,7 +144,7 @@ class ConductalesPage(QWidget):
 
         layout.addWidget(self.tabla_resultado)
         layout.addWidget(self.resumen_costos)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -235,6 +241,11 @@ class ConductalesPage(QWidget):
         self._ultimos_resultados = resultados
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
+
+        t0 = tramos[0]
+        self.diagrama_perfil.mostrar(resultados, {
+            "I": intensidad, "S": t0.pendiente, "n": t0.n, "cantidad": t0.cantidad,
+        })
 
         self.boton_txt.setEnabled(True)
         self.boton_word.setEnabled(word_mod.DISPONIBLE)

@@ -34,9 +34,8 @@ import fitz  # PyMuPDF
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
 
-import memoria_pdf
-import visual_edificio
-from ejecutar_edificio_sprfv import (
+from reportes import memoria_pdf, visual_edificio
+from gui.ejecutar_edificio_sprfv import (
     _NOMBRES_CLASIFICACION,
     ErrorEntrada,
     calcular_resultados,
@@ -45,7 +44,7 @@ from ejecutar_edificio_sprfv import (
 from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
 from viento102.edificio_sprfv.tipos import CategoriaRiesgo, DireccionViento
 
-_RUTA_REGLAMENTO = Path(__file__).resolve().parent / "Reglamento-CIRSOC-102-25.pdf"
+_RUTA_REGLAMENTO = Path(__file__).resolve().parent.parent / "Reglamento-CIRSOC-102-25.pdf"
 _PAGINA_MAPA_POR_RIESGO = {
     # Verificado renderizando cada página del PDF e inspeccionando el pie
     # de figura (Art. 1.5.1: Cat. II -> Fig. 1.5-1A, III/IV -> 1.5-1B,

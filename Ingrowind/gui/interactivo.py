@@ -23,7 +23,7 @@ try:
 except AttributeError:
     pass
 
-from ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ejecutar
+from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ejecutar
 
 
 def _pedir_float(mensaje: str, por_defecto: float) -> float:

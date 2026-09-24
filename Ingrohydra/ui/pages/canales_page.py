@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSplitter,
     QStackedWidget,
+    QTabWidget,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -33,6 +34,7 @@ from ingrohydra.procedimientos import canales
 from ingrohydra.reporte import memoria as memoria_mod
 from ingrohydra.reporte import word as word_mod
 
+from ..widgets.diagrama import DiagramaCaptacion, DiagramaCanal
 from ..widgets.fields import combo, combo_buscable, spin_float, spin_int
 from ..widgets.memoria_view import render_memoria
 
@@ -225,8 +227,24 @@ class CanalesPage(QWidget):
         self.resumen.setObjectName("pageSubheader")
         self.resumen.setWordWrap(True)
 
+        tabs = QTabWidget()
+
+        tab_esquema = QWidget()
+        esquema_layout = QVBoxLayout(tab_esquema)
+        esquema_layout.setContentsMargins(4, 4, 4, 4)
+        esquema_splitter = QSplitter(Qt.Vertical)
+        self.diagrama_captacion = DiagramaCaptacion(height=220)
+        self.diagrama_canal = DiagramaCanal(height=280)
+        esquema_splitter.addWidget(self.diagrama_captacion)
+        esquema_splitter.addWidget(self.diagrama_canal)
+        esquema_splitter.setStretchFactor(0, 2)
+        esquema_splitter.setStretchFactor(1, 3)
+        esquema_layout.addWidget(esquema_splitter)
+        tabs.addTab(tab_esquema, "Esquema")
+
         self.memoria_browser = QTextBrowser()
         self.memoria_browser.setOpenExternalLinks(False)
+        tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
         self.boton_txt = QPushButton("Exportar memoria (.txt)")
@@ -240,7 +258,7 @@ class CanalesPage(QWidget):
         botones.addStretch()
 
         layout.addWidget(self.resumen)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -310,6 +328,15 @@ class CanalesPage(QWidget):
         )
         self.resumen.setTextFormat(Qt.RichText)
 
+        self.diagrama_canal.mostrar(
+            f"Canal {self.combo_tipo.currentText().lower()}",
+            self._geometria_dibujo(), verifica=verifica)
+        subtitulo = f"{n_tramos} tramo(s)" if n_tramos > 1 else None
+        self.diagrama_captacion.mostrar(
+            aporte.area_m2, aporte.intensidad_mmh, n_tramos,
+            aporte.caudal_lmin / 60.0, q_evacuar * 1000.0,
+            verifica=verifica, subtitulo=subtitulo)
+
         puede_exportar = self._ultimo_segmentos is not None
         self.boton_txt.setEnabled(puede_exportar)
         self.boton_word.setEnabled(puede_exportar and word_mod.DISPONIBLE)
@@ -355,6 +382,41 @@ class CanalesPage(QWidget):
             self.circ_diametro.value(), self.circ_llenado.value(),
             pendiente, n, factor=factor,
         )
+
+    def _geometria_dibujo(self) -> dict:
+        """Datos de geometría (en metros) para `DiagramaCanal.mostrar`,
+        leídos directo de los campos del formulario -- mismas claves que
+        `gui/app.py::_geometria_dibujo` (Tkinter)."""
+        tipo = self.combo_tipo.currentText()
+        if tipo == "Rectangular":
+            if self.rect_misma_altura.isChecked():
+                altura_izq = altura_der = self.rect_altura.value()
+            else:
+                altura_izq = self.rect_altura_izq.value()
+                altura_der = self.rect_altura_der.value()
+            factor = self.rect_factor_capacidad.value() / 100.0
+            return {
+                "base": self.rect_base.value(),
+                "tirante": factor * min(altura_izq, altura_der),
+                "altura_izq": altura_izq, "altura_der": altura_der,
+                "pestana_izq": self.rect_pestana_izq.value(),
+                "pestana_der": self.rect_pestana_der.value(),
+            }
+        if tipo == "Trapezoidal":
+            base = self.trap_base.value()
+            altura = self.trap_altura.value()
+            ancho_superior = self.trap_ancho_superior.value()
+            factor = self.trap_factor_capacidad.value() / 100.0
+            talud = ((ancho_superior - base) / 2) / altura if altura else 0.0
+            return {
+                "base": base, "altura": altura,
+                "tirante": factor * altura, "talud": talud,
+            }
+        # Circular
+        return {
+            "diametro": self.circ_diametro.value(),
+            "grado": self.circ_llenado.value(),
+        }
 
     def _resolver_aporte(self):
         n_tramos = self.n_tramos.value()
