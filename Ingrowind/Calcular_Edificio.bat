@@ -26,7 +26,7 @@ if "%LANZADOR%"=="py" (
 if errorlevel 1 goto faltan_dependencias
 
 if "%LANZADOR%"=="py" (
-    start "" pyw -3 gui_edificio.py
+    start "" pyw -3 main.py
     goto fin
 )
 
@@ -43,11 +43,11 @@ for /f "delims=" %%P in ('where python') do (
 for %%F in ("%PYTHON_RUTA%") do set PYTHON_CARPETA=%%~dpF
 
 if exist "%PYTHON_CARPETA%pythonw.exe" (
-    start "" "%PYTHON_CARPETA%pythonw.exe" gui_edificio.py
+    start "" "%PYTHON_CARPETA%pythonw.exe" main.py
     goto fin
 )
 
-python gui_edificio.py
+python main.py
 if errorlevel 1 goto error_inesperado
 goto fin
 

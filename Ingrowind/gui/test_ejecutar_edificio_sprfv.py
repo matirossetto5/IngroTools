@@ -15,7 +15,7 @@ import argparse
 
 import pytest
 
-from ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte
 
 
 def _args(**overrides) -> argparse.Namespace:

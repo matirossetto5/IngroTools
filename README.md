@@ -52,7 +52,7 @@ es el mismo archivo, y es la próxima candidata para apuntar a
 |---|---|---|
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. El Tkinter viejo (`gui/`) sigue andando, sin usarse desde el shell |
-| Ingrowind | Tkinter | Funciona, visual propio (pendiente). Ya verificado: cálculo y UI están bien separados |
+| Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
 | Ingroma Fundar | Tkinter | Funciona, visual propio (pendiente) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 
@@ -75,10 +75,10 @@ sin el dibujo esquemático.
 
 ## Próximos pasos
 
-1. Separar cálculo/UI en **IngroCZ** — ya resuelto — e **Ingrowind** antes
-   de migrarlo (Ingrowind, a diferencia de IngroCZ, ya estaba bien separado:
-   solo falta organizarlo en carpetas cuando se rehaga su GUI, ver su propio
-   `ESTADO_PROYECTO.md`).
+1. Migrar **Ingrowind** a PySide6, ahora que ya está separado en carpetas
+   (`viento102/` núcleo, `gui/` entry points + runner, `reportes/` PDF y
+   dibujos — mismo patrón que Ingrohydra). IngroCZ e Ingrowind quedan
+   resueltos en este punto.
 2. Migrar **Ingroma Fundar** a PySide6 (siguiente candidato natural: como
    Ingrohydra, ya separa `core/calculo/reporte` de `ui`).
 3. Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a

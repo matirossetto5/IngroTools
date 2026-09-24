@@ -23,8 +23,8 @@ from datetime import date
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-import visual_edificio
-from ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
+from reportes import visual_edificio
+from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 _TAMAÑO_A4 = (8.27, 11.69)

@@ -30,8 +30,17 @@ El resto (C&R, Cartel, Cubierta Aislada, GUI, 3D, reportes) todavía no se empez
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |
 | `viento102/tests/test_bloque_1a.py` … `test_bloque_1f.py` | Tests, uno por bloque, cada uno citando el artículo/tabla del reglamento contra el que se verificó. |
-| `gui_edificio.py` | Ventana gráfica (tkinter) del runner de SPRFV de Edificio. Reemplaza a `interactivo.py` como forma normal de uso -- ver nota al final de la sección 9. |
-| `interactivo.py` | Modo interactivo por consola (pregunta-respuesta). Se mantiene para uso desde terminal / scripting, pero `Calcular_Edificio.bat` ahora abre la GUI en vez de esto. |
+| `main.py` | Punto de entrada: `python main.py` abre la GUI (`gui/gui_edificio.py`). |
+| `gui/gui_edificio.py` | Ventana gráfica (tkinter) del runner de SPRFV de Edificio. Reemplaza a `gui/interactivo.py` como forma normal de uso -- ver nota al final de la sección 9. |
+| `gui/interactivo.py` | Modo interactivo por consola (pregunta-respuesta). Se mantiene para uso desde terminal / scripting, pero `Calcular_Edificio.bat` ahora abre la GUI en vez de esto. |
+| `gui/ejecutar_edificio_sprfv.py` | Runner/CLI que arma el pipeline sobre `viento102` (`python -m gui.ejecutar_edificio_sprfv`); lo usan tanto `gui_edificio.py` como `interactivo.py`. |
+| `reportes/memoria_pdf.py`, `reportes/visual_edificio.py` | Exportación a PDF y dibujos (matplotlib) de la memoria de cálculo, sin dependencia de tkinter. |
+
+**Reorganización en carpetas (2026-09-24)**: separado en `viento102/` (núcleo
+puro), `gui/` (entry points + runner CLI, tkinter) y `reportes/` (PDF +
+dibujos), siguiendo el mismo patrón que Ingrohydra. No hubo cambios de
+comportamiento, solo de ubicación/imports -- ver el `README.md` del monorepo,
+sección "Próximos pasos".
 
 El `Comparativo_CIRSOC102_2005_2025.docx` que menciona el prompt original **no
 está presente como archivo local** — no se usó; toda la verificación se hizo

@@ -7,19 +7,22 @@ puro, sin UI, ver ESTADO_PROYECTO.md secc. 7) -- es un ejemplo de uso
 para probar el pipeline con datos reales desde la terminal, sin tener
 que escribir un script nuevo cada vez ni leer los tests.
 
+Se ejecuta como módulo, desde la raíz del proyecto (para que
+``import viento102`` resuelva) -- no como script suelto.
+
 Uso rápido (con valores por defecto de ejemplo):
 
-    python ejecutar_edificio_sprfv.py
+    python -m gui.ejecutar_edificio_sprfv
 
 Uso con datos propios:
 
-    python ejecutar_edificio_sprfv.py \\
+    python -m gui.ejecutar_edificio_sprfv \\
         --cumbrera 40 --normal-cumbrera 20 --altura 8 --theta 15 \\
         --v 45 --exposicion C --clasificacion cerrado
 
 Ver todas las opciones con:
 
-    python ejecutar_edificio_sprfv.py --help
+    python -m gui.ejecutar_edificio_sprfv --help
 
 Limitaciones (heredadas del núcleo, ver ESTADO_PROYECTO.md secc. 8):
 - Sin estratificación de la pared a barlovento por altura (usa una
