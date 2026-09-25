@@ -34,32 +34,32 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### B.1 — Mostrar límites de validez ya calculados (no se ve nada hoy)
 **Archivos:** [ingrocz/main.py](ingrocz/main.py) (`LimitesR`, `LimitesAplastamiento`), [ingrocz/verif_ltb.py](ingrocz/verif_ltb.py) (`verificar_flexion_ala_traccionada_R`), [ingrocz/informe_pdf.py](ingrocz/informe_pdf.py), [ingrocz/app.py](ingrocz/app.py).
 
-- [ ] `verificar_flexion_ala_traccionada_R` debe embeber el resultado de `verificar_limites_R` en sus `notas`, igual que ya hace `verificar_aplastamiento`.
-- [ ] UI y PDF deben mostrar `reporte.limites_R` / `reporte.limites_aplastamiento` explícitamente (hoy se calculan y se descartan).
-- [ ] Agregar el chequeo faltante de la condición (6) de C.3.1.3: longitud de solape ≥ 1.5·d en apoyos interiores (dato ya disponible en `GeometriaPortico.solapes`).
+- [x] `verificar_flexion_ala_traccionada_R` debe embeber el resultado de `verificar_limites_R` en sus `notas`, igual que ya hace `verificar_aplastamiento`. *(2026-09-25: ahora recibe `luz_m`/`geo` y embebe las 6 condiciones geométricas + `TODAS OK` en `notas`.)*
+- [x] UI y PDF deben mostrar `reporte.limites_R` / `reporte.limites_aplastamiento` explícitamente (hoy se calculan y se descartan). *(2026-09-25: nueva propiedad `ReporteCorrea.advertencias_limites`, mostrada en `app.py` [label de advertencias] y en `informe_pdf.py` [portada de cada correa + `notas` de cada verificación, que antes NO se exportaban al PDF — hallazgo nuevo, ver commit].)*
+- [x] Agregar el chequeo faltante de la condición (6) de C.3.1.3: longitud de solape ≥ 1.5·d en apoyos interiores (dato ya disponible en `GeometriaPortico.solapes`). *(2026-09-25: `LimitesR.solape_interior_ok`, `verif_ltb._condicion_solape_interior_ok`.)*
 
 ### B.2 — Propagar `convergio` de sección efectiva
 **Archivos:** [ingrocz/seccion_efectiva.py](ingrocz/seccion_efectiva.py), [ingrocz/seccion_efectiva_debil.py](ingrocz/seccion_efectiva_debil.py), [ingrocz/verif_flexion.py](ingrocz/verif_flexion.py), [ingrocz/verif_ltb.py](ingrocz/verif_ltb.py), [ingrocz/informe_pdf.py](ingrocz/informe_pdf.py).
 
-- [ ] Que los orquestadores consulten `resultado.convergio` y, si es `False`, agreguen una nota visible en el reporte (mínimo) o lancen una alerta clara.
+- [x] Que los orquestadores consulten `resultado.convergio` y, si es `False`, agreguen una nota visible en el reporte (mínimo) o lancen una alerta clara. *(2026-09-25: `verif_flexion.py` ya lo hacía; agregado a `verif_ltb.py` — `verificar_ltb`, `verificar_ltb_armada`, `verificar_flexion_ala_traccionada_R` — vía `_nota_convergencia`. Ahora también visible en el PDF, ver B.1.)*
 
 ### B.3 — Reemplazar `except Exception` genéricos que esconden bugs
 **Archivos:** [ingrocz/informe_pdf.py:315](ingrocz/informe_pdf.py) (`generar_informe_proyecto`), [ingrocz/seleccion_catalogo.py:93](ingrocz/seleccion_catalogo.py), [ingrocz/app.py](ingrocz/app.py) (múltiples `except Exception` en `_calcular` y afines).
 
-- [ ] Definir una excepción de dominio (p.ej. `ErrorDeVerificacion` o similar) para "dato inválido / perfil fuera de rango", y capturar solo esa en los puntos donde hoy se atrapa `Exception` a secas.
-- [ ] `informe_pdf.py`: guardar `(nombre_correa, mensaje_excepción)` en vez de solo el nombre, y mostrarlo al usuario.
-- [ ] `app.py`: agregar `logging.exception(...)` antes de cada `messagebox.showerror`, para poder diagnosticar reportes de bugs sin pedir reproducción manual.
-- [ ] Chequeo de mecanismo (matriz singular) antes de `np.linalg.solve` en `viga_continua.resolver_viga_continua`, con mensaje de ingeniería en vez de traceback de numpy.
+- [ ] Definir una excepción de dominio (p.ej. `ErrorDeVerificacion` o similar) para "dato inválido / perfil fuera de rango", y capturar solo esa en los puntos donde hoy se atrapa `Exception` a secas. *(no implementado — refactor más grande, evaluar si vale la pena aparte; `seleccion_catalogo.py:93` se revisó y NO es un caso de swallow: el mensaje ya se guarda en `CandidatoCatalogo.error` y se muestra al usuario, `app.py:204`.)*
+- [x] `informe_pdf.py`: guardar `(nombre_correa, mensaje_excepción)` en vez de solo el nombre, y mostrarlo al usuario. *(2026-09-25: `generar_informe_proyecto` devuelve `list[tuple[str, str]]` + `logger.exception`.)*
+- [x] `app.py`: agregar `logging.exception(...)` antes de cada `messagebox.showerror` — ya hecho en el commit anterior (`ef29926`).
+- [x] Chequeo de mecanismo (matriz singular) antes de `np.linalg.solve` en `viga_continua.resolver_viga_continua` — ya hecho en el commit anterior (`ef29926`).
 
 ### B.4 — Validación de entrada (geometría, límites Cap. B, solapes)
 **Archivos:** [ingrocz/dominio.py](ingrocz/dominio.py) (`PerfilCZ.__post_init__`, `GeometriaPortico.__post_init__`), [ingrocz/ancho_efectivo.py](ingrocz/ancho_efectivo.py), [ingrocz/geometria_seccion.py](ingrocz/geometria_seccion.py) (`_anchos_planos`), [ingrocz/viga_continua.py](ingrocz/viga_continua.py) (`construir_malla_correa`), [ingrocz/io_excel.py](ingrocz/io_excel.py).
 
-- [ ] `PerfilCZ.__post_init__`: validar H,B,D,t,R > 0, B2 > 0.
-- [ ] `_anchos_planos`: validar que los 4 anchos planos resultantes sean > 0.
-- [ ] `GeometriaPortico`: validar `separacion_porticos > 0`, `separacion_correas > 0`, `n_tillas >= 0`.
-- [ ] Validar límites de aplicabilidad del Cap. B (b/t ≤ 60/500 según B.1.1, h/t ≤ 200 según B.1.2) — decidir si es `ValueError` duro o advertencia visible en el reporte.
-- [ ] `construir_malla_correa`: validar que la suma de medias longitudes de solape no exceda la luz del tramo.
-- [ ] `io_excel.py`: validar celdas numéricas con mensaje de fila/hoja en vez de dejar que Python tire `ValueError` puro.
+- [x] `PerfilCZ.__post_init__`: validar H,B,D,t,R > 0, B2 > 0 — ya hecho en el commit anterior (`ef29926`).
+- [x] `_anchos_planos`: validar que los 4 anchos planos resultantes sean > 0. *(2026-09-25.)*
+- [x] `GeometriaPortico`: validar `separacion_porticos > 0`, `separacion_correas > 0`, `n_tillas >= 0` — ya hecho en el commit anterior (`ef29926`).
+- [x] Validar límites de aplicabilidad del Cap. B (b/t ≤ 60/500 según B.1.1, h/t ≤ 200 según B.1.2). *(2026-09-25: decisión tomada — ADVERTENCIA visible en reporte, no `ValueError` duro, mismo criterio que `LimitesR`/`LimitesAplastamiento` [no bloquear el cálculo por un límite de aplicabilidad de método, avisar y dejar que el proyectista decida]. `geometria_seccion.LimitesCapituloB`/`verificar_limites_capitulo_b`, expuesto en `ReporteCorrea.limites_capitulo_b` y `advertencias_limites`.)*
+- [x] `construir_malla_correa`: validar que la suma de medias longitudes de solape no exceda la luz del tramo. *(2026-09-25: `ValueError` — a diferencia del punto anterior, acá el defecto es un bug de modelado silencioso (elemento descartado, hueco en la malla), no un límite de aplicabilidad a criterio del usuario.)*
+- [x] `io_excel.py`: validar celdas numéricas con mensaje de fila/hoja — ya hecho en el commit anterior (`ef29926`).
 
 ---
 
@@ -76,13 +76,13 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 
 ## Fase D — 🟢 Calidad / mantenibilidad (cuando A, B y C estén cerradas)
 
-- [ ] Decidir destino de `ingrocz/io_excel.py`: ¿vía alternativa soportada o legado a retirar? Documentarlo.
-- [ ] Decidir si se implementa DSM (descripto en `ARQUITECTURA_FASE0.md` pero inexistente en el código) o se actualiza el documento de arquitectura para reflejar que no está en el alcance actual.
-- [ ] Renombrar `unidades.G` (gravedad) para no colisionar con `Acero.G` (módulo de corte).
-- [ ] Renombrar variables cruzadas en `geometria_seccion.py` (`Ixx0`/`Iyy0` acumulan lo contrario de lo que su nombre sugiere).
-- [ ] Escritura atómica en `proyecto.guardar_proyecto` (archivo temporal + `os.replace`).
-- [ ] Tests directos para `ingrocz/app.py` (hoy sin cobertura) — al menos `_entrada_comun`/`_construir_entrada`/`_caso_por_defecto`, que no dependen de Tkinter.
-- [ ] Conseguir 1-2 ejemplos numéricos resueltos (AISI Cold-Formed Steel Design Manual, con conversión de unidades) y agregar tests de regresión que anclen `Mn`/`Vn`/`Pn`/`Ix_efectivo` contra esos valores — hoy toda la validación es por consistencia interna/simetría, salvo `torsion_seccion.py`.
+- [ ] Decidir destino de `ingrocz/io_excel.py`: ¿vía alternativa soportada o legado a retirar? Documentarlo. *(pendiente — decisión de producto, no técnica.)*
+- [ ] Decidir si se implementa DSM (descripto en `ARQUITECTURA_FASE0.md` pero inexistente en el código) o se actualiza el documento de arquitectura para reflejar que no está en el alcance actual. *(pendiente — decisión de alcance.)*
+- [x] Renombrar `unidades.G` (gravedad) para no colisionar con `Acero.G` (módulo de corte) — ya hecho en el commit anterior (`ef29926`, ahora `GRAVEDAD_NORMAL`).
+- [x] Renombrar variables cruzadas en `geometria_seccion.py` (`Ixx0`/`Iyy0` acumulan lo contrario de lo que su nombre sugiere). *(2026-09-25: el problema real estaba en `_aporte_segmento` — sus variables locales `ix`/`iy`/`ixx`/`iyy` sonaban a "van directo a Ix/Iy" pero alimentan Qy/Qx/Iyy/Ixx respectivamente (Iy usa x², no "xx"). Renombradas a `sx`/`sy`/`sxx`/`syy`/`sxy` [por lo que integran, no por el eje al que "suenan"] y comentado el mapeo en el punto de uso. `Ixx0`/`Iyy0` en sí ya estaban bien nombrados respecto de `Ix`/`Iy` finales.)*
+- [x] Escritura atómica en `proyecto.guardar_proyecto` (archivo temporal + `os.replace`). *(2026-09-25.)*
+- [x] Tests directos para `ingrocz/app.py` (hoy sin cobertura) — al menos `_entrada_comun`/`_construir_entrada`/`_caso_por_defecto`, que no dependen de Tkinter. *(2026-09-25: `tests/test_entrada.py` — prueba directamente `ingrocz/entrada.py` [donde vive esta lógica, sin Tkinter] en vez de importarla indirectamente vía `app.py`; de paso, `tests/test_informe_pdf.py` importaba `_caso_por_defecto`/`_construir_entrada` desde `app.py`, arrastrando Tkinter innecesariamente — corregido para importar de `entrada.py` directo, así toda la suite corre sin Tkinter instalado.)*
+- [ ] Conseguir 1-2 ejemplos numéricos resueltos (AISI Cold-Formed Steel Design Manual, con conversión de unidades) y agregar tests de regresión que anclen `Mn`/`Vn`/`Pn`/`Ix_efectivo` contra esos valores — hoy toda la validación es por consistencia interna/simetría, salvo `torsion_seccion.py`. *(pendiente — necesita conseguir el material de referencia, no es un fix de código.)*
 
 ---
 

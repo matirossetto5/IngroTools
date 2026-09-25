@@ -1065,6 +1065,12 @@ class EditorCorreaFrame(ttk.Frame):
             ttk.Label(resumen, text=etq + ":").grid(row=0, column=2 * i, sticky="w", padx=(0, 4))
             ttk.Label(resumen, textvariable=var, font=("", 10, "bold")).grid(row=0, column=2 * i + 1, sticky="w", padx=(0, 16))
 
+        self.v_r_advertencias = tk.StringVar(value="")
+        self.label_advertencias = ttk.Label(
+            f, textvariable=self.v_r_advertencias, foreground="#B06000",
+            wraplength=760, justify="left")
+        self.label_advertencias.pack(fill="x", pady=(4, 0))
+
         ttk.Label(f, text="Verificaciones normativas (CIRSOC 303, vinculantes)",
                   font=("", 10, "bold")).pack(anchor="w", pady=(10, 2))
         cols = ("nombre", "articulo", "plano", "demanda", "capacidad", "ratio", "verifica")
@@ -1280,6 +1286,8 @@ class EditorCorreaFrame(ttk.Frame):
         self.v_r_articulo.set(r.gobernante.articulo)
         self.v_r_ratio.set(f"{r.ratio_max_global:.3f}")
         self.v_r_verifica.set("SÍ" if r.verifica_global else "NO")
+        avisos = r.advertencias_limites
+        self.v_r_advertencias.set("\n".join(f"⚠ {a}" for a in avisos) if avisos else "")
 
         for item in self.tree_res.get_children():
             self.tree_res.delete(item)
@@ -1757,7 +1765,7 @@ class VentanaProyecto(tk.Tk):
             messagebox.showwarning(
                 "Informe generado con advertencias",
                 "No se pudieron calcular (datos incompletos o inválidos) y se omitieron del informe:\n"
-                + "\n".join(f"- {n}" for n in saltadas),
+                + "\n".join(f"- {n}: {msg}" for n, msg in saltadas),
                 parent=self,
             )
         self.status.set(f"Informe exportado: {ruta}")

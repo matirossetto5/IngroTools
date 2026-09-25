@@ -360,6 +360,14 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
         long_solape_der = solape_por_apoyo.get(luz + 1, 0.0)
         mitad_der = long_solape_der if (luz + 1) == n_luces else long_solape_der / 2.0
 
+        if mitad_izq + mitad_der > L_tramo:
+            raise ValueError(
+                f"Solapes inconsistentes en la luz {luz} (apoyos {luz}-{luz + 1}): "
+                f"la suma de medias longitudes de solape ({mitad_izq + mitad_der:.4f} m) "
+                f"excede la luz del tramo ({L_tramo:.4f} m). Reducir la longitud de "
+                "solape o revisar la geometría de la correa."
+            )
+
         cortes = sorted(set(round(c, 9) for c in
                              [x_ini, x_ini + mitad_izq, x_fin - mitad_der, x_fin]))
 

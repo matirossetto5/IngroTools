@@ -40,7 +40,10 @@ from .dominio import (
     Combinacion, TipoCombinacion, PropiedadesBrutas, ResultadoVerificacion,
     perfil_con_espesor_doble, ConfiguracionArmado, TipoArmado,
 )
-from .geometria_seccion import propiedades_brutas, propiedades_brutas_espalda_espalda
+from .geometria_seccion import (
+    propiedades_brutas, propiedades_brutas_espalda_espalda,
+    verificar_limites_capitulo_b, LimitesCapituloB,
+)
 from .torsion_seccion import PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda
 from .cargas import generar_todas
 from .analisis_correa import EnvolventeCorrea, ResultadoCombinacionCorrea, envolvente_correa
@@ -208,6 +211,7 @@ class ReporteCorrea:
     v_interaccion_aplastamiento: ResultadoVerificacion | None  # C.3.5 (ídem)
     limites_R: LimitesR | None            # solo si ltb_succion.metodo=='factor_R'
     limites_aplastamiento: LimitesAplastamiento | None
+    limites_capitulo_b: LimitesCapituloB  # límites de aplicabilidad del ancho efectivo (B.1.1/B.1.2)
 
     armado: ConfiguracionArmado = field(default_factory=ConfiguracionArmado)  # SIMPLE por defecto
 
@@ -236,6 +240,36 @@ class ReporteCorrea:
     @property
     def verifica_global(self) -> bool:
         return all(v.verifica for v in self.verificaciones_normativas)
+
+    @property
+    def advertencias_limites(self) -> list[str]:
+        """Advertencias de límites de APLICABILIDAD (no bloquean el
+        cálculo, pero indican que algún método está siendo usado fuera del
+        rango que el reglamento validó explícitamente) que hoy se calculan
+        pero antes quedaban descartadas fuera de las `notas` de cada
+        `ResultadoVerificacion` — acá se juntan para mostrarlas siempre,
+        en UI y PDF, sin depender de qué verificación puntual se esté
+        mirando."""
+        avisos: list[str] = []
+        if not self.limites_capitulo_b.todas_ok:
+            L = self.limites_capitulo_b
+            avisos.append(
+                "Límites de aplicabilidad del Capítulo B (ancho efectivo) fuera de rango: "
+                f"ala/t<=60: {L.esbeltez_ala_ok}, ala2/t<=60: {L.ala2_ok}, "
+                f"alma/t<=500 (B.1.1): {L.esbeltez_alma_b11_ok}, "
+                f"alma/t<=200 (B.1.2): {L.esbeltez_alma_b12_ok}."
+            )
+        if self.limites_R is not None and not self.limites_R.todas_ok:
+            avisos.append(
+                "Condiciones geométricas del factor R (Tabla C.3-1, art. C.3.1.3) "
+                "fuera de rango — ver notas de la verificación de succión."
+            )
+        if self.limites_aplastamiento is not None and not self.limites_aplastamiento.todas_ok:
+            avisos.append(
+                "Límites de validez de aplastamiento del alma (C.3.4.1) fuera de rango "
+                "— ver notas de la verificación de aplastamiento."
+            )
+        return avisos
 
 
 # ===========================================================================
@@ -697,10 +731,11 @@ def _construir_reporte(
                 "secciones ARMADAS en esta fase: la tabla está definida para un perfil "
                 "C/Z simple, no para una sección compuesta. Usar metodo='general'."
             )
-        limites_R = verificar_limites_R(perfil, luz_m=geo.separacion_porticos)
+        limites_R = verificar_limites_R(perfil, luz_m=geo.separacion_porticos, geo=geo)
         v_succion = verificar_flexion_ala_traccionada_R(
             perfil, "inferior", Mu=M_neg_min,
             continua=cfg_s.continua, factor_r_aislacion=cfg_s.factor_r_aislacion,
+            luz_m=geo.separacion_porticos, geo=geo,
         )
     elif cfg_s.metodo == "general":
         if not es_armada:
@@ -810,6 +845,7 @@ def _construir_reporte(
         v_corte_debil=v_corte_debil, v_flecha_debil=v_flecha_debil, v_biaxial=v_biaxial,
         v_aplastamiento=v_aplastamiento, v_interaccion_aplastamiento=v_interaccion_aplastamiento,
         limites_R=limites_R, limites_aplastamiento=limites_aplastamiento,
+        limites_capitulo_b=verificar_limites_capitulo_b(perfil),
         armado=armado,
     )
 

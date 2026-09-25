@@ -20,8 +20,13 @@ import math
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import pytest
+
 from ingrocz.dominio import Acero, PerfilCZ
-from ingrocz.geometria_seccion import propiedades_brutas, _anchos_planos, _linea_media
+from ingrocz.geometria_seccion import (
+    propiedades_brutas, _anchos_planos, _linea_media,
+    verificar_limites_capitulo_b,
+)
 
 
 ACERO = Acero(Fy=25.0, Fu=37.0)   # kN/cm² (acero tipo, valores no críticos acá)
@@ -125,6 +130,31 @@ def test_anchos_planos_B11():
     assert math.isclose(b["ala"], 7.0 - 2 * (0.4 + 0.2))
     assert math.isclose(b["labio"], 2.0 - (0.4 + 0.2))
     print(f"[B.1.1]  b_alma={b['alma']}  b_ala={b['ala']}  b_labio={b['labio']}")
+
+
+def test_anchos_planos_geometria_inconsistente_lanza_error():
+    """B.4: R/t demasiado grande frente a las dimensiones exteriores deja
+    un ancho plano <= 0 (elemento "plano" inexistente) — antes se devolvía
+    un valor negativo silenciosamente en vez de avisar."""
+    perfil = PerfilCZ(tipo="C", H=2.0, B=7.0, D=2.0, t=0.2, R=2.0, acero=ACERO)
+    with pytest.raises(ValueError):
+        _anchos_planos(perfil)
+
+
+def test_limites_capitulo_b_perfil_normal_ok():
+    perfil = PerfilCZ(tipo="C", H=20.0, B=7.0, D=2.0, t=0.2, R=0.4, acero=ACERO)
+    lim = verificar_limites_capitulo_b(perfil)
+    assert lim.todas_ok
+
+
+def test_limites_capitulo_b_alma_esbelta_no_ok():
+    """alma/t > 500 -> fuera de B.1.1; alma/t > 200 -> fuera de B.1.2
+    también (500 > 200, así que ambos límites caen juntos acá)."""
+    perfil = PerfilCZ(tipo="C", H=150.0, B=7.0, D=2.0, t=0.1, R=0.2, acero=ACERO)
+    lim = verificar_limites_capitulo_b(perfil)
+    assert not lim.esbeltez_alma_b11_ok
+    assert not lim.esbeltez_alma_b12_ok
+    assert not lim.todas_ok
 
 
 if __name__ == "__main__":

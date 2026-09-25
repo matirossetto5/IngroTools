@@ -17,7 +17,7 @@ validación se apoya en:
 """
 import pytest
 
-from ingrocz.dominio import Acero, PerfilCZ
+from ingrocz.dominio import Acero, PerfilCZ, GeometriaPortico, Solape
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
 from ingrocz.verif_flexion import resistencia_nominal_flexion_arriostrada
 from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
@@ -275,3 +275,72 @@ def test_verificar_limites_R_sin_luz_no_bloquea():
     perfil = _perfil_c()
     lim = verificar_limites_R(perfil)
     assert lim.luz_ok is None
+
+
+# ---------------------------------------------------------------------------
+#  Condición (6) art. C.3.1.3 — solape >= 1,5·d en apoyos interiores
+# ---------------------------------------------------------------------------
+def test_solape_interior_ok_none_sin_geo():
+    perfil = _perfil_c()
+    assert verificar_limites_R(perfil).solape_interior_ok is None
+
+
+def test_solape_interior_ok_none_correa_simple():
+    perfil = _perfil_c()
+    geo = GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5)
+    assert verificar_limites_R(perfil, geo=geo).solape_interior_ok is None
+
+
+def test_solape_interior_ok_true_cuando_solape_alcanza_1_5d():
+    perfil = _perfil_c()
+    d_m = perfil.H / 100.0
+    geo = GeometriaPortico(
+        separacion_porticos=6.0, separacion_correas=1.5,
+        condicion_apoyo="continua", n_luces=3,
+        solapes=[Solape(1, 1.5 * d_m), Solape(2, 1.5 * d_m)],
+    )
+    lim = verificar_limites_R(perfil, geo=geo)
+    assert lim.solape_interior_ok is True
+
+
+def test_solape_interior_ok_false_cuando_solape_insuficiente():
+    perfil = _perfil_c()
+    d_m = perfil.H / 100.0
+    geo = GeometriaPortico(
+        separacion_porticos=6.0, separacion_correas=1.5,
+        condicion_apoyo="continua", n_luces=3,
+        solapes=[Solape(1, 0.5 * d_m), Solape(2, 1.5 * d_m)],
+    )
+    lim = verificar_limites_R(perfil, geo=geo)
+    assert lim.solape_interior_ok is False
+    assert not lim.todas_ok
+
+
+def test_verificar_flexion_ala_traccionada_R_embebe_limites_en_notas():
+    """B.1: la verificación de factor R debe traer el detalle de
+    `verificar_limites_R` en sus `notas` (antes solo decía 'ver
+    verificar_limites_R', sin los valores calculados)."""
+    perfil = _perfil_c()
+    v = verificar_flexion_ala_traccionada_R(perfil, "inferior", Mu=1.0, luz_m=6.0)
+    assert "H<292mm" in v.notas
+    assert "TODAS OK" in v.notas
+
+
+# ---------------------------------------------------------------------------
+#  B.2 — advertencia de no-convergencia del ancho efectivo propagada a LTB
+# ---------------------------------------------------------------------------
+def test_verificar_ltb_propaga_advertencia_de_no_convergencia(monkeypatch):
+    import ingrocz.verif_ltb as verif_ltb_mod
+
+    perfil = _perfil_c()
+    original = verif_ltb_mod.resistencia_nominal_ltb
+
+    def _fake(*args, **kwargs):
+        r = original(*args, **kwargs)
+        from dataclasses import replace
+        seccion_no_convergida = replace(r.seccion_efectiva, convergio=False, iteraciones=30)
+        return replace(r, seccion_efectiva=seccion_no_convergida)
+
+    monkeypatch.setattr(verif_ltb_mod, "resistencia_nominal_ltb", _fake)
+    v = verif_ltb_mod.verificar_ltb(perfil, "superior", Mu=1.0, ky=1.0, Ly=200.0, kt=1.0, Lt=200.0)
+    assert "NO convergió" in v.notas

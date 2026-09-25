@@ -24,6 +24,8 @@ se envuelve automáticamente como proyecto de una sola correa tipo
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -122,5 +124,17 @@ def cargar_proyecto(ruta: str) -> Proyecto:
 
 
 def guardar_proyecto(proyecto: Proyecto, ruta: str) -> None:
-    with open(ruta, "w", encoding="utf-8") as fh:
-        json.dump(proyecto.a_dict(), fh, ensure_ascii=False, indent=2)
+    """Escritura ATÓMICA: se vuelca a un archivo temporal en el mismo
+    directorio y se reemplaza `ruta` con `os.replace` (operación atómica
+    en el mismo filesystem) — si el proceso se interrumpe a mitad de
+    camino (falla de disco, cierre inesperado), el archivo original queda
+    intacto en vez de truncado/corrupto."""
+    directorio = os.path.dirname(os.path.abspath(ruta)) or "."
+    fd, ruta_temp = tempfile.mkstemp(dir=directorio, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(proyecto.a_dict(), fh, ensure_ascii=False, indent=2)
+        os.replace(ruta_temp, ruta)
+    except BaseException:
+        os.remove(ruta_temp)
+        raise

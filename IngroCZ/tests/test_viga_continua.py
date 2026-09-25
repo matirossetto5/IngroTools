@@ -124,6 +124,16 @@ class TestConstruirMallaCorrea:
         primer_elemento = malla.elementos[0]
         assert primer_elemento.EI == pytest.approx(2 * EI)
 
+    def test_solapes_que_exceden_la_luz_lanzan_error(self):
+        """B.4: si la suma de medias longitudes de solape de una luz supera
+        la luz del tramo, antes se generaba silenciosamente un hueco en la
+        malla (segmento descartado, `xb<=xa`) en vez de avisar."""
+        geo = GeometriaPortico(separacion_porticos=L, separacion_correas=1.5,
+                                condicion_apoyo="continua", n_luces=2,
+                                solapes=[Solape(1, 3 * L)])
+        with pytest.raises(ValueError):
+            construir_malla_correa(geo, EI_normal=EI, EI_solape=2 * EI, q=Q)
+
 
 class TestMallaCorreaDosSecciones:
     """`EI_intermedio` distingue los vanos extremos (más solicitados) de
