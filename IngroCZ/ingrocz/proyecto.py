@@ -35,6 +35,29 @@ NOMBRES_TIPO_CORREA = {
     "entrepiso": "Entrepiso",
 }
 
+# Valores esperados de `geometria.correa_lateral` (dominio.GeometriaPortico)
+# y `configuracion.tipo_elemento_flecha` (verif_flecha.py) según el tipo de
+# correa del proyecto — usados para (a) precargar una correa NUEVA con
+# valores coherentes y (b) avisar en la UI si una correa ya cargada quedó
+# con esos campos en desacuerdo con su tipo. Solo "cubierta" proyecta las
+# cargas gravitatorias con la pendiente del techo (ver
+# `GeometriaPortico.correa_lateral`); lateral, frente/posterior y entrepiso
+# son todos paramentos sin esa proyección. El límite de flecha usa L/150
+# para cubierta y lateral, L/300 (más exigente) para entrepiso — ver
+# `verif_flecha.py`.
+CORREA_LATERAL_POR_TIPO: dict[str, bool] = {
+    "cubierta": False,
+    "lateral": True,
+    "frente_posterior": True,
+    "entrepiso": True,
+}
+TIPO_ELEMENTO_FLECHA_POR_TIPO: dict[str, str] = {
+    "cubierta": "cubierta",
+    "lateral": "lateral",
+    "frente_posterior": "lateral",
+    "entrepiso": "entrepiso",
+}
+
 
 @dataclass
 class CorreaProyecto:

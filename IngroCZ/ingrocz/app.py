@@ -45,6 +45,7 @@ from .seleccion_catalogo import proponer_perfil_catalogo, CandidatoCatalogo, Res
 from .proyecto import (
     TIPOS_CORREA, NOMBRES_TIPO_CORREA, CorreaProyecto, Proyecto,
     proyecto_nuevo, cargar_proyecto, guardar_proyecto,
+    CORREA_LATERAL_POR_TIPO, TIPO_ELEMENTO_FLECHA_POR_TIPO,
 )
 from .ui_dibujos import (
     dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_elevacion_correa, dibujar_pendiente,
@@ -58,6 +59,7 @@ from .entrada import (
     longitud_solape_de_geometria as _longitud_solape_de_geometria,
     entrada_comun as _entrada_comun,
     construir_entrada as _construir_entrada,
+    caso_por_defecto_para_tipo as _caso_por_defecto_para_tipo,
 )
 
 TIPOS_ELEMENTO_FLECHA = ["cubierta", "lateral", "entrepiso"]
@@ -244,13 +246,17 @@ class EditorCorreaFrame(ttk.Frame):
     ni proyectos: solo edita el dict `caso` recibido y lo devuelve
     con `obtener_caso()`."""
 
-    def __init__(self, master, caso: dict):
+    def __init__(self, master, caso: dict, tipo_correa: str = "cubierta"):
         super().__init__(master)
         self.caso = caso
+        self.tipo_correa = tipo_correa
 
         self._construir_barra_superior()
+        self._construir_banner_tipo()
         self._construir_notebook()
         self._cargar_caso_en_widgets()
+        self._registrar_traces_banner()
+        self._actualizar_banner_tipo()
 
         self.status = tk.StringVar(value="Listo.")
         ttk.Label(self, textvariable=self.status, anchor="w",
@@ -262,6 +268,50 @@ class EditorCorreaFrame(ttk.Frame):
         ttk.Button(barra, text="Calcular", command=self._calcular).pack(side="left")
         ttk.Label(barra, text="  Cargá los datos en las pestañas y presioná Calcular para ver el Resultado.",
                   foreground="#666").pack(side="left")
+
+    def _construir_banner_tipo(self):
+        """Franja SIEMPRE visible (no vive dentro de ninguna pestaña, así se ve
+        sin importar en qué pestaña esté parado el usuario) con qué se está
+        calculando en criollo: tipo de correa (cubierta/lateral/frente-posterior/
+        entrepiso, definido al crear la correa en el proyecto) y armado de la
+        sección (perfil simple o dos perfiles espalda con espalda — 'tubo' no
+        está implementado, ver `dominio.TipoArmado`). Si el usuario tocó
+        'Correa lateral' (Geometría) o el límite de flecha (Configuración) de
+        forma que ya no coincide con el tipo de correa del proyecto, se avisa
+        acá en vez de fallar en silencio con el supuesto equivocado."""
+        banner = ttk.Frame(self, padding=(8, 4))
+        banner.pack(side="top", fill="x")
+        self.v_banner_tipo = tk.StringVar()
+        self.v_banner_armado = tk.StringVar()
+        self.v_banner_aviso = tk.StringVar()
+        ttk.Label(banner, textvariable=self.v_banner_tipo, font=("", 10, "bold")).pack(side="left")
+        ttk.Label(banner, text="   ·   ", foreground="#999").pack(side="left")
+        ttk.Label(banner, textvariable=self.v_banner_armado, font=("", 10, "bold")).pack(side="left")
+        ttk.Label(banner, textvariable=self.v_banner_aviso, foreground="#B45309",
+                  wraplength=520, justify="left").pack(side="left", padx=(14, 0))
+
+    def _registrar_traces_banner(self):
+        for var in (self.v_p_armado_tipo, self.v_g_correa_lateral, self.v_c_tipo_flecha):
+            var.trace_add("write", self._actualizar_banner_tipo)
+
+    def _actualizar_banner_tipo(self, *_args):
+        self.v_banner_tipo.set(f"Tipo de correa: {NOMBRES_TIPO_CORREA.get(self.tipo_correa, self.tipo_correa).upper()}")
+        es_espalda_espalda = self.v_p_armado_tipo.get() == "espalda_espalda"
+        self.v_banner_armado.set(f"Armado: {'ESPALDA CON ESPALDA' if es_espalda_espalda else 'SIMPLE'}")
+
+        avisos = []
+        lateral_esperado = CORREA_LATERAL_POR_TIPO.get(self.tipo_correa, False)
+        if bool(self.v_g_correa_lateral.get()) != lateral_esperado:
+            avisos.append(
+                "⚠ 'Correa lateral' (Geometría) no coincide con el tipo de correa del proyecto."
+            )
+        flecha_esperada = TIPO_ELEMENTO_FLECHA_POR_TIPO.get(self.tipo_correa, "cubierta")
+        if self.v_c_tipo_flecha.get() != flecha_esperada:
+            avisos.append(
+                f"⚠ El límite de flecha (Configuración) está en «{self.v_c_tipo_flecha.get()}»; "
+                f"para este tipo de correa se esperaría «{flecha_esperada}»."
+            )
+        self.v_banner_aviso.set("   ".join(avisos))
 
     def obtener_caso(self) -> dict:
         return self._volcar_widgets_en_caso()
@@ -1425,7 +1475,7 @@ class VentanaCorrea(tk.Toplevel):
         self.minsize(900, 600)
         self.transient(master)
 
-        self.editor = EditorCorreaFrame(self, correa.caso)
+        self.editor = EditorCorreaFrame(self, correa.caso, tipo_correa=correa.tipo_correa)
         self.editor.pack(fill="both", expand=True)
 
         barra = ttk.Frame(self, padding=(8, 6))
@@ -1569,7 +1619,7 @@ class VentanaProyecto(tk.Tk):
             return
         correa = CorreaProyecto(
             id=self.proyecto.siguiente_id(), tipo_correa=d.resultado["tipo_correa"],
-            nombre=d.resultado["nombre"], caso=_caso_por_defecto(),
+            nombre=d.resultado["nombre"], caso=_caso_por_defecto_para_tipo(d.resultado["tipo_correa"]),
         )
         self.proyecto.correas.append(correa)
         self._refrescar_lista()
@@ -1602,12 +1652,27 @@ class VentanaProyecto(tk.Tk):
         correa = self._correa_seleccionada()
         if correa is None:
             return
+        tipo_anterior = correa.tipo_correa
         d = DialogoCorrea(self, inicial={"nombre": correa.nombre, "tipo_correa": correa.tipo_correa})
         self.wait_window(d)
         if not d.resultado:
             return
         correa.nombre = d.resultado["nombre"]
-        correa.tipo_correa = d.resultado["tipo_correa"]
+        nuevo_tipo = d.resultado["tipo_correa"]
+        if nuevo_tipo != tipo_anterior and messagebox.askyesno(
+            "Tipo de correa cambiado",
+            f"Cambiaste el tipo de correa de «{NOMBRES_TIPO_CORREA[tipo_anterior]}» a "
+            f"«{NOMBRES_TIPO_CORREA[nuevo_tipo]}».\n\n"
+            "¿Actualizar también 'Correa lateral' (pestaña Geometría) y el límite de "
+            "flecha admisible (pestaña Configuración) para que coincidan con el "
+            "tipo nuevo?\n\n"
+            "Elegí 'No' si esta correa ya tiene esos campos cargados a mano a "
+            "propósito y no querés pisarlos.",
+            parent=self,
+        ):
+            correa.caso["geometria"]["correa_lateral"] = CORREA_LATERAL_POR_TIPO.get(nuevo_tipo, False)
+            correa.caso["configuracion"]["tipo_elemento_flecha"] = TIPO_ELEMENTO_FLECHA_POR_TIPO.get(nuevo_tipo, "cubierta")
+        correa.tipo_correa = nuevo_tipo
         self._refrescar_lista()
 
     def _eliminar_correa(self):

@@ -63,6 +63,21 @@ def caso_por_defecto() -> dict:
     }
 
 
+def caso_por_defecto_para_tipo(tipo_correa: str) -> dict:
+    """`caso_por_defecto()` con `geometria.correa_lateral` y
+    `configuracion.tipo_elemento_flecha` precargados según el tipo de
+    correa del proyecto (ver `proyecto.CORREA_LATERAL_POR_TIPO`/
+    `TIPO_ELEMENTO_FLECHA_POR_TIPO`), para que una correa nueva arranque
+    coherente con el tipo elegido en vez de heredar siempre el default de
+    "cubierta". El usuario sigue pudiendo corregir ambos campos a mano en
+    las pestañas Geometría/Configuración si el caso real lo requiere."""
+    from .proyecto import CORREA_LATERAL_POR_TIPO, TIPO_ELEMENTO_FLECHA_POR_TIPO
+    caso = caso_por_defecto()
+    caso["geometria"]["correa_lateral"] = CORREA_LATERAL_POR_TIPO.get(tipo_correa, False)
+    caso["configuracion"]["tipo_elemento_flecha"] = TIPO_ELEMENTO_FLECHA_POR_TIPO.get(tipo_correa, "cubierta")
+    return caso
+
+
 def f_opt(v):
     """Convierte '' -> None, cualquier otra cosa -> float. Para campos opcionales."""
     v = (v or "").strip() if isinstance(v, str) else v
