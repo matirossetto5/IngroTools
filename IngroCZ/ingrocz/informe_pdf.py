@@ -18,6 +18,7 @@ dependencia del proyecto desde el Bloque 2 — cero dependencias nuevas).
 
 from __future__ import annotations
 
+import logging
 import textwrap
 from datetime import date
 
@@ -39,6 +40,7 @@ from .ui_dibujos import (
 
 _VERDE = "#1E7B1E"
 _ROJO = "#B00020"
+_NARANJA = "#B06000"
 _A4 = (8.27, 11.69)
 
 
@@ -126,6 +128,17 @@ def _pagina_portada(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto, r
     color = _VERDE if verifica else _ROJO
     ax.text(0.06, y, "VERIFICA" if verifica else "NO VERIFICA",
             fontsize=12, weight="bold", color=color, ha="left", va="top")
+
+    avisos = r.advertencias_limites
+    if avisos:
+        y -= 0.045
+        ax.text(0.06, y, "Advertencias de límites de aplicabilidad", fontsize=11,
+                weight="bold", color=_NARANJA, ha="left", va="top")
+        for aviso in avisos:
+            for linea in textwrap.wrap(f"⚠ {aviso}", width=95) or [""]:
+                y -= 0.024
+                ax.text(0.06, y, linea, fontsize=8.5, color=_NARANJA, ha="left", va="top")
+            y -= 0.006
 
     pdf.savefig(fig)
 
@@ -248,6 +261,23 @@ def _pagina_verificacion(pdf: PdfPages, v, etiqueta_seccion: str | None = None) 
     color = _VERDE if v.verifica else _ROJO
     ax.text(0.94, y, "VERIFICA" if v.verifica else "NO VERIFICA",
             fontsize=11, weight="bold", color=color, ha="right", va="top")
+    y -= 0.045
+
+    # Notas de la verificación: acá viajan las advertencias que hoy solo se
+    # calculan en código (no-convergencia de ancho efectivo, límites de
+    # validez de la Tabla C.3-1/aplastamiento, aviso de sección armada no
+    # cubierta por CIRSOC 303) — antes se perdían al exportar el PDF, que
+    # solo mostraba nombre/artículo/fórmula/pasos/ratio.
+    if v.notas:
+        es_advertencia = "ADVERTENCIA" in v.notas
+        color_notas = _NARANJA if es_advertencia else "#555"
+        for linea in textwrap.wrap(v.notas, width=105) or [""]:
+            if y < 0.06:
+                pdf.savefig(fig)
+                fig, ax = _pagina_texto()
+                y = 0.97
+            ax.text(0.06, y, linea, fontsize=8, color=color_notas, ha="left", va="top")
+            y -= 0.022
 
     pdf.savefig(fig)
 
@@ -310,16 +340,22 @@ def _generar_correa(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto) -
             _pagina_verificacion(pdf, v, etiqueta_seccion="vanos intermedios")
 
 
-def generar_informe_proyecto(proyecto: Proyecto, ruta: str) -> list[str]:
+logger = logging.getLogger(__name__)
+
+
+def generar_informe_proyecto(proyecto: Proyecto, ruta: str) -> list[tuple[str, str]]:
     """Genera el PDF en `ruta` con una sección por correa del proyecto.
-    Devuelve los nombres de las correas que se saltearon por error de
-    cálculo (caso incompleto/inválido) — una correa mal cargada no aborta
-    el informe completo."""
-    saltadas: list[str] = []
+    Devuelve pares (nombre_correa, mensaje_excepción) de las correas que se
+    saltearon por error de cálculo (caso incompleto/inválido) — una correa
+    mal cargada no aborta el informe completo. El error queda también
+    logueado (`logger.exception`) para poder diagnosticarlo sin pedirle al
+    usuario que reproduzca el caso a mano."""
+    saltadas: list[tuple[str, str]] = []
     with PdfPages(ruta) as pdf:
         for correa in proyecto.correas:
             try:
                 _generar_correa(pdf, proyecto, correa)
-            except Exception:
-                saltadas.append(correa.nombre)
+            except Exception as exc:
+                logger.exception("Error generando el informe PDF de la correa %r", correa.nombre)
+                saltadas.append((correa.nombre, str(exc)))
     return saltadas

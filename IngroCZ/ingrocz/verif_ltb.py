@@ -78,7 +78,10 @@ import math
 from dataclasses import dataclass
 from functools import partial
 
-from .dominio import PasoCalculo, PerfilCZ, PropiedadesBrutas, ResultadoVerificacion, ConfiguracionArmado
+from .dominio import (
+    PasoCalculo, PerfilCZ, PropiedadesBrutas, ResultadoVerificacion, ConfiguracionArmado,
+    GeometriaPortico,
+)
 from .torsion_seccion import PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda
 from .geometria_seccion import propiedades_brutas, _anchos_planos, propiedades_brutas_espalda_espalda
 from .seccion_efectiva import (
@@ -119,32 +122,37 @@ def ro_centro_corte(bruta: PropiedadesBrutas, torsion: PropiedadesTorsion) -> fl
     coinciden con los principales cuando Ixy=0, el caso de la C).
 
     x0 es "la distancia entre el centro de corte y el baricentro SOBRE EL
-    EJE PRINCIPAL x" — en vez de rotar (x0,y0) a ejes principales para
-    separar esa componente, se usa la distancia TOTAL centro de corte-
-    baricentro al cuadrado (x0²+y0²), que es invariante de rotación y por
-    lo tanto exacta en cualquier sistema de ejes. Para la C (simetría
-    simple, eje x=eje de simetría) y0=0 exactamente, así que esto
-    reproduce la fórmula del reglamento tal cual. Para la Z (simetría
-    puntual) el reglamento da x0=y0=0 exacto (centro de corte=baricentro,
-    ver `torsion_seccion.py`), así que el término desaparece igual. La
-    única situación donde esta generalización aporta algo es la Z
-    ANIDABLE (B≠B2, no puntualmente simétrica): ahí el reglamento no
-    contempla el caso de forma explícita, y usar la distancia total (en
-    vez de solo la componente x) es la interpretación más conservadora y
-    defendible (ro más grande -> Fe más grande -> del lado seguro para el
-    diseño, ya que un Fe subestimado sería inseguro, no al revés... OJO:
-    Fe CRECE con ro, así que ro más grande empeora tomar Fc más alto —
-    es decir, incluir y0² es del lado NO conservador. Se documenta este
-    juicio de ingeniería explícitamente: dado que para todo perfil real
-    del catálogo (anidable con Bi/Bj de diferencia moderada) el centro de
-    corte cae muy cerca del baricentro, el efecto de esta decisión es
-    marginal; se prioriza la fórmula generalizada, consistente y sin
-    casos especiales, sobre una que solo es exacta en los dos casos
-    límite (C y Z simétrica).
+    EJE PRINCIPAL x" — `torsion.x0`/`torsion.y0` están en los ejes LOCALES
+    del perfil (x=perpendicular al alma, y=paralelo al alma), NO en los
+    ejes principales (`torsion_seccion.py` lo documenta explícitamente).
+    Para la C y la Z SIMÉTRICA da igual (x0=y0≈0 en la Z; en la C el eje
+    local x YA es el principal, Ixy=0). Para la Z ANIDABLE (B≠B2) los ejes
+    principales están rotados un ángulo `bruta.theta_p` respecto de los
+    locales (verificado numéricamente: nada despreciable, decenas de
+    grados) — hay que rotar (x0,y0) a esos ejes ANTES de quedarse solo con
+    la componente x, si no el resultado no es ni el x0 del reglamento ni
+    la aproximación conservadora que usaba esta función antes (que sí era
+    invariante de rotación, aunque incluyera y0² de más, del lado no
+    conservador — ver historial de este archivo).
+
+    Rotación estándar (Mohr, mismo convenio que produce `theta_p` en
+    `geometria_seccion.propiedades_desde_segmentos`): con θ=`bruta.theta_p`,
+        x0_principal =  x0·cos θ + y0·sin θ
     """
     rx = math.sqrt(bruta.I_max / bruta.area)
     ry = math.sqrt(bruta.I_min / bruta.area)
-    return math.sqrt(rx * rx + ry * ry + torsion.x0 ** 2 + torsion.y0 ** 2)
+    theta = math.radians(bruta.theta_p)
+    x0_principal = torsion.x0 * math.cos(theta) + torsion.y0 * math.sin(theta)
+    return math.sqrt(rx * rx + ry * ry + x0_principal ** 2)
+
+
+def _nota_convergencia(resultado_efectiva: ResultadoSeccionEfectiva) -> str:
+    """Advertencia de no-convergencia de la iteración de ancho efectivo
+    (B.2.3, alma), mismo criterio que `verif_flexion.py`."""
+    if resultado_efectiva.convergio:
+        return ""
+    return (" — ADVERTENCIA: la iteración de ancho efectivo NO convergió "
+            f"(iteraciones={resultado_efectiva.iteraciones}); resultado a revisar")
 
 
 def _modulo_resistente_bruto(bruta: PropiedadesBrutas, lado_comprimido: str) -> float:
@@ -316,7 +324,7 @@ def verificar_ltb(
         verifica=ratio <= 1.0,
         notas=(f"lado comprimido: {lado_comprimido}; Fe={r.Fe:.3f} kN/cm²; "
                f"Fc={r.Fc:.3f} kN/cm²; Sc={r.Sc:.3f} cm³; Mn={r.Mn:.3f} kN·m; "
-               f"phi_b={phi_b}; Cb={Cb}"),
+               f"phi_b={phi_b}; Cb={Cb}" + _nota_convergencia(r.seccion_efectiva)),
         formula="Mu ≤ φb·Mn",
         formula_tex=r"M_u \leq \phi_b M_n",
         pasos=[
@@ -360,7 +368,8 @@ def verificar_ltb_armada(
         verifica=ratio <= 1.0,
         notas=(f"lado comprimido: {lado_comprimido}; Fe={r.Fe:.3f} kN/cm²; "
                f"Fc={r.Fc:.3f} kN/cm²; Sc={r.Sc:.3f} cm³; Mn={r.Mn:.3f} kN·m; "
-               f"phi_b={phi_b}; Cb={Cb}. {ADVERTENCIA_LTB_ARMADA}"),
+               f"phi_b={phi_b}; Cb={Cb}. {ADVERTENCIA_LTB_ARMADA}"
+               + _nota_convergencia(r.seccion_efectiva)),
         formula="Mu ≤ φb·Mn",
         formula_tex=r"M_u \leq \phi_b M_n",
         pasos=[
@@ -464,15 +473,39 @@ class LimitesR:
     relacion_H_B_ok: bool        # 2,8 <= H/B <= 4,5
     esbeltez_ala_ok: bool        # 16 <= ancho_plano_ala/t <= 43
     luz_ok: bool | None          # <= 10 m (None si no se indicó luz)
+    solape_interior_ok: bool | None   # condición (6): solape >= 1.5·d en apoyos
+                                       # interiores (None si no aplica: no es
+                                       # correa continua, o no tiene apoyos
+                                       # interiores — un solo tramo)
 
     @property
     def todas_ok(self) -> bool:
         return (self.H_menor_292mm and self.esbeltez_alma_ok and self.relacion_H_B_ok
-                and self.esbeltez_ala_ok and (self.luz_ok is not False))
+                and self.esbeltez_ala_ok and (self.luz_ok is not False)
+                and (self.solape_interior_ok is not False))
 
 
-def verificar_limites_R(perfil: PerfilCZ, luz_m: float | None = None) -> LimitesR:
-    """Condiciones (1),(3),(4),(5),(7) del art. C.3.1.3 (las geométricas)."""
+def _condicion_solape_interior_ok(perfil: PerfilCZ, geo: GeometriaPortico | None) -> bool | None:
+    """Condición (6) del art. C.3.1.3: en cada apoyo INTERIOR de una correa
+    continua, la longitud de solape debe ser >= 1,5·d (d = altura total del
+    perfil, `perfil.H`). Devuelve `None` si no aplica (correa simple, o
+    continua sin apoyos interiores — un único tramo)."""
+    if geo is None or geo.condicion_apoyo != "continua":
+        return None
+    apoyos_interiores = range(1, geo.n_luces)   # 1..n_luces-1 (excluye extremos 0 y n_luces)
+    if not apoyos_interiores:
+        return None
+    solape_por_apoyo = {s.apoyo_id: s.longitud for s in geo.solapes}
+    d_min_m = 1.5 * (perfil.H / 100.0)   # perfil.H en cm -> m (Solape.longitud en m)
+    return all(solape_por_apoyo.get(apoyo_id, 0.0) >= d_min_m for apoyo_id in apoyos_interiores)
+
+
+def verificar_limites_R(
+    perfil: PerfilCZ, luz_m: float | None = None, geo: GeometriaPortico | None = None,
+) -> LimitesR:
+    """Condiciones (1),(3),(4),(5),(6),(7) del art. C.3.1.3 (las geométricas).
+    `geo`: si se pasa, habilita la condición (6) (solape en apoyos
+    interiores, solo aplica a correa continua)."""
     anchos = _anchos_planos(perfil)
     h_t = anchos["alma"] / perfil.t
     ala_t = anchos["ala"] / perfil.t
@@ -482,12 +515,14 @@ def verificar_limites_R(perfil: PerfilCZ, luz_m: float | None = None) -> Limites
         relacion_H_B_ok=2.8 <= (perfil.H / perfil.B) <= 4.5,
         esbeltez_ala_ok=16.0 <= ala_t <= 43.0,
         luz_ok=None if luz_m is None else luz_m <= 10.0,
+        solape_interior_ok=_condicion_solape_interior_ok(perfil, geo),
     )
 
 
 def verificar_flexion_ala_traccionada_R(
     perfil: PerfilCZ, lado_comprimido: str, Mu: float,
     continua: bool = False, factor_r_aislacion: float = 1.0,
+    luz_m: float | None = None, geo: GeometriaPortico | None = None,
     plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
     nombre: str = "Flexión — ala traccionada fija a cubierta (factor R)",
 ) -> ResultadoVerificacion:
@@ -499,6 +534,11 @@ def verificar_flexion_ala_traccionada_R(
     empíricamente el efecto del ala libre). `lado_comprimido` es el ala
     SIN arriostrar (la que NO está fija a la cubierta) — la fija es
     siempre la opuesta, la traccionada.
+
+    `luz_m`/`geo`: se pasan a `verificar_limites_R` para embeber el
+    resultado de las condiciones geométricas (1),(3),(4),(5),(6),(7) del
+    art. C.3.1.3 directamente en `notas` (antes solo se calculaban en
+    `main.py` y se descartaban / quedaban solo como referencia textual).
     """
     R = factor_R(perfil, continua=continua) * factor_r_aislacion
     resultado_efectiva = propiedades_efectivas_flexion(perfil, lado_comprimido)  # f=Fy por defecto
@@ -509,6 +549,7 @@ def verificar_flexion_ala_traccionada_R(
     Mn = R * Se * Fy / 100.0
     Md = phi_b * Mn
     ratio = abs(Mu) / Md if Md > 0 else float("inf")
+    limites = verificar_limites_R(perfil, luz_m=luz_m, geo=geo)
     return ResultadoVerificacion(
         nombre=nombre,
         articulo="CIRSOC 303 C.3.1.3",
@@ -520,9 +561,15 @@ def verificar_flexion_ala_traccionada_R(
         verifica=ratio <= 1.0,
         notas=(f"lado comprimido (libre): {lado_comprimido}; R={R:.3f}; "
                f"Se={Se:.3f} cm³; Mn={Mn:.3f} kN·m; phi_b={phi_b}. "
-               "Condiciones geométricas: ver `verificar_limites_R`. "
+               f"Condiciones geométricas (1,3,4,5,6,7): H<292mm={limites.H_menor_292mm}, "
+               f"60<=H/t<=170: {limites.esbeltez_alma_ok}, "
+               f"2.8<=H/B<=4.5: {limites.relacion_H_B_ok}, "
+               f"16<=ala/t<=43: {limites.esbeltez_ala_ok}, "
+               f"solape>=1.5d en apoyos interiores: {limites.solape_interior_ok}, "
+               f"luz<=10m: {limites.luz_ok}; TODAS OK: {limites.todas_ok}. "
                "Condiciones de detalle constructivo (tornillos, aislación, "
-               "panel) NO verificadas por este código."),
+               "panel) NO verificadas por este código."
+               + _nota_convergencia(resultado_efectiva)),
         formula="Mu ≤ φb·Mn",
         formula_tex=r"M_u \leq \phi_b M_n",
         pasos=[

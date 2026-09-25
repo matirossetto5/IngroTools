@@ -159,3 +159,12 @@ class TestInteraccionBiaxial:
         assert rv.articulo == "CIRSOC 303 C.5.2.1-1 (Pu=0)"
         assert rv.metodo == "NORMATIVO"
         assert rv.plano == "MAYORADA"
+
+    def test_notas_advierte_que_eje_debil_no_es_normativo(self):
+        """Fase C (decisión 2026-09-25): el ancho efectivo del eje débil es
+        una extensión de ingeniería propia, no CIRSOC 303 literal — debe
+        quedar visible en `notas` (ahora que se exporta al PDF/UI)."""
+        perfil, ef_x, ef_y, Mnx, Mny = self._base()
+        rv = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=1.0, Muy=1.0)
+        assert "ADVERTENCIA" in rv.notas
+        assert "eje débil" in rv.notas

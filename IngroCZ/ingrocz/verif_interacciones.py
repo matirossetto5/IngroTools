@@ -72,6 +72,22 @@ from .verif_flexion import (
 )
 from .verif_corte import PHI_V, KV_ALMA_NO_RIGIDIZADA, resistencia_nominal_corte
 
+# Advertencia visible (Fase C del plan de auditoría, decisión 2026-09-25):
+# el ancho efectivo del EJE DÉBIL (`seccion_efectiva_debil.py`, usado en
+# `Mny` de esta interacción biaxial) es una EXTENSIÓN DE INGENIERÍA PROPIA
+# del equipo — CIRSOC 303 no da fórmula ni ejemplo explícito de ancho
+# efectivo para el eje débil de perfiles C/Z (ver docstring de
+# `seccion_efectiva_debil.py` para el detalle de la generalización). Antes
+# solo constaba en el docstring del módulo; ahora que `notas` se exporta al
+# PDF/UI (ver Fase B del plan), se agrega acá para que sea visible en el
+# informe entregable, no solo en el código.
+ADVERTENCIA_EJE_DEBIL = (
+    "ADVERTENCIA: el ancho efectivo del eje débil (Mny) es una extensión de "
+    "ingeniería propia (CIRSOC 303 no da fórmula/ejemplo explícito para este "
+    "caso, ver seccion_efectiva_debil.py) — no es transcripción literal del "
+    "reglamento."
+)
+
 
 def verificar_interaccion_flexion_corte(
     perfil: PerfilCZ,
@@ -205,7 +221,7 @@ def verificar_interaccion_biaxial(
         notas=(f"lado eje fuerte: {resultado_efectiva_x.lado_comprimido}; "
                f"lado eje débil: {resultado_efectiva_y.lado_comprimido}; "
                f"Mux/(phi_b*Mnx)={term_x:.3f}; Muy/(phi_b*Mny)={term_y:.3f}; "
-               f"Mnx={Mnx:.3f} kN·m; Mny={Mny:.3f} kN·m"),
+               f"Mnx={Mnx:.3f} kN·m; Mny={Mny:.3f} kN·m. {ADVERTENCIA_EJE_DEBIL}"),
         formula="Mux/(φb·Mnx) + Muy/(φb·Mny) ≤ 1",
         formula_tex=r"\frac{M_{ux}}{\phi_b M_{nx}} + \frac{M_{uy}}{\phi_b M_{ny}} \leq 1",
         pasos=[

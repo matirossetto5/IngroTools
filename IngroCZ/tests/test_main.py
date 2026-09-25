@@ -244,3 +244,59 @@ class TestCalcularCorreaVerificacionEmpalmes:
         r = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
         assert r.con_empalme.M_neg_min != 0.0
         assert r.sin_empalme.M_neg_min != 0.0
+
+
+# ---------------------------------------------------------------------------
+#  Fase C: signo de M en el apoyo (C.3.5) — usar el signo REAL de la
+#  sección que gobierna la reacción, no comparar máximos globales.
+# ---------------------------------------------------------------------------
+def test_interaccion_aplastamiento_usa_signo_real_no_maximos_globales(monkeypatch):
+    """Regresión (2026-09-25): antes `ef_apoyo` se elegía comparando
+    |M_pos_max| vs |M_neg_min| (máximos GLOBALES de toda la correa), que
+    pueden no tener nada que ver con el signo real del momento en la
+    sección que gobierna la reacción de apoyo (C.3.5 exige "la misma
+    sección"). Se fuerza acá un caso donde ambos criterios DIVERGEN
+    (M_pos_max global > |M_neg_min| global, pero el momento con signo en
+    el apoyo gobernante es NEGATIVO) monkeypatcheando `_reaccion_gobernante`
+    para devolver un signo controlado, y se verifica que el `Mnxo` de
+    `v_interaccion_aplastamiento` corresponde a la sección efectiva
+    INFERIOR (`ef_inf`), no a la superior que elegía el criterio viejo."""
+    import ingrocz.main as main_mod
+    from ingrocz.dominio import PerfilCZ
+    from ingrocz.verif_flexion import resistencia_nominal_flexion_arriostrada
+    from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
+
+    # Perfil Z ANIDABLE (B≠B2, alas asimétricas) para que Mnxo_sup y Mnxo_inf
+    # den valores DISTINTOS y se pueda distinguir cuál lado se usó realmente
+    # (con un perfil de alas simétricas ambos coinciden y el test no probaría
+    # nada).
+    perfil = PerfilCZ("Z", H=20.0, B=8.0, B2=6.0, D=2.0, t=0.2, R=0.3, acero=F_24)
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="general"),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+        apoyo=ConfigApoyo(N_cm=5.0, union_apoyo="unida", caso_carga="un_ala", posicion="interior"),
+    )
+
+    # Primero, sin monkeypatch: confirmar que en este caso M_pos_max global
+    # > |M_neg_min| global, para que el criterio VIEJO hubiera elegido ef_sup.
+    r_real = calcular_correa(perfil, GEO_CONTINUA, HIPOTESIS, config=config)
+    assert abs(r_real.M_pos_max) > abs(r_real.M_neg_min)
+
+    original = main_mod._reaccion_gobernante
+
+    def _forzar_signo_negativo(*args, **kwargs):
+        Pu_max, c_Pu, x_gob, M_en_apoyo, _signo_original = original(*args, **kwargs)
+        return Pu_max, c_Pu, x_gob, M_en_apoyo, -abs(M_en_apoyo)  # fuerza signo negativo
+
+    monkeypatch.setattr(main_mod, "_reaccion_gobernante", _forzar_signo_negativo)
+    r = calcular_correa(perfil, GEO_CONTINUA, HIPOTESIS, config=config)
+
+    ef_inf = propiedades_efectivas_flexion(perfil, "inferior")
+    ef_sup = propiedades_efectivas_flexion(perfil, "superior")
+    Mnxo_inf = resistencia_nominal_flexion_arriostrada(perfil, ef_inf)
+    Mnxo_sup = resistencia_nominal_flexion_arriostrada(perfil, ef_sup)
+    assert Mnxo_inf != pytest.approx(Mnxo_sup)   # confirma que el perfil sí distingue lados
+
+    Mnxo_usado = next(p.valor for p in r.v_interaccion_aplastamiento.pasos if p.variable == "Mnxo")
+    assert Mnxo_usado == pytest.approx(Mnxo_inf)
+    assert Mnxo_usado != pytest.approx(Mnxo_sup)

@@ -23,6 +23,7 @@ CÓMO SE AUDITA ESTE ARCHIVO (para un no-programador):
 
 from __future__ import annotations
 import math
+from dataclasses import dataclass
 from .dominio import PerfilCZ, PropiedadesBrutas
 
 
@@ -46,14 +47,68 @@ def _anchos_planos(perfil: PerfilCZ) -> dict[str, float]:
 
     `ala` es el ancho plano del ala 1/superior (B); `ala2` el del ala
     2/inferior (B2). Coinciden salvo en perfiles Z ANIDABLES (B2 ≠ B).
+
+    Lanza `ValueError` si algún ancho plano resulta <= 0 (geometría
+    inconsistente: R/t demasiado grandes para las dimensiones exteriores
+    dadas — el elemento "plano" que exige B.1.1 no existe).
     """
     R, t = perfil.R, perfil.t
-    return {
+    anchos = {
         "alma":  perfil.H - 2.0 * (R + t),   # dos esquinas
         "ala":   perfil.B - 2.0 * (R + t),   # dos esquinas (alma y labio)
         "ala2":  perfil.B2 - 2.0 * (R + t),  # ídem, ala 2/inferior
         "labio": perfil.D - 1.0 * (R + t),   # una esquina (borde libre en la punta)
     }
+    for nombre, b in anchos.items():
+        if not (b > 0):
+            raise ValueError(
+                f"Ancho plano '{nombre}' no positivo (b={b:.4f} cm) para "
+                f"H={perfil.H}, B={perfil.B}, B2={perfil.B2}, D={perfil.D}, "
+                f"R={R}, t={t} (cm): geometría inconsistente, revisar R/t "
+                "frente a las dimensiones exteriores del perfil."
+            )
+    return anchos
+
+
+# ---------------------------------------------------------------------------
+#  LÍMITES DE APLICABILIDAD DEL CAPÍTULO B (art. B.1.1/B.1.2)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LimitesCapituloB:
+    """
+    Límites de esbeltez de aplicabilidad del Capítulo B (ancho efectivo),
+    verificables a partir de la geometría del perfil solamente. Fuera de
+    estos límites, el reglamento no garantiza que las fórmulas de B.2/B.4
+    (ancho efectivo) sigan siendo válidas — es una condición de APLICABILIDAD
+    del método, no una verificación de resistencia: no bloquea el cálculo
+    (el mismo criterio que `verif_ltb.LimitesR`/`verif_aplastamiento.LimitesAplastamiento`),
+    solo advierte que el resultado está fuera del rango validado.
+
+        ala/t  <= 60   (art. B.1.1, elemento rigidizado con un borde -
+                         ala con labio rigidizador)
+        alma/t <= 500  (art. B.1.1, elemento rigidizado con ambos bordes)
+        alma/t <= 200  (art. B.1.2, límite adicional de esbeltez del alma)
+    """
+    esbeltez_ala_ok: bool     # ala/t <= 60 (y ala2/t, ver `ala2_ok`)
+    ala2_ok: bool             # ala2/t <= 60 (perfiles Z anidables, B2 != B)
+    esbeltez_alma_b11_ok: bool   # alma/t <= 500 (B.1.1)
+    esbeltez_alma_b12_ok: bool   # alma/t <= 200 (B.1.2)
+
+    @property
+    def todas_ok(self) -> bool:
+        return (self.esbeltez_ala_ok and self.ala2_ok
+                and self.esbeltez_alma_b11_ok and self.esbeltez_alma_b12_ok)
+
+
+def verificar_limites_capitulo_b(perfil: PerfilCZ) -> LimitesCapituloB:
+    b = _anchos_planos(perfil)
+    t = perfil.t
+    return LimitesCapituloB(
+        esbeltez_ala_ok=(b["ala"] / t) <= 60.0,
+        ala2_ok=(b["ala2"] / t) <= 60.0,
+        esbeltez_alma_b11_ok=(b["alma"] / t) <= 500.0,
+        esbeltez_alma_b12_ok=(b["alma"] / t) <= 200.0,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -278,12 +333,17 @@ def _aporte_segmento(p1, p2):
     L = math.hypot(x2 - x1, y2 - y1)
     if L == 0.0:
         return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-    ix = L * (x1 + x2) / 2.0
-    iy = L * (y1 + y2) / 2.0
-    ixx = L * (x1 * x1 + x1 * x2 + x2 * x2) / 3.0
-    iyy = L * (y1 * y1 + y1 * y2 + y2 * y2) / 3.0
-    ixy = L * (2 * x1 * y1 + x1 * y2 + x2 * y1 + 2 * x2 * y2) / 6.0
-    return L, ix, iy, ixx, iyy, ixy
+    # Nombres por lo que INTEGRAN, no por a qué eje "suenan" (fuente de la
+    # confusión Ixx0/Iyy0 histórica: sx/sxx dependen de x, pero alimentan
+    # Qy/Iy — el momento/inercia respecto del eje Y se arma con x², no con
+    # el nombre "xx"). sx=∫x ds (->Qy), sy=∫y ds (->Qx), sxx=∫x² ds (->Iy),
+    # syy=∫y² ds (->Ix), sxy=∫xy ds (->Ixy).
+    sx = L * (x1 + x2) / 2.0
+    sy = L * (y1 + y2) / 2.0
+    sxx = L * (x1 * x1 + x1 * x2 + x2 * x2) / 3.0
+    syy = L * (y1 * y1 + y1 * y2 + y2 * y2) / 3.0
+    sxy = L * (2 * x1 * y1 + x1 * y2 + x2 * y1 + 2 * x2 * y2) / 6.0
+    return L, sx, sy, sxx, syy, sxy
 
 
 def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple[float, float]]],
@@ -305,13 +365,13 @@ def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple
     xs: list[float] = []
     ys: list[float] = []
     for p1, p2 in segmentos:
-        dL, ix, iy, ixx, iyy, ixy = _aporte_segmento(p1, p2)
+        dL, sx, sy, sxx, syy, sxy = _aporte_segmento(p1, p2)
         L += dL
-        Qy += ix
-        Qx += iy
-        Iyy0 += ixx
-        Ixx0 += iyy
-        Ixy0 += ixy
+        Qy += sx    # ∫x ds -> Qy (momento estático respecto de y, da x̄)
+        Qx += sy    # ∫y ds -> Qx (momento estático respecto de x, da ȳ)
+        Iyy0 += sxx  # ∫x² ds -> Iy (inercia respecto del eje Y usa x²)
+        Ixx0 += syy  # ∫y² ds -> Ix (inercia respecto del eje X usa y²)
+        Ixy0 += sxy
         xs.append(p1[0]); xs.append(p2[0])
         ys.append(p1[1]); ys.append(p2[1])
 

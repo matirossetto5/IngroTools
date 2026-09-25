@@ -40,7 +40,10 @@ from .dominio import (
     Combinacion, TipoCombinacion, PropiedadesBrutas, ResultadoVerificacion,
     perfil_con_espesor_doble, ConfiguracionArmado, TipoArmado,
 )
-from .geometria_seccion import propiedades_brutas, propiedades_brutas_espalda_espalda
+from .geometria_seccion import (
+    propiedades_brutas, propiedades_brutas_espalda_espalda,
+    verificar_limites_capitulo_b, LimitesCapituloB,
+)
 from .torsion_seccion import PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda
 from .cargas import generar_todas
 from .analisis_correa import EnvolventeCorrea, ResultadoCombinacionCorrea, envolvente_correa
@@ -208,6 +211,7 @@ class ReporteCorrea:
     v_interaccion_aplastamiento: ResultadoVerificacion | None  # C.3.5 (ídem)
     limites_R: LimitesR | None            # solo si ltb_succion.metodo=='factor_R'
     limites_aplastamiento: LimitesAplastamiento | None
+    limites_capitulo_b: LimitesCapituloB  # límites de aplicabilidad del ancho efectivo (B.1.1/B.1.2)
 
     armado: ConfiguracionArmado = field(default_factory=ConfiguracionArmado)  # SIMPLE por defecto
 
@@ -236,6 +240,36 @@ class ReporteCorrea:
     @property
     def verifica_global(self) -> bool:
         return all(v.verifica for v in self.verificaciones_normativas)
+
+    @property
+    def advertencias_limites(self) -> list[str]:
+        """Advertencias de límites de APLICABILIDAD (no bloquean el
+        cálculo, pero indican que algún método está siendo usado fuera del
+        rango que el reglamento validó explícitamente) que hoy se calculan
+        pero antes quedaban descartadas fuera de las `notas` de cada
+        `ResultadoVerificacion` — acá se juntan para mostrarlas siempre,
+        en UI y PDF, sin depender de qué verificación puntual se esté
+        mirando."""
+        avisos: list[str] = []
+        if not self.limites_capitulo_b.todas_ok:
+            L = self.limites_capitulo_b
+            avisos.append(
+                "Límites de aplicabilidad del Capítulo B (ancho efectivo) fuera de rango: "
+                f"ala/t<=60: {L.esbeltez_ala_ok}, ala2/t<=60: {L.ala2_ok}, "
+                f"alma/t<=500 (B.1.1): {L.esbeltez_alma_b11_ok}, "
+                f"alma/t<=200 (B.1.2): {L.esbeltez_alma_b12_ok}."
+            )
+        if self.limites_R is not None and not self.limites_R.todas_ok:
+            avisos.append(
+                "Condiciones geométricas del factor R (Tabla C.3-1, art. C.3.1.3) "
+                "fuera de rango — ver notas de la verificación de succión."
+            )
+        if self.limites_aplastamiento is not None and not self.limites_aplastamiento.todas_ok:
+            avisos.append(
+                "Límites de validez de aplastamiento del alma (C.3.4.1) fuera de rango "
+                "— ver notas de la verificación de aplastamiento."
+            )
+        return avisos
 
 
 # ===========================================================================
@@ -524,10 +558,18 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
     (ver `viga_continua.construir_malla_correa`). `apoyos_permitidos`
     (opcional) restringe la búsqueda a esos índices de apoyo (caso de dos
     secciones, ver `_apoyos_de_vano`/`calcular_correa_dos_secciones`).
+
+    Devuelve `(Pu_max, c_Pu, x_gob, M_en_apoyo, M_en_apoyo_con_signo)`:
+    `M_en_apoyo` es el valor absoluto (demanda de C.3.5-1, siempre en
+    valor absoluto), `M_en_apoyo_con_signo` conserva el signo REAL de esa
+    misma sección (misma convención que en toda la correa: M>0 -> ala
+    superior comprimida) — lo usa el llamador para elegir el ala efectiva
+    de C.3.5 en vez de comparar máximos globales (ver `calcular_correa`,
+    Fase C del plan de auditoría).
     """
     x_apoyos = [i * geo.separacion_porticos for i in range(geo.n_apoyos)]
     indices = range(geo.n_apoyos) if apoyos_permitidos is None else apoyos_permitidos
-    Pu_max, c_Pu, x_gob, M_en_apoyo = 0.0, None, None, 0.0
+    Pu_max, c_Pu, x_gob, M_en_apoyo, M_en_apoyo_con_signo = 0.0, None, None, 0.0, 0.0
     for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
         reacciones = r.resultado.reacciones
         for ai in indices:
@@ -538,8 +580,9 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
                 Pu_max = Pu
                 c_Pu = r.combinacion
                 x_gob = x_apoyo
-                M_en_apoyo = float(abs(r.resultado.M[idx]))
-    return Pu_max, c_Pu, x_gob, M_en_apoyo
+                M_en_apoyo_con_signo = float(r.resultado.M[idx])
+                M_en_apoyo = abs(M_en_apoyo_con_signo)
+    return Pu_max, c_Pu, x_gob, M_en_apoyo, M_en_apoyo_con_signo
 
 
 def _EI_normal_y_solape(perfil: PerfilCZ, bruta: PropiedadesBrutas, geo: GeometriaPortico,
@@ -626,7 +669,8 @@ def _construir_reporte(
         flecha_max, c_flecha = _flecha_max_en_rango(envolvente, rangos_x)
         flecha_debil_max, c_flecha_debil = _flecha_max_en_rango(envolvente_debil, rangos_x)
 
-    Pu_max, c_Pu, x_apoyo_gob, Mu_en_apoyo = _reaccion_gobernante(envolvente, geo, apoyos_permitidos)
+    Pu_max, c_Pu, x_apoyo_gob, Mu_en_apoyo, Mu_en_apoyo_con_signo = \
+        _reaccion_gobernante(envolvente, geo, apoyos_permitidos)
 
     # -- Referencia informativa: flexión con ala arriostrada continua (C.3.1.1) --
     # Sección EFECTIVA: SIMPLE usa el perfil aislado tal cual (comportamiento
@@ -697,10 +741,11 @@ def _construir_reporte(
                 "secciones ARMADAS en esta fase: la tabla está definida para un perfil "
                 "C/Z simple, no para una sección compuesta. Usar metodo='general'."
             )
-        limites_R = verificar_limites_R(perfil, luz_m=geo.separacion_porticos)
+        limites_R = verificar_limites_R(perfil, luz_m=geo.separacion_porticos, geo=geo)
         v_succion = verificar_flexion_ala_traccionada_R(
             perfil, "inferior", Mu=M_neg_min,
             continua=cfg_s.continua, factor_r_aislacion=cfg_s.factor_r_aislacion,
+            luz_m=geo.separacion_porticos, geo=geo,
         )
     elif cfg_s.metodo == "general":
         if not es_armada:
@@ -760,12 +805,15 @@ def _construir_reporte(
             factor_capas=FACTOR_CAPAS_SOLAPE,
         )
         phi_w = _fila_tabla(perfil_ap, ap.union_apoyo, ap.caso_carga, ap.posicion).phi_w
-        # El ala comprimida en la sección del apoyo depende del signo real del
-        # momento ahí; se usa la sección efectiva C.3.1.1 del lado con mayor
-        # |Mu_en_apoyo|-consistente (conservador: si Mu_en_apoyo=0, cualquiera
-        # de las dos da el mismo Mnxo solo si el perfil es simétrico; se toma
-        # 'superior' por defecto en ese caso, ver ResultadoVerificacion.notas).
-        ef_apoyo = ef_sup if abs(M_pos_max) >= abs(M_neg_min) else ef_inf
+        # El ala comprimida en la sección del apoyo depende del signo REAL del
+        # momento en ESA sección (Mu_en_apoyo_con_signo, misma convención que
+        # toda la correa: M>0 -> ala superior comprimida) — no de comparar los
+        # máximos GLOBALES de toda la correa (M_pos_max/M_neg_min), que pueden
+        # ocurrir en otra combinación/sección distinta de la que gobierna la
+        # reacción de apoyo (Fase C del plan de auditoría, corregido 2026-09-25).
+        # Si Mu_en_apoyo_con_signo=0, cualquiera de las dos da el mismo Mnxo
+        # solo si el perfil es simétrico; se toma 'superior' por defecto.
+        ef_apoyo = ef_sup if Mu_en_apoyo_con_signo >= 0 else ef_inf
         v_interaccion_aplastamiento = verificar_interaccion_flexion_aplastamiento(
             perfil, ef_apoyo, Mu=Mu_en_apoyo, Pu=Pu_max, Pn=Pn, phi_w=phi_w,
         )
@@ -810,6 +858,7 @@ def _construir_reporte(
         v_corte_debil=v_corte_debil, v_flecha_debil=v_flecha_debil, v_biaxial=v_biaxial,
         v_aplastamiento=v_aplastamiento, v_interaccion_aplastamiento=v_interaccion_aplastamiento,
         limites_R=limites_R, limites_aplastamiento=limites_aplastamiento,
+        limites_capitulo_b=verificar_limites_capitulo_b(perfil),
         armado=armado,
     )
 

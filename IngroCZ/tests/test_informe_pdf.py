@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from ingrocz.app import _caso_por_defecto
+from ingrocz.entrada import caso_por_defecto as _caso_por_defecto
 from ingrocz.proyecto import Proyecto, CorreaProyecto
 from ingrocz.informe_pdf import generar_informe_proyecto
 
@@ -30,7 +30,7 @@ def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
     (PASO 1 por hipótesis + PASO 2 por CADA combinación), no solo el
     resumen de verificaciones — ver `informe_pdf._paginas_analisis_cargas`."""
     from pypdf import PdfReader
-    from ingrocz.app import _construir_entrada
+    from ingrocz.entrada import construir_entrada as _construir_entrada
     from ingrocz.main import calcular_correa
     from ingrocz.cargas import generar_todas
 
@@ -65,6 +65,9 @@ def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):
 
     saltadas = generar_informe_proyecto(proyecto, str(ruta))
 
-    assert saltadas == ["Correa rota"]
+    assert len(saltadas) == 1
+    nombre, mensaje = saltadas[0]
+    assert nombre == "Correa rota"
+    assert mensaje
     assert ruta.exists()
     assert ruta.stat().st_size > 0
