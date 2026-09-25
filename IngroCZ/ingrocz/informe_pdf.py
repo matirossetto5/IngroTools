@@ -26,7 +26,7 @@ from matplotlib.figure import Figure
 
 from .entrada import construir_entrada as _construir_entrada
 from .cargas import pasos_hipotesis, pasos_de_combinacion
-from .dominio import PerfilCZ
+from .dominio import PerfilCZ, TipoArmado
 from .main import (
     calcular_correa, calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes,
     ReporteCorrea,
@@ -96,11 +96,16 @@ def _pagina_portada(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto, r
         lineas_perfil.append(
             f"Tramo con empalme: t = {perfil_empalme.t * 10:.2f} mm (perfil a doble espesor, zona de solape)")
     g = r.geo
+    nombre_armado = "Espalda con espalda" if r.armado.tipo != TipoArmado.SIMPLE else "Simple (un perfil)"
     lineas_geo = [
         "", "Geometría", "",
         f"Luz de cálculo: {g.separacion_porticos:.2f} m   Separación entre correas: {g.separacion_correas:.2f} m",
         f"Cantidad de pórticos: {g.n_apoyos}   Condición de apoyo: {g.condicion_apoyo}",
         f"Cantidad de tillas: {g.n_tillas}   Pendiente de cubierta: {g.pendiente_grados:.1f}°",
+        f"Correa lateral (pared, sin proyección por pendiente): {'Sí' if g.correa_lateral else 'No'}",
+        f"Armado de la sección: {nombre_armado}"
+        + (f" — separación entre almas: {r.armado.separacion_almas * 10:.0f} mm"
+           if r.armado.tipo != TipoArmado.SIMPLE else ""),
     ]
     for linea in lineas_perfil + lineas_geo:
         peso = "bold" if linea and linea in ("Perfil", "Geometría") else "normal"
