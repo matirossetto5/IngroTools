@@ -109,6 +109,59 @@ def test_factor_puntual_Z_es_la_mitad():
     assert Fe_real == pytest.approx(0.5 * Fe_sin_factor)
 
 
+# ---------------------------------------------------------------------------
+#  Fase C: ro_centro_corte — x0 rotado a ejes PRINCIPALES, no x0²+y0² local
+# ---------------------------------------------------------------------------
+def test_ro_centro_corte_rota_x0_y0_a_ejes_principales():
+    """Regresión (2026-09-25): antes se usaba x0²+y0² en ejes LOCALES
+    (invariante de rotación, pero incluye de más un término y0² que el
+    reglamento no pide, del lado NO conservador). Ahora se rota (x0,y0) a
+    los ejes PRINCIPALES con `bruta.theta_p` y se usa solo la componente
+    x — para un perfil Z ANIDABLE (B≠B2, único caso donde theta_p y x0/y0
+    no son ambos ~0) esto da un ro estrictamente MENOR que la fórmula vieja."""
+    import math
+    from ingrocz.geometria_seccion import propiedades_brutas
+    from ingrocz.torsion_seccion import propiedades_torsion
+    from ingrocz.verif_ltb import ro_centro_corte
+
+    perfil = PerfilCZ("Z", H=20.0, B=7.0, B2=6.0, D=2.0, t=0.2, R=0.3, acero=ACERO)
+    bruta = propiedades_brutas(perfil)
+    torsion = propiedades_torsion(perfil)
+
+    ro_nuevo = ro_centro_corte(bruta, torsion)
+    ro_viejo_x0y0_local = math.sqrt(
+        bruta.I_max / bruta.area + bruta.I_min / bruta.area + torsion.x0 ** 2 + torsion.y0 ** 2)
+    assert bruta.theta_p != pytest.approx(0.0, abs=1e-6)  # asegura que el caso ejercita la rotación
+    assert ro_nuevo < ro_viejo_x0y0_local
+
+    # Cross-check independiente de la rotación: Ixy calculado rotando
+    # (Ix,Iy,Ixy) por theta_p debe anularse (define eje principal) y la
+    # componente rotada debe coincidir con I_max — confirma el signo de
+    # la convención de rotación usada también para x0/y0.
+    theta = math.radians(bruta.theta_p)
+    c, s = math.cos(theta), math.sin(theta)
+    Ix_rot = bruta.Ix * c * c + bruta.Iy * s * s - 2 * bruta.Ixy * s * c
+    Ixy_rot = (bruta.Ix - bruta.Iy) * s * c + bruta.Ixy * (c * c - s * s)
+    assert Ix_rot == pytest.approx(bruta.I_max, rel=1e-9)
+    assert Ixy_rot == pytest.approx(0.0, abs=1e-9)
+
+
+def test_ro_centro_corte_perfil_C_no_cambia():
+    """Para la C (eje local x ya es principal, Ixy=0) el fix no debe
+    cambiar nada: theta_p≈0, y0≈0 -> misma ro que antes."""
+    import math
+    from ingrocz.geometria_seccion import propiedades_brutas
+    from ingrocz.torsion_seccion import propiedades_torsion
+    from ingrocz.verif_ltb import ro_centro_corte
+
+    perfil = _perfil_c()
+    bruta = propiedades_brutas(perfil)
+    torsion = propiedades_torsion(perfil)
+    ro = ro_centro_corte(bruta, torsion)
+    ro_esperado = math.sqrt(bruta.I_max / bruta.area + bruta.I_min / bruta.area + torsion.x0 ** 2)
+    assert ro == pytest.approx(ro_esperado, rel=1e-6)
+
+
 def test_doblemente_simetrica_anula_factor_puntual_Z():
     """`doblemente_simetrica=True` debe anular el factor 0,5 de Z (es
     específico de la simetría PUNTUAL del perfil Z simple; una sección

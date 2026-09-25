@@ -122,32 +122,28 @@ def ro_centro_corte(bruta: PropiedadesBrutas, torsion: PropiedadesTorsion) -> fl
     coinciden con los principales cuando Ixy=0, el caso de la C).
 
     x0 es "la distancia entre el centro de corte y el baricentro SOBRE EL
-    EJE PRINCIPAL x" — en vez de rotar (x0,y0) a ejes principales para
-    separar esa componente, se usa la distancia TOTAL centro de corte-
-    baricentro al cuadrado (x0²+y0²), que es invariante de rotación y por
-    lo tanto exacta en cualquier sistema de ejes. Para la C (simetría
-    simple, eje x=eje de simetría) y0=0 exactamente, así que esto
-    reproduce la fórmula del reglamento tal cual. Para la Z (simetría
-    puntual) el reglamento da x0=y0=0 exacto (centro de corte=baricentro,
-    ver `torsion_seccion.py`), así que el término desaparece igual. La
-    única situación donde esta generalización aporta algo es la Z
-    ANIDABLE (B≠B2, no puntualmente simétrica): ahí el reglamento no
-    contempla el caso de forma explícita, y usar la distancia total (en
-    vez de solo la componente x) es la interpretación más conservadora y
-    defendible (ro más grande -> Fe más grande -> del lado seguro para el
-    diseño, ya que un Fe subestimado sería inseguro, no al revés... OJO:
-    Fe CRECE con ro, así que ro más grande empeora tomar Fc más alto —
-    es decir, incluir y0² es del lado NO conservador. Se documenta este
-    juicio de ingeniería explícitamente: dado que para todo perfil real
-    del catálogo (anidable con Bi/Bj de diferencia moderada) el centro de
-    corte cae muy cerca del baricentro, el efecto de esta decisión es
-    marginal; se prioriza la fórmula generalizada, consistente y sin
-    casos especiales, sobre una que solo es exacta en los dos casos
-    límite (C y Z simétrica).
+    EJE PRINCIPAL x" — `torsion.x0`/`torsion.y0` están en los ejes LOCALES
+    del perfil (x=perpendicular al alma, y=paralelo al alma), NO en los
+    ejes principales (`torsion_seccion.py` lo documenta explícitamente).
+    Para la C y la Z SIMÉTRICA da igual (x0=y0≈0 en la Z; en la C el eje
+    local x YA es el principal, Ixy=0). Para la Z ANIDABLE (B≠B2) los ejes
+    principales están rotados un ángulo `bruta.theta_p` respecto de los
+    locales (verificado numéricamente: nada despreciable, decenas de
+    grados) — hay que rotar (x0,y0) a esos ejes ANTES de quedarse solo con
+    la componente x, si no el resultado no es ni el x0 del reglamento ni
+    la aproximación conservadora que usaba esta función antes (que sí era
+    invariante de rotación, aunque incluyera y0² de más, del lado no
+    conservador — ver historial de este archivo).
+
+    Rotación estándar (Mohr, mismo convenio que produce `theta_p` en
+    `geometria_seccion.propiedades_desde_segmentos`): con θ=`bruta.theta_p`,
+        x0_principal =  x0·cos θ + y0·sin θ
     """
     rx = math.sqrt(bruta.I_max / bruta.area)
     ry = math.sqrt(bruta.I_min / bruta.area)
-    return math.sqrt(rx * rx + ry * ry + torsion.x0 ** 2 + torsion.y0 ** 2)
+    theta = math.radians(bruta.theta_p)
+    x0_principal = torsion.x0 * math.cos(theta) + torsion.y0 * math.sin(theta)
+    return math.sqrt(rx * rx + ry * ry + x0_principal ** 2)
 
 
 def _nota_convergencia(resultado_efectiva: ResultadoSeccionEfectiva) -> str:
