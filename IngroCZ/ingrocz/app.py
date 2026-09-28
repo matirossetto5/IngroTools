@@ -32,7 +32,7 @@ from matplotlib.figure import Figure
 
 from .dominio import (
     Acero, PerfilCZ, GeometriaPortico, Solape, TipoAccion,
-    OpcionesCombinacion, ConfiguracionArmado, TipoArmado,
+    OpcionesCombinacion, ConfiguracionArmado, TipoArmado, perfil_con_espesor,
 )
 from .cargas import carga_correa_local, pasos_hipotesis, pasos_de_combinacion
 from .materiales import CATALOGO_ACEROS, acero as acero_por_nombre
@@ -48,7 +48,8 @@ from .proyecto import (
     CORREA_LATERAL_POR_TIPO, TIPO_ELEMENTO_FLECHA_POR_TIPO,
 )
 from .ui_dibujos import (
-    dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_elevacion_correa, dibujar_pendiente,
+    dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
+    dibujar_elevacion_correa, dibujar_pendiente,
     dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
 )
 from .entrada import (
@@ -394,6 +395,7 @@ class EditorCorreaFrame(ttk.Frame):
             self.v_g_sep_porticos, self.v_g_sep_correas, self.v_g_n_tillas,
             self.v_g_condicion, self.v_g_n_porticos, self.v_g_pendiente,
             self.v_g_longitud_solape, self.v_g_correa_lateral,
+            self.v_g_t_intermedio_mm, self.v_g_usar_t_intermedio,
         ):
             var.trace_add("write", self._actualizar_esquemas)
         self._actualizar_esquemas()
@@ -471,17 +473,15 @@ class EditorCorreaFrame(ttk.Frame):
         self.frame_armado = ttk.LabelFrame(f, text="Configuración de armado", padding=8)
         self.frame_armado.grid(row=4, column=0, columnspan=2, sticky="we", pady=4)
         self.v_p_armado_tipo = tk.StringVar(value="simple")
-        combo_armado = _fila(
+        self.combo_armado = _fila(
             self.frame_armado, 0, "Armado",
-            _combo(self.v_p_armado_tipo, ["simple", "espalda_espalda"]))
-        combo_armado.bind("<<ComboboxSelected>>", lambda e: self._on_armado_tipo())
+            _combo(self.v_p_armado_tipo, ["simple", "espalda_espalda", "tubo"]))
+        self.combo_armado.bind("<<ComboboxSelected>>", lambda e: self._on_armado_tipo())
         self.v_p_armado_sep_mm = tk.DoubleVar(value=0.0)
         self.entry_armado_sep = _fila(
             self.frame_armado, 1, "Separación entre almas [mm]", _entry(self.v_p_armado_sep_mm))
-        ttk.Label(self.frame_armado,
-                  text="Espalda con espalda: dos perfiles idénticos al de arriba, unidos "
-                       "alma con alma, formando una I. 0 mm = almas en contacto directo "
-                       "(caso típico). El caso \"tubo\" (sección cerrada) no está implementado.",
+        self.v_p_armado_nota = tk.StringVar()
+        ttk.Label(self.frame_armado, textvariable=self.v_p_armado_nota,
                   foreground="#666", wraplength=320, justify="left").grid(
             row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self._on_armado_tipo()
@@ -490,14 +490,49 @@ class EditorCorreaFrame(ttk.Frame):
         self._on_perfil_modo()
         self._on_acero_modo()
 
-    def _on_armado_tipo(self):
-        activo = self.v_p_armado_tipo.get() == "espalda_espalda"
-        self.entry_armado_sep.configure(state="normal" if activo else "disabled")
+    def _tipo_perfil_actual(self) -> str:
+        """'C'/'Z' del perfil cargado, sin necesidad de armar el `PerfilCZ`
+        completo (`_perfil_actual` puede fallar con datos a medio cargar) —
+        usado para restringir el armado "tubo" a perfiles C (ver
+        `dominio.TipoArmado.TUBO`/`geometria_seccion.reflejo_canal_b_tubo`:
+        en un Z los labios no quedan del mismo lado, no cierra una celda)."""
+        return self.v_p_tipo_cat.get() if self.v_p_modo.get() == "catalogo" else self.v_p_tipo_man.get()
+
+    def _on_armado_tipo(self, *_):
+        tipo_perfil = self._tipo_perfil_actual()
+        es_tubo_valido = tipo_perfil == "C"
+        valores = ["simple", "espalda_espalda", "tubo"] if es_tubo_valido else ["simple", "espalda_espalda"]
+        if hasattr(self, "combo_armado"):
+            self.combo_armado["values"] = valores
+        if self.v_p_armado_tipo.get() == "tubo" and not es_tubo_valido:
+            self.v_p_armado_tipo.set("simple")
+
+        armado_tipo = self.v_p_armado_tipo.get()
+        self.entry_armado_sep.configure(state="normal" if armado_tipo == "espalda_espalda" else "disabled")
+        if armado_tipo == "espalda_espalda":
+            nota = ("Espalda con espalda: dos perfiles idénticos al de arriba, unidos alma "
+                    "con alma, formando una I. 0 mm = almas en contacto directo (caso típico).")
+        elif armado_tipo == "tubo":
+            nota = ("Tubo: dos perfiles C idénticos al de arriba, enfrentados por las alas, "
+                    "formando una celda cerrada — solo disponible para perfiles C. Sin "
+                    "separación configurable (unión directa ala con ala). Aproximación de "
+                    "ingeniería sin validar aún contra AISI S100 B4 — ver advertencia en el "
+                    "reporte de pandeo lateral-torsional.")
+        else:
+            nota = "Simple: un solo perfil, comportamiento original."
+        self.v_p_armado_nota.set(nota)
 
     def _refrescar_lista_catalogo(self):
         entradas = CATALOGO_C if self.v_p_tipo_cat.get() == "C" else CATALOGO_Z
         self._nombres_catalogo_actual = [e.nombre for e in entradas]
         self.combo_cat["values"] = self._nombres_catalogo_actual
+        # El nombre seleccionado puede quedar de un tipo de perfil anterior
+        # (p.ej. "C 180x100x30x2.5" tras pasar a Z) — al cambiar C/Z hay que
+        # resincronizarlo con la lista nueva, si no el combo sigue mostrando
+        # un perfil que ya no corresponde al tipo elegido.
+        if self.v_p_nombre_cat.get() not in self._nombres_catalogo_actual:
+            self.v_p_nombre_cat.set(
+                self._nombres_catalogo_actual[0] if self._nombres_catalogo_actual else "")
 
     def _filtrar_catalogo(self, event=None):
         if event is not None and event.keysym in ("Up", "Down", "Left", "Right", "Return"):
@@ -566,24 +601,21 @@ class EditorCorreaFrame(ttk.Frame):
         self.v_g_longitud_solape = tk.DoubleVar(value=0.0)
         self.entry_longitud_solape = _fila(
             self.frame_solapes, 0, "Longitud de empalme [m]", _entry(self.v_g_longitud_solape))
+        self.v_g_longitud_solape.trace_add("write", self._on_longitud_solape)
         ttk.Label(self.frame_solapes,
                   text="Se aplica automáticamente en todos los apoyos internos "
                        "(entre pórticos). 0 = sin solape.",
                   foreground="#666", wraplength=320, justify="left").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
-        self.v_g_verificar_empalme = tk.BooleanVar(value=False)
-        self.check_verificar_empalme = ttk.Checkbutton(
-            self.frame_solapes, text="Verificar tramo de empalme por separado (perfil a doble espesor)",
-            variable=self.v_g_verificar_empalme, command=self._on_verificar_empalme)
-        self.check_verificar_empalme.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
         ttk.Label(self.frame_solapes,
-                  text="Da DOS reportes: el tramo con empalme (zona de solape, perfil a "
-                       "doble espesor) y el tramo sin empalme (perfil simple), cada uno "
-                       "verificado solo contra sus propias solicitaciones. No se puede "
-                       "combinar con \"vanos intermedios\" de abajo.",
+                  text="Con longitud de empalme > 0 se verifican SIEMPRE los dos tramos: "
+                       "el tramo con empalme (zona de solape, perfil a doble espesor) y el "
+                       "tramo sin empalme (perfil simple), cada uno contra sus propias "
+                       "solicitaciones — ya no es opcional. No se puede combinar con "
+                       "\"vanos intermedios\" de abajo.",
                   foreground="#666", wraplength=320, justify="left").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         # -- Vanos intermedios (solo Z continua) — mismo perfil (H,B,D,R),
         # solo cambia el espesor respecto de los vanos EXTREMOS (1er y
@@ -600,14 +632,35 @@ class EditorCorreaFrame(ttk.Frame):
         self.entry_t_intermedio = _fila(
             self.frame_dos_secciones, 1, "Espesor vanos intermedios, t [mm]",
             _entry(self.v_g_t_intermedio_mm))
+        self.btn_proponer_t_intermedio = ttk.Button(
+            self.frame_dos_secciones, text="Proponer espesor de vanos intermedios...",
+            command=self._proponer_t_intermedio)
+        self.btn_proponer_t_intermedio.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.v_g_advertencia_t_intermedio = tk.StringVar(value="")
+        ttk.Label(self.frame_dos_secciones, textvariable=self.v_g_advertencia_t_intermedio,
+                  foreground="#a15c00", wraplength=320, justify="left").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
         ttk.Label(self.frame_dos_secciones,
                   text="Mismo perfil (H, B, D, R) que el definido arriba, solo cambia el "
                        "espesor. Los vanos extremos (1° y último — siempre los más "
-                       "solicitados) SIEMPRE usan el espesor del perfil de arriba.",
+                       "solicitados) SIEMPRE usan el espesor del perfil de arriba: por la "
+                       "disposición de los momentos flectores de una correa continua, los "
+                       "vanos intermedios normalmente están MENOS solicitados y admiten un "
+                       "espesor igual o menor — el botón de arriba busca el más delgado del "
+                       "catálogo que todavía verifica.",
                   foreground="#666", wraplength=320, justify="left").grid(
-            row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         self._on_condicion_apoyo()
+
+    def _hay_empalme(self) -> bool:
+        """True si hay solape configurado (longitud > 0) — a partir de acá
+        `verificar_empalme` (con/sin empalme, ver `entrada.construir_entrada`)
+        se activa SIEMPRE, ya no es una casilla manual."""
+        try:
+            return self.v_g_condicion.get() == "continua" and float(self.v_g_longitud_solape.get()) > 0
+        except (tk.TclError, ValueError):
+            return False
 
     def _on_condicion_apoyo(self):
         if self.v_g_condicion.get() == "simple":
@@ -617,34 +670,34 @@ class EditorCorreaFrame(ttk.Frame):
             self.entry_longitud_solape.configure(state="disabled")
             self.v_g_usar_t_intermedio.set(False)
             self.check_usar_t_intermedio.configure(state="disabled")
-            self.v_g_verificar_empalme.set(False)
-            self.check_verificar_empalme.configure(state="disabled")
         else:
             if self.v_g_n_porticos.get() < 3:
                 self.v_g_n_porticos.set(3)
             self.entry_n_porticos.configure(state="normal")
             self.entry_longitud_solape.configure(state="normal")
             self.check_usar_t_intermedio.configure(state="normal")
-            self.check_verificar_empalme.configure(state="normal")
         self._on_usar_t_intermedio()
-        self._on_verificar_empalme()
+        self._on_longitud_solape()
 
     def _on_usar_t_intermedio(self):
         activo = self.v_g_condicion.get() == "continua" and self.v_g_usar_t_intermedio.get()
         self.entry_t_intermedio.configure(state="normal" if activo else "disabled")
-        # Mutuamente excluyente con "verificar empalme por separado" (ver
-        # `main.calcular_correa_verificacion_empalmes` vs.
-        # `calcular_correa_dos_secciones` — son dos formas distintas de
-        # partir el reporte, no se combinan en esta UI).
-        if activo and self.v_g_verificar_empalme.get():
-            self.v_g_verificar_empalme.set(False)
-            self._on_verificar_empalme()
 
-    def _on_verificar_empalme(self):
-        if self.v_g_condicion.get() == "continua" and self.v_g_verificar_empalme.get():
-            if self.v_g_usar_t_intermedio.get():
-                self.v_g_usar_t_intermedio.set(False)
-                self._on_usar_t_intermedio()
+    def _on_longitud_solape(self, *_):
+        """Con solape configurado, "verificar tramo de empalme" pasa a estar
+        SIEMPRE activo (ver `_hay_empalme`) — mutuamente excluyente con
+        "vanos intermedios" (`main.calcular_correa_verificacion_empalmes` vs.
+        `calcular_correa_dos_secciones`, no se combinan en esta UI): si hay
+        empalme, se desactiva y bloquea esa casilla en vez de dejar que el
+        usuario llegue a una combinación inválida en `_calcular`."""
+        if not hasattr(self, "check_usar_t_intermedio"):
+            return
+        if self._hay_empalme():
+            self.v_g_usar_t_intermedio.set(False)
+            self._on_usar_t_intermedio()
+            self.check_usar_t_intermedio.configure(state="disabled")
+        elif self.v_g_condicion.get() == "continua":
+            self.check_usar_t_intermedio.configure(state="normal")
 
     # -- Esquemas (matplotlib) -------------------------------------------------
     def _armar_esquemas(self, contenedor):
@@ -750,6 +803,7 @@ class EditorCorreaFrame(ttk.Frame):
     def _actualizar_esquemas(self, *_):
         if not hasattr(self, "fig_esquemas") or not hasattr(self, "v_g_longitud_solape"):
             return
+        self._on_armado_tipo()
         try:
             perfil = self._perfil_actual()
         except Exception:
@@ -767,10 +821,17 @@ class EditorCorreaFrame(ttk.Frame):
             except Exception:
                 logger.debug("Redibujado en vivo: armado incompleto/inválido", exc_info=True)
                 armado = ConfiguracionArmado()
+            correa_lateral = bool(self.v_g_correa_lateral.get())
             if armado.tipo == TipoArmado.SIMPLE:
-                dibujar_seccion(self.ax_seccion, perfil)
+                dibujar_seccion(self.ax_seccion, perfil, correa_lateral=correa_lateral)
+            elif armado.tipo == TipoArmado.TUBO:
+                try:
+                    dibujar_seccion_tubo(self.ax_seccion, perfil, correa_lateral=correa_lateral)
+                except ValueError:
+                    logger.debug("Redibujado en vivo: tubo inválido (perfil no-C)", exc_info=True)
             else:
-                dibujar_seccion_espalda_espalda(self.ax_seccion, perfil, armado.separacion_almas)
+                dibujar_seccion_espalda_espalda(
+                    self.ax_seccion, perfil, armado.separacion_almas, correa_lateral=correa_lateral)
         if geo is not None:
             dibujar_elevacion_correa(self.ax_elevacion, geo)
             dibujar_pendiente(self.ax_pendiente, geo)
@@ -779,6 +840,103 @@ class EditorCorreaFrame(ttk.Frame):
             self.v_g_lu.set("—")
         self.fig_esquemas.tight_layout(pad=2.5)
         self.canvas_esquemas.draw_idle()
+        self._actualizar_advertencia_t_intermedio(perfil)
+
+    def _actualizar_advertencia_t_intermedio(self, perfil_extremo: PerfilCZ | None) -> None:
+        """Avisa si el espesor cargado a mano para los vanos intermedios es
+        MAYOR O IGUAL al de los vanos extremos: por la disposición de los
+        momentos flectores en una correa continua (ver docstring del bloque
+        "Vanos intermedios"), los intermedios normalmente están MENOS
+        solicitados, así que un espesor igual o mayor ahí suele ser un error
+        de carga de datos, no una decisión de diseño real. Es solo un aviso
+        (no bloquea el cálculo): puede haber correas atípicas donde sí
+        corresponda."""
+        if not hasattr(self, "v_g_advertencia_t_intermedio"):
+            return
+        if not self.v_g_usar_t_intermedio.get() or perfil_extremo is None:
+            self.v_g_advertencia_t_intermedio.set("")
+            return
+        try:
+            t_intermedio_mm = float(self.v_g_t_intermedio_mm.get())
+        except (tk.TclError, ValueError):
+            self.v_g_advertencia_t_intermedio.set("")
+            return
+        t_extremo_mm = perfil_extremo.t * 10.0
+        if t_intermedio_mm >= t_extremo_mm - 1e-6:
+            self.v_g_advertencia_t_intermedio.set(
+                "⚠ El espesor de los vanos intermedios ({:.2f} mm) no es menor que el de "
+                "los vanos extremos ({:.2f} mm). Los intermedios suelen estar MENOS "
+                "solicitados (momentos flectores menores) — revisá si corresponde un "
+                "espesor más delgado.".format(t_intermedio_mm, t_extremo_mm))
+        else:
+            self.v_g_advertencia_t_intermedio.set("")
+
+    # Espesores normalizados de chapa conformada en frío del catálogo
+    # PENTA-KA (ver `catalogo.py`) — candidatos para la propuesta automática
+    # de espesor de vanos intermedios, de más delgado a más grueso.
+    _ESPESORES_CATALOGO_MM = (0.9, 1.25, 1.6, 2.0, 2.5, 3.2, 4.75)
+
+    def _proponer_t_intermedio(self):
+        """Busca, entre los espesores normalizados del catálogo MÁS
+        DELGADOS que el del vano extremo, el más liviano que todavía
+        verifica en los vanos intermedios (`calcular_correa_dos_secciones`)
+        — mismo perfil (H, B, D, R) que el de arriba, ver docstring del
+        bloque. Por la disposición de los momentos flectores de una correa
+        continua, los vanos intermedios normalmente admiten un espesor
+        menor; este botón evita que el usuario tenga que tantear a mano."""
+        try:
+            perfil_extremo = self._perfil_actual()
+            caso = self._volcar_widgets_en_caso()
+            geo, hipotesis, opciones, config = _entrada_comun(caso)
+            if not hipotesis:
+                raise ValueError(
+                    "Cargá al menos una hipótesis de carga (pestaña 'Cargas') "
+                    "antes de proponer un espesor.")
+            if geo.n_luces <= 2:
+                raise ValueError(
+                    "Con 2 luces o menos no hay vanos intermedios (los dos únicos "
+                    "tramos son extremos) — no hay nada que proponer acá.")
+        except Exception as exc:
+            logger.exception("Error en la interfaz")
+            messagebox.showerror("Error", str(exc))
+            return
+
+        t_extremo_mm = perfil_extremo.t * 10.0
+        candidatos_mm = [t for t in self._ESPESORES_CATALOGO_MM if t < t_extremo_mm - 1e-6]
+
+        self.status.set("Buscando espesor de vanos intermedios...")
+        self.update_idletasks()
+        elegido_mm = None
+        for t_mm in candidatos_mm:  # de más delgado a más grueso
+            perfil_intermedio = perfil_con_espesor(perfil_extremo, t_mm / 10.0)
+            try:
+                dos = calcular_correa_dos_secciones(
+                    perfil_extremo, perfil_intermedio, geo, hipotesis, opciones, config)
+            except Exception:
+                logger.debug("Propuesta de t_intermedio: %.2f mm falló", t_mm, exc_info=True)
+                continue
+            if dos.intermedio is not None and dos.intermedio.verifica_global:
+                elegido_mm = t_mm
+                break
+        self.status.set("Listo.")
+
+        if elegido_mm is None:
+            messagebox.showinfo(
+                "Propuesta de espesor",
+                "Ningún espesor de catálogo más delgado que el de los vanos extremos "
+                f"({t_extremo_mm:.2f} mm) verifica en los vanos intermedios — dejá el "
+                "mismo espesor que en los extremos (o revisá manualmente un valor "
+                "intermedio no catalogado).")
+            return
+
+        self.v_g_usar_t_intermedio.set(True)
+        self._on_usar_t_intermedio()
+        self.v_g_t_intermedio_mm.set(elegido_mm)
+        messagebox.showinfo(
+            "Propuesta de espesor",
+            f"Espesor propuesto para los vanos intermedios: {elegido_mm:.2f} mm "
+            f"(vanos extremos: {t_extremo_mm:.2f} mm) — verifica todas las "
+            "verificaciones normativas de esos vanos.")
 
     # -- Tab Cargas (Hipótesis + Opciones + combinación gobernante) -----------
     def _armar_tab_cargas(self):
@@ -1202,6 +1360,7 @@ class EditorCorreaFrame(ttk.Frame):
         f = self.tab_diag
         self._resultados_combinaciones: list = []
         self._geo_reporte: GeometriaPortico | None = None
+        self._reporte_actual: ReporteCorrea | None = None
 
         barra = ttk.Frame(f)
         barra.pack(fill="x", pady=(0, 8))
@@ -1229,6 +1388,7 @@ class EditorCorreaFrame(ttk.Frame):
         primera disponible si no hay ninguna ÚLTIMA)."""
         self._resultados_combinaciones = list(r.envolvente.resultados)
         self._geo_reporte = r.geo
+        self._reporte_actual = r
 
         etiquetas = [
             f"[{'ELU' if res.combinacion.es_ultima else 'Servicio'}] {res.combinacion.nombre}"
@@ -1249,10 +1409,27 @@ class EditorCorreaFrame(ttk.Frame):
         if idx < 0 or not self._resultados_combinaciones or self._geo_reporte is None:
             return
         res = self._resultados_combinaciones[idx]
+        r = self._reporte_actual
+        # El punto de "momento/corte de cálculo" solo se puede marcar sobre
+        # la curva de la combinación que realmente lo generó (`c_M_pos` etc.,
+        # ver `main._extremos_momento_ultima`) — en cualquier otra combinación
+        # mostrada se cae al comportamiento original (marca el máximo local).
+        x_pos = x_neg = x_v = None
+        rangos = None
+        if r is not None:
+            rangos = r.rangos_x
+            if res.combinacion is r.c_M_pos:
+                x_pos = r.x_M_pos
+            if res.combinacion is r.c_M_neg:
+                x_neg = r.x_M_neg
+            if res.combinacion is r.c_V:
+                x_v = r.x_V
         dibujar_carga_correa(self.ax_diag_carga, self._geo_reporte, res.combinacion.q_fuerte,
                               res.resultado.reacciones, plano_label="fuerte")
-        dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M, plano_label="fuerte")
-        dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V, plano_label="fuerte")
+        dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M, plano_label="fuerte",
+                                  x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=rangos)
+        dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V, plano_label="fuerte",
+                                x_diseno=x_v, rangos_verificados=rangos)
         self.fig_diagramas.tight_layout(pad=2.5)
         self.canvas_diagramas.draw_idle()
 
@@ -1326,7 +1503,6 @@ class EditorCorreaFrame(ttk.Frame):
             "longitud_solape_m": self.v_g_longitud_solape.get(),
             "usar_t_intermedio": bool(self.v_g_usar_t_intermedio.get()),
             "t_intermedio_mm": self.v_g_t_intermedio_mm.get(),
-            "verificar_empalme": bool(self.v_g_verificar_empalme.get()),
             "correa_lateral": bool(self.v_g_correa_lateral.get()),
         }
         for i in self.tree_hip.get_children():
@@ -1379,7 +1555,6 @@ class EditorCorreaFrame(ttk.Frame):
         self.v_g_longitud_solape.set(_longitud_solape_de_geometria(g))
         self.v_g_usar_t_intermedio.set(bool(g.get("usar_t_intermedio", False)))
         self.v_g_t_intermedio_mm.set(g.get("t_intermedio_mm", 2.5))
-        self.v_g_verificar_empalme.set(bool(g.get("verificar_empalme", False)))
         self.v_g_correa_lateral.set(bool(g.get("correa_lateral", False)))
         self._on_condicion_apoyo()
         self._actualizar_esquemas()
@@ -1420,9 +1595,10 @@ class EditorCorreaFrame(ttk.Frame):
                 raise ValueError("Cargá al menos una hipótesis de carga (pestaña 'Hipótesis de carga').")
             if armado.tipo != TipoArmado.SIMPLE and (verificar_empalme or perfil_intermedio is not None):
                 raise ValueError(
-                    "La sección ARMADA (espalda con espalda) todavía no está soportada junto con "
-                    "\"vanos intermedios\" ni \"verificar tramo de empalme\" — desactivá esas "
-                    "opciones en la pestaña Geometría, o volvé el armado a \"Simple\" en Perfil."
+                    "La sección ARMADA (espalda con espalda o tubo) todavía no está soportada "
+                    "junto con \"vanos intermedios\" ni \"verificar tramo de empalme\" — "
+                    "desactivá esas opciones en la pestaña Geometría, o volvé el armado a "
+                    "\"Simple\" en Perfil."
                 )
             if verificar_empalme:
                 emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)

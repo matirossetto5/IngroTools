@@ -302,6 +302,118 @@ def propiedades_brutas_espalda_espalda(
     return propiedades_desde_segmentos(segmentos, perfil.t)
 
 
+# ---------------------------------------------------------------------------
+#  ARMADO "TUBO" (sección CERRADA, dos perfiles C enfrentados "punta a
+#  punta", formando una celda hueca rectangular) — SOLO perfiles C, ver
+#  `dominio.TipoArmado.TUBO` y `_ADVERTENCIA_TUBO` abajo.
+#
+#  Geometría: canal B = canal A reflejado respecto de la recta vertical que
+#  pasa por la esquina ala-labio (el "borde" de la ala, ANTES del labio) —
+#  a diferencia de `reflejo_canal_b` (espalda-espalda), que refleja por el
+#  alma. Con ese eje, las alas de ambos canales quedan exactamente
+#  superpuestas en el tramo ala-labio (unión atornillada/soldada real, ahí
+#  se cierra la sección) y cada labio queda ANIDADO hacia adentro de la ala
+#  del canal opuesto (no interfieren, aportan rigidez local extra que acá
+#  se desprecia a los fines de la celda cerrada). El resultado es una
+#  sección doblemente simétrica (dos ejes de simetría: el de cada canal
+#  original y el de la unión) — centro de corte = baricentro EXACTO, sin
+#  necesidad de la teoría de Vlasov (ver `torsion_seccion.propiedades_torsion_tubo`).
+# ---------------------------------------------------------------------------
+def reflejo_canal_b_tubo(perfil: PerfilCZ):
+    """Función de transformación punto->punto que ubica el canal "B" de la
+    sección armada "tubo" a partir del canal "A" (`tramos_perfil(perfil)`
+    tal cual): refleja respecto de la recta vertical que pasa por la
+    esquina ala-labio (`tramos_perfil(perfil)["ala_sup"][0][0]`, mismo punto
+    que `["ala_inf"][-1][0]` por construcción). Solo perfiles C: en un Z los
+    dos labios NO están del mismo lado del perfil (ver `tramos_perfil`), así
+    que este reflejo no cierra ninguna celda — `ValueError` si se lo llama
+    con un Z."""
+    if perfil.tipo != "C":
+        raise ValueError(
+            f"El armado TUBO solo está definido para perfiles C (se recibió tipo={perfil.tipo!r}): "
+            "en un Z los labios no quedan del mismo lado y el reflejo no cierra una celda hueca."
+        )
+    x_borde_ala = tramos_perfil(perfil)["ala_sup"][0][0]
+
+    def reflejar(p: tuple[float, float]) -> tuple[float, float]:
+        x, y = p
+        return (2.0 * x_borde_ala - x, y)
+
+    return reflejar
+
+
+def tramos_tubo(perfil: PerfilCZ) -> dict[str, list[tuple[float, float]]]:
+    """Tramos de la línea media de la sección ARMADA "tubo": dos perfiles C
+    idénticos a `perfil`, enfrentados por las alas (canal A + canal B
+    reflejado, ver `reflejo_canal_b_tubo`). Mismo formato que
+    `tramos_espalda_espalda` (claves prefijadas "A_"/"B_"), para el dibujo
+    (`ui_dibujos.py`) y para `propiedades_brutas_tubo`."""
+    tramos_A = tramos_perfil(perfil)
+    reflejar = reflejo_canal_b_tubo(perfil)
+    combinado: dict[str, list[tuple[float, float]]] = {}
+    for clave, pts in tramos_A.items():
+        combinado[f"A_{clave}"] = pts
+    for clave, pts in tramos_A.items():
+        combinado[f"B_{clave}"] = [reflejar(p) for p in pts]
+    return combinado
+
+
+def _celda_bredt_tubo(perfil: PerfilCZ) -> tuple[float, float]:
+    """
+    Área encerrada `Am` [cm²] y perímetro `p` [cm] de la celda IDEALIZADA
+    para la fórmula de Bredt (ver `torsion_seccion.propiedades_torsion_tubo`
+    y `J = 4·Am²·t / p`, sección de espesor uniforme t): el rectángulo entre
+    las DOS almas (línea media) y las DOS alas (línea media), ignorando los
+    labios anidados hacia adentro de las alas.
+
+    Por qué ignorar los labios acá (y no en A/Ix/Iy, que sí los incluyen
+    completos vía `propiedades_brutas_tubo`): son material REDUNDANTE
+    respecto del recorrido de flujo de corte que cierra la celda (quedan
+    anidados dentro del ancho de la ala opuesta, en paralelo, no en serie
+    con el perímetro que se cierra) — la aproximación estándar de perfiles
+    de pared delgada es usar el contorno de la celda principal. Esto
+    SUBESTIMA J levemente (del lado conservador: un J menor da una rigidez
+    torsional menor, nunca una sobrestimación de capacidad).
+    """
+    tramos_A = tramos_perfil(perfil)
+    x_alma = tramos_A["alma"][0][0]
+    x_borde_ala = tramos_A["ala_sup"][0][0]
+    y_ala_sup = tramos_A["ala_sup"][0][1]
+    y_ala_inf = tramos_A["ala_inf"][0][1]
+
+    ancho = 2.0 * abs(x_borde_ala - x_alma)
+    alto = abs(y_ala_sup - y_ala_inf)
+    Am = ancho * alto
+    perimetro = 2.0 * (ancho + alto)
+    return Am, perimetro
+
+
+def propiedades_brutas_tubo(perfil: PerfilCZ) -> PropiedadesBrutas:
+    """
+    Propiedades de la sección BRUTA armada "tubo" (dos perfiles C
+    idénticos a `perfil`, enfrentados por las alas, formando una celda
+    cerrada — ver `tramos_tubo`). A/baricentro/Ix/Iy/Ixy se integran sobre
+    la geometría COMPLETA (con labios, exactas — son integrales lineales,
+    válidas para cualquier línea media abierta o cerrada). `J` NO se calcula
+    con la fórmula de sección abierta (St. Venant, Σ(1/3·L·t³) — subestima
+    brutalmente un tubo cerrado, en el que el flujo de corte da toda la
+    vuelta a la celda): se reemplaza por la fórmula de Bredt
+    (`_celda_bredt_tubo`, `J = 4·Am²·t/p`), pasada como override a
+    `propiedades_desde_segmentos`.
+    """
+    tramos = tramos_tubo(perfil)
+    tramos_A = {k[2:]: v for k, v in tramos.items() if k.startswith("A_")}
+    tramos_B = {k[2:]: v for k, v in tramos.items() if k.startswith("B_")}
+    nodos_A = _concatenar_tramos(tramos_A)
+    nodos_B = _concatenar_tramos(tramos_B)
+    segmentos = list(zip(nodos_A[:-1], nodos_A[1:])) + list(zip(nodos_B[:-1], nodos_B[1:]))
+
+    Am, perimetro = _celda_bredt_tubo(perfil)
+    J_bredt = 4.0 * Am ** 2 * perfil.t / perimetro
+
+    return propiedades_desde_segmentos(segmentos, perfil.t, J=J_bredt)
+
+
 def _linea_media(perfil: PerfilCZ) -> list[tuple[float, float]]:
     """
     Devuelve la lista de nodos (x, y) que describen la línea media COMPLETA
@@ -347,7 +459,7 @@ def _aporte_segmento(p1, p2):
 
 
 def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple[float, float]]],
-                                 t: float) -> PropiedadesBrutas:
+                                 t: float, J: float | None = None) -> PropiedadesBrutas:
     """
     Integra las propiedades de sección (A, baricentro, Ix, Iy, Ixy, módulos
     resistentes, radios de giro, J, ejes principales) sobre una lista
@@ -360,6 +472,13 @@ def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple
     reutiliza Bloque 2 en `seccion_efectiva.py` (sección EFECTIVA: algunos
     tramos se acortan o se dejan afuera, representando el material que el
     reglamento considera "no efectivo" por abolladura local).
+
+    `J` (opcional): si se pasa, se usa TAL CUAL en vez de calcularlo con la
+    fórmula de St. Venant de sección ABIERTA (J = (1/3)ΣL·t³, válida para
+    pared delgada abierta). Usado por `propiedades_brutas_tubo` — una
+    sección CERRADA (tubo) tiene un J varios órdenes de magnitud mayor,
+    dado por la fórmula de Bredt (ver `torsion_seccion.py`), que no es una
+    suma de tramos y hay que calcular aparte.
     """
     L = Qx = Qy = Ixx0 = Iyy0 = Ixy0 = 0.0
     xs: list[float] = []
@@ -404,7 +523,8 @@ def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple
     I_min = prom - radio
     theta_p = 0.5 * math.degrees(math.atan2(-2.0 * Ixy, Ix - Iy)) if radio > 0 else 0.0
 
-    J = (1.0 / 3.0) * L * t ** 3
+    if J is None:
+        J = (1.0 / 3.0) * L * t ** 3
 
     return PropiedadesBrutas(
         area=area, xg=xg, yg=yg,

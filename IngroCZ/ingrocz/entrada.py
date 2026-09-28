@@ -41,7 +41,7 @@ def caso_por_defecto() -> dict:
             "n_tillas": 1, "condicion_apoyo": "simple", "n_luces": 1,
             "pendiente_grados": 10.0, "longitud_solape_m": 0.0,
             "usar_t_intermedio": False, "t_intermedio_mm": 2.5,
-            "verificar_empalme": False, "correa_lateral": False,
+            "correa_lateral": False,
         },
         "hipotesis": [
             {"tipo": "D", "nombre": "Peso propio + cubierta", "valor_ton": 0.0150, "es_valor_lineal": False},
@@ -184,10 +184,13 @@ def construir_entrada(caso: dict):
     `geometria.usar_t_intermedio=True` (correa continua con espesor
     distinto en los vanos intermedios, ver `main.calcular_correa_dos_secciones`)
     — en ese caso es una copia de `perfil` con `t` = `geometria.t_intermedio_mm`.
-    `verificar_empalme` (bool, `geometria.verificar_empalme`) pide el split
-    tramo con empalme/sin empalme (`main.calcular_correa_verificacion_empalmes`)
-    — mutuamente excluyente con `usar_t_intermedio` en la UI (ver
-    `_on_verificar_empalme`/`_on_usar_t_intermedio` en `app.py`)."""
+    `verificar_empalme` (bool) pide el split tramo con empalme/sin empalme
+    (`main.calcular_correa_verificacion_empalmes`) — mutuamente excluyente
+    con `usar_t_intermedio` en la UI (ver `_on_usar_t_intermedio` en
+    `app.py`). YA NO es una opción manual: se activa automáticamente
+    siempre que hay solape configurado (`longitud_solape_m > 0`) — un
+    empalme siempre debe verificarse, tanto en la zona doblada como fuera
+    de ella (ver conversación de diseño)."""
     p = caso["perfil"]
     if p["acero_modo"] == "catalogo":
         ac = acero_por_nombre(p["acero_nombre"])
@@ -218,6 +221,8 @@ def construir_entrada(caso: dict):
     g = caso["geometria"]
     if g.get("usar_t_intermedio", False):
         perfil_intermedio = perfil_con_espesor(perfil, float(g["t_intermedio_mm"]) / 10.0)
-    verificar_empalme = bool(g.get("verificar_empalme", False))
+    # Siempre que hay solape configurado, se verifican los dos tramos (con y
+    # sin empalme) — ya no es una casilla opcional, ver docstring arriba.
+    verificar_empalme = longitud_solape_de_geometria(g) > 0
 
     return perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado

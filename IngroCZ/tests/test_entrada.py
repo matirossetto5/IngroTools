@@ -65,6 +65,22 @@ def test_f_opt():
     assert f_opt(3.5) == 3.5
 
 
+def test_verificar_empalme_se_activa_solo_automaticamente():
+    """`verificar_empalme` ya no es una opción manual (no hay
+    `geometria.verificar_empalme` en el caso): se deriva de si hay solape
+    configurado (`longitud_solape_m > 0`, ver `entrada.construir_entrada`)."""
+    caso = caso_por_defecto()
+    caso["geometria"]["condicion_apoyo"] = "continua"
+    caso["geometria"]["n_luces"] = 3
+    caso["geometria"]["longitud_solape_m"] = 0.0
+    *_, verificar_empalme, _ = construir_entrada(caso)
+    assert verificar_empalme is False
+
+    caso["geometria"]["longitud_solape_m"] = 0.6
+    *_, verificar_empalme, _ = construir_entrada(caso)
+    assert verificar_empalme is True
+
+
 def test_construir_entrada_perfil_manual():
     caso = caso_por_defecto()
     caso["perfil"]["modo"] = "manual"

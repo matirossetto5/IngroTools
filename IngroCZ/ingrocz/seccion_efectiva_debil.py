@@ -56,7 +56,9 @@ import math
 from dataclasses import dataclass
 
 from .dominio import PerfilCZ, Acero, PropiedadesBrutas
-from .geometria_seccion import tramos_perfil, propiedades_desde_segmentos, reflejo_canal_b
+from .geometria_seccion import (
+    tramos_perfil, propiedades_desde_segmentos, reflejo_canal_b, reflejo_canal_b_tubo,
+)
 from .ancho_efectivo import ancho_efectivo_b21, ancho_efectivo_b31, anchos_efectivos_alma_b23
 from .seccion_efectiva import _punto_a_distancia, _segmentos_arco
 
@@ -286,6 +288,37 @@ def propiedades_efectivas_flexion_debil_espalda_espalda(
         perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
     )
     reflejar = reflejo_canal_b(perfil, separacion_almas)
+    segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
+    segmentos = ef_A.segmentos + segmentos_B
+    propiedades = propiedades_desde_segmentos(segmentos, perfil.t)
+
+    return ResultadoSeccionEfectivaDebil(
+        propiedades=propiedades, lado_comprimido=lado_comprimido,
+        iteraciones=ef_A.iteraciones, convergio=ef_A.convergio, segmentos=segmentos,
+        f_alma=ef_A.f_alma, f_labio_sup=ef_A.f_labio_sup, f_labio_inf=ef_A.f_labio_inf,
+        be1_ala_sup=ef_A.be1_ala_sup, be2_ala_sup=ef_A.be2_ala_sup,
+        be1_ala_inf=ef_A.be1_ala_inf, be2_ala_inf=ef_A.be2_ala_inf,
+        f1_ala_sup=ef_A.f1_ala_sup, f2_ala_sup=ef_A.f2_ala_sup,
+        f1_ala_inf=ef_A.f1_ala_inf, f2_ala_inf=ef_A.f2_ala_inf,
+    )
+
+
+def propiedades_efectivas_flexion_debil_tubo(
+    perfil: PerfilCZ, lado_comprimido: str,
+    tol: float = 1e-5, max_iter: int = 30, f_diseno: float | None = None,
+) -> ResultadoSeccionEfectivaDebil:
+    """
+    Sección EFECTIVA en flexión respecto del EJE DÉBIL de la sección ARMADA
+    "tubo" (ver `geometria_seccion.tramos_tubo`). Misma estrategia que
+    `propiedades_efectivas_flexion_debil_espalda_espalda`, reflejando con
+    `reflejo_canal_b_tubo` (unión ala-con-ala) en vez de `reflejo_canal_b`
+    (unión alma-con-alma) — ver `seccion_efectiva.propiedades_efectivas_flexion_tubo`
+    y `verif_ltb.ADVERTENCIA_TUBO` para las mismas salvedades de aproximación.
+    """
+    ef_A = propiedades_efectivas_flexion_debil(
+        perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
+    )
+    reflejar = reflejo_canal_b_tubo(perfil)
     segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
     segmentos = ef_A.segmentos + segmentos_B
     propiedades = propiedades_desde_segmentos(segmentos, perfil.t)
