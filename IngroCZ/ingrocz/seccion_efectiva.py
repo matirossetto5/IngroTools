@@ -31,7 +31,9 @@ import math
 from dataclasses import dataclass
 
 from .dominio import PerfilCZ, Acero, PropiedadesBrutas
-from .geometria_seccion import tramos_perfil, propiedades_desde_segmentos, reflejo_canal_b
+from .geometria_seccion import (
+    tramos_perfil, propiedades_desde_segmentos, reflejo_canal_b, reflejo_canal_b_tubo,
+)
 from .ancho_efectivo import ancho_efectivo_b42, anchos_efectivos_alma_b23
 
 
@@ -246,6 +248,54 @@ def propiedades_efectivas_flexion_espalda_espalda(
         perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
     )
     reflejar = reflejo_canal_b(perfil, separacion_almas)
+    segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
+    segmentos = ef_A.segmentos + segmentos_B
+    propiedades = propiedades_desde_segmentos(segmentos, perfil.t)
+
+    return ResultadoSeccionEfectiva(
+        propiedades=propiedades, lado_comprimido=lado_comprimido,
+        iteraciones=ef_A.iteraciones, convergio=ef_A.convergio, segmentos=segmentos,
+        be_ala=ef_A.be_ala, ds_labio=ef_A.ds_labio,
+        be1_alma=ef_A.be1_alma, be2_alma=ef_A.be2_alma, hc_alma=ef_A.hc_alma,
+        f1_alma=ef_A.f1_alma, f2_alma=ef_A.f2_alma,
+    )
+
+
+# Ver `verif_ltb.ADVERTENCIA_TUBO`: motivo de por qué acá se reusa el mismo
+# criterio de ancho efectivo del ala que en un perfil C aislado (borde libre
+# atiesado por el labio) en vez del de una placa uniformemente comprimida
+# entre DOS almas (AISI S100 B4, el caso real de un ala de tubo cerrado).
+def propiedades_efectivas_flexion_tubo(
+    perfil: PerfilCZ, lado_comprimido: str,
+    tol: float = 1e-5, max_iter: int = 30, f_diseno: float | None = None,
+) -> ResultadoSeccionEfectiva:
+    """
+    Sección EFECTIVA en flexión de la sección ARMADA "tubo" (dos perfiles C
+    idénticos a `perfil`, enfrentados por las alas — ver
+    `geometria_seccion.tramos_tubo`).
+
+    Mismo patrón que `propiedades_efectivas_flexion_espalda_espalda`
+    (calcular el canal A aislado y reflejarlo YA reducido para obtener el
+    canal B, ver ese docstring para la justificación de por qué es válido
+    en una sección doblemente simétrica de dos canales idénticos), pero
+    reflejando con `reflejo_canal_b_tubo` (unión ala-con-ala) en vez de
+    `reflejo_canal_b` (unión alma-con-alma).
+
+    ADVERTENCIA (ver `verif_ltb.ADVERTENCIA_TUBO`): esto trata cada ala como
+    un elemento atiesado de BORDE LIBRE (el labio), igual que en un C
+    aislado — pero en el tubo real cada ala está soportada por las DOS
+    almas (elemento atiesado entre dos almas, sin borde libre, AISI S100
+    B4), que en general da un ancho efectivo MAYOR (menos conservador para
+    la esbeltez del elemento, la placa entre dos apoyos pandea menos que
+    con un borde libre). Tratarla como borde libre es del lado
+    CONSERVADOR (subestima la capacidad, nunca la sobrestima) pero NO es la
+    fórmula normativa correcta para este caso — validar contra AISI S100 B4
+    antes de uso en producción.
+    """
+    ef_A = propiedades_efectivas_flexion(
+        perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
+    )
+    reflejar = reflejo_canal_b_tubo(perfil)
     segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
     segmentos = ef_A.segmentos + segmentos_B
     propiedades = propiedades_desde_segmentos(segmentos, perfil.t)

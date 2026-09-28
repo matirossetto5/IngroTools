@@ -82,11 +82,16 @@ from .dominio import (
     PasoCalculo, PerfilCZ, PropiedadesBrutas, ResultadoVerificacion, ConfiguracionArmado,
     GeometriaPortico,
 )
-from .torsion_seccion import PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda
-from .geometria_seccion import propiedades_brutas, _anchos_planos, propiedades_brutas_espalda_espalda
+from .torsion_seccion import (
+    PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda,
+    propiedades_torsion_tubo,
+)
+from .geometria_seccion import (
+    propiedades_brutas, _anchos_planos, propiedades_brutas_espalda_espalda, propiedades_brutas_tubo,
+)
 from .seccion_efectiva import (
     propiedades_efectivas_flexion, ResultadoSeccionEfectiva,
-    propiedades_efectivas_flexion_espalda_espalda,
+    propiedades_efectivas_flexion_espalda_espalda, propiedades_efectivas_flexion_tubo,
 )
 
 PHI_B_LTB = 0.90
@@ -105,6 +110,37 @@ ADVERTENCIA_LTB_ARMADA = (
     "usando Vlasov combinado como aproximación monolítica; CIRSOC 303 no cubre "
     "built-up members. Validar contra AISI S100 I1.4/I1.5 (esbeltez modificada, "
     "separación máxima de conectores) antes de uso en producción."
+)
+
+# Advertencia normativa OBLIGATORIA para toda verificación de la sección
+# ARMADA "tubo" (celda cerrada, dos C enfrentados por las alas — ver
+# `dominio.TipoArmado.TUBO`): CIRSOC 303 tampoco cubre secciones cerradas
+# armadas, y acá se combinan DOS aproximaciones que a su vez no están
+# validadas entre sí:
+#   1. J de Bredt sobre una celda IDEALIZADA que ignora los labios anidados
+#      (ver `geometria_seccion._celda_bredt_tubo` — del lado conservador,
+#      subestima J, nunca lo sobrestima).
+#   2. Ancho efectivo del ala tratado como elemento de borde libre (como un
+#      C aislado) en vez de placa uniformemente comprimida entre DOS almas
+#      (ver `seccion_efectiva.propiedades_efectivas_flexion_tubo` — también
+#      del lado conservador, un ala entre dos almas admite un ancho
+#      efectivo mayor).
+# El resultado esperado (y lo que reportan los tests) es que, por el J
+# enorme de la celda cerrada, esta verificación de LTB deje de ser la que
+# gobierna el diseño frente a las demás verificaciones normativas — pero
+# NO se salta ni se reemplaza por "no aplica": se calcula con la MISMA
+# fórmula general (C.3.1.2.1) que el resto de los armados, para que la
+# física (GJ enorme -> Fe enorme -> Fc satura en Fy) se vea reflejada en el
+# reporte igual que cualquier otra verificación. Validar contra AISI S100
+# B4 (placa entre dos almas) y contra el criterio de sección cerrada del
+# reglamento que corresponda antes de uso en producción.
+ADVERTENCIA_TUBO = (
+    "ADVERTENCIA: verificación de LTB para sección armada TUBO (celda cerrada) "
+    "usando J de Bredt sobre una celda idealizada (labios no incluidos, del lado "
+    "conservador) y ancho efectivo de ala tratado como borde libre (aproximación "
+    "conservadora, no la fórmula de placa entre dos almas de AISI S100 B4). "
+    "CIRSOC 303 no cubre secciones cerradas armadas. Validar contra AISI S100 B4 "
+    "antes de uso en producción."
 )
 
 
@@ -376,6 +412,78 @@ def verificar_ltb_armada(
             PasoCalculo("Cb", "Coeficiente de gradiente de momento", Cb, "-", simbolo_tex="C_b"),
             PasoCalculo("Fe", "Tensión crítica de pandeo elástico lateral-torsional", r.Fe, "kN/cm²",
                         "CIRSOC 303 C.3.1.2.1-5 (sección armada, aprox. monolítica)", simbolo_tex="F_e"),
+            PasoCalculo("Fc", "Tensión crítica de pandeo lateral-torsional", r.Fc, "kN/cm²",
+                        "CIRSOC 303 C.3.1.2.1-2/3/4", simbolo_tex="F_c"),
+            PasoCalculo("Sc", "Módulo resistente efectivo (calculado a f=Fc)", r.Sc, "cm³", simbolo_tex="S_c"),
+            PasoCalculo("Mn", "Resistencia nominal a flexión", r.Mn, "kN·m", "CIRSOC 303 C.3.1.2.1-1",
+                        simbolo_tex="M_n"),
+            PasoCalculo("phi_b", "Factor de resistencia", phi_b, "-", simbolo_tex=r"\phi_b"),
+        ],
+    )
+
+
+def resistencia_nominal_ltb_tubo(
+    perfil: PerfilCZ, lado_comprimido: str,
+    ky: float, Ly: float, kt: float, Lt: float, Cb: float = 1.0,
+) -> ResultadoLTB:
+    """
+    Análogo a `resistencia_nominal_ltb_armada` para la sección ARMADA "tubo"
+    (`armado.tipo == TipoArmado.TUBO`, celda CERRADA): usa `bruta`/`torsion`
+    de la celda cerrada (`geometria_seccion.propiedades_brutas_tubo`, con J
+    de Bredt, y `torsion_seccion.propiedades_torsion_tubo`, x0=y0=0, Cw≈0) y
+    la sección efectiva del ala tratada como borde libre
+    (`seccion_efectiva.propiedades_efectivas_flexion_tubo`).
+
+    Ver `ADVERTENCIA_TUBO`: el J de Bredt (órdenes de magnitud mayor que en
+    sección abierta) hace que Fe resulte muy alto y esta verificación deje
+    de gobernar frente a las demás — comportamiento esperado de una sección
+    cerrada, no un bypass: se calcula con la misma fórmula general.
+    """
+    bruta = propiedades_brutas_tubo(perfil)
+    torsion = propiedades_torsion_tubo(perfil)
+    seccion_efectiva_fn = propiedades_efectivas_flexion_tubo
+    return resistencia_nominal_ltb(
+        perfil, lado_comprimido, ky, Ly, kt, Lt, Cb,
+        bruta=bruta, torsion=torsion, doblemente_simetrica=True,
+        seccion_efectiva_fn=seccion_efectiva_fn,
+    )
+
+
+def verificar_ltb_tubo(
+    perfil: PerfilCZ, lado_comprimido: str, Mu: float,
+    ky: float, Ly: float, kt: float, Lt: float,
+    Cb: float = 1.0,
+    plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
+    nombre: str = "Pandeo lateral-torsional — sección armada tubo (celda cerrada)",
+    articulo: str = "CIRSOC 303 C.3.1.2.1 (aprox. built-up cerrado — ver advertencia)",
+) -> ResultadoVerificacion:
+    """
+    Análogo a `verificar_ltb_armada` para la sección ARMADA "tubo" — ver
+    `resistencia_nominal_ltb_tubo` y `ADVERTENCIA_TUBO` (se agrega
+    textualmente a `notas`, para que quede visible en el reporte).
+    """
+    r = resistencia_nominal_ltb_tubo(perfil, lado_comprimido, ky, Ly, kt, Lt, Cb)
+    Md = phi_b * r.Mn
+    ratio = abs(Mu) / Md if Md > 0 else float("inf")
+    return ResultadoVerificacion(
+        nombre=nombre,
+        articulo=articulo,
+        plano=plano,
+        metodo="NORMATIVO",
+        demanda=abs(Mu),
+        capacidad=Md,
+        ratio=ratio,
+        verifica=ratio <= 1.0,
+        notas=(f"lado comprimido: {lado_comprimido}; Fe={r.Fe:.3f} kN/cm²; "
+               f"Fc={r.Fc:.3f} kN/cm²; Sc={r.Sc:.3f} cm³; Mn={r.Mn:.3f} kN·m; "
+               f"phi_b={phi_b}; Cb={Cb}. {ADVERTENCIA_TUBO}"
+               + _nota_convergencia(r.seccion_efectiva)),
+        formula="Mu ≤ φb·Mn",
+        formula_tex=r"M_u \leq \phi_b M_n",
+        pasos=[
+            PasoCalculo("Cb", "Coeficiente de gradiente de momento", Cb, "-", simbolo_tex="C_b"),
+            PasoCalculo("Fe", "Tensión crítica de pandeo elástico lateral-torsional", r.Fe, "kN/cm²",
+                        "CIRSOC 303 C.3.1.2.1-5 (sección armada tubo, J de Bredt)", simbolo_tex="F_e"),
             PasoCalculo("Fc", "Tensión crítica de pandeo lateral-torsional", r.Fc, "kN/cm²",
                         "CIRSOC 303 C.3.1.2.1-2/3/4", simbolo_tex="F_c"),
             PasoCalculo("Sc", "Módulo resistente efectivo (calculado a f=Fc)", r.Sc, "cm³", simbolo_tex="S_c"),

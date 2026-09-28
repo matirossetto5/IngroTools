@@ -418,6 +418,36 @@ def propiedades_torsion_espalda_espalda(
     return propiedades_torsion_desde_grafo(segmentos, perfil.t, bruta)
 
 
+def propiedades_torsion_tubo(perfil: PerfilCZ) -> PropiedadesTorsion:
+    """
+    Centro de corte y Cw de la sección ARMADA "tubo" (celda CERRADA, dos
+    perfiles C enfrentados por las alas — ver `geometria_seccion.tramos_tubo`).
+
+    A diferencia de `propiedades_torsion_espalda_espalda` (sección ABIERTA,
+    método sectorial de Vlasov — `propiedades_torsion_desde_grafo`, que
+    además explícitamente RECHAZA un grafo con ciclo cerrado), acá NO se usa
+    ese método: no corresponde a una celda cerrada. En su lugar, se explotan
+    dos resultados estándar de perfiles de pared delgada CERRADOS:
+
+      1. Centro de corte = baricentro EXACTO (x0=y0=0): la sección tiene DOS
+         ejes de simetría (el propio de cada canal C, y el de la unión
+         ala-con-ala que arma `reflejo_canal_b_tubo`) — doblemente
+         simétrica, el centro de corte coincide con el baricentro sin
+         necesidad de calcularlo (geométricamente exacto, no una
+         aproximación).
+      2. Cw ≈ 0: una sección cerrada de pared delgada resiste el momento
+         torsor casi enteramente por torsión UNIFORME (Saint-Venant, ver
+         `geometria_seccion.propiedades_brutas_tubo`, J de Bredt, mucho
+         mayor que en sección abierta) — la torsión NO uniforme (alabeo)
+         es un efecto de segundo orden que se desprecia, aproximación
+         estándar en diseño de perfiles conformados en frío para secciones
+         cerradas (consistente con que estas secciones, por su enorme GJ,
+         no gobiernan por pandeo lateral-torsional — ver
+         `verif_ltb._ADVERTENCIA_TUBO`).
+    """
+    return PropiedadesTorsion(x0=0.0, y0=0.0, Cw=0.0)
+
+
 def propiedades_torsion(perfil: PerfilCZ, n_subdiv: int = _N_SUBDIV_RECTO) -> PropiedadesTorsion:
     """
     Centro de corte y Cw de la sección BRUTA de un perfil C/Z del proyecto.

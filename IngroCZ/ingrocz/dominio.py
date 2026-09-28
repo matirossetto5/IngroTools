@@ -148,18 +148,29 @@ class TipoArmado(str, Enum):
     """
     Configuración de armado de la sección de correa.
 
-    Enum EXTENSIBLE a propósito: esta fase solo implementa SIMPLE y
-    ESPALDA_ESPALDA (sección ABIERTA — dos perfiles idénticos unidos alma
-    con alma, formando una I). El caso TUBO (sección CERRADA, [ ], dos
-    perfiles enfrentados formando una celda hueca) requiere una teoría
-    distinta (fórmula de Bredt para J, tratamiento multicelular de Cw en vez
-    del método de Vlasov de sección abierta que usa hoy `torsion_seccion.py`)
-    y queda reservado para una fase futura — NO está implementado.
+    SIMPLE: un solo perfil, comportamiento original.
+
+    ESPALDA_ESPALDA: sección ABIERTA — dos perfiles C o Z idénticos unidos
+    alma con alma, formando una I (`geometria_seccion.tramos_espalda_espalda`,
+    `torsion_seccion.propiedades_torsion_espalda_espalda` — método sectorial
+    de Vlasov, igual que la sección simple).
+
+    TUBO: sección CERRADA — SOLO perfiles C (en un Z los labios no quedan
+    del mismo lado, ver `geometria_seccion.reflejo_canal_b_tubo`), dos
+    perfiles enfrentados por las alas formando una celda hueca rectangular
+    (`geometria_seccion.tramos_tubo`). Usa una teoría distinta de la
+    abierta: J por fórmula de Bredt sobre una celda idealizada
+    (`geometria_seccion.propiedades_brutas_tubo`) y Cw≈0 (torsión casi
+    puramente uniforme/Saint-Venant en secciones cerradas de pared delgada,
+    `torsion_seccion.propiedades_torsion_tubo`) en vez del método de Vlasov
+    de sección abierta. Ver `verif_ltb.ADVERTENCIA_TUBO` para las
+    aproximaciones conservadoras asumidas (celda sin labios, ancho efectivo
+    de ala como borde libre) y su validación pendiente contra AISI S100 B4
+    antes de uso en producción.
     """
     SIMPLE = "simple"
     ESPALDA_ESPALDA = "espalda_espalda"
-    # TUBO = "tubo"  # fase futura, sección CERRADA — requiere fórmula de
-    #                # Bredt (J) y Cw multicelular. No implementar sin eso.
+    TUBO = "tubo"
 
 
 @dataclass(frozen=True)
@@ -169,15 +180,20 @@ class ConfiguracionArmado:
 
     Atributos:
         tipo             : TipoArmado.SIMPLE (default — un solo perfil,
-                            comportamiento actual, sin cambios) o
-                            ESPALDA_ESPALDA (dos perfiles IDÉNTICOS a
-                            `perfil` unidos alma con alma, formando una I).
+                            comportamiento actual, sin cambios), ESPALDA_ESPALDA
+                            (dos perfiles IDÉNTICOS a `perfil` unidos alma con
+                            alma, formando una I) o TUBO (dos perfiles C
+                            IDÉNTICOS enfrentados por las alas, formando una
+                            celda cerrada — ver `dominio.TipoArmado`).
         separacion_almas : distancia entre las líneas medias de ambas almas
                             [misma unidad que la sección, cm sugerido].
                             0.0 = almas en contacto directo (caso típico,
                             unión abulonada o soldada alma-alma). Un valor
                             > 0 representa un separador/planchuela
-                            intermedio entre ambas almas.
+                            intermedio entre ambas almas. Solo aplica a
+                            ESPALDA_ESPALDA — TUBO la ignora (las alas se
+                            unen directamente, sin separador configurable,
+                            ver `geometria_seccion.reflejo_canal_b_tubo`).
     Solo tiene efecto si `tipo != SIMPLE`; en SIMPLE se ignora.
     """
     tipo: TipoArmado = TipoArmado.SIMPLE

@@ -41,24 +41,27 @@ from .dominio import (
     perfil_con_espesor_doble, ConfiguracionArmado, TipoArmado,
 )
 from .geometria_seccion import (
-    propiedades_brutas, propiedades_brutas_espalda_espalda,
+    propiedades_brutas, propiedades_brutas_espalda_espalda, propiedades_brutas_tubo,
     verificar_limites_capitulo_b, LimitesCapituloB,
 )
-from .torsion_seccion import PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda
+from .torsion_seccion import (
+    PropiedadesTorsion, propiedades_torsion, propiedades_torsion_espalda_espalda,
+    propiedades_torsion_tubo,
+)
 from .cargas import generar_todas
 from .analisis_correa import EnvolventeCorrea, ResultadoCombinacionCorrea, envolvente_correa
 from .seccion_efectiva import (
     propiedades_efectivas_flexion, ResultadoSeccionEfectiva,
-    propiedades_efectivas_flexion_espalda_espalda,
+    propiedades_efectivas_flexion_espalda_espalda, propiedades_efectivas_flexion_tubo,
 )
 from .seccion_efectiva_debil import (
     propiedades_efectivas_flexion_debil, ResultadoSeccionEfectivaDebil,
-    propiedades_efectivas_flexion_debil_espalda_espalda,
+    propiedades_efectivas_flexion_debil_espalda_espalda, propiedades_efectivas_flexion_debil_tubo,
 )
 from .verif_flexion import resistencia_nominal_flexion_arriostrada
 from .verif_corte import verificar_corte
 from .verif_ltb import (
-    verificar_ltb, verificar_ltb_ala_comprimida_abulonada, verificar_ltb_armada,
+    verificar_ltb, verificar_ltb_ala_comprimida_abulonada, verificar_ltb_armada, verificar_ltb_tubo,
     verificar_flexion_ala_traccionada_R, verificar_limites_R, LimitesR,
 )
 from .verif_aplastamiento import (
@@ -214,6 +217,25 @@ class ReporteCorrea:
     limites_capitulo_b: LimitesCapituloB  # límites de aplicabilidad del ancho efectivo (B.1.1/B.1.2)
 
     armado: ConfiguracionArmado = field(default_factory=ConfiguracionArmado)  # SIMPLE por defecto
+
+    # Posición [m], sobre la correa COMPLETA, donde ocurre cada solicitación
+    # de cálculo de arriba (M_pos_max/M_neg_min/V_max_abs) — usado para
+    # señalar el punto verificado en los gráficos de M(x)/V(x)
+    # (`ui_dibujos.dibujar_diagrama_momento`/`dibujar_diagrama_corte`), en
+    # vez de que el gráfico muestre el máximo de la curva sin indicar cuál
+    # es el punto realmente exigido (que puede estar restringido a un
+    # subtramo — vano extremo/intermedio o zona de empalme, ver `rangos_x`
+    # en `_construir_reporte`). `None` si no hubo combinación ÚLTIMA con
+    # demanda en el rango buscado.
+    x_M_pos: float | None = None
+    x_M_neg: float | None = None
+    x_V: float | None = None
+    # Rangos [x_ini,x_fin] de la correa efectivamente cubiertos por este
+    # reporte (el `rangos_x` recibido por `_construir_reporte`) — `None` =
+    # toda la correa (caso de `calcular_correa`, una sola sección). Usado
+    # para sombrear en los gráficos la parte de la correa fuera de este
+    # reporte (ver `ui_dibujos.dibujar_diagrama_momento`).
+    rangos_x: list | None = None
 
     @property
     def verificaciones_normativas(self) -> list[ResultadoVerificacion]:
@@ -435,27 +457,35 @@ def _combinar_rangos(
 def _extremos_momento_ultima(envolvente: EnvolventeCorrea,
                               rangos_x: list[tuple[float, float]] | None = None):
     """M+ máx. y M- mín. (por SIGNO, no |M|) entre combinaciones ÚLTIMA,
-    con la `Combinacion` que gobierna cada uno. Réplica de la lógica de
-    `demo.py` (el signo de M define qué ala está comprimida). `rangos_x`
-    (opcional) restringe la búsqueda a esos tramos de la correa (caso de
-    dos secciones, ver `calcular_correa_dos_secciones`)."""
-    M_pos_max, c_M_pos = 0.0, None
-    M_neg_min, c_M_neg = 0.0, None
-    V_max_abs, c_V = 0.0, None
+    con la `Combinacion` que gobierna cada uno y la posición `x` [m] donde
+    ocurre (para poder señalar el punto de cálculo en los gráficos, ver
+    `ui_dibujos.dibujar_diagrama_momento`/`dibujar_diagrama_corte`).
+    Réplica de la lógica de `demo.py` (el signo de M define qué ala está
+    comprimida). `rangos_x` (opcional) restringe la búsqueda a esos tramos
+    de la correa (caso de dos secciones, ver `calcular_correa_dos_secciones`,
+    o de zona de empalme, ver `calcular_correa_verificacion_empalmes`) —
+    la posición devuelta siempre es la real de la correa completa, aunque
+    la búsqueda esté restringida a un subtramo."""
+    M_pos_max, c_M_pos, x_M_pos = 0.0, None, None
+    M_neg_min, c_M_neg, x_M_neg = 0.0, None, None
+    V_max_abs, c_V, x_V = 0.0, None, None
     for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
         mask = _mascara_rango(r.resultado.x, rangos_x)
+        x_sub = r.resultado.x[mask]
         M_sub, V_sub = r.resultado.M[mask], r.resultado.V[mask]
         if M_sub.size == 0:
             continue
-        m_max, m_min = float(np.max(M_sub)), float(np.min(M_sub))
+        i_max, i_min = int(np.argmax(M_sub)), int(np.argmin(M_sub))
+        m_max, m_min = float(M_sub[i_max]), float(M_sub[i_min])
         if m_max > M_pos_max:
-            M_pos_max, c_M_pos = m_max, r.combinacion
+            M_pos_max, c_M_pos, x_M_pos = m_max, r.combinacion, float(x_sub[i_max])
         if m_min < M_neg_min:
-            M_neg_min, c_M_neg = m_min, r.combinacion
-        v_abs = float(np.max(np.abs(V_sub)))
+            M_neg_min, c_M_neg, x_M_neg = m_min, r.combinacion, float(x_sub[i_min])
+        i_v = int(np.argmax(np.abs(V_sub)))
+        v_abs = float(np.abs(V_sub[i_v]))
         if v_abs > V_max_abs:
-            V_max_abs, c_V = v_abs, r.combinacion
-    return M_pos_max, c_M_pos, M_neg_min, c_M_neg, V_max_abs, c_V
+            V_max_abs, c_V, x_V = v_abs, r.combinacion, float(x_sub[i_v])
+    return M_pos_max, c_M_pos, x_M_pos, M_neg_min, c_M_neg, x_M_neg, V_max_abs, c_V, x_V
 
 
 def _flecha_max_en_rango(envolvente: EnvolventeCorrea,
@@ -648,14 +678,15 @@ def _construir_reporte(
     es el perfil doblado y `rangos_x` ya está restringido a DENTRO del
     solape — intersectar con "fuera de solapes" ahí anularía la búsqueda).
     """
-    M_pos_max, c_M_pos, _, _, V_max_abs, c_V = _extremos_momento_ultima(
+    M_pos_max, c_M_pos, x_M_pos, _, _, _, V_max_abs, c_V, x_V = _extremos_momento_ultima(
         envolvente, rangos_x)
     if filtrar_succion_fuera_solapes:
         rangos_x_succ = _combinar_rangos(rangos_x, _rangos_x_fuera_solapes(geo))
     else:
         rangos_x_succ = rangos_x
-    _, _, M_neg_min, c_M_neg, _, _ = _extremos_momento_ultima(envolvente, rangos_x_succ)
-    My_pos_max, c_My_pos, My_neg_min, c_My_neg, V_debil_max_abs, c_V_debil = _extremos_momento_ultima(
+    _, _, _, M_neg_min, c_M_neg, x_M_neg, _, _, _ = _extremos_momento_ultima(envolvente, rangos_x_succ)
+    (My_pos_max, c_My_pos, x_My_pos, My_neg_min, c_My_neg, x_My_neg,
+     V_debil_max_abs, c_V_debil, x_V_debil) = _extremos_momento_ultima(
         envolvente_debil, rangos_x)
 
     if rangos_x is None:
@@ -678,9 +709,13 @@ def _construir_reporte(
     # (ver `seccion_efectiva.propiedades_efectivas_flexion_espalda_espalda` /
     # `seccion_efectiva_debil.propiedades_efectivas_flexion_debil_espalda_espalda`).
     es_armada = armado.tipo != TipoArmado.SIMPLE
-    if not es_armada:
+    es_tubo = armado.tipo == TipoArmado.TUBO
+    if armado.tipo == TipoArmado.SIMPLE:
         ef_sup = propiedades_efectivas_flexion(perfil, "superior")
         ef_inf = propiedades_efectivas_flexion(perfil, "inferior")
+    elif es_tubo:
+        ef_sup = propiedades_efectivas_flexion_tubo(perfil, "superior")
+        ef_inf = propiedades_efectivas_flexion_tubo(perfil, "inferior")
     else:
         ef_sup = propiedades_efectivas_flexion_espalda_espalda(perfil, "superior", armado.separacion_almas)
         ef_inf = propiedades_efectivas_flexion_espalda_espalda(perfil, "inferior", armado.separacion_almas)
@@ -688,9 +723,12 @@ def _construir_reporte(
     mn_arriostrada_inf = resistencia_nominal_flexion_arriostrada(perfil, ef_inf)
 
     # -- Sección efectiva del eje débil (para Mny, C.5.2) --
-    if not es_armada:
+    if armado.tipo == TipoArmado.SIMPLE:
         ef_izq = propiedades_efectivas_flexion_debil(perfil, "izquierda")
         ef_der = propiedades_efectivas_flexion_debil(perfil, "derecha")
+    elif es_tubo:
+        ef_izq = propiedades_efectivas_flexion_debil_tubo(perfil, "izquierda")
+        ef_der = propiedades_efectivas_flexion_debil_tubo(perfil, "derecha")
     else:
         ef_izq = propiedades_efectivas_flexion_debil_espalda_espalda(perfil, "izquierda", armado.separacion_almas)
         ef_der = propiedades_efectivas_flexion_debil_espalda_espalda(perfil, "derecha", armado.separacion_almas)
@@ -706,6 +744,13 @@ def _construir_reporte(
                 perfil, "superior", Mu=M_pos_max, separacion_tornillos=cfg_g.separacion_tornillos_cm,
                 ky=cfg_g.ky, kt=cfg_g.kt, Cb=cfg_g.Cb,
             )
+        elif es_tubo:
+            L_abulonada = 2.0 * cfg_g.separacion_tornillos_cm
+            v_gravedad = verificar_ltb_tubo(
+                perfil, "superior", Mu=M_pos_max,
+                ky=cfg_g.ky, Ly=L_abulonada, kt=cfg_g.kt, Lt=L_abulonada, Cb=cfg_g.Cb,
+                articulo="CIRSOC 303 C.3.1.4 (aprox. built-up cerrado — ver advertencia)",
+            )
         else:
             L_abulonada = 2.0 * cfg_g.separacion_tornillos_cm
             v_gravedad = verificar_ltb_armada(
@@ -717,6 +762,12 @@ def _construir_reporte(
     elif cfg_g.metodo == "general":
         if not es_armada:
             v_gravedad = verificar_ltb(
+                perfil, "superior", Mu=M_pos_max,
+                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
+                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
+            )
+        elif es_tubo:
+            v_gravedad = verificar_ltb_tubo(
                 perfil, "superior", Mu=M_pos_max,
                 ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
                 kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
@@ -750,6 +801,12 @@ def _construir_reporte(
     elif cfg_s.metodo == "general":
         if not es_armada:
             v_succion = verificar_ltb(
+                perfil, "inferior", Mu=M_neg_min,
+                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
+                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
+            )
+        elif es_tubo:
+            v_succion = verificar_ltb_tubo(
                 perfil, "inferior", Mu=M_neg_min,
                 ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
                 kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
@@ -860,6 +917,8 @@ def _construir_reporte(
         limites_R=limites_R, limites_aplastamiento=limites_aplastamiento,
         limites_capitulo_b=verificar_limites_capitulo_b(perfil),
         armado=armado,
+        x_M_pos=x_M_pos, x_M_neg=x_M_neg, x_V=x_V,
+        rangos_x=rangos_x,
     )
 
 
@@ -895,6 +954,9 @@ def calcular_correa(
     if armado.tipo == TipoArmado.SIMPLE:
         bruta = propiedades_brutas(perfil)
         torsion = propiedades_torsion(perfil)
+    elif armado.tipo == TipoArmado.TUBO:
+        bruta = propiedades_brutas_tubo(perfil)
+        torsion = propiedades_torsion_tubo(perfil)
     else:
         bruta = propiedades_brutas_espalda_espalda(perfil, armado.separacion_almas)
         torsion = propiedades_torsion_espalda_espalda(perfil, armado.separacion_almas)

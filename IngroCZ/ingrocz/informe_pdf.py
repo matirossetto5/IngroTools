@@ -34,7 +34,8 @@ from .main import (
 )
 from .proyecto import Proyecto, CorreaProyecto, NOMBRES_TIPO_CORREA
 from .ui_dibujos import (
-    dibujar_seccion, dibujar_elevacion_correa, dibujar_pendiente,
+    dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
+    dibujar_elevacion_correa, dibujar_pendiente,
     dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
 )
 
@@ -149,7 +150,13 @@ def _pagina_esquemas(pdf: PdfPages, r: ReporteCorrea) -> None:
     ax1 = fig.add_subplot(3, 1, 1)
     ax2 = fig.add_subplot(3, 1, 2)
     ax3 = fig.add_subplot(3, 1, 3)
-    dibujar_seccion(ax1, r.perfil)
+    correa_lateral = r.geo.correa_lateral
+    if r.armado.tipo == TipoArmado.SIMPLE:
+        dibujar_seccion(ax1, r.perfil, correa_lateral=correa_lateral)
+    elif r.armado.tipo == TipoArmado.TUBO:
+        dibujar_seccion_tubo(ax1, r.perfil, correa_lateral=correa_lateral)
+    else:
+        dibujar_seccion_espalda_espalda(ax1, r.perfil, r.armado.separacion_almas, correa_lateral=correa_lateral)
     dibujar_elevacion_correa(ax2, r.geo)
     dibujar_pendiente(ax3, r.geo)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
@@ -168,8 +175,17 @@ def _pagina_diagramas(pdf: PdfPages, r: ReporteCorrea) -> None:
     ax3 = fig.add_subplot(3, 1, 3)
     dibujar_carga_correa(ax1, r.geo, gobernante.combinacion.q_fuerte, gobernante.resultado.reacciones,
                           plano_label="fuerte")
-    dibujar_diagrama_momento(ax2, gobernante.resultado.x, gobernante.resultado.M, plano_label="fuerte")
-    dibujar_diagrama_corte(ax3, gobernante.resultado.x, gobernante.resultado.V, plano_label="fuerte")
+    # Solo se marca el punto de M/V de CÁLCULO cuando `gobernante` es
+    # justamente la combinación que lo generó (`r.c_M_pos`/`c_M_neg`/`c_V`,
+    # ver `main._extremos_momento_ultima`) — en cualquier otra combinación
+    # se cae al comportamiento original (marca el máximo local de la curva).
+    x_pos = r.x_M_pos if gobernante.combinacion is r.c_M_pos else None
+    x_neg = r.x_M_neg if gobernante.combinacion is r.c_M_neg else None
+    x_v = r.x_V if gobernante.combinacion is r.c_V else None
+    dibujar_diagrama_momento(ax2, gobernante.resultado.x, gobernante.resultado.M, plano_label="fuerte",
+                              x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=r.rangos_x)
+    dibujar_diagrama_corte(ax3, gobernante.resultado.x, gobernante.resultado.V, plano_label="fuerte",
+                            x_diseno=x_v, rangos_verificados=r.rangos_x)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     pdf.savefig(fig)
 
