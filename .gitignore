@@ -34,3 +34,7 @@ Ingroma Solar/packaging/dist_installer/
 
 # Zonda third-party installers (MikTeX/Pandoc, >100MB, not source code)
 Ingrowind/Zonda/Zonda Pro v1.0.0/
+
+# Ingroma Losetas Pretensadas (web / Node)
+node_modules/
+.env.local

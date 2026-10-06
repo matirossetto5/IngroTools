@@ -77,4 +77,12 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "app.py"],
         ready=False,
     ),
+    ModuleInfo(
+        id="losetas_pretensadas",
+        name="Losetas Pretensadas",
+        description="Cálculo y verificación de losetas pretensadas (se abre en el navegador).",
+        cwd=ROOT_DIR / "Ingroma-Losetas-Pretensadas-main",
+        command=[PYTHON_PLACEHOLDER, "run_web.py"],
+        ready=False,
+    ),
 ]
