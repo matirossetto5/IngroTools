@@ -36,9 +36,12 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
   patrón que `Ingrohydra/ui/`):
   - `app.py` — entry point (`python -m fundar.ui_pyside.app`, o
     `python run_ui_qt.py` desde la raíz).
-  - `main_window.py` — ventana principal, barra de marca + `QTabWidget`.
+  - `estado.py` — `EstadoFundacion`: estado compartido entre pestañas (sección 4b).
+  - `descripciones.py` — tooltips de cada variable (copia de la Tkinter).
+  - `main_window.py` — ventana principal, barra de marca + `QTabWidget` + barra de estado.
   - `pages/` — una página por pestaña de la app original.
     - `cargas_page.py` — **migrada** (ver sección 4).
+    - `datos_page.py` — **migrada**: pestaña «Geometría y datos» (sección 4b).
     - `placeholder_page.py` — página gris "todavía no migrada", usada por
       las 4 pestañas restantes.
 - `run_ui_qt.py` (raíz) — lanzador con chequeo de dependencia (`PySide6`),
@@ -65,59 +68,61 @@ rompería los 6 archivos `tests/test_ui_*.py` que la importan.
 - Botón "Calcular" + estado (VERIFICA / NO VERIFICA / error), llamando a
   `fundar.ui.controlador.calcular_desde_hipotesis`.
 
-**Simplificación deliberada respecto de la Tkinter**: como la pestaña
-"Geometría y datos" todavía no existe acá, el cálculo usa
-`ctrl.campos_por_defecto()` para el resto de los datos (geometría,
-materiales, suelo, tronco) en vez de un formulario propio — así esta
-pestaña ya calcula de verdad (motor real, no una maqueta) mientras se
-migran las demás. Cuando se migre "Geometría y datos", reemplazar ese
-`campos_por_defecto()` por los campos reales del formulario (mismo patrón
-que ya usa `controlador.calcular_desde_hipotesis(campos, filas_hipotesis)`).
+**Ya no usa datos por defecto** (desde la migración de «Geometría y datos»): calcula con los datos reales del estado compartido.
 
 **No migrado en esta pestaña** (quedó en la versión Tkinter, portar si
 hace falta): el esquema visual de cargas aplicadas (dibujo sobre la base,
 `_dibujar_cargas` en `app.py`) y la edición de una hipótesis por clic en la
 tabla (acá se edita destilando y volviendo a agregar).
 
+## 4b. Estado compartido y «Geometría y datos» (migradas)
+
+**Decisión de arquitectura (cerrada):** un único `EstadoFundacion` (`estado.py`, un `QObject`)
+guarda `campos` (el mismo `dict` de textos que consume `fundar.ui.controlador`) e `hipotesis`.
+Las pestañas lo leen y escriben; cada cambio emite `datos_cambiaron` y agenda un recálculo con
+retardo de 300 ms (igual que la Tkinter: `_programar_recalculo`); al terminar emite
+`resultado_cambiado` con `resultado`, `combos`, `texto_estado`, `nivel_estado` y `mensaje`.
+`reemplazar(campos, hipotesis)` carga otro conjunto completo (abrir proyecto) y las pestañas
+se repueblan por `datos_reemplazados`. Resultado: no hay botón «Calcular» por pestaña (el de
+Cargas solo fuerza el recálculo y avisa con un diálogo si faltan datos), y editar en una
+pestaña actualiza lo que muestran todas. El motor no se tocó.
+
+`datos_page.py` (`DatosPage`) migra `_build_datos`: Base, Excentricidad, Tronco, Materiales,
+Suelo, Asentamientos y Opciones de armado, con los tooltips de la Tkinter, más el resumen de
+verificaciones (agrupado por chequeo, las que fallan primero). Detalles que replican la
+Tkinter: `db` se elige en mm y viaja al motor en m; los combos de diámetro del tronco muestran
+(y guardan) un diámetro aunque el dato esté vacío; con la columna «centrada» la distancia al
+borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla superior.
+
+**Nota:** con los datos de ejemplo (`campos_por_defecto`) el resultado es «NO VERIFICA» por
+`C.2 Compresión del pedestal de hormigón simple (tronco)`; es el comportamiento del motor
+(igual en la Tkinter), no de la interfaz.
+
 ## 5. Pendiente (orden sugerido)
 
-1. **Geometría y datos**: el formulario más grande (Base, Materiales,
-   Suelo, Asentamientos, Excentricidad, Tronco, Opciones — `_grupo*` en
-   `app.py`) + el esquema en planta/cortes (hoy Canvas de Tkinter,
-   portar a `QPainter` o matplotlib+`FigureCanvasQTAgg`, mismo criterio que
-   el punto 3 del roadmap general para Ingrohydra). Una vez migrada, dejar
-   de usar `campos_por_defecto()` en `cargas_page.py` y compartir el estado
-   real entre pestañas (ver nota de arquitectura abajo).
-2. **Vista 3D**: ya usa matplotlib (`fundar/reporte/dibujo3d.py`,
-   compartido con el PDF) — portar el embebido de `FigureCanvasTkAgg` a
-   `FigureCanvasQTAgg` es mecánico.
+1. **Esquemas en planta y cortes** de «Geometría y datos» (hoy Canvas de Tkinter, `app.py`
+   `_dibujar*`, ~400 líneas con zoom/pan y armaduras): portar a `QPainter` (como en Ingrohydra)
+   o matplotlib + `FigureCanvasQTAgg`. Es lo único que falta de esa pestaña.
+2. **Vista 3D**: ya usa matplotlib (`fundar/reporte/dibujo3d.py`, compartido con el PDF); portar
+   el embebido de `FigureCanvasTkAgg` a `FigureCanvasQTAgg` es mecánico.
 3. **Cómputos**: planilla de materiales por rubro, tabla simple.
-4. **Informe**: memoria de cálculo con fórmulas (hoy Canvas de Tkinter +
-   `matexpr`/`mathtext_flow` propios) — la pieza más particular, evaluar si
-   conviene un widget de texto enriquecido (`QTextEdit` con HTML/MathML) en
-   vez de portar el renderer de Canvas tal cual.
-5. **`app_combinada.py`** (bases combinadas) y **`proyectos.py`** (gestión
-   de proyectos + plano de replanteo con zoom/pan) quedan para el final,
-   una vez que `FundarApp` (zapata aislada) esté completa en PySide6 — son
-   variantes/contenedores de la misma pieza.
+4. **Informe**: memoria de cálculo con fórmulas (hoy Canvas de Tkinter + `matexpr`/`mathtext_flow`
+   propios); evaluar `QTextBrowser` con HTML como en Ingrohydra (`ui/widgets/mathview.py`).
+   También exportar PDF/Word (botones de la barra inferior de la Tkinter).
+5. **`app_combinada.py`** y **`proyectos.py`** (bases combinadas y gestión de proyectos, que
+   usará `EstadoFundacion.reemplazar`) quedan para el final.
+6. Cuando 1-5 estén hechos: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
+   `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella).
 
-### Nota de arquitectura para cuando haya 2+ pestañas reales
+### Nota de arquitectura
 
-La Tkinter usa un único diccionario `self._entradas` (o equivalentes)
-compartido entre pestañas y recalcula automáticamente al tipear
-(`_programar_recalculo`/`_recalcular_auto`, con `after()` debounced). Para
-la versión PySide6, evaluar si conviene:
-(a) un objeto de estado compartido (`campos: dict`) en `MainWindow`,
-inyectado a cada página, con señales Qt (`Signal`) para recalcular, o
-(b) mantener el recálculo explícito por botón "Calcular" (como quedó en
-`cargas_page.py` por ahora) en vez de recalculo automático.
-No se decidió todavía — juzgar con las primeras 2 pestañas reales.
+Resuelta: ver sección 4b (estado compartido con señales + recálculo automático con retardo).
 
 ## 6. Cómo probar
 
 ```powershell
 python run_ui_qt.py                          # abre la ventana (pestaña Cargas real)
-python -m pytest tests/test_ui_pyside_cargas.py -v   # smoke test, offscreen
+python -m pytest tests/test_ui_pyside_cargas.py tests/test_ui_pyside_estado.py -v   # offscreen
 ```
 
 `tests/test_ui_pyside_cargas.py` se salta solo (`pytest.importorskip`) si
