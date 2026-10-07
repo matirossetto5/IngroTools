@@ -1,3 +1,37 @@
+# Dónde quedamos (actualizado 2026-10-07)
+
+**Rama de trabajo:** `claude/wizardly-sagan-7vrf1w` (todo pusheado, sin PR abierto).
+
+| Fase | Estado |
+|---|---|
+| 0 Verificaciones | ✅ (falta cerrar con el usuario por qué no abre Solar desde el shell: ahora el shell muestra el error) |
+| 1 Base común | ✅ |
+| 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
+| 3 Ingrohydra | ✅ |
+| 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
+| 5 Fundar | ✅ parcial: tandas 1-3 hechas; **falta la tanda 4 (bases combinadas + proyectos)** y luego pasar el shell a Qt y retirar la Tkinter |
+| 6 Ingrowind | ⏳ sin empezar |
+| 7 Losetas | ⏳ sin empezar |
+| 8 Producto | ⏳ opcional |
+
+**Próximo paso sugerido:** Fase 5, tanda 4 (`fundar/ui/app_combinada.py` ~520 líneas y
+`fundar/ui/proyectos.py` ~900 líneas; ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`),
+o Fase 6 (Ingrowind).
+
+**Pendientes del usuario:**
+1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
+2. Ejemplos resueltos del manual AISI y PDF de CIRSOC 101-2025 (Fase 4).
+3. Decidir: `io_excel.py` de IngroCZ (conservar/retirar), DSM (implementar/dar de baja),
+   Losetas (web o PySide6), comercialización (Fase 8).
+4. Probar en su máquina: abrir Solar desde el shell (si falla, pasar el mensaje o
+   `%TEMP%\ingroma_logs\ingroma_solar.log`).
+
+**Notas técnicas para retomar:** Bash anda; Qt funciona headless en el entorno de la sesión
+(`QT_QPA_PLATFORM=offscreen`, y `QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu"` para
+los tests de Solar). Las pruebas con interfaz Tkinter no se pueden correr ahí (falta `tkinter`).
+
+---
+
 # Plan de mejoras — Plataforma INGROMA
 
 Origen: análisis módulo por módulo (2026-10-07). Cada fase se implementa y se
