@@ -23,12 +23,15 @@ ganadora según este criterio.
 """
 
 from __future__ import annotations
+import logging
 from dataclasses import dataclass
 
 from .dominio import GeometriaPortico, HipotesisDeCarga, OpcionesCombinacion, Acero
 from .catalogo import CATALOGO_C, CATALOGO_Z
 from .geometria_seccion import propiedades_brutas
 from .main import calcular_correa, ConfiguracionCorrea, ReporteCorrea
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -93,9 +96,15 @@ def proponer_perfil_catalogo(
         try:
             reporte = calcular_correa(perfil, geo, hipotesis, opciones, config)
             error = None
-        except Exception as exc:
+        except (ValueError, ArithmeticError) as exc:
+            # Falla esperada de ese perfil (dato inválido, sección fuera de rango,
+            # matriz singular): se muestra junto al candidato.
             reporte = None
             error = str(exc)
+        except Exception as exc:  # noqa: BLE001 -- un bug no debe tumbar toda la propuesta
+            logger.exception("Error interno evaluando el perfil %s", entrada.nombre)
+            reporte = None
+            error = f"Error interno ({type(exc).__name__}): {exc}"
         candidatos.append(CandidatoCatalogo(
             nombre=entrada.nombre, area=area, reporte=reporte, error=error,
         ))

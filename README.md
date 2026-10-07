@@ -13,7 +13,7 @@ IngroTools/
 ├── shared/
 │   └── ingro_brand/        # Marca compartida: ícono, isologo, QSS, FlowLayout
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
-├── Ingrohydra/             # Módulo — PySide6 (ui/) + Tkinter viejo (gui/, sin tocar)
+├── Ingrohydra/             # Módulo — PySide6 (ui/)
 ├── Ingrowind/               # Módulo — Tkinter (pendiente)
 ├── Ingroma-Fundar-main/     # Módulo — Tkinter (pendiente)
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
@@ -34,6 +34,23 @@ cd shell
 python main.py            # o el python del venv de tu elección con PySide6
 ```
 
+Antes de lanzar un módulo, el shell verifica con el intérprete de ese módulo
+que estén instaladas sus dependencias (`requires` en `shell/ingro_shell/modules.py`)
+y, si falta algo, muestra qué instalar. La salida de error de cada módulo queda
+en `%TEMP%\ingroma_logs\<módulo>.log` (botón "Ver registro" en la tarjeta), y si
+el módulo se cierra con error al arrancar se muestra ese registro. Una tarjeta
+muestra "● En ejecución" y no permite abrir dos veces el mismo módulo.
+
+## Tests
+
+```bash
+python -m pytest -q shell/tests                       # shell
+cd "Ingroma Solar" && python -m pytest -q             # cada módulo, desde su carpeta
+```
+
+GitHub Actions (`.github/workflows/tests.yml`) corre un job por módulo; ver el
+estado de cada uno por separado en el PR. Terceros incluidos: `THIRD_PARTY.md`.
+
 ## Marca compartida (`shared/ingro_brand`)
 
 Ícono, isologo y hoja de estilos (`style.qss`) de la plataforma viven acá,
@@ -42,40 +59,38 @@ migre de Tkinter a PySide6, importa `ingro_brand` en vez de tener su propia
 copia de estos archivos, para que un cambio de paleta o de logo se propague
 a toda la plataforma con un solo commit.
 
-`Ingroma Solar` todavía tiene su propia copia local en
-`ui/resources/` (no se tocó, para no arriesgar el módulo que ya funciona) —
-es el mismo archivo, y es la próxima candidata para apuntar a
-`shared/ingro_brand` en vez de duplicar.
+`Ingroma Solar` ya usa esta marca compartida (`ui/__init__.py` agrega
+`shared/` al `sys.path`; `ui/branding.py` solo re-exporta; el empaquetado
+`packaging/ingroma_solar.spec` incluye `ingro_brand` y sus assets).
 
 ## Estado de cada módulo
 
 | Módulo | UI | Estado |
 |---|---|---|
-| Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema) |
-| Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. El Tkinter viejo (`gui/`) sigue andando, sin usarse desde el shell |
+| Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
+| Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
-| Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: pestaña "Cargas" ya en PySide6 (`fundar/ui_pyside/`), el resto sigue en Tkinter (`fundar/ui/`, `python run_ui.py`) |
+| Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); faltan las bases combinadas y la gestión de proyectos, que siguen en Tkinter (`fundar/ui/`, `python run_ui.py`) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 
 ### Ingrohydra (`ui/`)
 
 Migración completa de las 3 pestañas (Canales, Bajantes, Conductales) a
-PySide6, reusando el núcleo de cálculo (`ingrohydra/core`, `datos`,
-`procedimientos`, `reporte`) sin ningún cambio. La memoria de cálculo
+PySide6, más la pestaña nueva "Presión" (Darcy-Weisbach), reusando el núcleo
+de cálculo (`ingrohydra/core`, `datos`, `procedimientos`, `reporte`). La memoria de cálculo
 (fórmula → sustitución → resultado) se renderiza como HTML enriquecido
 (`ui/widgets/mathview.py` traduce el marcado de `reporte.mathmarkup` a
 superíndices/subíndices/fracciones reales), en vez del Canvas de Tkinter
 original. Requiere el extra `ui` (`pip install -e ".[ui]"`, agrega
-PySide6) — el Tkinter original (`gui/`, `python main.py`) se dejó intacto
-y sigue funcionando igual que antes.
+PySide6). La interfaz Tkinter original (`gui/`) se retiró tras confirmar
+paridad (cálculo en vivo, derivados, identificación compartida, memoria
+completa); sigue en el historial de git.
 
 **Esquemas en vivo migrados** (`ui/widgets/diagrama.py`): sección del canal
 (rectangular/trapezoidal/circular), esquema de captación (techo ->
 canaleta) y perfil longitudinal de conductales, portados de Canvas de
-Tkinter a `QPainter` — misma geometría, colores y API (`mostrar()`/
-`limpiar()`) que `gui/diagrama.py` (sin tocar), para que el reemplazo en
-`ui/pages/canales_page.py` y `ui/pages/conductales_page.py` fuera directo.
+Tkinter a `QPainter` (API `mostrar()`/`limpiar()`).
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from engine.storage.client import Client
 from ui.dialogs.new_project_dialog import INSTALLATION_TYPE_LABELS, NewProjectDialog
 from ui.state import AppState
-from ui.widgets.flow_layout import FlowLayout
+from ingro_brand.flow_layout import FlowLayout
 from ui.widgets.project_card import STATUS_LABELS, ProjectCard
 
 _ALL_TYPES = "__all_types__"

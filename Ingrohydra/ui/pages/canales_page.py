@@ -9,14 +9,16 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
+    QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
     QTabWidget,
@@ -35,7 +37,7 @@ from ingrohydra.reporte import memoria as memoria_mod
 from ingrohydra.reporte import word as word_mod
 
 from ..widgets.diagrama import DiagramaCaptacion, DiagramaCanal
-from ..widgets.fields import combo, combo_buscable, spin_float, spin_int
+from ..widgets.fields import aviso_lluvia, combo, combo_buscable, spin_float, spin_int
 from ..widgets.memoria_view import render_memoria
 
 PERSONALIZADO = "Personalizado"
@@ -44,8 +46,10 @@ MODO_FALDON = "Medidas de faldón"
 
 
 class CanalesPage(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, identificacion=None):
         super().__init__(parent)
+        # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
+        self._identificacion = identificacion or (lambda: None)
         self._ultimo_resultado = None
         self._ultimo_segmentos = None
 
@@ -64,6 +68,8 @@ class CanalesPage(QWidget):
         self._on_modo_area_cambiado()
         self._on_material_cambiado()
         self._on_localidad_cambiada()
+        self._conectar_vivo()
+        self._actualizar_vivo()
 
     # ------------------------------------------------------------- formulario
     def _build_form(self) -> QWidget:
@@ -101,8 +107,12 @@ class CanalesPage(QWidget):
         self.stack_geometria.addWidget(self._form_rectangular())
         self.stack_geometria.addWidget(self._form_trapezoidal())
         self.stack_geometria.addWidget(self._form_circular())
+        self.info_derivados = QLabel("")
+        self.info_derivados.setObjectName("pageSubheader")
+        self.info_derivados.setWordWrap(True)
         layout = QVBoxLayout(grupo)
         layout.addWidget(self.stack_geometria)
+        layout.addWidget(self.info_derivados)
         return grupo
 
     def _form_rectangular(self) -> QWidget:
@@ -189,16 +199,14 @@ class CanalesPage(QWidget):
         self.localidad = combo_buscable(localidades)
         self.localidad.currentTextChanged.connect(self._on_localidad_cambiada)
         layout.addRow("Localidad", self.localidad)
+        self.aviso_localidad = aviso_lluvia()
+        layout.addRow(self.aviso_localidad)
 
         self.intensidad = spin_float(0, 500, 1, 200.0, 1.0, "mm/h")
         layout.addRow("Intensidad de diseño I", self.intensidad)
 
         self.coef_escurrimiento = spin_float(0.01, 1.0, 2, 1.0, 0.05)
         layout.addRow("Coef. de escurrimiento C", self.coef_escurrimiento)
-
-        self.identificacion = QLineEdit()
-        self.identificacion.setPlaceholderText("Ej.: Canaleta ala norte, nave 1")
-        layout.addRow("Identificación (opcional)", self.identificacion)
         return grupo
 
     def _form_area_directa(self) -> QWidget:
@@ -226,6 +234,13 @@ class CanalesPage(QWidget):
         self.resumen = QLabel("Completá los datos y presioná Calcular.")
         self.resumen.setObjectName("pageSubheader")
         self.resumen.setWordWrap(True)
+
+        self.aviso_memoria = QLabel(
+            "Cambiaste datos después de calcular: la memoria y la exportación "
+            "corresponden al último cálculo. Presioná Calcular para actualizarlas.")
+        self.aviso_memoria.setWordWrap(True)
+        self.aviso_memoria.setStyleSheet("color: #92400e; font-size: 12px;")
+        self.aviso_memoria.setVisible(False)
 
         tabs = QTabWidget()
 
@@ -258,6 +273,7 @@ class CanalesPage(QWidget):
         botones.addStretch()
 
         layout.addWidget(self.resumen)
+        layout.addWidget(self.aviso_memoria)
         layout.addWidget(tabs, 1)
         layout.addLayout(botones)
         return w
@@ -284,39 +300,42 @@ class CanalesPage(QWidget):
     def _on_localidad_cambiada(self) -> None:
         localidad = self.localidad.currentText()
         personalizado = localidad not in datos_lluvia.localidades()
+        self.aviso_localidad.setVisible(datos_lluvia.es_estimada(localidad))
         self.intensidad.setReadOnly(not personalizado)
         if not personalizado:
             self.intensidad.setValue(datos_lluvia.valor_diseno(localidad))
 
-    # -------------------------------------------------------------------- calc
-    def _calcular(self) -> None:
+    # ------------------------------------------------------------ cálculo en vivo
+    def _conectar_vivo(self) -> None:
+        """Cualquier cambio del formulario redibuja los esquemas y la tira de
+        resultados (como la GUI Tkinter original); la memoria sigue
+        requiriendo Calcular."""
+        for w in self.findChildren(QDoubleSpinBox):
+            w.valueChanged.connect(self._actualizar_vivo)
+        for w in self.findChildren(QSpinBox):
+            w.valueChanged.connect(self._actualizar_vivo)
+        for w in self.findChildren(QComboBox):
+            w.currentTextChanged.connect(self._actualizar_vivo)
+        for w in self.findChildren(QCheckBox):
+            w.toggled.connect(self._actualizar_vivo)
+
+    def _actualizar_vivo(self, *_args) -> None:
+        self._mostrar_derivados()
+        if self._ultimo_segmentos is not None:
+            self.aviso_memoria.setVisible(True)
         try:
             resultado = self._resolver_canal()
             aporte = self._resolver_aporte()
-        except ValueError as exc:
-            QMessageBox.warning(self, "Datos inválidos", str(exc))
+        except (ValueError, ZeroDivisionError):
+            self.resumen.setText("Revisá los datos: hay valores incompletos o inválidos.")
+            self.diagrama_canal.limpiar()
+            self.diagrama_captacion.limpiar()
             return
+        self._pintar(resultado, aporte)
 
+    def _pintar(self, resultado, aporte) -> None:
+        """Tira de resultados (Q canal vs Q a evacuar) y esquemas."""
         n_tramos = self.n_tramos.value()
-        faldon = None
-        if self.combo_modo_area.currentText() == MODO_FALDON:
-            faldon = cubierta_mod.cubierta(
-                self.faldon_largo.value(), self.faldon_ancho.value(), n_tramos
-            )
-
-        localidad_txt = self.localidad.currentText()
-        localidad = localidad_txt if localidad_txt in datos_lluvia.localidades() else None
-        identificacion = None
-        if self.identificacion.text().strip():
-            identificacion = {"Identificación": self.identificacion.text().strip()}
-
-        segmentos = memoria_mod.memoria_segmentos(
-            resultado, aporte, n_tramos, faldon, identificacion, localidad
-        )
-        self._ultimo_resultado = resultado
-        self._ultimo_segmentos = segmentos
-        render_memoria(self.memoria_browser, segmentos)
-
         q_evacuar = aporte.caudal_m3s / n_tramos if n_tramos > 1 else aporte.caudal_m3s
         verifica = canales.verificar(resultado.caudal, q_evacuar)
         etiqueta = "VERIFICA" if verifica else "NO VERIFICA"
@@ -336,6 +355,62 @@ class CanalesPage(QWidget):
             aporte.area_m2, aporte.intensidad_mmh, n_tramos,
             aporte.caudal_lmin / 60.0, q_evacuar * 1000.0,
             verifica=verifica, subtitulo=subtitulo)
+
+    def _mostrar_derivados(self) -> None:
+        """Valores que salen de la geometría ingresada (talud, tirante de
+        diseño y revancha), igual que la línea de derivados de la GUI Tkinter."""
+        tipo = self.combo_tipo.currentText()
+        texto = ""
+        if tipo == "Trapezoidal":
+            altura = self.trap_altura.value()
+            if altura > 0:
+                factor = self.trap_factor_capacidad.value() / 100.0
+                talud = ((self.trap_ancho_superior.value() - self.trap_base.value()) / 2) / altura
+                tirante = factor * altura
+                texto = (f"Talud Z = {talud:.3f} (H:1V) · tirante de diseño y = {tirante:.3f} m "
+                         f"= {factor * 100:.0f}% de {altura:.3f} m (revancha {altura - tirante:.3f} m)")
+                if talud < 0:
+                    texto += " → el ancho superior debe ser ≥ la base"
+        elif tipo == "Rectangular":
+            factor = self.rect_factor_capacidad.value() / 100.0
+            if self.rect_misma_altura.isChecked():
+                h_min = self.rect_altura.value()
+            else:
+                h_min = min(self.rect_altura_izq.value(), self.rect_altura_der.value())
+            tirante = factor * h_min
+            texto = (f"Tirante de diseño y = {tirante:.3f} m = {factor * 100:.0f}% de "
+                     f"{h_min:.3f} m (revancha {h_min - tirante:.3f} m)")
+        self.info_derivados.setText(texto)
+
+    # -------------------------------------------------------------------- calc
+    def _calcular(self) -> None:
+        try:
+            resultado = self._resolver_canal()
+            aporte = self._resolver_aporte()
+        except ValueError as exc:
+            QMessageBox.warning(self, "Datos inválidos", str(exc))
+            return
+
+        n_tramos = self.n_tramos.value()
+        faldon = None
+        if self.combo_modo_area.currentText() == MODO_FALDON:
+            faldon = cubierta_mod.cubierta(
+                self.faldon_largo.value(), self.faldon_ancho.value(), n_tramos
+            )
+
+        localidad_txt = self.localidad.currentText()
+        localidad = localidad_txt if localidad_txt in datos_lluvia.localidades() else None
+        identificacion = self._identificacion()
+
+        segmentos = memoria_mod.memoria_segmentos(
+            resultado, aporte, n_tramos, faldon, identificacion, localidad
+        )
+        self._ultimo_resultado = resultado
+        self._ultimo_segmentos = segmentos
+        render_memoria(self.memoria_browser, segmentos)
+
+        self._pintar(resultado, aporte)
+        self.aviso_memoria.setVisible(False)
 
         puede_exportar = self._ultimo_segmentos is not None
         self.boton_txt.setEnabled(puede_exportar)

@@ -20,12 +20,24 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 # (Etapa 2) como archivos CSV que PyInstaller no detecta automáticamente.
 datas = collect_data_files("pvlib")
 
+# Marca común de la plataforma (shared/ingro_brand): el paquete se importa
+# desde `shared/` y sus assets + QSS no los detecta PyInstaller solos.
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+datas += [
+    (os.path.join(SHARED, "ingro_brand", "assets"), os.path.join("ingro_brand", "assets")),
+    (os.path.join(SHARED, "ingro_brand", "style.qss"), "ingro_brand"),
+]
+
+# Núcleo de viento CIRSOC 102-25 (Ingrowind/viento102), carpeta hermana.
+INGROWIND = os.path.abspath(os.path.join(ROOT, "..", "Ingrowind"))
+
 a = Analysis(
     [os.path.join(ROOT, "ui", "app.py")],
-    pathex=[ROOT],
+    pathex=[ROOT, SHARED, INGROWIND],
     binaries=[],
     datas=datas,
-    hiddenimports=[],
+    hiddenimports=["viento102.paneles_solares.techo_bajo_perfil",
+                   "viento102.paneles_solares.terreno_inclinacion_fija"],
     hookspath=[],
     runtime_hooks=[],
     excludes=[],

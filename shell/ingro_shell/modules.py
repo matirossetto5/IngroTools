@@ -34,6 +34,10 @@ class ModuleInfo:
     cwd: Path
     command: list[str]
     ready: bool  # True = ya migrado al look de la plataforma (PySide6 + tema INGROMA)
+    # Dependencias de terceros imprescindibles: pares (nombre de import, nombre
+    # en pip). El shell las verifica con el intérprete del módulo ANTES de
+    # lanzarlo, para avisar qué falta en vez de dejar que el módulo muera mudo.
+    requires: tuple[tuple[str, str], ...] = ()
 
 
 MODULES: list[ModuleInfo] = [
@@ -44,6 +48,8 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingroma Solar",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
+        requires=(("PySide6", "PySide6"), ("pvlib", "pvlib"), ("numpy", "numpy"),
+                  ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic")),
     ),
     ModuleInfo(
         id="ingrohydra",
@@ -52,6 +58,7 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingrohydra",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
+        requires=(("PySide6", "PySide6"),),
     ),
     ModuleInfo(
         id="ingrowind",
@@ -60,6 +67,7 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingrowind",
         command=[PYTHON_PLACEHOLDER, "main.py"],
         ready=False,
+        requires=(("tkinter", "tkinter"), ("matplotlib", "matplotlib"), ("fitz", "PyMuPDF")),
     ),
     ModuleInfo(
         id="fundar",
@@ -68,6 +76,8 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingroma-Fundar-main",
         command=[PYTHON_PLACEHOLDER, "run_ui.py"],
         ready=False,
+        requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
+                  ("reportlab", "reportlab")),
     ),
     ModuleInfo(
         id="ingrocz",
@@ -76,6 +86,8 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "IngroCZ",
         command=[PYTHON_PLACEHOLDER, "app.py"],
         ready=False,
+        requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
+                  ("openpyxl", "openpyxl")),
     ),
     ModuleInfo(
         id="losetas_pretensadas",
@@ -84,5 +96,6 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingroma-Losetas-Pretensadas-main",
         command=[PYTHON_PLACEHOLDER, "run_local.py"],
         ready=False,
+        requires=(("PySide6", "PySide6"),),
     ),
 ]

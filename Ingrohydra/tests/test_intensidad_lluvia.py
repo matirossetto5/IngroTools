@@ -65,3 +65,12 @@ def test_rangos_coherentes():
         for dur, (imin, imax) in d.rangos.items():
             assert 0 < imin <= imax, f"{loc} @ {dur}min"
         assert d.diseno(10) >= d.diseno(30) >= d.diseno(60), loc
+
+
+def test_es_estimada_distingue_tabla_de_referencia_y_analogia():
+    estimadas = [l for l in il.localidades() if il.es_estimada(l)]
+    verificadas = [l for l in il.localidades() if not il.es_estimada(l)]
+    assert len(verificadas) == 13 and len(estimadas) == 18     # ver docstring del modulo
+    assert "Comodoro Rivadavia (Chubut)" in estimadas         # mismos rangos que Rawson (estimada)
+    assert il.es_estimada("Personalizado") is False
+    assert il.es_estimada("Localidad inexistente") is False

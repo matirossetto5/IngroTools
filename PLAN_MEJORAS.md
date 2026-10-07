@@ -1,0 +1,147 @@
+# Dónde quedamos (actualizado 2026-10-07)
+
+**Rama de trabajo:** `claude/wizardly-sagan-7vrf1w`, PR abierto: [matirossetto5/IngroTools#9](https://github.com/matirossetto5/IngroTools/pull/9). Seguir empujando a esa rama; no crear otro PR.
+
+| Fase | Estado |
+|---|---|
+| 0 Verificaciones | ✅ (falta cerrar con el usuario por qué no abre Solar desde el shell: ahora el shell muestra el error) |
+| 1 Base común | ✅ |
+| 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
+| 3 Ingrohydra | ✅ |
+| 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
+| 5 Fundar | ✅ parcial: tandas 1-3 hechas; **falta la tanda 4 (bases combinadas + proyectos)** y luego pasar el shell a Qt y retirar la Tkinter |
+| 6 Ingrowind | ⏳ sin empezar |
+| 7 Losetas | ⏳ sin empezar |
+| 8 Producto | ⏳ opcional |
+
+**Próximo paso sugerido:** Fase 5, tanda 4 (`fundar/ui/app_combinada.py` ~520 líneas y
+`fundar/ui/proyectos.py` ~900 líneas; ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`),
+o Fase 6 (Ingrowind).
+
+**Pendientes del usuario:**
+1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
+2. Ejemplos resueltos del manual AISI y PDF de CIRSOC 101-2025 (Fase 4).
+3. Decidir: `io_excel.py` de IngroCZ (conservar/retirar), DSM (implementar/dar de baja),
+   Losetas (web o PySide6), comercialización (Fase 8).
+4. Probar en su máquina: abrir Solar desde el shell (si falla, pasar el mensaje o
+   `%TEMP%\ingroma_logs\ingroma_solar.log`).
+
+**Notas técnicas para retomar:** Bash anda; Qt funciona headless en el entorno de la sesión
+(`QT_QPA_PLATFORM=offscreen`, y `QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox --disable-gpu"` para
+los tests de Solar). Las pruebas con interfaz Tkinter no se pueden correr ahí (falta `tkinter`).
+
+---
+
+# Plan de mejoras — Plataforma INGROMA
+
+Origen: análisis módulo por módulo (2026-10-07). Cada fase se implementa y se
+valida (tests o prueba manual) antes de pasar a la siguiente. Prioridad:
+🔴 resultado incorrecto/no conservador · 🟠 riesgo o falla silenciosa ·
+🟡 deuda técnica · 🟢 mejora/producto.
+
+Estimación de esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
+
+---
+
+## Fase 0 — Verificaciones y cierre inmediato (1–2 días)
+
+| # | Tarea | Prio | Esf. | Criterio de terminado |
+|---|---|---|---|---|
+| 0.1 | Sincronizar la copia local con la rama `claude/wizardly-sagan-7vrf1w` (el fix del lanzador del shell ya está en remoto) | 🟠 | S | `git status` limpio |
+| 0.2 | Probar el fix del shell: abrir cada módulo desde el shell; forzar un fallo (renombrar una dependencia) y ver el aviso + log en `%TEMP%\ingroma_logs` | 🟠 | S | Se ve el error en vez de "no pasa nada" |
+| 0.3 | Averiguar la causa real de "no abre Ingroma Solar" con ese log (`python -m ui.app` en `Ingroma Solar/`) | 🔴 | S | Ingroma Solar abre desde el shell |
+| 0.4 | **IngroCZ Fase A**: confirmar si A.1 (espesor doble en aplastamiento y J) y A.2 (f1 vs 0,5 en combinaciones) están corregidos; si no, corregirlos con tests | 🔴 | M | Casillas tildadas y tests de regresión |
+| 0.5 | Fundar: advertir en la pestaña "Cargas" que calcula con datos por defecto (o ocultarla) hasta migrar "Geometría y datos" | 🔴 | S | El usuario no ve VERIFICA/NO VERIFICA sobre datos que no cargó |
+
+## Fase 1 — Base común del monorepo (2–4 días) — ✅ hecha (2026-10-07)
+
+| # | Tarea | Prio | Esf. | Criterio |
+|---|---|---|---|---|
+| 1.1 | CI (GitHub Actions): correr los tests de cada módulo en jobs separados (Solar, Hydra, Wind, CZ, Fundar) | 🟡 | M | PR muestra estado por módulo |
+| 1.2 | Ingroma Solar usa `shared/ingro_brand` (ícono, QSS, FlowLayout) y se borran sus copias | 🟡 | S | Un cambio de paleta se propaga a Solar |
+| 1.3 | Chequeo de dependencias al arrancar en cada módulo (mensaje claro con el comando de instalación) | 🟠 | S | Módulo sin dependencia → mensaje, no cierre mudo |
+| 1.4 | Shell: evitar abrir dos veces el mismo módulo (traer al frente o avisar) y mostrar "en ejecución" en la tarjeta | 🟢 | S | Doble clic no abre 2 instancias |
+| 1.5 | Shell: botón/enlace "Ver log" en la tarjeta del módulo | 🟢 | S | Abre `ingroma_logs/<modulo>.log` |
+| 1.6 | Revisar `Ingrowind/Zonda/`: quitar del repo lo que sea de terceros o documentar licencia | 🟡 | S | Nada voluminoso o sin licencia versionado |
+| 1.7 | Actualizar README y `CLAUDE.md` de Ingrohydra (hoy dice que la UI principal es Tkinter) | 🟡 | S | Documentación coincide con el código |
+
+## Fase 2 — Ingroma Solar + Ingrowind: un solo cálculo de viento (3–5 días) — ✅ parcial (2026-10-07)
+
+Hecho: comparación (`Ingroma Solar/docs/comparacion_viento_cirsoc102.md`), adaptador `wind_cirsoc102.py`, función vieja obsoleta, tests. Pendiente: integrarlo en la UI/memoria de Solar (hoy ningún flujo usa presión de viento).
+
+1. Comparar `Ingroma Solar/engine/structural/wind_load.py` con `Ingrowind/viento102/paneles_solares/` para los mismos casos (techo bajo perfil, techo paralelo, terreno). Registrar diferencias.
+2. Decidir (con el responsable técnico) la fuente única: recomendado Ingrowind (CIRSOC 102-25 trazable).
+3. Exponer el núcleo `viento102` como paquete importable desde Solar (sin romper la regla de procesos separados: dependencia de código vía `pip install -e`, no import cruzado de carpetas).
+4. Reemplazar o contrastar `wind_load.py` y agregar tests con casos resueltos.
+5. Criterio: la memoria de Solar cita artículo y figura del CIRSOC 102-25.
+
+## Fase 3 — Ingrohydra (2–4 días) — ✅ hecha (2026-10-07)
+
+Notas: `gui/` retirada tras cerrar 4 brechas de paridad. Lluvias estimadas: no se pudieron verificar sin datos IDF oficiales; quedan señaladas en la interfaz y en `Ingrohydra/docs/lluvias_a_verificar.md` (18). Presión: sin memoria/Word todavía.
+
+1. Retirar `gui/` (Tkinter) una vez confirmado que `ui/` cubre todo; mover lo reutilizable (`mathmarkup`, etc.) a donde corresponda.
+2. Verificar valores de lluvia marcados como `estimado=True` contra curvas IDF locales y actualizar `datos/intensidad_lluvia.py`.
+3. (Funcionalidad) Conducciones a presión: Darcy-Weisbach con Moody, usando `datos/rugosidad.py` y `datos/viscosidad.py`; con tests contra ejemplo resuelto.
+
+## Fase 4 — IngroCZ (3–6 días) — ✅ parcial (2026-10-07)
+
+Hecho: A.1/A.2 (Fase 0), B.3 (excepciones acotadas), tests de A.4.3-5/A.4.3-7, documentación de estado. **Bloqueado por material externo**: ejemplos AISI resueltos y CIRSOC 101-2025. **Decisiones de producto pendientes**: destino de `io_excel.py` y DSM. La migración a PySide6 queda para después de Ingrowind.
+
+1. Cerrar Fase B.3 (excepción de dominio en lugar de `except Exception`).
+2. Conseguir 1–2 ejemplos resueltos (AISI Cold-Formed Steel Design Manual) y anclar `Mn`, `Vn`, `Pn`, `Ix_efectivo` con tests.
+3. Conseguir CIRSOC 101-2025 y resolver A.4.3-5 (sismo) y tests faltantes A.4.3-5/A.4.3-7.
+4. Decisiones de producto: destino de `io_excel.py`; DSM implementar o corregir `ARQUITECTURA_FASE0.md`.
+5. Migrar a PySide6 después de Ingrowind (misma plantilla de página y tablas).
+
+## Fase 5 — Ingroma Fundar: migración a PySide6 (2–3 semanas) — ✅ parcial (2026-10-07)
+
+Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D y Cómputos. Informe (+PDF/Word) y esquema de cargas: hechos. Pendiente: bases combinadas y gestión de proyectos, y luego retirar la Tkinter.
+
+Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: objeto de estado con señales Qt) → (2) Geometría y datos + esquema en `QPainter` → (3) Vista 3D (`FigureCanvasQTAgg`) → (4) Cómputos → (5) Informe (widget de texto enriquecido como en Ingrohydra) → (6) `app_combinada` y `proyectos`. En cada paso: `cargas_page.py` deja de usar `campos_por_defecto()` cuando exista el formulario real; tests offscreen por pestaña. Al terminar, el shell marca Fundar como "Disponible" y se retira `fundar/ui/`.
+
+## Fase 6 — Ingrowind (3–6 semanas, por tipologías)
+
+1. Partir `ESTADO_PROYECTO.md` (1290 líneas) en un índice + un archivo por bloque.
+2. GUI para las tipologías que hoy solo tienen núcleo: C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras. Una pestaña o ventana por tipología, siguiendo el patrón de Ingrohydra.
+3. Migrar la ventana de Tkinter a PySide6 aprovechando la separación `viento102/` / `gui/` / `reportes/`.
+4. Enlaces directos a la página del PDF por cada `[Art. …]`/`[Fig. …]` citado.
+5. Comparador CIRSOC 102-2005 vs 2025.
+6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.
+
+## Fase 7 — Losetas Pretensadas (1–2 semanas)
+
+1. Tests de la lógica de cálculo (separada de la UI React si es posible).
+2. Decidir: seguir como web en ventana Qt o reescribir en PySide6.
+3. Clave de Gemini: mover a un proxy si se distribuye fuera de uso interno; documentar el riesgo mientras tanto.
+4. Servidor local: confirmar que escucha solo en 127.0.0.1 y que no sirve nada fuera de `www/`.
+
+## Fase 8 — Producto (opcional, según estrategia)
+
+- Ingroma Solar etapa 13: API (FastAPI) + frontend web, multiusuario y licencias. Solo si se decide comercializar.
+- Evaluar embeber módulos en pestañas dentro del shell una vez que todos sean PySide6.
+- Instalador único de la plataforma (hoy solo Solar tiene empaquetado).
+
+---
+
+## Dependencias entre fases
+
+```
+Fase 0 ──► Fase 1 ──┬─► Fase 2 (Solar+Wind)
+                    ├─► Fase 3 (Hydra)
+                    ├─► Fase 4 (CZ) ──► (usa plantilla de Fase 6)
+                    └─► Fase 5 (Fundar) ──► Fase 6 (Wind GUI) ──► Fase 8
+                    Fase 7 (Losetas) en paralelo
+```
+
+## Decisiones que necesito de vos
+
+1. ¿Retiramos `gui/` de Ingrohydra y `fundar/ui/` al terminar cada migración, o se conservan?
+2. ¿Fuente única de viento para Solar: Ingrowind (recomendado)?
+3. ¿Quién hace la revisión técnica de los valores del reglamento sin verificar?
+4. ¿Se comercializa (Fase 8) o es solo uso interno?
+5. ¿Se mantiene Losetas como web o se reescribe en PySide6?
+
+## Riesgos
+
+- Trabajar por tipología en Ingrowind y por pestaña en Fundar es largo; conviene entregar por etapas usables, no al final.
+- Cambios de cálculo (Fases 0.4, 2) pueden modificar resultados vigentes: documentar el antes y el después en cada caso.

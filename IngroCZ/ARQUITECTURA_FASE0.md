@@ -3,6 +3,11 @@
 **Autor:** Matías Rossetto (INGROMA)
 **Estado:** PROPUESTA — requiere validación explícita antes de pasar a Fase 1
 
+> **Estado de implementación (actualizado 2026-10-07).** Este documento es la propuesta original de la Fase 0; el árbol de módulos de abajo NO coincide del todo con el código actual:
+> - **No implementados** (previstos acá): `dsm.py`, `verif_distorsional.py` (DSM, AISI S100 Ap.1), `propiedades_efectivas.py`, `servicio.py`. El único método implementado es el de **ancho efectivo** (CIRSOC 303 Cap. B/C), que es el normativo; la ruta DSM complementaria no existe, por lo que ningún reporte trae el resultado "DSM — no normativo" que describe la regla de abajo. Decisión de alcance pendiente: implementarlo o dar de baja esa parte del diseño.
+> - **Existen y no figuran en el árbol:** `analisis_correa.py`, `app.py` (interfaz Tkinter), `catalogo.py`, `entrada.py`, `informe_pdf.py`, `proyecto.py`, `seccion_efectiva.py`, `seccion_efectiva_debil.py`, `seleccion_catalogo.py`, `torsion_seccion.py`, `ui_dibujos.py`, `unidades.py`, `verif_flecha.py`.
+> - `io_excel.py`: ver su docstring (vía alternativa, ya no es la interfaz principal).
+
 ---
 
 ## Regla arquitectónica no negociable (recordatorio)

@@ -12,6 +12,12 @@ el usuario lo completa a mano; `leer_entrada()` lo parsea a los objetos de
 agrega/actualiza la hoja "Resultado" en ESE MISMO libro (no toca las hojas
 de entrada).
 
+ESTADO (2026-10-07): vía ALTERNATIVA, no es la interfaz principal. La interfaz
+de escritorio (`app.py`) la reemplazó a pedido del usuario y NO usa este módulo;
+hoy solo lo ejercitan sus tests (`tests/test_io_excel.py`) y `demo.py`. Se
+mantiene funcionando como entrada/salida por lotes. Si se decide retirarlo, se
+borra junto con sus tests y la plantilla `IngroCZ_correa_demo.xlsx`.
+
 Hojas de entrada: "Perfil", "Geometria", "Hipotesis", "Opciones",
 "Configuracion". Hoja de salida: "Resultado" (resumen + verificaciones
 normativas — sin la lista completa de combinaciones, ver decisión de

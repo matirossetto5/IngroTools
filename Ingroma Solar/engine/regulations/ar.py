@@ -19,7 +19,6 @@ from engine.electrical.protections import requires_string_overcurrent_protection
 from engine.models.enums import CountryCode
 from engine.regulations.base import ComplianceIssue, RegulationPackage, register
 from engine.regulations.design_context import DesignContext
-from engine.structural.structural_check import check_structure_against_design_loads
 
 SIMPLIFIED_REGIME_MAX_KWP = 300.0
 """Techo de potencia instalada para el régimen simplificado de generación
@@ -124,6 +123,10 @@ class ArgentinaRegulationPackage(RegulationPackage):
     def _check_structural_loads(self, context: DesignContext) -> list[ComplianceIssue]:
         if context.structure is None or context.design_wind_speed_kmh is None:
             return []
+        # Import diferido: `engine.structural` importa `engine.regulations.base`,
+        # así que importarlo arriba arma un ciclo si se entra por `engine.structural`.
+        from engine.structural.structural_check import check_structure_against_design_loads
+
         return check_structure_against_design_loads(
             context.structure, context.design_wind_speed_kmh, context.design_snow_load_kg_m2
         )

@@ -18,6 +18,8 @@ import os
 import sys
 import math
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingrocz.dominio import (
@@ -252,3 +254,61 @@ if __name__ == "__main__":
         t()
         print(f"OK  {t.__name__}")
     print(f"\n{len(tests)} tests de cargas pasaron.")
+
+
+# --- A.4.3-5 (sismo) y A.4.3-7 (industrial): antes sin ningún test ---------
+def _por_ecuacion(combos, ecuacion):
+    return [c for c in combos if ecuacion in c.nombre]
+
+
+def test_A435_sismo_sin_lr():
+    # 1.2·D + 1.0·E + f1·L + f2·S  (sin Lr, para no depender del término Lr de esta
+    # combinación, que sigue pendiente de confirmar con CIRSOC 101-2025)
+    hips = [_hip("PP", TipoAccion.D, 100.0), _hip("Sob", TipoAccion.L, 50.0),
+            _hip("Nieve", TipoAccion.S, 10.0), _hip("Sismo", TipoAccion.E, 40.0)]
+    c5 = _por_ecuacion(generar_ultimas(hips, GEO0), "A.4.3-5")
+    assert len(c5) == 1
+    assert c5[0].q_fuerte == pytest.approx(1.2 * 100 + 1.0 * 40 + 0.5 * 50 + 0.2 * 10)   # 187
+
+    c5 = _por_ecuacion(generar_ultimas(hips, GEO0, OpcionesCombinacion(f1=1.0, f2=0.7)), "A.4.3-5")
+    assert c5[0].q_fuerte == pytest.approx(120 + 40 + 50 + 7)                            # 217
+
+
+def test_A435_una_combinacion_por_cada_hipotesis_de_sismo():
+    hips = [_hip("PP", TipoAccion.D, 100.0), _hip("Sx", TipoAccion.E, 40.0),
+            _hip("Sy", TipoAccion.E, -25.0)]
+    c5 = _por_ecuacion(generar_ultimas(hips, GEO0), "A.4.3-5")
+    assert sorted(round(c.q_fuerte, 6) for c in c5) == [95.0, 160.0]   # 120-25 y 120+40
+
+
+def test_A436_tambien_se_genera_con_sismo():
+    hips = [_hip("PP", TipoAccion.D, 100.0), _hip("Sismo", TipoAccion.E, -40.0)]
+    c6 = _por_ecuacion(generar_ultimas(hips, GEO0), "A.4.3-6")
+    assert any(c.q_fuerte == pytest.approx(0.9 * 100 - 40.0) for c in c6)     # 50
+
+
+def test_A437_industrial_es_opcional():
+    assert _por_ecuacion(generar_ultimas(_base(), GEO0), "A.4.3-7") == []
+    assert _por_ecuacion(generar_ultimas(_base(), GEO0, OpcionesCombinacion(incluir_industrial=True)),
+                         "A.4.3-7") != []
+
+
+def test_A437_industrial_con_lr():
+    # 1.2·D + 1.6·L + f1·Lr + 0.8·W = 120 + 80 + 0.5·20 - 24
+    op = OpcionesCombinacion(incluir_industrial=True)
+    c7 = _por_ecuacion(generar_ultimas(_base(), GEO0, op), "A.4.3-7")
+    assert any(c.q_fuerte == pytest.approx(186.0) for c in c7)
+    # con f1 = 1.0 solo cambia el término Lr de esta combinación
+    op = OpcionesCombinacion(incluir_industrial=True, f1=1.0)
+    c7 = _por_ecuacion(generar_ultimas(_base(), GEO0, op), "A.4.3-7")
+    assert any(c.q_fuerte == pytest.approx(196.0) for c in c7)
+
+
+def test_A437_industrial_con_nieve_usa_factor_fijo_05():
+    # 1.2·D + 1.6·L + 0.5·S + 0.8·W = 120 + 80 + 0.5·30 - 24 = 191 (f1 no interviene en S)
+    hips = [_hip("PP", TipoAccion.D, 100.0), _hip("Sob", TipoAccion.L, 50.0),
+            _hip("Nieve", TipoAccion.S, 30.0), _hip("V", TipoAccion.W, -30.0)]
+    for f1 in (0.5, 1.0):
+        c7 = _por_ecuacion(generar_ultimas(hips, GEO0, OpcionesCombinacion(incluir_industrial=True, f1=f1)),
+                           "A.4.3-7")
+        assert any(c.q_fuerte == pytest.approx(191.0) for c in c7)

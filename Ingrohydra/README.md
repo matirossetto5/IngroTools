@@ -25,11 +25,11 @@ Todo validado contra la planilla de origen `PC - Pluvial.xlsx`.
 ## Como ejecutar
 
 ```bash
-python main.py                 # abre la interfaz grafica (Tkinter)
+python main.py                 # abre la interfaz grafica (PySide6)
 python -m pytest tests/ -q     # corre los tests
 ```
 
-Requisitos: Python >= 3.9 (tkinter viene incluido en Windows).
+Requisitos: Python >= 3.9 y PySide6 (`pip install -e ".[ui]"`).
 
 ## Instalacion como paquete
 

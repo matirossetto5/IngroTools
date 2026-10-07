@@ -12,8 +12,8 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### A.1 — Espesor doble del solape: separar criterio de rigidez vs. resistencia
 **Archivos:** [ingrocz/dominio.py](ingrocz/dominio.py) (`perfil_con_espesor_doble`), [ingrocz/verif_aplastamiento.py](ingrocz/verif_aplastamiento.py), [ingrocz/geometria_seccion.py](ingrocz/geometria_seccion.py) (`J`), [ingrocz/main.py](ingrocz/main.py) (líneas ~553/561/687/930).
 
-- [ ] **Aplastamiento (C.3.4.1):** dejar de usar `perfil_con_espesor_doble` para esta verificación. Calcular `Pn` con el perfil de espesor nominal `t` y **sumar** dos veces (`Pn_total = 2 · Pn(t)`), tal como exige el reglamento para almas de dos o más chapas.
-- [ ] **Rigidez torsional J (LTB, C.3.1.2.1):** no derivar `J` de la zona de solape desde `propiedades_brutas(perfil_con_espesor_doble(...))`. Definir explícitamente `J_solape = 2 · J(t₀)` (chapas independientes superpuestas, no monolíticas) y exponerlo como parámetro separado en vez de heredarlo del t duplicado.
+- [x] **Aplastamiento (C.3.4.1):** *(ya resuelto con `factor_capas=2.0`)* dejar de usar `perfil_con_espesor_doble` para esta verificación. Calcular `Pn` con el perfil de espesor nominal `t` y **sumar** dos veces (`Pn_total = 2 · Pn(t)`), tal como exige el reglamento para almas de dos o más chapas.
+- [x] **Rigidez torsional J (LTB, C.3.1.2.1):** *(2026-10-07: `calcular_correa_verificacion_empalmes` usa J_solape = 2·J(t); test `test_J_del_solape_es_el_doble_del_perfil_simple_no_ocho_veces`.)* no derivar `J` de la zona de solape desde `propiedades_brutas(perfil_con_espesor_doble(...))`. Definir explícitamente `J_solape = 2 · J(t₀)` (chapas independientes superpuestas, no monolíticas) y exponerlo como parámetro separado en vez de heredarlo del t duplicado.
 - [ ] Confirmar que `A`, `Ix`, `Iy` (que sí escalan ~linealmente con t y están usados para rigidez EI del solape en `viga_continua`) siguen usando el camino de `perfil_con_espesor_doble` sin cambios — ese uso es correcto, solo J y aplastamiento están mal.
 - [ ] Test de regresión: fijar el criterio esperado de J y Pn en la zona de solape con un caso numérico concreto.
 - **Bloqueante:** ninguno. Es el ítem de mayor impacto — arrancar por acá.
@@ -21,10 +21,10 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### A.2 — Combinaciones de carga: factor `f1` vs. 0.5 fijo
 **Archivo:** [ingrocz/cargas.py](ingrocz/cargas.py) (líneas ~245, ~263).
 
-- [ ] En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
+- [x] *(ya resuelto en `cargas.py`)* En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
 - [ ] Corregir `test_f1_igual_1` en `tests/test_cargas.py`, que hoy fija el comportamiento incorrecto como esperado.
-- [ ] Verificar A.4.3-5 (sismo) contra el texto exacto de **CIRSOC 101-2025** — el código incluye un término `Lr` que no está en la fórmula estándar ASCE7. Necesito que consigas el PDF de CIRSOC 101-2025 (no está en el repo) para confirmar si corresponde o hay que quitarlo.
-- [ ] Agregar tests que hoy faltan: A.4.3-5 y A.4.3-7 (industrial) no tienen ningún test.
+- [ ] *(BLOQUEADO: requiere el PDF de CIRSOC 101-2025)* Verificar A.4.3-5 (sismo) contra el texto exacto de **CIRSOC 101-2025** — el código incluye un término `Lr` que no está en la fórmula estándar ASCE7. Necesito que consigas el PDF de CIRSOC 101-2025 (no está en el repo) para confirmar si corresponde o hay que quitarlo.
+- [x] Agregar tests que hoy faltan: A.4.3-5 y A.4.3-7 (industrial). *(2026-10-07: 6 tests nuevos en `tests/test_cargas.py`; A.4.3-5 se prueba SIN el término Lr dudoso.)*
 - **Bloqueante:** el punto de A.4.3-5 depende de que consigas el texto de CIRSOC 101-2025.
 
 ---
@@ -46,7 +46,7 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### B.3 — Reemplazar `except Exception` genéricos que esconden bugs
 **Archivos:** [ingrocz/informe_pdf.py:315](ingrocz/informe_pdf.py) (`generar_informe_proyecto`), [ingrocz/seleccion_catalogo.py:93](ingrocz/seleccion_catalogo.py), [ingrocz/app.py](ingrocz/app.py) (múltiples `except Exception` en `_calcular` y afines).
 
-- [ ] Definir una excepción de dominio (p.ej. `ErrorDeVerificacion` o similar) para "dato inválido / perfil fuera de rango", y capturar solo esa en los puntos donde hoy se atrapa `Exception` a secas. *(no implementado — refactor más grande, evaluar si vale la pena aparte; `seleccion_catalogo.py:93` se revisó y NO es un caso de swallow: el mensaje ya se guarda en `CandidatoCatalogo.error` y se muestra al usuario, `app.py:204`.)*
+- [x] Dejar de atrapar `Exception` a secas donde escondía bugs. *(2026-10-07: en vez de una excepción de dominio nueva —que habría obligado a convertir decenas de `raise ValueError` y, en los redibujados en vivo, igual hay que atrapar los `ValueError` de parseo del formulario— se acotaron los puntos a las excepciones esperadas: `app.py` redibujado en vivo → `(ValueError, KeyError, tk.TclError)`; propuesta de espesor intermedio → `(ValueError, ArithmeticError)`; `seleccion_catalogo.py` distingue falla esperada de "Error interno" (con `logger.exception`). Los `except Exception` que quedan en `app.py` son bordes de la interfaz que ya hacen `logger.exception` + `showerror`. Sin Tkinter en este entorno, los cambios de `app.py` están compilados pero no se ejercitaron; los de `seleccion_catalogo.py` sí tienen tests.) Original: `seleccion_catalogo.py:93` se revisó y NO es un caso de swallow: el mensaje ya se guarda en `CandidatoCatalogo.error` y se muestra al usuario, `app.py:204`.)*
 - [x] `informe_pdf.py`: guardar `(nombre_correa, mensaje_excepción)` en vez de solo el nombre, y mostrarlo al usuario. *(2026-09-25: `generar_informe_proyecto` devuelve `list[tuple[str, str]]` + `logger.exception`.)*
 - [x] `app.py`: agregar `logging.exception(...)` antes de cada `messagebox.showerror` — ya hecho en el commit anterior (`ef29926`).
 - [x] Chequeo de mecanismo (matriz singular) antes de `np.linalg.solve` en `viga_continua.resolver_viga_continua` — ya hecho en el commit anterior (`ef29926`).
@@ -76,13 +76,13 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 
 ## Fase D — 🟢 Calidad / mantenibilidad (cuando A, B y C estén cerradas)
 
-- [ ] Decidir destino de `ingrocz/io_excel.py`: ¿vía alternativa soportada o legado a retirar? Documentarlo. *(pendiente — decisión de producto, no técnica.)*
-- [ ] Decidir si se implementa DSM (descripto en `ARQUITECTURA_FASE0.md` pero inexistente en el código) o se actualiza el documento de arquitectura para reflejar que no está en el alcance actual. *(pendiente — decisión de alcance.)*
+- [ ] Decidir destino de `ingrocz/io_excel.py`: ¿vía alternativa soportada o legado a retirar? *(pendiente — decisión de producto. Hechos: la UI no lo usa; solo sus 8 tests y `demo.py`; ya documentado como "vía alternativa" en su docstring.)*
+- [ ] Decidir si se implementa DSM o se da de baja del diseño. *(pendiente — decisión de alcance. El documento de arquitectura ya refleja que NO está implementado. Es complementario y no normativo, así que no afecta si un perfil verifica.)*
 - [x] Renombrar `unidades.G` (gravedad) para no colisionar con `Acero.G` (módulo de corte) — ya hecho en el commit anterior (`ef29926`, ahora `GRAVEDAD_NORMAL`).
 - [x] Renombrar variables cruzadas en `geometria_seccion.py` (`Ixx0`/`Iyy0` acumulan lo contrario de lo que su nombre sugiere). *(2026-09-25: el problema real estaba en `_aporte_segmento` — sus variables locales `ix`/`iy`/`ixx`/`iyy` sonaban a "van directo a Ix/Iy" pero alimentan Qy/Qx/Iyy/Ixx respectivamente (Iy usa x², no "xx"). Renombradas a `sx`/`sy`/`sxx`/`syy`/`sxy` [por lo que integran, no por el eje al que "suenan"] y comentado el mapeo en el punto de uso. `Ixx0`/`Iyy0` en sí ya estaban bien nombrados respecto de `Ix`/`Iy` finales.)*
 - [x] Escritura atómica en `proyecto.guardar_proyecto` (archivo temporal + `os.replace`). *(2026-09-25.)*
 - [x] Tests directos para `ingrocz/app.py` (hoy sin cobertura) — al menos `_entrada_comun`/`_construir_entrada`/`_caso_por_defecto`, que no dependen de Tkinter. *(2026-09-25: `tests/test_entrada.py` — prueba directamente `ingrocz/entrada.py` [donde vive esta lógica, sin Tkinter] en vez de importarla indirectamente vía `app.py`; de paso, `tests/test_informe_pdf.py` importaba `_caso_por_defecto`/`_construir_entrada` desde `app.py`, arrastrando Tkinter innecesariamente — corregido para importar de `entrada.py` directo, así toda la suite corre sin Tkinter instalado.)*
-- [ ] Conseguir 1-2 ejemplos numéricos resueltos (AISI Cold-Formed Steel Design Manual, con conversión de unidades) y agregar tests de regresión que anclen `Mn`/`Vn`/`Pn`/`Ix_efectivo` contra esos valores — hoy toda la validación es por consistencia interna/simetría, salvo `torsion_seccion.py`. *(pendiente — necesita conseguir el material de referencia, no es un fix de código.)*
+- [ ] *(BLOQUEADO: requiere material del usuario)* Conseguir 1-2 ejemplos numéricos resueltos (AISI Cold-Formed Steel Design Manual, con conversión de unidades) y agregar tests de regresión que anclen `Mn`/`Vn`/`Pn`/`Ix_efectivo` contra esos valores — hoy toda la validación es por consistencia interna/simetría, salvo `torsion_seccion.py`. *(pendiente — necesita conseguir el material de referencia, no es un fix de código.)*
 
 ---
 

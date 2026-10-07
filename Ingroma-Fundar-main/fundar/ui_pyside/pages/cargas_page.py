@@ -1,19 +1,16 @@
-"""Pestaña "Cargas" (PySide6) — primera pieza migrada de `fundar/ui/app.py`
-(Tkinter). Mismo alcance funcional que la pestaña original: coeficientes de
-combinación (A.4.3), alta/edición de hipótesis de carga y visualización en
-vivo de las combinaciones generadas.
+"""Pestaña "Cargas" (PySide6) — migrada de `fundar/ui/app.py` (Tkinter). Mismo
+alcance funcional: coeficientes de combinación (A.4.3), alta/edición de hipótesis
+de carga y visualización en vivo de las combinaciones generadas.
 
-El resto de los datos de la fundación (geometría, materiales, suelo, tronco
-— pestaña "Geometría y datos" en la versión Tkinter, todavía no migrada acá)
-se completa con los valores por defecto de
-`fundar.ui.controlador.campos_por_defecto()` para poder calcular igual desde
-esta sola pestaña mientras avanza la migración — ver
-ESTADO_MIGRACION_PYSIDE6.md.
+Lee y escribe el `EstadoFundacion` compartido: las hipótesis y los coeficientes
+viven en el estado, y el cálculo usa los datos REALES cargados en «Geometría y
+datos» (ya no se usan valores por defecto). Cualquier edición reagenda el recálculo
+automático; el botón «Calcular» lo fuerza y avisa si faltan datos.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -24,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -32,29 +30,52 @@ from PySide6.QtWidgets import (
 )
 
 from ...ui import controlador as ctrl
+from ..esquema_cargas import EsquemaCargasWidget
+from ..estado import ERROR, FALLA, OK, EstadoFundacion
 
 _COLS_HIP = ("tipo", "nombre", "Rx", "Ry", "Rz", "Mx", "My", "Mz")
 _TIPOS_ACCION = ["D", "L", "Lr", "W", "E", "S", "R", "H", "F", "T"]
 _COLS_COMBOS = ("Combinación", "Tipo", "N [Ton]", "Vx [Ton]", "Vy [Ton]",
                 "Mx [Ton·m]", "My [Ton·m]")
 
-OK = "#15803d"
+OK_COLOR = "#15803d"
 MAL = "#b91c1c"
 MUTED = "#6b7280"
 
-
 class CargasPage(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, estado: EstadoFundacion | None = None,
+                 parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._estado_fundacion = estado or EstadoFundacion()
         self._coef_editable = False
-        layout = QVBoxLayout(self)
-
+        self._poblando = False        # evita que repoblar la tabla re-escriba el estado
+        izquierda = QWidget()
+        layout = QVBoxLayout(izquierda)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._build_coeficientes())
         layout.addWidget(self._build_hipotesis(), stretch=1)
         layout.addWidget(self._build_combos(), stretch=1)
         layout.addLayout(self._build_barra_calculo())
 
-        self._precargar_defecto()
+        # A la derecha, el esquema de las cargas pésimas aplicadas (mismo dibujo del PDF).
+        derecha = QGroupBox("Cargas pésimas aplicadas")
+        d = QVBoxLayout(derecha)
+        self.esquema_cargas = EsquemaCargasWidget(self._estado_fundacion)
+        d.addWidget(self.esquema_cargas)
+
+        divisor = QSplitter(Qt.Horizontal)
+        divisor.addWidget(izquierda)
+        divisor.addWidget(derecha)
+        divisor.setStretchFactor(0, 1)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([620, 620])
+        raiz = QVBoxLayout(self)
+        raiz.addWidget(divisor)
+
+        self._poblar_desde_estado()
+        self._estado_fundacion.datos_reemplazados.connect(self._poblar_desde_estado)
+        self._estado_fundacion.resultado_cambiado.connect(self._on_resultado)
+        self._on_resultado()
 
     # ---- Coeficientes de combinación (A.4.3) ---------------------------
     def _build_coeficientes(self) -> QGroupBox:
@@ -83,18 +104,32 @@ class CargasPage(QWidget):
         fila.addWidget(self._industrial)
         fila.addStretch()
 
+        # Los botones van en una segunda fila: una sola fila obligaba a un ancho mínimo
+        # enorme y le dejaba casi sin lugar al esquema de cargas del costado.
+        fila_botones = QHBoxLayout()
         self._btn_editar = QPushButton("Editar coeficientes")
         self._btn_editar.clicked.connect(self._toggle_coef)
-        fila.addWidget(self._btn_editar)
+        fila_botones.addWidget(self._btn_editar)
 
         btn_restaurar = QPushButton("Restaurar según CIRSOC")
         btn_restaurar.clicked.connect(self._restaurar_cirsoc)
-        fila.addWidget(btn_restaurar)
+        fila_botones.addWidget(btn_restaurar)
+        fila_botones.addStretch()
+
+        for combo in (self._f1, self._f2, self._fw):
+            combo.currentTextChanged.connect(self._coeficientes_a_estado)
+        self._industrial.toggled.connect(self._coeficientes_a_estado)
 
         vbox = QVBoxLayout(box)
         vbox.addLayout(fila)
+        vbox.addLayout(fila_botones)
         self._set_coef_editable(False)
         return box
+
+    def _coeficientes_a_estado(self, *_args) -> None:
+        if self._poblando:
+            return
+        self._estado_fundacion.set_campos(**self._campos_coeficientes())
 
     def _set_coef_editable(self, editable: bool) -> None:
         self._coef_editable = editable
@@ -124,6 +159,7 @@ class CargasPage(QWidget):
             ["Tipo", "Nombre", "Rx", "Ry", "Rz", "Mx", "My", "Mz"])
         self._tabla_hip.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self._tabla_hip.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self._tabla_hip.itemChanged.connect(self._hipotesis_a_estado)
         vbox.addWidget(self._tabla_hip)
 
         fila_botones = QHBoxLayout()
@@ -145,14 +181,22 @@ class CargasPage(QWidget):
         combo = QComboBox()
         combo.addItems(_TIPOS_ACCION)
         combo.setCurrentText(fila.get("tipo", "D"))
+        combo.currentTextChanged.connect(self._hipotesis_a_estado)
         self._tabla_hip.setCellWidget(n, 0, combo)
         for j, clave in enumerate(_COLS_HIP[1:], start=1):
             self._tabla_hip.setItem(n, j, QTableWidgetItem(str(fila.get(clave, ""))))
+        self._hipotesis_a_estado()
 
     def _quitar_fila_hip(self) -> None:
         filas = sorted({idx.row() for idx in self._tabla_hip.selectedIndexes()}, reverse=True)
         for fila in filas:
             self._tabla_hip.removeRow(fila)
+        self._hipotesis_a_estado()
+
+    def _hipotesis_a_estado(self, *_args) -> None:
+        if self._poblando:
+            return
+        self._estado_fundacion.set_hipotesis(self._leer_hipotesis())
 
     def _leer_hipotesis(self) -> list[dict]:
         filas = []
@@ -165,9 +209,22 @@ class CargasPage(QWidget):
             filas.append(fila)
         return filas
 
-    def _precargar_defecto(self) -> None:
-        for fila in ctrl.hipotesis_por_defecto():
-            self._agregar_fila_hip(fila)
+    def _poblar_desde_estado(self) -> None:
+        """Vuelca coeficientes e hipótesis del estado a los widgets."""
+        e = self._estado_fundacion
+        self._poblando = True
+        try:
+            for combo, clave, defecto in ((self._f1, "f1", "0.5"), (self._f2, "f2", "0.2"),
+                                          (self._fw, "factor_viento", "1.6")):
+                with QSignalBlocker(combo):
+                    combo.setCurrentText(str(e.campos.get(clave, defecto)))
+            with QSignalBlocker(self._industrial):
+                self._industrial.setChecked(bool(e.campos.get("incluir_industrial", False)))
+            self._tabla_hip.setRowCount(0)
+            for fila in e.hipotesis:
+                self._agregar_fila_hip(fila)
+        finally:
+            self._poblando = False
 
     # ---- Combinaciones generadas (solo lectura) -------------------------
     def _build_combos(self) -> QGroupBox:
@@ -179,6 +236,9 @@ class CargasPage(QWidget):
         self._tabla_combos.setHorizontalHeaderLabels(list(_COLS_COMBOS))
         self._tabla_combos.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._tabla_combos.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for columna in range(1, len(_COLS_COMBOS)):
+            self._tabla_combos.horizontalHeader().setSectionResizeMode(
+                columna, QHeaderView.ResizeToContents)
         vbox.addWidget(self._tabla_combos)
         return box
 
@@ -203,30 +263,25 @@ class CargasPage(QWidget):
         }
 
     def _calcular(self) -> None:
-        filas_hip = self._leer_hipotesis()
-        campos = ctrl.campos_por_defecto()
-        campos.update(self._campos_coeficientes())
-        try:
-            resultado, combos = ctrl.calcular_desde_hipotesis(campos, filas_hip)
-        except ctrl.EntradaInvalida as exc:
-            self._estado.setText("Datos incompletos")
-            self._estado.setStyleSheet(f"color: {MUTED}; font-weight: bold; font-size: 13px;")
-            QMessageBox.warning(self, "Datos inválidos", str(exc))
+        """Fuerza el recálculo ya y avisa con un diálogo si faltan datos."""
+        e = self._estado_fundacion
+        if e.recalcular():
             return
-        except Exception as exc:  # noqa: BLE001 — se muestra tal cual al usuario
-            self._estado.setText("Error de cálculo")
-            self._estado.setStyleSheet(f"color: {MAL}; font-weight: bold; font-size: 13px;")
-            QMessageBox.critical(self, "Error al calcular", str(exc))
-            return
-
-        self._mostrar_combos(combos)
-        if resultado.verifica:
-            self._estado.setText("✔ VERIFICA (con la geometría por defecto)")
-            self._estado.setStyleSheet(f"color: {OK}; font-weight: bold; font-size: 13px;")
+        if e.nivel_estado == ERROR:
+            QMessageBox.critical(self, "Error al calcular", e.mensaje)
         else:
-            n_falla = sum(1 for v in resultado.verificaciones if not v.estado.value == "VERIFICA")
-            self._estado.setText(f"✘ NO VERIFICA ({n_falla} verificación/es)")
-            self._estado.setStyleSheet(f"color: {MAL}; font-weight: bold; font-size: 13px;")
+            QMessageBox.warning(self, "Datos inválidos", e.mensaje)
+
+    def _on_resultado(self) -> None:
+        e = self._estado_fundacion
+        color = {OK: OK_COLOR, FALLA: MAL, ERROR: MAL}.get(e.nivel_estado, MUTED)
+        texto = e.texto_estado or "— sin calcular —"
+        if e.nivel_estado == FALLA and e.resultado is not None:
+            n_falla = sum(1 for v in e.resultado.verificaciones if v.estado.value != "VERIFICA")
+            texto = f"{texto} ({n_falla} verificación/es)"
+        self._estado.setText(texto)
+        self._estado.setStyleSheet(f"color: {color}; font-weight: bold; font-size: 13px;")
+        self._mostrar_combos(e.combos)
 
     def _mostrar_combos(self, combos) -> None:
         self._tabla_combos.setRowCount(0)

@@ -5,13 +5,21 @@ visual que las tarjetas de proyecto de Ingroma Solar: #moduleCard en vez de
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+)
 
 from ingro_shell.modules import ModuleInfo
 
 
 class ModuleCard(QFrame):
     open_requested = Signal(object)  # ModuleInfo
+    log_requested = Signal(object)  # ModuleInfo
 
     def __init__(self, module: ModuleInfo, parent=None):
         super().__init__(parent)
@@ -34,6 +42,17 @@ class ModuleCard(QFrame):
         status_badge.setProperty("ready", str(module.ready).lower())
         status_badge.setFixedWidth(110)
 
+        self._running_label = QLabel("● En ejecución")
+        self._running_label.setObjectName("moduleCardRunning")
+        self._running_label.setVisible(False)
+
+        self._log_button = QPushButton("Ver registro")
+        self._log_button.setObjectName("moduleCardLogButton")
+        self._log_button.setFlat(True)
+        self._log_button.setCursor(Qt.PointingHandCursor)
+        self._log_button.setVisible(False)
+        self._log_button.clicked.connect(lambda: self.log_requested.emit(self.module))
+
         open_button = QPushButton("Abrir")
         open_button.setObjectName("primaryButton")
         open_button.setCursor(Qt.PointingHandCursor)
@@ -45,5 +64,17 @@ class ModuleCard(QFrame):
         layout.addWidget(title)
         layout.addWidget(description)
         layout.addStretch()
-        layout.addWidget(status_badge)
+        status_row = QHBoxLayout()
+        status_row.setSpacing(8)
+        status_row.addWidget(status_badge)
+        status_row.addWidget(self._running_label)
+        status_row.addStretch()
+        status_row.addWidget(self._log_button)
+        layout.addLayout(status_row)
         layout.addWidget(open_button)
+
+    def set_running(self, running: bool) -> None:
+        self._running_label.setVisible(running)
+
+    def set_log_available(self, available: bool) -> None:
+        self._log_button.setVisible(available)

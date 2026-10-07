@@ -77,6 +77,12 @@ TIPOS_ACCION = [t.value for t in TipoAccion]
 
 logger = logging.getLogger(__name__)
 
+# Lo que puede fallar al leer el formulario mientras el usuario todavía tipea:
+# número a medio escribir (ValueError), perfil de catálogo inexistente (KeyError)
+# o una variable de Tk con texto no numérico (TclError). Otra excepción es un bug:
+# se deja propagar para que se vea, en vez de tragarla en el redibujado en vivo.
+_ERRORES_DE_FORMULARIO = (ValueError, KeyError, tk.TclError)
+
 
 # ===========================================================================
 #  Helpers de layout
@@ -806,19 +812,19 @@ class EditorCorreaFrame(ttk.Frame):
         self._on_armado_tipo()
         try:
             perfil = self._perfil_actual()
-        except Exception:
+        except _ERRORES_DE_FORMULARIO:
             logger.debug("Redibujado en vivo: perfil incompleto/inválido", exc_info=True)
             perfil = None
         try:
             geo = self._geo_actual()
-        except Exception:
+        except _ERRORES_DE_FORMULARIO:
             logger.debug("Redibujado en vivo: geometría incompleta/inválida", exc_info=True)
             geo = None
 
         if perfil is not None:
             try:
                 armado = self._armado_actual()
-            except Exception:
+            except _ERRORES_DE_FORMULARIO:
                 logger.debug("Redibujado en vivo: armado incompleto/inválido", exc_info=True)
                 armado = ConfiguracionArmado()
             correa_lateral = bool(self.v_g_correa_lateral.get())
@@ -912,7 +918,10 @@ class EditorCorreaFrame(ttk.Frame):
             try:
                 dos = calcular_correa_dos_secciones(
                     perfil_extremo, perfil_intermedio, geo, hipotesis, opciones, config)
-            except Exception:
+            except (ValueError, ArithmeticError):
+                # Falla "esperada" de ese espesor candidato (dato inválido, matriz
+                # singular, división por cero). Cualquier otra excepción es un bug
+                # y se deja propagar en vez de esconderla.
                 logger.debug("Propuesta de t_intermedio: %.2f mm falló", t_mm, exc_info=True)
                 continue
             if dos.intermedio is not None and dos.intermedio.verifica_global:

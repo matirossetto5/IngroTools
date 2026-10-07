@@ -4,8 +4,12 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBo
 
 from ingro_brand import app_icon, wordmark_pixmap
 
+from .estado import ERROR, FALLA, OK, EstadoFundacion
 from .pages.cargas_page import CargasPage
-from .pages.placeholder_page import PlaceholderPage
+from .pages.computos_page import ComputosPage
+from .pages.datos_page import DatosPage
+from .pages.informe_page import InformePage
+from .pages.vista3d_page import Vista3DPage
 
 
 class MainWindow(QMainWindow):
@@ -15,13 +19,15 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
         self.resize(1280, 860)
 
+        # Estado compartido: todas las pestañas leen/escriben los mismos datos y
+        # ven el mismo resultado (ver estado.py).
+        self.estado = EstadoFundacion()
         self.tabs = QTabWidget()
-        self.tabs.addTab(CargasPage(), "Cargas")
-        self.tabs.addTab(
-            PlaceholderPage("Geometría y datos"), "Geometría y datos")
-        self.tabs.addTab(PlaceholderPage("Vista 3D"), "Vista 3D")
-        self.tabs.addTab(PlaceholderPage("Cómputos"), "Cómputos")
-        self.tabs.addTab(PlaceholderPage("Informe"), "Informe")
+        self.tabs.addTab(CargasPage(self.estado), "Cargas")
+        self.tabs.addTab(DatosPage(self.estado), "Geometría y datos")
+        self.tabs.addTab(Vista3DPage(self.estado), "Vista 3D")
+        self.tabs.addTab(ComputosPage(self.estado), "Cómputos")
+        self.tabs.addTab(InformePage(self.estado), "Informe")
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -29,7 +35,30 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         layout.addWidget(self._build_brand_bar())
         layout.addWidget(self.tabs)
+        layout.addWidget(self._build_barra_estado())
         self.setCentralWidget(central)
+        self.estado.resultado_cambiado.connect(self._actualizar_barra_estado)
+        self.estado.recalcular()
+
+    def _build_barra_estado(self) -> QWidget:
+        barra = QWidget()
+        barra.setObjectName("statusBar")
+        self._lbl_estado = QLabel("")
+        self._lbl_estado.setStyleSheet("font-size: 14px; font-weight: bold;")
+        self._lbl_detalle = QLabel("")
+        self._lbl_detalle.setStyleSheet("color: #6b7280;")
+        fila = QHBoxLayout(barra)
+        fila.setContentsMargins(16, 6, 16, 6)
+        fila.addWidget(self._lbl_estado)
+        fila.addWidget(self._lbl_detalle, 1)
+        return barra
+
+    def _actualizar_barra_estado(self) -> None:
+        e = self.estado
+        color = {OK: "#15803d", FALLA: "#b91c1c", ERROR: "#b91c1c"}.get(e.nivel_estado, "#6b7280")
+        self._lbl_estado.setText(e.texto_estado)
+        self._lbl_estado.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {color};")
+        self._lbl_detalle.setText(e.mensaje)
 
     def _build_brand_bar(self) -> QWidget:
         bar = QWidget()
