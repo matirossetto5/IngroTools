@@ -34,6 +34,23 @@ cd shell
 python main.py            # o el python del venv de tu elección con PySide6
 ```
 
+Antes de lanzar un módulo, el shell verifica con el intérprete de ese módulo
+que estén instaladas sus dependencias (`requires` en `shell/ingro_shell/modules.py`)
+y, si falta algo, muestra qué instalar. La salida de error de cada módulo queda
+en `%TEMP%\ingroma_logs\<módulo>.log` (botón "Ver registro" en la tarjeta), y si
+el módulo se cierra con error al arrancar se muestra ese registro. Una tarjeta
+muestra "● En ejecución" y no permite abrir dos veces el mismo módulo.
+
+## Tests
+
+```bash
+python -m pytest -q shell/tests                       # shell
+cd "Ingroma Solar" && python -m pytest -q             # cada módulo, desde su carpeta
+```
+
+GitHub Actions (`.github/workflows/tests.yml`) corre un job por módulo; ver el
+estado de cada uno por separado en el PR. Terceros incluidos: `THIRD_PARTY.md`.
+
 ## Marca compartida (`shared/ingro_brand`)
 
 Ícono, isologo y hoja de estilos (`style.qss`) de la plataforma viven acá,
@@ -42,10 +59,9 @@ migre de Tkinter a PySide6, importa `ingro_brand` en vez de tener su propia
 copia de estos archivos, para que un cambio de paleta o de logo se propague
 a toda la plataforma con un solo commit.
 
-`Ingroma Solar` todavía tiene su propia copia local en
-`ui/resources/` (no se tocó, para no arriesgar el módulo que ya funciona) —
-es el mismo archivo, y es la próxima candidata para apuntar a
-`shared/ingro_brand` en vez de duplicar.
+`Ingroma Solar` ya usa esta marca compartida (`ui/__init__.py` agrega
+`shared/` al `sys.path`; `ui/branding.py` solo re-exporta; el empaquetado
+`packaging/ingroma_solar.spec` incluye `ingro_brand` y sus assets).
 
 ## Estado de cada módulo
 

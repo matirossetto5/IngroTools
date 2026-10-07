@@ -26,11 +26,14 @@ conductales (red de canos por tramos) y datos de referencia.
 ## Como ejecutar
 
 ```bash
-python main.py                 # abre la interfaz grafica (Tkinter)
+python -m ui.app               # interfaz PRINCIPAL (PySide6, look INGROMA; la que abre el shell)
+python main.py                 # interfaz Tkinter ORIGINAL (gui/, en retiro)
 python -m pytest tests/ -q     # corre los tests
 ```
 
-Requisitos: Python >= 3.9. `tkinter` viene con Python en Windows.
+Requisitos: Python >= 3.9. La interfaz principal necesita el extra `ui`
+(`pip install -e ".[ui]"`, agrega PySide6). El nucleo de calculo no tiene
+dependencias externas; `tkinter` solo hace falta para la interfaz vieja `gui/`.
 
 ## Arquitectura
 
@@ -60,15 +63,16 @@ ingrohydra/                 Paquete de calculo (core sin dependencias externas)
     └── mathmarkup.py       Marcado matematico (\frac, ^{}, _{}, \sqrt) puro:
                             parse() + to_plain() + to_runs() (sin tkinter)
 
-gui/app.py                  Ventana Tkinter (panel de datos + Notebook) — interfaz ORIGINAL
+gui/app.py                  Ventana Tkinter (panel de datos + Notebook) — interfaz ORIGINAL, EN RETIRO
+                             (la interfaz principal es `ui/`; `gui/` se conserva solo hasta confirmar paridad)
 gui/widgets.py              Fabricas de controles reutilizables (campo, combo, tabla)
 gui/memoria_view.py         Render de la memoria (tags + Canvas de formulas)
 gui/panel_conductales.py    Pestana autonoma de la red de conductales
 gui/mathtext.py             Render del marcado matematico en un Canvas
 gui/diagrama.py             Esquemas en vivo (captacion + seccion del canal)
 
-ui/app.py                   Interfaz PySide6 ("look INGROMA", ver pyproject.toml) EN PARALELO
-                             con `gui/` — reimplementa el mismo flujo (paneles, diagrama,
+ui/app.py                   Interfaz PySide6 PRINCIPAL ("look INGROMA", ver pyproject.toml), EN PARALELO
+                             con `gui/` (que se retirara) — reimplementa el mismo flujo (paneles, diagrama,
                              memoria, export Word) en Qt/QPainter en vez de Tkinter/Canvas.
                              Entry point propio: `ingrohydra-ui` (pyproject.toml). NO
                              reemplaza a `gui/` todavia: ambas coexisten y hay que revisar
@@ -77,7 +81,7 @@ ui/app.py                   Interfaz PySide6 ("look INGROMA", ver pyproject.toml
 ui/widgets/diagrama.py       Version PySide6/QPainter de gui/diagrama.py (misma logica de dibujo)
 ui/pages/                    Paginas de la ventana principal Qt
 
-main.py                      Punto de entrada de gui/app.py (interfaz Tkinter)
+main.py                      Punto de entrada de gui/app.py (interfaz Tkinter, en retiro)
 tests/                        pytest (validado contra la planilla de origen)
 PC - Pluvial.xlsx             Planilla de origen con la logica de calculo
 ```

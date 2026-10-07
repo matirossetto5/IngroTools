@@ -43,12 +43,58 @@ def _module_python(module_name: str, cwd: Path) -> str:
     return "pythonw" if sys.platform == "win32" else "python"
 
 
+class DependenciasFaltantes(OSError):
+    """El intérprete del módulo no tiene instaladas dependencias imprescindibles."""
+
+
+def faltantes(module: ModuleInfo, python_exe: str) -> list[tuple[str, str]]:
+    """Dependencias de `module.requires` que NO encuentra `python_exe`.
+
+    Corre un chequeo corto con ese mismo intérprete (sin importar los
+    paquetes, solo `find_spec`). El resultado viaja en el código de salida
+    (128 | máscara de faltantes), así funciona también con `pythonw`, que no
+    tiene stdout. Si el chequeo no se puede hacer (intérprete roto, timeout),
+    devuelve [] y deja que el lanzamiento real informe el problema."""
+    if not module.requires:
+        return []
+    nombres = [imp for imp, _ in module.requires]
+    codigo = (
+        "import importlib.util as u, sys;"
+        f"n={nombres!r};"
+        "sys.exit(128 | sum(1 << i for i, m in enumerate(n) if u.find_spec(m) is None))"
+    )
+    try:
+        resultado = subprocess.run(
+            [python_exe, "-c", codigo], cwd=str(module.cwd), capture_output=True, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    rc = resultado.returncode
+    if rc < 128 or rc > 255:
+        return []
+    mascara = rc & 127
+    return [req for i, req in enumerate(module.requires) if mascara & (1 << i)]
+
+
+def _mensaje_faltantes(module: ModuleInfo, python_exe: str, faltan: list[tuple[str, str]]) -> str:
+    pip = [paquete for _, paquete in faltan if paquete != "tkinter"]
+    lineas = [f"Faltan dependencias de '{module.name}': {', '.join(p for _, p in faltan)}."]
+    if pip:
+        lineas.append(f"Instalalas con:\n    \"{python_exe}\" -m pip install {' '.join(pip)}")
+    if any(paquete == "tkinter" for _, paquete in faltan):
+        lineas.append("tkinter viene con Python (en Linux: instalá el paquete python3-tk).")
+    return "\n\n".join(lineas)
+
+
 def launch(module: ModuleInfo) -> subprocess.Popen:
     if not module.cwd.exists():
         raise FileNotFoundError(f"No se encontró la carpeta del módulo: {module.cwd}")
     command = list(module.command)
     if command and command[0] == PYTHON_PLACEHOLDER:
         command[0] = _module_python(module.name, module.cwd)
+    faltan = faltantes(module, command[0])
+    if faltan:
+        raise DependenciasFaltantes(_mensaje_faltantes(module, command[0], faltan))
     # La salida de error del módulo va a un log: con `pythonw` no hay consola
     # y, si el módulo falla al arrancar (dependencia faltante, import roto),
     # de otro modo no se vería nada.

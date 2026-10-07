@@ -1,0 +1,100 @@
+name: Tests
+
+# Un job por módulo: cada herramienta tiene sus propias dependencias y su propio
+# resultado, así un módulo roto se ve aislado y no oculta el estado de los demás.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  # Chromium (QtWebEngine) en runners sin sandbox de usuario ni GPU.
+  QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
+
+jobs:
+  shell:
+    name: Shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - run: pip install PySide6 pytest
+      - run: python -m pytest -q shell/tests
+
+  solar:
+    name: Ingroma Solar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingroma Solar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - run: pip install -e ".[ui,dev]"
+      - run: python -m pytest -q
+
+  hydra:
+    name: Ingrohydra
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingrohydra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - run: pip install -e ".[dev,ui]"
+      - run: python -m pytest -q tests
+
+  wind:
+    name: Ingrowind
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingrowind
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install matplotlib PyMuPDF pytest
+      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py
+
+  fundar:
+    name: Ingroma Fundar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingroma-Fundar-main
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  cz:
+    name: IngroCZ
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: IngroCZ
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy matplotlib openpyxl pypdf pytest
+      - run: python -m pytest -q

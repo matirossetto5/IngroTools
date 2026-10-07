@@ -19,7 +19,7 @@ Estimación de esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días
 | 0.4 | **IngroCZ Fase A**: confirmar si A.1 (espesor doble en aplastamiento y J) y A.2 (f1 vs 0,5 en combinaciones) están corregidos; si no, corregirlos con tests | 🔴 | M | Casillas tildadas y tests de regresión |
 | 0.5 | Fundar: advertir en la pestaña "Cargas" que calcula con datos por defecto (o ocultarla) hasta migrar "Geometría y datos" | 🔴 | S | El usuario no ve VERIFICA/NO VERIFICA sobre datos que no cargó |
 
-## Fase 1 — Base común del monorepo (2–4 días)
+## Fase 1 — Base común del monorepo (2–4 días) — ✅ hecha (2026-10-07)
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|

@@ -20,9 +20,17 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 # (Etapa 2) como archivos CSV que PyInstaller no detecta automáticamente.
 datas = collect_data_files("pvlib")
 
+# Marca común de la plataforma (shared/ingro_brand): el paquete se importa
+# desde `shared/` y sus assets + QSS no los detecta PyInstaller solos.
+SHARED = os.path.abspath(os.path.join(ROOT, "..", "shared"))
+datas += [
+    (os.path.join(SHARED, "ingro_brand", "assets"), os.path.join("ingro_brand", "assets")),
+    (os.path.join(SHARED, "ingro_brand", "style.qss"), "ingro_brand"),
+]
+
 a = Analysis(
     [os.path.join(ROOT, "ui", "app.py")],
-    pathex=[ROOT],
+    pathex=[ROOT, SHARED],
     binaries=[],
     datas=datas,
     hiddenimports=[],

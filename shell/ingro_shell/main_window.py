@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -15,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ingro_brand import app_icon, wordmark_pixmap
 from ingro_brand.flow_layout import FlowLayout
-from ingro_shell.launcher import launch, read_log_tail
+from ingro_shell.launcher import launch, log_path_for, read_log_tail
 from ingro_shell.module_card import ModuleCard
 from ingro_shell.modules import MODULES, ModuleInfo
 
@@ -28,7 +30,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("INGROMA")
         self.setWindowIcon(app_icon())
         self.resize(1000, 700)
-        self._processes = []  # referencias vivas, para que no las recolecte el GC
+        self._processes: dict[str, subprocess.Popen] = {}  # id de módulo -> proceso vivo
+        self._cards: dict[str, ModuleCard] = {}
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -37,6 +40,12 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._build_brand_bar())
         layout.addWidget(self._build_board())
         self.setCentralWidget(central)
+
+        # Refresca el estado "En ejecución" de las tarjetas cuando un módulo se cierra.
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(1000)
+        self._poll_timer.timeout.connect(self._refresh_running)
+        self._poll_timer.start()
 
     def _build_brand_bar(self) -> QWidget:
         bar = QWidget()
@@ -62,6 +71,9 @@ class MainWindow(QMainWindow):
         for module in MODULES:
             card = ModuleCard(module)
             card.open_requested.connect(self._open_module)
+            card.log_requested.connect(self._open_log)
+            card.set_log_available(log_path_for(module).exists())
+            self._cards[module.id] = card
             flow.addWidget(card)
 
         content = QWidget()
@@ -80,6 +92,12 @@ class MainWindow(QMainWindow):
         return scroll
 
     def _open_module(self, module: ModuleInfo) -> None:
+        running = self._processes.get(module.id)
+        if running is not None and running.poll() is None:
+            QMessageBox.information(
+                self, "Ya está abierto",
+                f"{module.name} ya está en ejecución. Buscá su ventana en la barra de tareas.")
+            return
         try:
             process = launch(module)
         except (FileNotFoundError, OSError) as exc:
@@ -90,13 +108,24 @@ class MainWindow(QMainWindow):
             logger.exception("Error inesperado al abrir el módulo %s", module.name)
             QMessageBox.critical(self, "No se pudo abrir", f"{module.name}: {exc}")
             return
-        # Antes de sumar el nuevo proceso, descartamos los que ya terminaron
-        # para no acumular referencias muertas durante toda la vida de la app.
-        self._processes = [p for p in self._processes if p.poll() is None]
-        self._processes.append(process)
+        self._processes[module.id] = process
+        self._cards[module.id].set_running(True)
+        self._cards[module.id].set_log_available(True)
         # Si el módulo se cierra enseguida, algo falló al arrancar: se avisa
         # con el final de su log en vez de dejar el botón "sin hacer nada".
         QTimer.singleShot(3000, lambda: self._check_started(module, process))
+
+    def _refresh_running(self) -> None:
+        # Descarta los procesos que ya terminaron (sin acumular referencias muertas).
+        for module_id, process in list(self._processes.items()):
+            if process.poll() is not None:
+                del self._processes[module_id]
+                self._cards[module_id].set_running(False)
+
+    def _open_log(self, module: ModuleInfo) -> None:
+        path = log_path_for(module)
+        if not path.exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            QMessageBox.information(self, "Registro", f"Sin registro todavía para {module.name}.")
 
     def _check_started(self, module: ModuleInfo, process) -> None:
         code = process.poll()
