@@ -1,6 +1,6 @@
 # Dónde quedamos (actualizado 2026-10-07)
 
-**Rama de trabajo:** `claude/wizardly-sagan-7vrf1w` (todo pusheado, sin PR abierto).
+**Rama de trabajo:** `claude/wizardly-sagan-7vrf1w`, PR abierto: [matirossetto5/IngroTools#9](https://github.com/matirossetto5/IngroTools/pull/9). Seguir empujando a esa rama; no crear otro PR.
 
 | Fase | Estado |
 |---|---|
