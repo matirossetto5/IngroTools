@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from ingro_shell.modules import PYTHON_PLACEHOLDER, ModuleInfo
@@ -48,10 +49,40 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
     command = list(module.command)
     if command and command[0] == PYTHON_PLACEHOLDER:
         command[0] = _module_python(module.name, module.cwd)
+    # La salida de error del módulo va a un log: con `pythonw` no hay consola
+    # y, si el módulo falla al arrancar (dependencia faltante, import roto),
+    # de otro modo no se vería nada.
+    log_path = log_path_for(module)
     try:
-        return subprocess.Popen(command, cwd=str(module.cwd))
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_file = open(log_path, "wb")
+    except OSError:
+        log_file = None
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=str(module.cwd),
+            stdout=log_file if log_file else None,
+            stderr=subprocess.STDOUT if log_file else None,
+        )
     except OSError as exc:
         raise OSError(
             f"No se pudo iniciar '{module.name}' con el intérprete '{command[0]}' "
             f"(comando completo: {command}): {exc}"
         ) from exc
+    finally:
+        if log_file:
+            log_file.close()  # el hijo conserva su propia copia del descriptor
+    process.log_path = log_path  # type: ignore[attr-defined]
+    return process
+
+
+def log_path_for(module: ModuleInfo) -> Path:
+    return Path(tempfile.gettempdir()) / "ingroma_logs" / f"{module.id}.log"
+
+
+def read_log_tail(path: Path, max_chars: int = 2000) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[-max_chars:].strip()
+    except OSError:
+        return ""

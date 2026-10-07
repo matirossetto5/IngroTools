@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from ingro_brand import app_icon, wordmark_pixmap
 from ingro_brand.flow_layout import FlowLayout
-from ingro_shell.launcher import launch
+from ingro_shell.launcher import launch, read_log_tail
 from ingro_shell.module_card import ModuleCard
 from ingro_shell.modules import MODULES, ModuleInfo
 
@@ -93,3 +94,17 @@ class MainWindow(QMainWindow):
         # para no acumular referencias muertas durante toda la vida de la app.
         self._processes = [p for p in self._processes if p.poll() is None]
         self._processes.append(process)
+        # Si el módulo se cierra enseguida, algo falló al arrancar: se avisa
+        # con el final de su log en vez de dejar el botón "sin hacer nada".
+        QTimer.singleShot(3000, lambda: self._check_started(module, process))
+
+    def _check_started(self, module: ModuleInfo, process) -> None:
+        code = process.poll()
+        if code is None or code == 0:
+            return
+        tail = read_log_tail(process.log_path) if hasattr(process, "log_path") else ""
+        QMessageBox.critical(
+            self,
+            "El módulo se cerró al iniciar",
+            f"{module.name} terminó con código {code}.\n\n{tail or '(sin salida de error)'}",
+        )
