@@ -6,14 +6,17 @@ export const analyzeStructureWithAI = async (
   results: CalculationResult,
   userQuery?: string
 ): Promise<string> => {
-  if (!process.env.API_KEY) {
+  // La clave la inyecta el lanzador de escritorio (run_local.py) en runtime;
+  // nunca queda dentro del bundle compilado.
+  const apiKey: string | undefined = (window as any).__INGRO_ENV__?.GEMINI_API_KEY;
+  if (!apiKey) {
     return "Error: API Key no configurada.";
   }
   
   // Guard for safety if no slab selected
   if (!results.slabProperties) return "No hay loseta seleccionada.";
 
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey });
   
   const toppingInfo = inputs.geometry.hasTopping 
     ? `${inputs.geometry.toppingThickness * 100} cm (Hormigón H${inputs.materials?.concreteGrade || 25})`

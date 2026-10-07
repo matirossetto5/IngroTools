@@ -17,7 +17,7 @@ IngroTools/
 ├── Ingrowind/               # Módulo — Tkinter (pendiente)
 ├── Ingroma-Fundar-main/     # Módulo — Tkinter (pendiente)
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
-└── Ingroma-Losetas-Pretensadas-main/  # Módulo — web (Vite + React), se abre en el navegador
+└── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
 ```
 
 ## Cómo funciona
@@ -56,7 +56,7 @@ es el mismo archivo, y es la próxima candidata para apuntar a
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
 | Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: pestaña "Cargas" ya en PySide6 (`fundar/ui_pyside/`), el resto sigue en Tkinter (`fundar/ui/`, `python run_ui.py`) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
-| Losetas Pretensadas | Web (Vite + React) | Se lanza con `run_web.py` (npm install + `npm run dev` + abre el navegador en `localhost:3000`). Requiere Node.js; el asistente IA necesita `GEMINI_API_KEY` en `.env.local` |
+| Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 
 ### Ingrohydra (`ui/`)
 
