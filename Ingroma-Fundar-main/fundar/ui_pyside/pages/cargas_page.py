@@ -42,6 +42,13 @@ OK = "#15803d"
 MAL = "#b91c1c"
 MUTED = "#6b7280"
 
+AVISO_DATOS_POR_DEFECTO = (
+    "Vista en migración: el cálculo usa geometría, materiales y suelo POR DEFECTO "
+    "(la pestaña «Geometría y datos» todavía no existe acá). El resultado "
+    "VERIFICA / NO VERIFICA no corresponde a tu fundación. Para un cálculo real "
+    "usá la versión completa: python run_ui.py."
+)
+
 
 class CargasPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -49,12 +56,22 @@ class CargasPage(QWidget):
         self._coef_editable = False
         layout = QVBoxLayout(self)
 
+        layout.addWidget(self._build_aviso_datos_por_defecto())
         layout.addWidget(self._build_coeficientes())
         layout.addWidget(self._build_hipotesis(), stretch=1)
         layout.addWidget(self._build_combos(), stretch=1)
         layout.addLayout(self._build_barra_calculo())
 
         self._precargar_defecto()
+
+    # ---- Aviso: geometría y suelo por defecto -----------------------------
+    def _build_aviso_datos_por_defecto(self) -> QLabel:
+        aviso = QLabel(AVISO_DATOS_POR_DEFECTO)
+        aviso.setWordWrap(True)
+        aviso.setStyleSheet(
+            "background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; "
+            "border-radius: 6px; padding: 8px; font-weight: bold;")
+        return aviso
 
     # ---- Coeficientes de combinación (A.4.3) ---------------------------
     def _build_coeficientes(self) -> QGroupBox:
@@ -225,7 +242,8 @@ class CargasPage(QWidget):
             self._estado.setStyleSheet(f"color: {OK}; font-weight: bold; font-size: 13px;")
         else:
             n_falla = sum(1 for v in resultado.verificaciones if not v.estado.value == "VERIFICA")
-            self._estado.setText(f"✘ NO VERIFICA ({n_falla} verificación/es)")
+            self._estado.setText(
+                f"✘ NO VERIFICA ({n_falla} verificación/es) (con la geometría por defecto)")
             self._estado.setStyleSheet(f"color: {MAL}; font-weight: bold; font-size: 13px;")
 
     def _mostrar_combos(self, combos) -> None:

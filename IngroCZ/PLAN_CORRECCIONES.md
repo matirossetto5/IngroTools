@@ -12,8 +12,8 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### A.1 — Espesor doble del solape: separar criterio de rigidez vs. resistencia
 **Archivos:** [ingrocz/dominio.py](ingrocz/dominio.py) (`perfil_con_espesor_doble`), [ingrocz/verif_aplastamiento.py](ingrocz/verif_aplastamiento.py), [ingrocz/geometria_seccion.py](ingrocz/geometria_seccion.py) (`J`), [ingrocz/main.py](ingrocz/main.py) (líneas ~553/561/687/930).
 
-- [ ] **Aplastamiento (C.3.4.1):** dejar de usar `perfil_con_espesor_doble` para esta verificación. Calcular `Pn` con el perfil de espesor nominal `t` y **sumar** dos veces (`Pn_total = 2 · Pn(t)`), tal como exige el reglamento para almas de dos o más chapas.
-- [ ] **Rigidez torsional J (LTB, C.3.1.2.1):** no derivar `J` de la zona de solape desde `propiedades_brutas(perfil_con_espesor_doble(...))`. Definir explícitamente `J_solape = 2 · J(t₀)` (chapas independientes superpuestas, no monolíticas) y exponerlo como parámetro separado en vez de heredarlo del t duplicado.
+- [x] **Aplastamiento (C.3.4.1):** *(ya resuelto con `factor_capas=2.0`)* dejar de usar `perfil_con_espesor_doble` para esta verificación. Calcular `Pn` con el perfil de espesor nominal `t` y **sumar** dos veces (`Pn_total = 2 · Pn(t)`), tal como exige el reglamento para almas de dos o más chapas.
+- [x] **Rigidez torsional J (LTB, C.3.1.2.1):** *(2026-10-07: `calcular_correa_verificacion_empalmes` usa J_solape = 2·J(t); test `test_J_del_solape_es_el_doble_del_perfil_simple_no_ocho_veces`.)* no derivar `J` de la zona de solape desde `propiedades_brutas(perfil_con_espesor_doble(...))`. Definir explícitamente `J_solape = 2 · J(t₀)` (chapas independientes superpuestas, no monolíticas) y exponerlo como parámetro separado en vez de heredarlo del t duplicado.
 - [ ] Confirmar que `A`, `Ix`, `Iy` (que sí escalan ~linealmente con t y están usados para rigidez EI del solape en `viga_continua`) siguen usando el camino de `perfil_con_espesor_doble` sin cambios — ese uso es correcto, solo J y aplastamiento están mal.
 - [ ] Test de regresión: fijar el criterio esperado de J y Pn en la zona de solape con un caso numérico concreto.
 - **Bloqueante:** ninguno. Es el ítem de mayor impacto — arrancar por acá.
@@ -21,7 +21,7 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 ### A.2 — Combinaciones de carga: factor `f1` vs. 0.5 fijo
 **Archivo:** [ingrocz/cargas.py](ingrocz/cargas.py) (líneas ~245, ~263).
 
-- [ ] En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
+- [x] *(ya resuelto en `cargas.py`)* En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
 - [ ] Corregir `test_f1_igual_1` en `tests/test_cargas.py`, que hoy fija el comportamiento incorrecto como esperado.
 - [ ] Verificar A.4.3-5 (sismo) contra el texto exacto de **CIRSOC 101-2025** — el código incluye un término `Lr` que no está en la fórmula estándar ASCE7. Necesito que consigas el PDF de CIRSOC 101-2025 (no está en el repo) para confirmar si corresponde o hay que quitarlo.
 - [ ] Agregar tests que hoy faltan: A.4.3-5 y A.4.3-7 (industrial) no tienen ningún test.

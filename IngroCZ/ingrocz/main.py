@@ -31,7 +31,7 @@ usuario confirmó que hacen falta).
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -1119,7 +1119,11 @@ def calcular_correa_verificacion_empalmes(
     torsion = propiedades_torsion(perfil)
 
     perfil_doble = perfil_con_espesor_doble(perfil)
-    bruta_doble = propiedades_brutas(perfil_doble)
+    # J de las dos chapas superpuestas = 2·J(t) (chapas independientes, no una
+    # sección monolítica): con t duplicado, J=(1/3)ΣL·t³ crecería ×8 y
+    # sobrestimaría σt (C.3.1.2.1-9) del lado no conservador. A/Ix/Iy sí
+    # escalan ~linealmente con t y quedan como están.
+    bruta_doble = replace(propiedades_brutas(perfil_doble), J=2.0 * bruta.J)
     torsion_doble = propiedades_torsion(perfil_doble)
 
     combinaciones = generar_todas(hipotesis, geo, opciones)

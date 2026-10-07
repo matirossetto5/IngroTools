@@ -218,6 +218,26 @@ class TestCalcularCorreaVerificacionEmpalmes:
         assert len(r.sin_empalme.verificaciones_normativas) == 9
         assert r.verifica_global == (r.con_empalme.verifica_global and r.sin_empalme.verifica_global)
 
+    def test_J_del_solape_es_el_doble_del_perfil_simple_no_ocho_veces(self, monkeypatch):
+        """Dos chapas independientes superpuestas: J_solape = 2·J(t), no el J
+        de un perfil de espesor 2t (J ∝ t³ -> ×8, no conservador en LTB)."""
+        import ingrocz.main as main_mod
+        from ingrocz.geometria_seccion import propiedades_brutas
+
+        vistos = []
+        original = main_mod._construir_reporte
+
+        def espia(perfil, geo, combinaciones, config, bruta, *args, **kwargs):
+            vistos.append((perfil, bruta))
+            return original(perfil, geo, combinaciones, config, bruta, *args, **kwargs)
+
+        monkeypatch.setattr(main_mod, "_construir_reporte", espia)
+        calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
+
+        J_simple = propiedades_brutas(PERFIL_Z).J
+        _, bruta_solape = next(v for v in vistos if v[0] == perfil_con_espesor_doble(PERFIL_Z))
+        assert bruta_solape.J == pytest.approx(2.0 * J_simple)
+
     def test_rangos_y_apoyos_de_solape_cubren_solo_las_zonas_de_solape(self):
         # GEO_CONTINUA: 4 luces de 6m, Solape(1,0.6)/Solape(2,0.6)/Solape(3,0.6) -> apoyos internos 1,2,3
         assert _apoyos_de_solape(GEO_CONTINUA, con_solape=True) == [1, 2, 3]
