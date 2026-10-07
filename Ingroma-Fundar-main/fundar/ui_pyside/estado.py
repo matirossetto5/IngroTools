@@ -43,6 +43,10 @@ class EstadoFundacion(QObject):
         self.texto_estado = ""
         self.nivel_estado = PENDIENTE
         self.mensaje = ""          # detalle del último error / dato incompleto
+        # Datos de portada de los informes (proyecto/cliente/obra/ingeniero/logo) y nombre
+        # de la fundación: los completa la gestión de proyectos (pendiente de migrar).
+        self.meta_proyecto: dict = {}
+        self.nombre_fundacion: str = ""
 
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)

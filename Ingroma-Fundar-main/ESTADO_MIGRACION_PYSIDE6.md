@@ -43,6 +43,9 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
     - `cargas_page.py` — **migrada** (ver sección 4).
     - `datos_page.py` — **migrada**: pestaña «Geometría y datos» (sección 4b).
     - `vista3d_page.py`, `computos_page.py` — **migradas** (sección 4c).
+    - `informe_page.py` — **migrada**: Informe + exportar PDF/Word (sección 4d).
+  - `informe_html.py` — informe -> HTML (sin Qt); `esquema_cargas.py` — esquema de cargas;
+    `dialogos.py` — flujo de `python-docx` faltante (versión Qt de `ui/dialogos.py`).
   - `esquemas.py` — visor de planta/cortes (figuras del PDF), usado por `datos_page.py`.
   - `modelo.py` — lectura tolerante de campos y excentricidad para los dibujos en vivo.
     - `placeholder_page.py` — página gris "todavía no migrada", usada por
@@ -117,17 +120,36 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
 - **Cómputos** (`computos_page.py`): árbol por rubro con subtotales resaltados, de
   `calculo.computos.computar_materiales`.
 
+## 4d. Informe, exportación y esquema de cargas (migrados)
+
+- **Informe** (`informe_page.py` + `informe_html.py`): los mismos segmentos que el PDF y la
+  Tkinter (`reporte.informe.segmentos`) traducidos a HTML en un `QTextBrowser`: estilos de
+  párrafo y fragmento, sub/superíndices, `<hr>` antes de cada verificación y las ecuaciones
+  como imágenes con el mismo motor `matexpr` del PDF (registradas como recursos del
+  documento). El esquema de cargas pésimas se inserta tras «Combinaciones críticas», como
+  en la Tkinter. **Se arma solo con la pestaña visible**: la primera vez cuesta ~2 s
+  (render de ~60 fórmulas) y luego ~0,3 s con cachés, así que si el resultado cambia estando
+  en otra pestaña solo se marca «sucio» y se arma al volver.
+- **Exportar PDF / Word**: botones al pie del informe, habilitados solo con un resultado
+  válido. El nombre sugerido usa `estado.nombre_fundacion`; la portada usa
+  `estado.meta_proyecto` (los completará la gestión de proyectos, pendiente). Si falta
+  `python-docx`, `dialogos.exportar_docx_con_autoinstall` ofrece instalarlo en el intérprete
+  actual y reintenta una vez (mismo flujo que la Tkinter, con diálogos Qt).
+- **Esquema de cargas** (`esquema_cargas.py`): panel a la derecha de «Cargas» con
+  `esquemas.fig_cargas` (el mismo del PDF), rasterizado una vez por resultado y escalado al
+  ancho disponible con scroll vertical.
+- La ventana ya no tiene pestañas provisorias (`placeholder_page.py` quedó sin uso).
+
 ## 5. Pendiente (orden sugerido)
 
-1. **Informe**: memoria de cálculo con fórmulas (hoy Canvas de Tkinter + `matexpr`/`mathtext_flow`
-   propios); evaluar `QTextBrowser` con HTML como en Ingrohydra (`ui/widgets/mathview.py`).
-   Incluye los botones de exportar PDF/Word de la barra inferior de la Tkinter.
-2. **Esquema de cargas aplicadas** en «Cargas» (`_dibujar_cargas` de la Tkinter; ya existe
-   `reporte.esquemas.fig_cargas(rz)` que se puede incrustar igual que los esquemas).
-3. **`app_combinada.py`** y **`proyectos.py`** (bases combinadas y gestión de proyectos, que
-   usará `EstadoFundacion.reemplazar`) quedan para el final.
-4. Cuando 1-3 estén hechos: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
-   `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella).
+1. **`app_combinada.py`** (bases combinadas de N columnas; ~520 líneas) y **`proyectos.py`**
+   (gestión de proyectos, plano de replanteo con zoom/pan; ~900 líneas). La gestión de
+   proyectos usará `EstadoFundacion.reemplazar` y completará `meta_proyecto` /
+   `nombre_fundacion`; ya existen las figuras `fig_*_combinada` y `memoria_pdf_combinada` /
+   `memoria_pdf_proyecto` en `fundar/reporte`.
+2. Cuando 1 esté hecho: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
+   `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella) y
+   `placeholder_page.py`.
 
 ### Nota de arquitectura
 

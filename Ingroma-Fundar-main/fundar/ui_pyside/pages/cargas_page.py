@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...ui import controlador as ctrl
+from ..esquema_cargas import EsquemaCargasWidget
 from ..estado import ERROR, FALLA, OK, EstadoFundacion
 
 _COLS_HIP = ("tipo", "nombre", "Rx", "Ry", "Rz", "Mx", "My", "Mz")
@@ -47,12 +49,28 @@ class CargasPage(QWidget):
         self._estado_fundacion = estado or EstadoFundacion()
         self._coef_editable = False
         self._poblando = False        # evita que repoblar la tabla re-escriba el estado
-        layout = QVBoxLayout(self)
-
+        izquierda = QWidget()
+        layout = QVBoxLayout(izquierda)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._build_coeficientes())
         layout.addWidget(self._build_hipotesis(), stretch=1)
         layout.addWidget(self._build_combos(), stretch=1)
         layout.addLayout(self._build_barra_calculo())
+
+        # A la derecha, el esquema de las cargas pésimas aplicadas (mismo dibujo del PDF).
+        derecha = QGroupBox("Cargas pésimas aplicadas")
+        d = QVBoxLayout(derecha)
+        self.esquema_cargas = EsquemaCargasWidget(self._estado_fundacion)
+        d.addWidget(self.esquema_cargas)
+
+        divisor = QSplitter(Qt.Horizontal)
+        divisor.addWidget(izquierda)
+        divisor.addWidget(derecha)
+        divisor.setStretchFactor(0, 1)
+        divisor.setStretchFactor(1, 1)
+        divisor.setSizes([620, 620])
+        raiz = QVBoxLayout(self)
+        raiz.addWidget(divisor)
 
         self._poblar_desde_estado()
         self._estado_fundacion.datos_reemplazados.connect(self._poblar_desde_estado)
@@ -86,13 +104,17 @@ class CargasPage(QWidget):
         fila.addWidget(self._industrial)
         fila.addStretch()
 
+        # Los botones van en una segunda fila: una sola fila obligaba a un ancho mínimo
+        # enorme y le dejaba casi sin lugar al esquema de cargas del costado.
+        fila_botones = QHBoxLayout()
         self._btn_editar = QPushButton("Editar coeficientes")
         self._btn_editar.clicked.connect(self._toggle_coef)
-        fila.addWidget(self._btn_editar)
+        fila_botones.addWidget(self._btn_editar)
 
         btn_restaurar = QPushButton("Restaurar según CIRSOC")
         btn_restaurar.clicked.connect(self._restaurar_cirsoc)
-        fila.addWidget(btn_restaurar)
+        fila_botones.addWidget(btn_restaurar)
+        fila_botones.addStretch()
 
         for combo in (self._f1, self._f2, self._fw):
             combo.currentTextChanged.connect(self._coeficientes_a_estado)
@@ -100,6 +122,7 @@ class CargasPage(QWidget):
 
         vbox = QVBoxLayout(box)
         vbox.addLayout(fila)
+        vbox.addLayout(fila_botones)
         self._set_coef_editable(False)
         return box
 
@@ -213,6 +236,9 @@ class CargasPage(QWidget):
         self._tabla_combos.setHorizontalHeaderLabels(list(_COLS_COMBOS))
         self._tabla_combos.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._tabla_combos.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for columna in range(1, len(_COLS_COMBOS)):
+            self._tabla_combos.horizontalHeader().setSectionResizeMode(
+                columna, QHeaderView.ResizeToContents)
         vbox.addWidget(self._tabla_combos)
         return box
 
