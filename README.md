@@ -67,7 +67,7 @@ a toda la plataforma con un solo commit.
 
 | Módulo | UI | Estado |
 |---|---|---|
-| Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema) |
+| Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. El Tkinter viejo (`gui/`) sigue andando, sin usarse desde el shell |
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
 | Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: pestaña "Cargas" ya en PySide6 (`fundar/ui_pyside/`), el resto sigue en Tkinter (`fundar/ui/`, `python run_ui.py`) |

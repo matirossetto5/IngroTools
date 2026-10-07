@@ -31,7 +31,9 @@ Estimación de esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días
 | 1.6 | Revisar `Ingrowind/Zonda/`: quitar del repo lo que sea de terceros o documentar licencia | 🟡 | S | Nada voluminoso o sin licencia versionado |
 | 1.7 | Actualizar README y `CLAUDE.md` de Ingrohydra (hoy dice que la UI principal es Tkinter) | 🟡 | S | Documentación coincide con el código |
 
-## Fase 2 — Ingroma Solar + Ingrowind: un solo cálculo de viento (3–5 días)
+## Fase 2 — Ingroma Solar + Ingrowind: un solo cálculo de viento (3–5 días) — ✅ parcial (2026-10-07)
+
+Hecho: comparación (`Ingroma Solar/docs/comparacion_viento_cirsoc102.md`), adaptador `wind_cirsoc102.py`, función vieja obsoleta, tests. Pendiente: integrarlo en la UI/memoria de Solar (hoy ningún flujo usa presión de viento).
 
 1. Comparar `Ingroma Solar/engine/structural/wind_load.py` con `Ingrowind/viento102/paneles_solares/` para los mismos casos (techo bajo perfil, techo paralelo, terreno). Registrar diferencias.
 2. Decidir (con el responsable técnico) la fuente única: recomendado Ingrowind (CIRSOC 102-25 trazable).

@@ -11,6 +11,8 @@ Etapa 8."""
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 DEFAULT_GUST_FACTOR = 0.85
@@ -75,11 +77,18 @@ def compute_velocity_pressure_pa(
 
 
 def compute_solar_array_pressure_coefficient(tilt_deg: float, is_edge_zone: bool = False) -> float:
-    """Coeficiente de presión (Cp) simplificado para un arreglo FV
-    inclinado, negativo (succión), con magnitud creciente con la
-    inclinación y mayor en zonas de borde del arreglo — la tendencia
-    general de las tablas de ASCE 7 cap. 29 para paneles montados sobre
-    techo/suelo, sin reproducir sus zonas exactas."""
+    """OBSOLETA — usar `engine.structural.wind_cirsoc102`.
+
+    Coeficiente de presión (Cp) simplificado para un arreglo FV inclinado,
+    negativo (succión), con magnitud creciente con la inclinación y mayor en
+    zonas de borde: la tendencia general de ASCE 7 cap. 29, sin reproducir sus
+    zonas exactas. Comparado contra CIRSOC 102-25 resulta NO CONSERVADOR:
+    subestima hasta ~35 % en esquinas de techo y entre 2 y 5 veces en paneles
+    sobre terreno."""
+    warnings.warn(
+        "compute_solar_array_pressure_coefficient es obsoleta y no conservadora; "
+        "usar engine.structural.wind_cirsoc102 (CIRSOC 102-25).",
+        DeprecationWarning, stacklevel=2)
     if not 0 <= tilt_deg <= 90:
         raise ValueError("tilt_deg debe estar en el rango [0, 90]")
     base_cp = -0.9 - 0.015 * tilt_deg

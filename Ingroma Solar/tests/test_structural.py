@@ -53,14 +53,16 @@ def test_compute_velocity_pressure_matches_hand_calculation():
 
 
 def test_solar_array_pressure_coefficient_more_negative_with_tilt():
-    low_tilt = compute_solar_array_pressure_coefficient(10)
-    high_tilt = compute_solar_array_pressure_coefficient(35)
+    with pytest.warns(DeprecationWarning):
+        low_tilt = compute_solar_array_pressure_coefficient(10)
+        high_tilt = compute_solar_array_pressure_coefficient(35)
     assert high_tilt < low_tilt < 0
 
 
 def test_solar_array_pressure_coefficient_edge_zone_is_larger_magnitude():
-    interior = compute_solar_array_pressure_coefficient(20, is_edge_zone=False)
-    edge = compute_solar_array_pressure_coefficient(20, is_edge_zone=True)
+    with pytest.warns(DeprecationWarning):
+        interior = compute_solar_array_pressure_coefficient(20, is_edge_zone=False)
+        edge = compute_solar_array_pressure_coefficient(20, is_edge_zone=True)
     assert abs(edge) > abs(interior)
 
 
