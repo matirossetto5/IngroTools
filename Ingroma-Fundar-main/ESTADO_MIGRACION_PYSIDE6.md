@@ -42,6 +42,9 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
   - `pages/` — una página por pestaña de la app original.
     - `cargas_page.py` — **migrada** (ver sección 4).
     - `datos_page.py` — **migrada**: pestaña «Geometría y datos» (sección 4b).
+    - `vista3d_page.py`, `computos_page.py` — **migradas** (sección 4c).
+  - `esquemas.py` — visor de planta/cortes (figuras del PDF), usado por `datos_page.py`.
+  - `modelo.py` — lectura tolerante de campos y excentricidad para los dibujos en vivo.
     - `placeholder_page.py` — página gris "todavía no migrada", usada por
       las 4 pestañas restantes.
 - `run_ui_qt.py` (raíz) — lanzador con chequeo de dependencia (`PySide6`),
@@ -98,20 +101,32 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
 `C.2 Compresión del pedestal de hormigón simple (tronco)`; es el comportamiento del motor
 (igual en la Tkinter), no de la interfaz.
 
+## 4c. Esquemas, Vista 3D y Cómputos (migrados)
+
+- **Esquemas** (`esquemas.py`, dentro de «Geometría y datos»): planta, corte X-X y corte Y-Y.
+  En vez de portar los ~400 líneas de Canvas de la Tkinter (`_dibujar_planta`, `_dibujar_corte`,
+  armaduras, zoom/pan a mano), **incrusta las figuras matplotlib del PDF**
+  (`fundar/reporte/esquemas.py::fig_planta/fig_corte`) con la barra de herramientas de
+  matplotlib (zoom, desplazamiento, guardar): pantalla e informe usan el mismo dibujo.
+  Diferencia con la Tkinter: se dibuja desde el ÚLTIMO RESULTADO válido, no desde los campos a
+  medio escribir; con datos incompletos muestra el motivo en vez de un dibujo.
+- **Vista 3D** (`vista3d_page.py`): `dibujar_zapata_3d` (compartido con el PDF) sobre un eje 3D
+  creado DESPUÉS del canvas Qt (si no, el mouse no rota). Sí dibuja desde los campos actuales
+  (funciona aunque no verifique), conserva la cámara entre redibujos, 5 vistas predefinidas,
+  zoom con rueda y barra de matplotlib.
+- **Cómputos** (`computos_page.py`): árbol por rubro con subtotales resaltados, de
+  `calculo.computos.computar_materiales`.
+
 ## 5. Pendiente (orden sugerido)
 
-1. **Esquemas en planta y cortes** de «Geometría y datos» (hoy Canvas de Tkinter, `app.py`
-   `_dibujar*`, ~400 líneas con zoom/pan y armaduras): portar a `QPainter` (como en Ingrohydra)
-   o matplotlib + `FigureCanvasQTAgg`. Es lo único que falta de esa pestaña.
-2. **Vista 3D**: ya usa matplotlib (`fundar/reporte/dibujo3d.py`, compartido con el PDF); portar
-   el embebido de `FigureCanvasTkAgg` a `FigureCanvasQTAgg` es mecánico.
-3. **Cómputos**: planilla de materiales por rubro, tabla simple.
-4. **Informe**: memoria de cálculo con fórmulas (hoy Canvas de Tkinter + `matexpr`/`mathtext_flow`
+1. **Informe**: memoria de cálculo con fórmulas (hoy Canvas de Tkinter + `matexpr`/`mathtext_flow`
    propios); evaluar `QTextBrowser` con HTML como en Ingrohydra (`ui/widgets/mathview.py`).
-   También exportar PDF/Word (botones de la barra inferior de la Tkinter).
-5. **`app_combinada.py`** y **`proyectos.py`** (bases combinadas y gestión de proyectos, que
+   Incluye los botones de exportar PDF/Word de la barra inferior de la Tkinter.
+2. **Esquema de cargas aplicadas** en «Cargas» (`_dibujar_cargas` de la Tkinter; ya existe
+   `reporte.esquemas.fig_cargas(rz)` que se puede incrustar igual que los esquemas).
+3. **`app_combinada.py`** y **`proyectos.py`** (bases combinadas y gestión de proyectos, que
    usará `EstadoFundacion.reemplazar`) quedan para el final.
-6. Cuando 1-5 estén hechos: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
+4. Cuando 1-3 estén hechos: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
    `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella).
 
 ### Nota de arquitectura

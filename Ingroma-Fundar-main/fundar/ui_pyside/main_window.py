@@ -6,7 +6,9 @@ from ingro_brand import app_icon, wordmark_pixmap
 
 from .estado import ERROR, FALLA, OK, EstadoFundacion
 from .pages.cargas_page import CargasPage
+from .pages.computos_page import ComputosPage
 from .pages.datos_page import DatosPage
+from .pages.vista3d_page import Vista3DPage
 from .pages.placeholder_page import PlaceholderPage
 
 
@@ -23,8 +25,8 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.addTab(CargasPage(self.estado), "Cargas")
         self.tabs.addTab(DatosPage(self.estado), "Geometría y datos")
-        self.tabs.addTab(PlaceholderPage("Vista 3D"), "Vista 3D")
-        self.tabs.addTab(PlaceholderPage("Cómputos"), "Cómputos")
+        self.tabs.addTab(Vista3DPage(self.estado), "Vista 3D")
+        self.tabs.addTab(ComputosPage(self.estado), "Cómputos")
         self.tabs.addTab(PlaceholderPage("Informe"), "Informe")
 
         central = QWidget()

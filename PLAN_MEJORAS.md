@@ -61,7 +61,7 @@ Hecho: A.1/A.2 (Fase 0), B.3 (excepciones acotadas), tests de A.4.3-5/A.4.3-7, d
 
 ## Fase 5 — Ingroma Fundar: migración a PySide6 (2–3 semanas) — ✅ parcial (2026-10-07)
 
-Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos», Cargas sobre datos reales. Pendiente: esquemas planta/corte, Vista 3D, Cómputos, Informe (+PDF/Word), combinada/proyectos, y luego retirar la Tkinter.
+Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D y Cómputos. Pendiente: Informe (+PDF/Word), esquema de cargas, combinada/proyectos, y luego retirar la Tkinter.
 
 Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: objeto de estado con señales Qt) → (2) Geometría y datos + esquema en `QPainter` → (3) Vista 3D (`FigureCanvasQTAgg`) → (4) Cómputos → (5) Informe (widget de texto enriquecido como en Ingrohydra) → (6) `app_combinada` y `proyectos`. En cada paso: `cargas_page.py` deja de usar `campos_por_defecto()` cuando exista el formulario real; tests offscreen por pestaña. Al terminar, el shell marca Fundar como "Disponible" y se retira `fundar/ui/`.
 

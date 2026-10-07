@@ -70,7 +70,7 @@ a toda la plataforma con un solo commit.
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
-| Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: «Cargas» y «Geometría y datos» ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); faltan esquemas, Vista 3D, Cómputos e Informe, que siguen en Tkinter (`fundar/ui/`, `python run_ui.py`) |
+| Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: «Cargas», «Geometría y datos» (con esquemas), «Vista 3D» y «Cómputos» ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); también esquemas, Vista 3D y Cómputos; falta Informe (+PDF/Word), bases combinadas y proyectos, que siguen en Tkinter (`fundar/ui/`, `python run_ui.py`) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 

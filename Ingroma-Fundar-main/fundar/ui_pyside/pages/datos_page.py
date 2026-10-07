@@ -4,8 +4,7 @@ verificaciones. Migración de `fundar/ui/app.py::_build_datos` (Tkinter).
 
 Los widgets leen y escriben el `EstadoFundacion` compartido: cada edición actualiza
 `estado.campos` (los mismos textos que consume `fundar.ui.controlador`) y agenda el
-recálculo. Los esquemas en planta y cortes todavía no están migrados (pendiente en
-ESTADO_MIGRACION_PYSIDE6.md)."""
+recálculo. Los esquemas en planta y cortes son las figuras del PDF (`esquemas.py`)."""
 
 from __future__ import annotations
 
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..descripciones import DESCRIPCIONES
+from ..esquemas import EsquemasWidget
 from ..estado import ERROR, FALLA, OK, EstadoFundacion
 
 # (clave, etiqueta, unidad). "X_sub" se muestra con subíndice.
@@ -251,11 +251,11 @@ class DatosPage(QWidget):
         v.addWidget(self._estado_label)
         v.addWidget(self.resumen)
         layout.addWidget(grupo, 1)
-        nota = QLabel("Los esquemas en planta y corte todavía no están migrados a esta "
-                      "interfaz: disponibles en la versión completa (python run_ui.py).")
-        nota.setWordWrap(True)
-        nota.setStyleSheet("color: #6b7280;")
-        layout.addWidget(nota)
+        esquemas = QGroupBox("Esquemas")
+        e = QVBoxLayout(esquemas)
+        self.esquemas = EsquemasWidget(self._estado)
+        e.addWidget(self.esquemas)
+        layout.addWidget(esquemas, 4)
         return w
 
     def _mostrar_resumen(self) -> None:
