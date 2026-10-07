@@ -13,7 +13,7 @@ IngroTools/
 ├── shared/
 │   └── ingro_brand/        # Marca compartida: ícono, isologo, QSS, FlowLayout
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
-├── Ingrohydra/             # Módulo — PySide6 (ui/) + Tkinter viejo (gui/, sin tocar)
+├── Ingrohydra/             # Módulo — PySide6 (ui/)
 ├── Ingrowind/               # Módulo — Tkinter (pendiente)
 ├── Ingroma-Fundar-main/     # Módulo — Tkinter (pendiente)
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
@@ -68,7 +68,7 @@ a toda la plataforma con un solo commit.
 | Módulo | UI | Estado |
 |---|---|---|
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
-| Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. El Tkinter viejo (`gui/`) sigue andando, sin usarse desde el shell |
+| Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
 | Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: pestaña "Cargas" ya en PySide6 (`fundar/ui_pyside/`), el resto sigue en Tkinter (`fundar/ui/`, `python run_ui.py`) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
@@ -77,21 +77,20 @@ a toda la plataforma con un solo commit.
 ### Ingrohydra (`ui/`)
 
 Migración completa de las 3 pestañas (Canales, Bajantes, Conductales) a
-PySide6, reusando el núcleo de cálculo (`ingrohydra/core`, `datos`,
-`procedimientos`, `reporte`) sin ningún cambio. La memoria de cálculo
+PySide6, más la pestaña nueva "Presión" (Darcy-Weisbach), reusando el núcleo
+de cálculo (`ingrohydra/core`, `datos`, `procedimientos`, `reporte`). La memoria de cálculo
 (fórmula → sustitución → resultado) se renderiza como HTML enriquecido
 (`ui/widgets/mathview.py` traduce el marcado de `reporte.mathmarkup` a
 superíndices/subíndices/fracciones reales), en vez del Canvas de Tkinter
 original. Requiere el extra `ui` (`pip install -e ".[ui]"`, agrega
-PySide6) — el Tkinter original (`gui/`, `python main.py`) se dejó intacto
-y sigue funcionando igual que antes.
+PySide6). La interfaz Tkinter original (`gui/`) se retiró tras confirmar
+paridad (cálculo en vivo, derivados, identificación compartida, memoria
+completa); sigue en el historial de git.
 
 **Esquemas en vivo migrados** (`ui/widgets/diagrama.py`): sección del canal
 (rectangular/trapezoidal/circular), esquema de captación (techo ->
 canaleta) y perfil longitudinal de conductales, portados de Canvas de
-Tkinter a `QPainter` — misma geometría, colores y API (`mostrar()`/
-`limpiar()`) que `gui/diagrama.py` (sin tocar), para que el reemplazo en
-`ui/pages/canales_page.py` y `ui/pages/conductales_page.py` fuera directo.
+Tkinter a `QPainter` (API `mostrar()`/`limpiar()`).
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 

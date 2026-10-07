@@ -149,7 +149,7 @@ _REGISTROS: tuple[IntensidadLocal, ...] = (
     _I("Rawson (Chubut)", "Chubut", "Patagonia",
        (30, 45), (15, 25), (10, 15), 200, estimado=True),
     _I("Comodoro Rivadavia (Chubut)", "Chubut", "Patagonia",
-       (30, 45), (15, 25), (10, 15), 240),
+       (30, 45), (15, 25), (10, 15), 240, estimado=True),
     _I("Rio Gallegos (Santa Cruz)", "Santa Cruz", "Patagonia",
        (28, 42), (14, 22), (9, 14), 250, estimado=True),
     _I("Ushuaia (Tierra del Fuego)", "Tierra del Fuego", "Patagonia",
@@ -176,3 +176,11 @@ def valor_diseno(localidad: str, duracion: int = DURACION_DISENO) -> float:
     Por defecto usa la duracion de 10 min, que gobierna el diseno de cubiertas.
     """
     return _TABLA[localidad].diseno(duracion)
+
+
+def es_estimada(localidad: str) -> bool:
+    """True si el valor de la localidad es una ESTIMACION por analogia regional
+    (a verificar contra la IDF local). False para valores de la tabla de
+    referencia y para localidades desconocidas o "Personalizado"."""
+    registro = _TABLA.get(localidad)
+    return bool(registro and registro.estimado)

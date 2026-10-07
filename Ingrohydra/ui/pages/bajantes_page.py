@@ -37,8 +37,10 @@ _COLUMNAS_OUT = ["Tramo", "Nominal", "Ø interno (mm)", "Capacidad (l/s)", "Efic
 
 
 class BajantesPage(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, identificacion=None):
         super().__init__(parent)
+        # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
+        self._identificacion = identificacion or (lambda: None)
         self._ultimos_segmentos = None
 
         splitter = QSplitter(Qt.Horizontal)
@@ -167,7 +169,11 @@ class BajantesPage(QWidget):
 
         factor = self.factor_llenado.value()
         rugosidad = self.rugosidad.value()
-        resultados = proc_bajantes.dimensionar_tramos(aportes, factor, rugosidad)
+        try:
+            resultados = proc_bajantes.dimensionar_tramos(aportes, factor, rugosidad)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Datos inválidos", str(exc))
+            return
 
         self.tabla_resultado.setRowCount(len(resultados))
         for fila, r in enumerate(resultados):
@@ -182,7 +188,8 @@ class BajantesPage(QWidget):
                     item.setForeground(Qt.darkGreen if r.verifica else Qt.darkRed)
                 self.tabla_resultado.setItem(fila, col, item)
 
-        segmentos = memoria_baj.memoria_bajantes_segmentos(resultados, factor, rugosidad)
+        segmentos = memoria_baj.memoria_bajantes_segmentos(
+            resultados, factor, rugosidad, self._identificacion())
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
 

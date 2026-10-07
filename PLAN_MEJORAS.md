@@ -41,7 +41,9 @@ Hecho: comparación (`Ingroma Solar/docs/comparacion_viento_cirsoc102.md`), adap
 4. Reemplazar o contrastar `wind_load.py` y agregar tests con casos resueltos.
 5. Criterio: la memoria de Solar cita artículo y figura del CIRSOC 102-25.
 
-## Fase 3 — Ingrohydra (2–4 días)
+## Fase 3 — Ingrohydra (2–4 días) — ✅ hecha (2026-10-07)
+
+Notas: `gui/` retirada tras cerrar 4 brechas de paridad. Lluvias estimadas: no se pudieron verificar sin datos IDF oficiales; quedan señaladas en la interfaz y en `Ingrohydra/docs/lluvias_a_verificar.md` (18). Presión: sin memoria/Word todavía.
 
 1. Retirar `gui/` (Tkinter) una vez confirmado que `ui/` cubre todo; mover lo reutilizable (`mathmarkup`, etc.) a donde corresponda.
 2. Verificar valores de lluvia marcados como `estimado=True` contra curvas IDF locales y actualizar `datos/intensidad_lluvia.py`.

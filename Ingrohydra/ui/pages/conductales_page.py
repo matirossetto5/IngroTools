@@ -31,7 +31,7 @@ from ingrohydra.reporte import memoria_conductales as memoria_cond
 from ingrohydra.reporte import word as word_mod
 
 from ..widgets.diagrama import DiagramaConductales
-from ..widgets.fields import combo_buscable, spin_float
+from ..widgets.fields import aviso_lluvia, combo_buscable, spin_float
 from ..widgets.memoria_view import render_memoria
 
 PERSONALIZADO = "Personalizado"
@@ -50,8 +50,10 @@ _DEFECTOS = ["Tramo 1", "10", "5", "4", "", "0.010", "0.009", "1", "0.00", ""]
 
 
 class ConductalesPage(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, identificacion=None):
         super().__init__(parent)
+        # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
+        self._identificacion = identificacion or (lambda: None)
         self._ultimos_resultados = None
         self._ultimos_segmentos = None
 
@@ -80,6 +82,8 @@ class ConductalesPage(QWidget):
         self.intensidad = spin_float(0, 500, 1, 200.0, 1.0, "mm/h")
         form.addRow("Localidad", self.localidad)
         form.addRow("Intensidad I", self.intensidad)
+        self.aviso_localidad = aviso_lluvia()
+        form.addRow(self.aviso_localidad)
         layout.addWidget(intensidad_grupo)
 
         tabla_grupo = QGroupBox("Tramos de la red (aguas arriba → aguas abajo)")
@@ -151,6 +155,7 @@ class ConductalesPage(QWidget):
     def _on_localidad_cambiada(self) -> None:
         localidad = self.localidad.currentText()
         personalizado = localidad not in datos_lluvia.localidades()
+        self.aviso_localidad.setVisible(datos_lluvia.es_estimada(localidad))
         self.intensidad.setReadOnly(not personalizado)
         if not personalizado:
             self.intensidad.setValue(datos_lluvia.valor_diseno(localidad))
@@ -210,7 +215,11 @@ class ConductalesPage(QWidget):
             return
 
         intensidad = self.intensidad.value()
-        resultados = proc_conductales.calcular_red(tramos, intensidad)
+        try:
+            resultados = proc_conductales.calcular_red(tramos, intensidad)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Datos inválidos", str(exc))
+            return
 
         self.tabla_resultado.setRowCount(len(resultados))
         for fila, r in enumerate(resultados):
@@ -237,7 +246,8 @@ class ConductalesPage(QWidget):
         else:
             self.resumen_costos.setText(f"Longitud total: {costos['longitud_total']:.1f} m")
 
-        segmentos = memoria_cond.memoria_conductales_segmentos(resultados, intensidad)
+        segmentos = memoria_cond.memoria_conductales_segmentos(
+            resultados, intensidad, self._identificacion())
         self._ultimos_resultados = resultados
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)

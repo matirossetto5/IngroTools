@@ -58,3 +58,19 @@ def subtitulo(texto: str) -> QLabel:
     label = QLabel(texto)
     label.setObjectName("pageSubheader")
     return label
+
+
+AVISO_LLUVIA_ESTIMADA = (
+    "⚠ Intensidad estimada por analogía climática regional (no de la tabla de "
+    "referencia). Verificar con la curva IDF de la estación más cercana antes de "
+    "usarla en un proyecto ejecutivo."
+)
+
+
+def aviso_lluvia() -> QLabel:
+    """Etiqueta de advertencia (oculta) para las localidades con intensidad estimada."""
+    label = QLabel(AVISO_LLUVIA_ESTIMADA)
+    label.setWordWrap(True)
+    label.setStyleSheet("color: #92400e; font-size: 12px;")
+    label.setVisible(False)
+    return label

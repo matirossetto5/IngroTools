@@ -26,14 +26,14 @@ conductales (red de canos por tramos) y datos de referencia.
 ## Como ejecutar
 
 ```bash
-python -m ui.app               # interfaz PRINCIPAL (PySide6, look INGROMA; la que abre el shell)
-python main.py                 # interfaz Tkinter ORIGINAL (gui/, en retiro)
+python -m ui.app               # interfaz (PySide6, look INGROMA; la que abre el shell)
+python main.py                 # idem (atajo)
 python -m pytest tests/ -q     # corre los tests
 ```
 
 Requisitos: Python >= 3.9. La interfaz principal necesita el extra `ui`
 (`pip install -e ".[ui]"`, agrega PySide6). El nucleo de calculo no tiene
-dependencias externas; `tkinter` solo hace falta para la interfaz vieja `gui/`.
+dependencias externas.
 
 ## Arquitectura
 
@@ -63,35 +63,27 @@ ingrohydra/                 Paquete de calculo (core sin dependencias externas)
     └── mathmarkup.py       Marcado matematico (\frac, ^{}, _{}, \sqrt) puro:
                             parse() + to_plain() + to_runs() (sin tkinter)
 
-gui/app.py                  Ventana Tkinter (panel de datos + Notebook) — interfaz ORIGINAL, EN RETIRO
-                             (la interfaz principal es `ui/`; `gui/` se conserva solo hasta confirmar paridad)
-gui/widgets.py              Fabricas de controles reutilizables (campo, combo, tabla)
-gui/memoria_view.py         Render de la memoria (tags + Canvas de formulas)
-gui/panel_conductales.py    Pestana autonoma de la red de conductales
-gui/mathtext.py             Render del marcado matematico en un Canvas
-gui/diagrama.py             Esquemas en vivo (captacion + seccion del canal)
+ui/app.py                   Interfaz de escritorio (PySide6, "look INGROMA", ver pyproject.toml).
+                             Entry points: `python -m ui.app`, `python main.py`, `ingrohydra`.
+ui/main_window.py           Ventana: barra de marca + barra de identificacion (Obra/Comitente/
+                             Profesional, compartida) + 3 pestanas + menu Archivo (memoria completa).
+ui/pages/                    Una pagina por pestana: canales (en vivo + derivados), bajantes, conductales
+ui/widgets/                  fields.py (controles), diagrama.py (esquemas con QPainter), mathview.py y
+                             memoria_view.py (memoria de calculo como HTML), identificacion.py
 
-ui/app.py                   Interfaz PySide6 PRINCIPAL ("look INGROMA", ver pyproject.toml), EN PARALELO
-                             con `gui/` (que se retirara) — reimplementa el mismo flujo (paneles, diagrama,
-                             memoria, export Word) en Qt/QPainter en vez de Tkinter/Canvas.
-                             Entry point propio: `ingrohydra-ui` (pyproject.toml). NO
-                             reemplaza a `gui/` todavia: ambas coexisten y hay que revisar
-                             las dos si se corrige un bug de calculo/dibujo compartido
-                             (p.ej. `ui/widgets/diagrama.py` duplica `gui/diagrama.py`).
-ui/widgets/diagrama.py       Version PySide6/QPainter de gui/diagrama.py (misma logica de dibujo)
-ui/pages/                    Paginas de la ventana principal Qt
+La interfaz Tkinter original (`gui/`) se RETIRO el 2026-10-07 tras confirmar paridad (calculo
+en vivo, valores derivados, identificacion compartida, exportacion de memoria completa); sigue
+en el historial de git (ultimo commit con `gui/`: 67d02c3).
 
-main.py                      Punto de entrada de gui/app.py (interfaz Tkinter, en retiro)
+main.py                      Punto de entrada: abre la interfaz (ui/app.py)
 tests/                        pytest (validado contra la planilla de origen)
 PC - Pluvial.xlsx             Planilla de origen con la logica de calculo
 ```
 
-**Convencion GUI (a partir de v0.2)**: los helpers de controles viven en
-`gui/widgets.py` (funciones libres: `campo`, `combo`, `combo_buscable`,
-`tabla_bajantes`, `sin_acentos`) y el render de memoria en `gui/memoria_view.py`
-(`texto`, `configurar_tags`, `render_memoria`, `MEM_BG`, `MATH_ESTILO`). **Cada
-modulo nuevo = un panel propio** (como `gui/panel_conductales.py`), para que
-`gui/app.py` no vuelva a crecer sin control.
+**Convencion GUI**: los controles reutilizables viven en `ui/widgets/fields.py`
+(`spin_float`, `spin_int`, `combo`, `combo_buscable`) y el render de memoria en
+`ui/widgets/memoria_view.py`. **Cada modulo nuevo = una pagina propia** en `ui/pages/`
+(recibe `identificacion=` como callable), para que `main_window.py` no crezca sin control.
 
 ### Uso como libreria
 
@@ -212,22 +204,18 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
   Manning a seccion llena), superficie acumulada, seleccion automatica o fija
   de diametro, encadenado de cotas, tapada, verificacion por eficiencia y
   computo de costo por diametro. Pestana "Conductales" propia
-  (`gui/panel_conductales.py`, tabla por tramo + resumen de costos + memoria).
+  (`ui/pages/conductales_page.py`, tabla por tramo + resumen de costos + memoria).
   Validado contra la hoja "Conductuales" de la planilla.
 - **Exportacion a Word (.docx) COMPLETA**: `reporte/word.py` con super/subindices
   reales; boton "Exportar memoria (Word .docx)" en la GUI. python-docx opcional.
-- **GUI modularizada (v0.2)**: `gui/app.py` adelgazado; los helpers de controles
-  pasaron a `gui/widgets.py` y el render de memoria a `gui/memoria_view.py`;
-  cada modulo nuevo es un panel propio (`gui/panel_conductales.py`).
-- **Empaquetado**: `pyproject.toml` (setuptools) con script `ingrohydra` y
-  extras `[word]` / `[dev]`. `python -m build` genera wheel + sdist.
+- **Interfaz PySide6** (`ui/`): una pagina por modulo, calculo en vivo en Canales, identificacion compartida y exportacion de memoria completa (menu Archivo).
 - **Memoria de calculo con desarrollo completo**: cada magnitud se documenta
   como formula -> sustitucion -> resultado, con notas de justificacion. Los
   valores usan **hasta 3 decimales** (`memoria.num`). Las ecuaciones y unidades
   se escriben con marcado matematico (`ingrohydra/reporte/mathmarkup.py`) y en
   la GUI se dibujan como **notacion matematica real** (fracciones con numerador
   sobre denominador, superindices y subindices) en Canvas embebidos
-  (`gui/mathtext.py`, fuente serif "Cambria" italica). La exportacion a .txt
+  (`ui/widgets/mathview.py`, HTML con super/subindices y fracciones). La exportacion a .txt
   convierte el marcado a texto plano (`mathmarkup.to_plain`), por eso se guarda
   `App._memoria_txt` (los Canvas embebidos no se pueden releer del widget).
 - **Area de influencia por dos modos** (directa / medidas de faldon), con
@@ -237,7 +225,7 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
   memoria y en el esquema de la seccion.
 - **Manning n por material**: al elegir un material del combo, n toma su valor
   tabulado y el campo queda de **solo lectura**; solo se edita a mano eligiendo
-  "Personalizado" (`MATERIAL_PERSONALIZADO` en `gui/app.py`).
+  "Personalizado" (`PERSONALIZADO` en `ui/pages/canales_page.py`).
 - **Aprovechamiento de chapa**: la chapa comercial viene de `1.22 m` de ancho.
   El desarrollo `D` deberia ser un submultiplo (`1.22/N`: 0.61, 0.406, 0.305,
   ...). Si no modula, se muestra un **aviso** (en el esquema y en la memoria)
@@ -257,13 +245,17 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
   agregadas por analogia climatica regional van con `estimado=True` y la
   **memoria las marca explicitamente** como valor a verificar contra la IDF
   local. El combo buscable se implementa con `App._combo_buscable`
-  (filtra + despliega) y `_sin_acentos` en `gui/app.py`.
+  (`combo_buscable` en `ui/widgets/fields.py`).
 - Datos de referencia cargados (Manning, viscosidades, rugosidades).
 
 ## Hoja de ruta (pendiente)
 
-1. **Conducciones a presion**: perdidas de carga (Darcy-Weisbach, diagrama de
-   Moody). Ya estan los datos de rugosidad y viscosidad en `datos/`.
+1. **Conducciones a presion**: IMPLEMENTADO el calculo (Darcy-Weisbach + Colebrook,
+   `core/presion.py`, `procedimientos/presion.py`, pestana "Presion"). Pendiente: memoria de
+   calculo (formula -> sustitucion -> resultado) y exportacion a Word para esta pestana,
+   red de tramos y bombas/curva del sistema. Nota de datos: `datos/rugosidad.py` trae el PVC
+   con 1e-6 mm (probable confusion de unidades; lo habitual es 0,0015 mm). No cambia el
+   resultado (ambos son hidraulicamente lisos), pero conviene corregirlo con la fuente.
 2. **Integracion con la familia Ingro** (sistema unico).
 3. **Vinculacion con GitHub** (control de versiones) una vez terminada la
    herramienta.
