@@ -80,9 +80,9 @@ MODULES: list[ModuleInfo] = [
     ModuleInfo(
         id="losetas_pretensadas",
         name="Losetas Pretensadas",
-        description="Cálculo y verificación de losetas pretensadas (se abre en el navegador).",
+        description="Cálculo y verificación de losetas pretensadas.",
         cwd=ROOT_DIR / "Ingroma-Losetas-Pretensadas-main",
-        command=[PYTHON_PLACEHOLDER, "run_web.py"],
+        command=[PYTHON_PLACEHOLDER, "run_local.py"],
         ready=False,
     ),
 ]
