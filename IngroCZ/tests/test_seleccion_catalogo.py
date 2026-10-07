@@ -84,3 +84,29 @@ def test_propuesta_none_si_nada_verifica():
     )
     r = proponer_perfil_catalogo("C", geo_imposible, HIPOTESIS, OpcionesCombinacion(), CONFIG, F_24)
     assert r.propuesta is None
+
+
+def test_falla_esperada_se_muestra_en_el_candidato(monkeypatch):
+    import ingrocz.seleccion_catalogo as sc
+
+    def falla(perfil, *a, **k):
+        raise ValueError("sección fuera de rango")
+
+    monkeypatch.setattr(sc, "calcular_correa", falla)
+    r = _proponer("C")
+    assert all(c.reporte is None and c.error == "sección fuera de rango" for c in r.candidatos)
+
+
+def test_bug_interno_se_loguea_y_se_distingue_del_error_esperado(monkeypatch, caplog):
+    import logging
+
+    import ingrocz.seleccion_catalogo as sc
+
+    def bug(perfil, *a, **k):
+        raise TypeError("'NoneType' object is not subscriptable")
+
+    monkeypatch.setattr(sc, "calcular_correa", bug)
+    with caplog.at_level(logging.ERROR, logger="ingrocz.seleccion_catalogo"):
+        r = _proponer("C")
+    assert all(c.error.startswith("Error interno (TypeError)") for c in r.candidatos)
+    assert len(caplog.records) == len(r.candidatos)      # cada bug queda en el log

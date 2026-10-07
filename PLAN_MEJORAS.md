@@ -49,7 +49,9 @@ Notas: `gui/` retirada tras cerrar 4 brechas de paridad. Lluvias estimadas: no s
 2. Verificar valores de lluvia marcados como `estimado=True` contra curvas IDF locales y actualizar `datos/intensidad_lluvia.py`.
 3. (Funcionalidad) Conducciones a presión: Darcy-Weisbach con Moody, usando `datos/rugosidad.py` y `datos/viscosidad.py`; con tests contra ejemplo resuelto.
 
-## Fase 4 — IngroCZ (3–6 días)
+## Fase 4 — IngroCZ (3–6 días) — ✅ parcial (2026-10-07)
+
+Hecho: A.1/A.2 (Fase 0), B.3 (excepciones acotadas), tests de A.4.3-5/A.4.3-7, documentación de estado. **Bloqueado por material externo**: ejemplos AISI resueltos y CIRSOC 101-2025. **Decisiones de producto pendientes**: destino de `io_excel.py` y DSM. La migración a PySide6 queda para después de Ingrowind.
 
 1. Cerrar Fase B.3 (excepción de dominio en lugar de `except Exception`).
 2. Conseguir 1–2 ejemplos resueltos (AISI Cold-Formed Steel Design Manual) y anclar `Mn`, `Vn`, `Pn`, `Ix_efectivo` con tests.
