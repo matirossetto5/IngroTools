@@ -14,7 +14,7 @@ IngroTools/
 │   └── ingro_brand/        # Marca compartida: ícono, isologo, QSS, FlowLayout
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
 ├── Ingrohydra/             # Módulo — PySide6 (ui/)
-├── Ingrowind/               # Módulo — Tkinter (pendiente)
+├── Ingrowind/               # Módulo — PySide6 (Edificio SPRFV; Tkinter heredada)
 ├── Ingroma-Fundar-main/     # Módulo — PySide6 (Tkinter heredada, por retirar)
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
 └── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
@@ -69,7 +69,7 @@ a toda la plataforma con un solo commit.
 |---|---|---|
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
-| Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
+| Ingrowind | PySide6 (+ Tkinter heredada) | Fase 6 en curso: la ventana de SPRFV de Edificio ya está en PySide6 (`ui/`, `python main_qt.py`; el shell la lanza). Las demás tipologías tienen núcleo (`viento102/`) pero todavía no GUI. La Tkinter (`gui/`, `python main.py`) queda hasta retirarla |
 | Ingroma Fundar | PySide6 (+ Tkinter heredada) | Migrado: proyectos, zapata aislada (Cargas, Geometría y datos, Vista 3D, Cómputos, Informe + PDF/Word), bases combinadas y plano de fundaciones (`fundar/ui_pyside/`, `python run_ui_qt.py`); la Tkinter (`fundar/ui/`, `python run_ui.py`) queda hasta retirarla |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |

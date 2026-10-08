@@ -10,12 +10,13 @@
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ migrado a PySide6 (tandas 1-4) y el shell ya lo lanza; **falta retirar la Tkinter** (mover antes `controlador.py`) cuando el usuario pruebe la Qt |
-| 6 Ingrowind | ⏳ sin empezar |
+| 6 Ingrowind | 🟡 en curso: `ESTADO_PROYECTO.md` partido en índice + `docs/estado/`; ventana de Edificio SPRFV migrada a PySide6 (`ui/`) y lanzada por el shell. **Falta**: GUI de las demás tipologías (C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras), enlaces al PDF por cita, comparador 2005 vs 2025, y retirar la Tkinter |
 | 7 Losetas | ⏳ sin empezar |
 | 8 Producto | ⏳ opcional |
 
-**Próximo paso sugerido:** Fase 6 (Ingrowind), o integrar el viento en la pantalla de Solar
-(Fase 2). Retirar la Tkinter de Fundar cuando el usuario confirme que la Qt le sirve.
+**Próximo paso sugerido:** seguir la Fase 6 con la GUI de una tipología nueva (sugerida: C&R de
+edificio, ya tiene núcleo; patrón en `Ingrowind/ui/pages/edificio_page.py`), o integrar el viento
+en la pantalla de Solar (Fase 2). Retirar la Tkinter de Fundar cuando el usuario confirme que la Qt le sirve.
 
 **Pendientes del usuario:**
 1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
