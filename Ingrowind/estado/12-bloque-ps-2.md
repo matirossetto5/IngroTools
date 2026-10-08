@@ -51,3 +51,21 @@ completa salvo la parte dinámica del Art. 4.5.5** (Fig. 4.5-11), y el
 del roadmap.
 
 **Total del proyecto: 561 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_paneles_solares.py` (`calcular_resultados_paneles`, `generar_reporte_paneles`),
+  tests en `gui/test_ejecutar_paneles_solares.py` (28). Tres instalaciones:
+  - **Sobre techo, bajo perfil** (Art. 4.5.3 / 5.11): An, γp, γc, γE y (GCrn) por zona 1/2/3; valida θ ≤ 7°,
+    h2 ≤ 1,25 m, Lp ≤ 2,10 m, ω ≤ 35°, h1 ≤ 0,65 m. γE = 1,5 solo en levantamiento y si el panel cumple d0/d1/d2
+    **y** el usuario declara que está a ≤ 1,5·Lp del borde expuesto (el segundo criterio es geometría que no se deriva).
+  - **Paralelo al techo** (Art. 4.5.4): (GCp) de las figuras de C&R de edificio (Parte 1, reutiliza
+    `gui/ejecutar_edificio_cr`), γa(A) y E; p = qh·(GCp)·E·γa. Valida ω ≤ 2° y h2 ≤ 0,25 m.
+  - **Sobre el terreno** (Art. 4.5.5): verifica las 9 condiciones geométricas del 4.5.5.1 (informa cuáles fallan),
+    (GCgn) y (GCgm) estáticos por zona, Fn, Mc, piso horizontal 0,1·Fn, dp, ¿zona 2 en todo el conjunto? y Ns opcional.
+- Pestaña «Paneles solares» en `ui/pages/paneles_solares_page.py`: el selector de instalación muestra solo sus datos.
+- **Supuestos a confirmar con el reglamento**: WL/WS = mayor/menor dimensión horizontal del edificio (el núcleo no
+  los define); en terreno, qh se evalúa a la «altura de referencia h» de la Fig. 4.5-9 (el núcleo no dice a qué
+  altura); γc sale siempre 0,8 (máx(0,6+0,06Lp; 0,8) literal, ver nota de PS-1).
+- Sin cubrir: parte dinámica del Art. 4.5.5 (Fig. 4.5-11, Fn y Mc quedan subestimados), paralelos con h > 20 m
+  (necesitan la Parte 2 del Cap. 5), solados no adheridos (Art. 5.12) y la derivación de zonas desde la planta.

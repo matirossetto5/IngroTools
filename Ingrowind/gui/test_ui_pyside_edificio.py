@@ -306,3 +306,52 @@ def test_silos_exportar(silos, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
     silos.exportar_texto()
     assert "Ec. 5.10-7" in open(destino, encoding="utf-8").read()
+
+
+# ------------------------------------------------------------------ pestaña Paneles solares
+@pytest.fixture
+def paneles(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.paneles
+    ventana.close()
+
+
+def test_paneles_arranca_sobre_techo_con_tres_zonas(paneles):
+    assert paneles._ultimo is not None and paneles.tabla_techo.rowCount() == 3
+    assert not paneles.g_inclinado.isHidden() and paneles.g_terreno.isHidden()
+    assert paneles.tabla_terreno.isHidden()
+
+
+def test_paneles_cambiar_de_instalacion_cambia_grupos_y_tablas(paneles):
+    paneles.poner("modo", "Sobre el terreno, inclinación fija (Art. 4.5.5)")
+    paneles.actualizar()
+    assert not paneles.g_terreno.isHidden() and paneles.g_techo.isHidden() and paneles.g_inclinado.isHidden()
+    assert paneles.tabla_terreno.rowCount() == 2 and paneles.tabla_techo.rowCount() == 0
+    assert "ESTÁTICO" in paneles.nota.text()
+    paneles.poner("modo", "Paralelo al techo (Art. 4.5.4)")
+    paneles.poner("omega", "1")
+    paneles.poner("h2", "0.15")
+    paneles.actualizar()
+    assert not paneles.g_paralelo.isHidden() and paneles.tabla_techo.rowCount() == 3
+
+
+def test_paneles_terreno_fuera_de_condiciones_avisa(paneles):
+    paneles.poner("modo", "Sobre el terreno, inclinación fija (Art. 4.5.5)")
+    paneles.poner("numero_filas", "2")
+    paneles.actualizar()
+    assert paneles._ultimo is None and "3 filas" in paneles.resumen.text()
+
+
+def test_paneles_dato_invalido_y_exportar(paneles, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    paneles.poner("d0", "x")
+    paneles.actualizar()
+    assert paneles._ultimo is None
+    paneles.poner("d0", "6")
+    paneles.actualizar()
+    destino = str(tmp_path / "p.txt")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    paneles.exportar_texto()
+    assert "Ec. 4.5-5" in open(destino, encoding="utf-8").read()
