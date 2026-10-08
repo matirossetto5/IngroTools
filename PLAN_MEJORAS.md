@@ -102,7 +102,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 
 1. ✅ Partir `ESTADO_PROYECTO.md` en un índice + un archivo por bloque (`Ingrowind/estado/`, 2026-10-08).
 2. GUI para las tipologías que hoy solo tienen núcleo: C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras. Una pestaña o ventana por tipología, siguiendo el patrón de Ingrohydra.
-3. Migrar la ventana de Tkinter a PySide6 aprovechando la separación `viento102/` / `gui/` / `reportes/`.
+3. ✅ (parcial) Migrar la ventana de Tkinter a PySide6: pestaña «Edificio — SPRFV» hecha en `Ingrowind/ui/` (2026-10-08), el shell la abre. Falta sumar una pestaña por tipología (punto 2) y luego retirar `gui/gui_edificio.py`.
 4. Enlaces directos a la página del PDF por cada `[Art. …]`/`[Fig. …]` citado.
 5. Comparador CIRSOC 102-2005 vs 2025.
 6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.

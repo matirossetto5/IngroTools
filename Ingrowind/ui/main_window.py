@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+
+from ingro_brand import app_icon, wordmark_pixmap
+
+from .pages.edificio_sprfv_page import EdificioSprfvPage
+
+
+class MainWindow(QMainWindow):
+    """Una pestaña por tipología. Hoy: SPRFV de edificio; las demás tipologías (C&R, cartel,
+    cubierta aislada, silos/tanques, paneles solares, otras estructuras) se suman acá."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Ingrowind")
+        self.setWindowIcon(app_icon())
+        self.resize(1360, 860)
+
+        self.tabs = QTabWidget()
+        self.edificio = EdificioSprfvPage()
+        self.tabs.addTab(self.edificio, "Edificio — SPRFV")
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self._build_brand_bar())
+        layout.addWidget(self.tabs, 1)
+        self.setCentralWidget(central)
+
+    def _build_brand_bar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("brandBar")
+        logo = QLabel()
+        pixmap = wordmark_pixmap(26)
+        if not pixmap.isNull():
+            logo.setPixmap(pixmap)
+        producto = QLabel("Ingrowind")
+        producto.setStyleSheet("color: #64738a; font-weight: 600; padding-left: 10px;")
+        sub = QLabel("Acción del viento sobre construcciones — CIRSOC 102-25")
+        sub.setStyleSheet("color: #9aa5b1; padding-left: 12px;")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.addWidget(logo)
+        row.addWidget(producto)
+        row.addWidget(sub)
+        row.addStretch()
+        return bar

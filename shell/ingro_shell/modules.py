@@ -65,9 +65,9 @@ MODULES: list[ModuleInfo] = [
         name="Ingrowind",
         description="Acción del viento sobre construcciones (CIRSOC 102).",
         cwd=ROOT_DIR / "Ingrowind",
-        command=[PYTHON_PLACEHOLDER, "main.py"],
-        ready=False,
-        requires=(("tkinter", "tkinter"), ("matplotlib", "matplotlib"), ("fitz", "PyMuPDF")),
+        command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
+        ready=True,
+        requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("fitz", "PyMuPDF")),
     ),
     ModuleInfo(
         id="fundar",
