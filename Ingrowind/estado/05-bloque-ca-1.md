@@ -50,3 +50,5 @@ pedidos en esta sesión): el SPRFV de cubiertas aisladas (Figs. 2.4-4 a
 que aplique a edificios abiertos.
 
 **Total del proyecto: 391 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+> Interfaz y runner: ver `09-bloque-ca-2.md` (cubierta aislada, SPRFV y C&R juntos).

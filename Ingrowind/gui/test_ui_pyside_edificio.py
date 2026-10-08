@@ -17,7 +17,8 @@ _SHARED_DIR = Path(__file__).resolve().parent.parent.parent / "shared"
 if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada
 from ui.main_window import MainWindow
@@ -153,7 +154,7 @@ def test_cr_resumen_no_pierde_texto_con_menor_que(cr):
     assert "&lt;" in cr.resumen.text() and "20°" in cr.resumen.text()
 
 
-def test_titulo_de_pestana_cr_muestra_el_ampersand():
+def test_titulo_de_pestana_cr_muestra_el_ampersand(qapp):
     ventana = MainWindow()
     assert ventana.tabs.tabText(1).replace("&&", "&") == "Edificio — C&R"
     ventana.close()
@@ -197,3 +198,62 @@ def test_cartel_opcionales_vacios_y_con_valor(cartel):
     cartel.poner("solidez", "x")
     cartel.actualizar()
     assert cartel._ultimo is None
+
+
+# ------------------------------------------------------------------ pestaña Cubierta aislada
+@pytest.fixture
+def ca(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.cubierta_aislada
+    ventana.close()
+
+
+def test_ca_arranca_con_las_tres_tablas(ca):
+    assert ca._ultimo is not None
+    assert ca.tabla_normal.rowCount() == 4              # vertiente única: γ 0° y 180°, casos A y B
+    assert ca.tabla_paralelo.rowCount() == 6            # 3 franjas × casos A y B
+    assert ca.tabla_cr.rowCount() == 3 + 9
+    assert "tu área" in ca.tabla_cr.item(0, 0).text()
+
+
+def test_ca_cambiar_forma_cambia_las_filas(ca):
+    ca.poner("forma", "Dos aguas (diedro positivo)")
+    ca.actualizar()
+    assert ca.tabla_normal.rowCount() == 2
+
+
+def test_ca_h_sobre_l_fuera_de_rango_avisa(ca):
+    ca.poner("altura", "1")
+    ca.actualizar()
+    assert ca._ultimo is None and "h/L" in ca.resumen.text() and ca.tabla_normal.rowCount() == 0
+
+
+def test_ca_bloqueo_y_exportar(ca, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    ca._campos["bloqueo"].setChecked(True)
+    ca.actualizar()
+    assert "Con bloqueo" in ca.reporte.toPlainText()
+    destino = str(tmp_path / "ca.txt")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    ca.exportar_texto()
+    assert "Ec. 5.5-1" in open(destino, encoding="utf-8").read()
+
+
+def test_ningun_texto_de_pestana_o_etiqueta_pierde_un_ampersand(qapp):
+    """Un «&» suelto en un QLabel/QTabWidget/QCheckBox se lee como atajo de teclado y se come: «C&R» -> «CR»."""
+    import re
+    from PySide6.QtWidgets import QAbstractButton, QTabWidget
+    ventana = MainWindow()
+    sueltos = []
+    for tw in ventana.findChildren(QTabWidget) + [ventana.tabs]:
+        for i in range(tw.count()):
+            sueltos += re.findall(r"(?<!&)&(?!&|\w+;)\w", tw.tabText(i))
+    for w in ventana.findChildren(QAbstractButton):
+        sueltos += re.findall(r"(?<!&)&(?!&|\w+;)\w", w.text())
+    for w in ventana.findChildren(QLabel):
+        if w.textFormat() != Qt.RichText and w.buddy() is None:
+            sueltos += re.findall(r"(?<!&)&(?!&|\w+;)\w", w.text())
+    ventana.close()
+    assert not sueltos, sueltos

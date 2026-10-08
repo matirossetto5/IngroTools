@@ -5,13 +5,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBo
 from ingro_brand import app_icon, wordmark_pixmap
 
 from .pages.cartel_page import CartelPage
+from .pages.cubierta_aislada_page import CubiertaAisladaPage
 from .pages.edificio_cr_page import EdificioCrPage
 from .pages.edificio_sprfv_page import EdificioSprfvPage
 
 
 class MainWindow(QMainWindow):
-    """Una pestaña por tipología. Hoy: SPRFV y C&R de edificio, y cartel; las demás
-    (cubierta aislada, silos/tanques, paneles solares, otras estructuras) se suman acá."""
+    """Una pestaña por tipología. Hoy: SPRFV y C&R de edificio, cartel y cubierta aislada; las demás
+    (silos/tanques, paneles solares, otras estructuras) se suman acá."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -27,6 +28,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.edificio_cr, "Edificio — C&&R")
         self.cartel = CartelPage()
         self.tabs.addTab(self.cartel, "Cartel")
+        self.cubierta_aislada = CubiertaAisladaPage()
+        self.tabs.addTab(self.cubierta_aislada, "Cubierta aislada")
 
         central = QWidget()
         layout = QVBoxLayout(central)

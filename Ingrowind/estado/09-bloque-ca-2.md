@@ -44,3 +44,16 @@ Tests en `test_bloque_ca2.py` (17).
   alcance de este bloque puntual).
 
 **Total del proyecto: 465 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_cubierta_aislada.py` (`calcular_resultados_ca`, `generar_reporte_ca`),
+  tests en `gui/test_ejecutar_cubierta_aislada.py` (29). Para vertiente única, dos aguas y dos aguas
+  con diedro negativo: SPRFV con viento normal (CNW/CNL, casos A y B, γ = 0°/180° en vertiente
+  única), SPRFV con viento paralelo (Fig. 2.4-7, franjas en metros de h) y C&R por zona 1/2/3 con
+  la banda de área seleccionada más las tres bandas. Exige 0,25 ≤ h/L ≤ 1 y θ ≤ 45° (Art. 5.5.1).
+- Pestaña «Cubierta aislada» en `ui/pages/cubierta_aislada_page.py`: tablas por tipo de cálculo y reporte.
+- **Supuestos a confirmar con el reglamento**: «bloqueo» = flujo obstruido bajo la cubierta (el núcleo
+  no define el término); L = dimensión horizontal en la dirección del viento (para h/L); la presión
+  mínima del Art. 5.2.2 no se aplica a C&R de cubierta aislada (el núcleo tampoco).
+- Sin cubrir: Art. 2.4.3.1 (cenefas/parapetos, θ ≤ 5°) y fuerza de fricción (Tabla 2.4-1); dibujo de zonas.
