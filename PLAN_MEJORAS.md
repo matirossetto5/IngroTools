@@ -1,6 +1,6 @@
-# Dónde quedamos (actualizado 2026-10-07)
+# Dónde quedamos (actualizado 2026-10-08)
 
-**Rama de trabajo:** `claude/wizardly-sagan-7vrf1w`, PR abierto: [matirossetto5/IngroTools#9](https://github.com/matirossetto5/IngroTools/pull/9). Seguir empujando a esa rama; no crear otro PR.
+**Rama de trabajo:** `claude/lucid-cray-u8xtp3` (el PR [#9](https://github.com/matirossetto5/IngroTools/pull/9) ya se mergeó; esta rama arranca desde ese merge).
 
 | Fase | Estado |
 |---|---|
@@ -9,14 +9,13 @@
 | 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
-| 5 Fundar | ✅ parcial: tandas 1-3 hechas; **falta la tanda 4 (bases combinadas + proyectos)** y luego pasar el shell a Qt y retirar la Tkinter |
+| 5 Fundar | ✅ migrado a PySide6 (tandas 1-4) y el shell ya lo lanza; **falta retirar la Tkinter** (mover antes `controlador.py`) cuando el usuario pruebe la Qt |
 | 6 Ingrowind | ⏳ sin empezar |
 | 7 Losetas | ⏳ sin empezar |
 | 8 Producto | ⏳ opcional |
 
-**Próximo paso sugerido:** Fase 5, tanda 4 (`fundar/ui/app_combinada.py` ~520 líneas y
-`fundar/ui/proyectos.py` ~900 líneas; ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`),
-o Fase 6 (Ingrowind).
+**Próximo paso sugerido:** Fase 6 (Ingrowind), o integrar el viento en la pantalla de Solar
+(Fase 2). Retirar la Tkinter de Fundar cuando el usuario confirme que la Qt le sirve.
 
 **Pendientes del usuario:**
 1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
@@ -95,7 +94,7 @@ Hecho: A.1/A.2 (Fase 0), B.3 (excepciones acotadas), tests de A.4.3-5/A.4.3-7, d
 
 ## Fase 5 — Ingroma Fundar: migración a PySide6 (2–3 semanas) — ✅ parcial (2026-10-07)
 
-Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D y Cómputos. Informe (+PDF/Word) y esquema de cargas: hechos. Pendiente: bases combinadas y gestión de proyectos, y luego retirar la Tkinter.
+Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D y Cómputos. Informe (+PDF/Word) y esquema de cargas: hechos. Tanda 4 (2026-10-08): bases combinadas, plano de fundaciones y proyectos; el shell lanza la Qt. Pendiente: retirar la Tkinter.
 
 Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: objeto de estado con señales Qt) → (2) Geometría y datos + esquema en `QPainter` → (3) Vista 3D (`FigureCanvasQTAgg`) → (4) Cómputos → (5) Informe (widget de texto enriquecido como en Ingrohydra) → (6) `app_combinada` y `proyectos`. En cada paso: `cargas_page.py` deja de usar `campos_por_defecto()` cuando exista el formulario real; tests offscreen por pestaña. Al terminar, el shell marca Fundar como "Disponible" y se retira `fundar/ui/`.
 

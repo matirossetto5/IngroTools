@@ -12,8 +12,8 @@ run_ui.py`). Este documento trackea la migración incremental a **PySide6**
 roadmap del monorepo (ver `README.md` de `IngroTools/`, sección "Próximos
 pasos").
 
-**La interfaz Tkinter sigue siendo la forma normal de uso** hasta que la
-migración esté completa — no se tocó `fundar/ui/` ni `run_ui.py`.
+**La migración está completa** (2026-10-08): el shell lanza la versión Qt. La Tkinter
+(`fundar/ui/`, `run_ui.py`) sigue en el repo, sin tocar, hasta que se la retire (sección 5).
 
 ## 2. Por qué esta migración es más grande que la de Ingrohydra
 
@@ -48,8 +48,9 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
     `dialogos.py` — flujo de `python-docx` faltante (versión Qt de `ui/dialogos.py`).
   - `esquemas.py` — visor de planta/cortes (figuras del PDF), usado por `datos_page.py`.
   - `modelo.py` — lectura tolerante de campos y excentricidad para los dibujos en vivo.
-    - `placeholder_page.py` — página gris "todavía no migrada", usada por
-      las 4 pestañas restantes.
+    - `placeholder_page.py` — sin uso (queda para retirar).
+  - `panel_zapata.py` — `PanelZapata`: las 5 pestañas + barra de estado sobre un `EstadoFundacion`; es lo que la ventana de proyecto embebe (sección 4e).
+  - `pages/combinada_page.py` — `PanelCombinada` (bases combinadas), `pages/grilla_page.py` — `PanelGrilla` (plano de fundaciones), `proyectos.py` — pantalla de inicio, ventana de proyecto y navegación (sección 4e).
 - `run_ui_qt.py` (raíz) — lanzador con chequeo de dependencia (`PySide6`),
   mismo patrón que `run_ui.py`.
 - `requirements.txt` — `PySide6>=6.7` agregado al final, con nota de que es
@@ -140,16 +141,42 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
   ancho disponible con scroll vertical.
 - La ventana ya no tiene pestañas provisorias (`placeholder_page.py` quedó sin uso).
 
-## 5. Pendiente (orden sugerido)
+## 4e. Bases combinadas, plano de fundaciones y proyectos (migrados)
 
-1. **`app_combinada.py`** (bases combinadas de N columnas; ~520 líneas) y **`proyectos.py`**
-   (gestión de proyectos, plano de replanteo con zoom/pan; ~900 líneas). La gestión de
-   proyectos usará `EstadoFundacion.reemplazar` y completará `meta_proyecto` /
-   `nombre_fundacion`; ya existen las figuras `fig_*_combinada` y `memoria_pdf_combinada` /
-   `memoria_pdf_proyecto` en `fundar/reporte`.
-2. Cuando 1 esté hecho: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
-   `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella) y
-   `placeholder_page.py`.
+- **`proyectos.py`**: `PantallaInicio` (lista/crea/abre proyectos .json), `VentanaProyecto`
+  (sidebar de fundaciones: agregar / duplicar / renombrar / eliminar; un panel por tipo creado a
+  demanda; guardar, guardar como, datos del proyecto, informe del proyecto PDF/Word, aviso de
+  guardado al volver o cerrar) y `AplicacionFundar` (navegación inicio ⇄ proyecto). Los paneles
+  cumplen la misma interfaz mínima: `obtener_datos`, `cargar_datos`, `set_nombre_fundacion`,
+  `set_meta_proyecto`.
+- **`PanelZapata`** (`panel_zapata.py`) = la ventana de zapata aislada de antes sin la barra de
+  marca; `MainWindow` ahora es solo ese panel con marca (zapata suelta, usada por los tests).
+  `cargar_datos` llama a `EstadoFundacion.reemplazar`, así que al elegir otra fundación todas las
+  pestañas se repueblan y recalculan; `nombre_fundacion` y `meta_proyecto` (portada de los
+  informes) ya los completa el proyecto.
+- **`PanelCombinada`** (`pages/combinada_page.py`): mismas 3 pestañas que la Tkinter (datos,
+  cargas, resultado) y el mismo cálculo (`calcular_desde_hipotesis_combinada`); **se calcula con
+  el botón** (no hay recálculo automático). Cambiar N conserva lo cargado y no resucita datos de
+  columnas ya borradas. Exporta texto, PDF y Word. Las columnas nuevas se reparten dentro de la L
+  ya cargada y pueden superponerse con las existentes: el motor lo avisa y se ajusta `pos_x`.
+- **`PanelGrilla`** (`pages/grilla_page.py`): figura `reporte.grilla.dibujar_grilla` en un canvas
+  matplotlib Qt; zoom con rueda y botones, paneo arrastrando, clic sobre un nudo abre un menú
+  para asignarle fundación.
+- Diferencia con la Tkinter: el plano y los paneles viven en una sola ventana por proyecto
+  (`QStackedWidget`), no hay ventana distinta por pantalla; «Volver a proyectos» reemplaza la
+  ventana por la pantalla de inicio.
+- El shell ya lanza `run_ui_qt.py` y marca Fundar como «Disponible».
+
+## 5. Pendiente
+
+1. **Retirar `fundar/ui/` (Tkinter) y `placeholder_page.py`**, después de que se pruebe la
+   versión Qt en la máquina del usuario. Ojo: `fundar/ui/controlador.py` NO es Tkinter y lo usa
+   la UI Qt (`from ..ui import controlador`): hay que moverlo (p. ej. a `fundar/controlador.py`)
+   y actualizar los imports de `ui_pyside/` y de los tests `test_ui_controlador*.py` antes de
+   borrar la carpeta; `ui/dialogos.py` y los `tests/test_ui_app*.py`, `test_ui_grilla.py`,
+   `test_ui_docx_dependencia.py` se retiran con la Tkinter (o se adaptan).
+2. Detalles no migrados: edición de una hipótesis por clic en la zapata aislada y el esquema
+   de cargas de la base combinada (la Tkinter tampoco lo tenía).
 
 ### Nota de arquitectura
 
@@ -158,8 +185,8 @@ Resuelta: ver sección 4b (estado compartido con señales + recálculo automáti
 ## 6. Cómo probar
 
 ```powershell
-python run_ui_qt.py                          # abre la ventana (pestaña Cargas real)
-python -m pytest tests/test_ui_pyside_cargas.py tests/test_ui_pyside_estado.py -v   # offscreen
+python run_ui_qt.py                          # pantalla de proyectos (app completa)
+python -m pytest tests/test_ui_pyside_cargas.py tests/test_ui_pyside_estado.py tests/test_ui_pyside_proyectos.py -v   # offscreen
 ```
 
 `tests/test_ui_pyside_cargas.py` se salta solo (`pytest.importorskip`) si
