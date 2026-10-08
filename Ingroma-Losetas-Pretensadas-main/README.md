@@ -1,20 +1,73 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# INGROMA — Losetas Pretensadas
 
-# Run and deploy your AI Studio app
+Verificación de losetas pretensadas de hormigón (catálogos SHAP y VIBROCOM) con capa de compresión opcional:
+flexión, corte vertical, corte horizontal (rasante), etapa constructiva y flecha activa, con memoria de cálculo y un
+asistente de IA opcional.
 
-This contains everything you need to run your app locally.
+Es una interfaz web (Vite + React + TypeScript) que se usa como **aplicación de escritorio**: `run_local.py` abre la
+interfaz ya compilada (`www/`) en una ventana de Qt (QtWebEngine, que viene con PySide6). No hace falta Node.js ni
+internet para calcular.
 
-View your app in AI Studio: https://ai.studio/apps/drive/1BgL5N7StkZ7qawLBZ3FU7Bi8gx4H8aBD
+## Usarla
 
-## Run Locally
+```bash
+python -m pip install PySide6
+python run_local.py          # abre la ventana (también se lanza desde el shell INGROMA)
+```
 
-**Prerequisites:**  Node.js
+## Desarrollar
 
+```bash
+npm install
+npm run dev                  # servidor de desarrollo (http://localhost:3000)
+npm run build                # regenera www/ (se versiona: el escritorio usa esa carpeta)
+npm test                     # tests de la lógica de cálculo (vitest)
+python -m pytest tests       # tests del lanzador: servidor local y manejo de la clave
+```
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+**Después de tocar el código de `components/`, `utils/` o `constants.ts`, correr `npm run build` y commitear `www/`.**
+La integración continua lo verifica: falla si `www/` no coincide con lo que genera el código fuente.
+
+## Dónde está cada cosa
+
+| Archivo | Qué es |
+|---|---|
+| `utils/calculations.ts` | Toda la lógica de cálculo (TypeScript puro, sin React). Es lo que cubren los tests. |
+| `constants.ts` | Catálogos SHAP y VIBROCOM y valores por defecto. |
+| `types.ts` | Tipos de entrada y resultado. |
+| `components/` | Interfaz React (formulario, resultados, informe, sección, catálogo, asistente de IA). |
+| `services/geminiService.ts` | Llamada al asistente de IA (Gemini). |
+| `run_local.py` | Lanzador de escritorio: servidor local + ventana Qt. |
+| `NOTAS_TECNICAS.md` | Supuestos y puntos a revisar del cálculo (**leer antes de usar los resultados en un proyecto**). |
+
+## Asistente de IA (opcional) y la clave de Gemini
+
+El asistente manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
+Necesita internet y una clave en `.env.local` (esa carpeta no se versiona):
+
+```
+GEMINI_API_KEY=tu_clave
+```
+
+- La clave **no está en el bundle compilado**: `run_local.py` la inyecta en la página en el momento de abrirla, y solo esa
+  variable (las demás de `.env.local` no llegan al navegador). Los tests lo verifican.
+- Aun así, dentro de la ventana la clave es legible por el JavaScript de la página. **Está bien para uso interno en una
+  máquina de confianza. Si se distribuye a terceros, no incluir una clave propia**: cada usuario debe poner la suya, o hay que
+  mover la llamada a un servidor intermedio (proxy) que guarde la clave y limite el uso. Con una clave compartida, cualquiera
+  que tenga la aplicación puede extraerla.
+- El modelo configurado (`gemini-3-flash-preview`) es una versión de vista previa: puede cambiar o dejar de estar disponible.
+
+## Servidor local
+
+Para que Chromium cargue los módulos ES (no lo permite bajo `file://`), `run_local.py` sirve `www/` con un servidor HTTP
+mínimo que: escucha **solo en 127.0.0.1** (puerto efímero, no accesible desde la red), sirve únicamente archivos de `www/`
+(rutas con `..`, `.env.local`, el código fuente y el listado de carpetas devuelven 404), acepta solo lectura (GET/HEAD) y
+se cierra con la ventana. Cubierto por `tests/test_run_local.py`.
+
+## Web en ventana Qt o reescritura en PySide6
+
+Hoy funciona como web dentro de Qt. Recomendación (decisión pendiente): **mantenerlo así por ahora**. Reescribirlo en
+PySide6 serviría para unificar el aspecto con el resto de la plataforma y sacar el paso de compilación con Node, pero
+implica portar `calculations.ts`, el formulario, los gráficos y el informe, con riesgo de que cambien los números. Si se
+decide hacerlo, los tests de `utils/calculations.test.ts` sirven como valores de referencia del portado. Conviene
+reevaluarlo si se quiere embeber el módulo en el shell o si se elimina el asistente de IA.

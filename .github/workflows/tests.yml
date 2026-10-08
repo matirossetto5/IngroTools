@@ -100,3 +100,25 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install numpy matplotlib openpyxl pypdf pytest
       - run: python -m pytest -q
+
+  losetas:
+    name: Losetas Pretensadas
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingroma-Losetas-Pretensadas-main
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm ci
+      - name: Lógica de cálculo (vitest)
+        run: npm test
+      - name: La interfaz compilada (www/) está al día con el código fuente
+        run: |
+          npm run build
+          git diff --exit-code -- www || (echo "www/ no coincide con el código fuente: correr 'npm run build' y commitear" && exit 1)
+      - name: Servidor local y manejo de la clave
+        run: pip install pytest && python -m pytest -q tests

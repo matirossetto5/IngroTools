@@ -107,8 +107,8 @@ está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fun
 2. ~~Migrar **Ingroma Fundar** a PySide6~~ — hecho (`fundar/ui_pyside/`; Tkinter retirada).
 3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
    PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
-4. Migrar **IngroCZ** (sigue en Tkinter) y decidir qué hacer con **Losetas Pretensadas** (web empaquetada en
-   ventana Qt). Ver `PLAN_MEJORAS.md`.
+4. Migrar **IngroCZ** (sigue en Tkinter) y decidir si **Losetas Pretensadas** (web empaquetada en ventana Qt,
+   ya con tests y revisión de seguridad) se reescribe en PySide6. Ver `PLAN_MEJORAS.md`.
 5. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
    de una sola ventana en vez de lanzarlos como procesos aparte (hoy se
    prefirió procesos aparte por ser más simple y más seguro) — ya hay 4
