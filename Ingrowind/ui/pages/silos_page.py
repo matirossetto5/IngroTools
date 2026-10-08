@@ -33,6 +33,7 @@ from gui.ejecutar_silos import (
     generar_reporte_silo,
 )
 
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def _tabla() -> QTableWidget:
     t.setHorizontalHeaderLabels(COLUMNAS)
     t.setEditTriggers(QTableWidget.NoEditTriggers)
     t.verticalHeader().setVisible(False)
+    conectar_citas_en_tabla(t)
     return t
 
 
@@ -142,13 +144,7 @@ class SilosPage(FormularioBase):
                 nota.setStyleSheet("color: #b45309;")
                 lay.addWidget(nota)
             self.tabs.addTab(pagina, titulo)
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte")
         return self.tabs
 

@@ -37,6 +37,7 @@ from gui.ejecutar_edificio_cr import (
     generar_reporte_cr,
 )
 
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,7 @@ def _tabla() -> QTableWidget:
     t.setEditTriggers(QTableWidget.NoEditTriggers)
     t.verticalHeader().setVisible(False)
     t.setAlternatingRowColors(False)
+    conectar_citas_en_tabla(t)
     return t
 
 
@@ -151,13 +153,7 @@ class EdificioCrPage(FormularioBase):
         self.tabla_areas = _tabla()
         self.tabs.addTab(self.tabla_areas, "Sensibilidad al área")
 
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

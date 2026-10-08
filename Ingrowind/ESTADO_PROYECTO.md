@@ -121,6 +121,8 @@ NO es parte de este pipeline: es el siguiente tramo del roadmap (ver sección 8)
 
 ### Detalle por bloque
 
+- [Enlaces a las páginas del reglamento](estado/00-enlaces-al-reglamento.md) (clic en cada cita de la interfaz)
+
 El detalle de cada bloque vive en `estado/` (un archivo por bloque):
 
 - [Bloque 2: Componentes y Revestimientos (C&R) de Edificio — en curso](estado/01-bloque-2.md)

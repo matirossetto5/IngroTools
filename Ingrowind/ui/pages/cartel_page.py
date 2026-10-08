@@ -33,6 +33,7 @@ from gui.ejecutar_cartel import (
 
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
+from ..widgets.reporte import ReporteTexto
 
 logger = logging.getLogger(__name__)
 
@@ -144,13 +145,7 @@ class CartelPage(FormularioBase):
         lp.addWidget(self.esquema, 1)
         self.tabs.addTab(pag, "Esquema y fuerzas")
 
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

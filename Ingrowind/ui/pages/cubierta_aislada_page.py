@@ -32,6 +32,7 @@ from gui.ejecutar_cubierta_aislada import (
     generar_reporte_ca,
 )
 
+from ..widgets.reporte import ReporteTexto
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 
 logger = logging.getLogger(__name__)
@@ -148,13 +149,7 @@ class CubiertaAisladaPage(FormularioBase):
         self.tabs.addTab(pagina("", "C&&R (Ec. 5.5-1, Figs. 5.5-1/2/3): CN positivo y negativo por zona. El área efectiva "
                                     "selecciona una de tres bandas (no se interpola). La banda del área indicada va primero.",
                                 self.tabla_cr), "C&&R")
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

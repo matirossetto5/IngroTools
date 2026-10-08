@@ -34,6 +34,7 @@ from gui.ejecutar_otras_estructuras import (
     generar_reporte_oe,
 )
 
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 
 logger = logging.getLogger(__name__)
@@ -160,6 +161,7 @@ class OtrasEstructurasPage(FormularioBase):
         self.tabla.setEditTriggers(QTableWidget.NoEditTriggers)
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setWordWrap(True)
+        conectar_citas_en_tabla(self.tabla)
         self.nota = QLabel("")
         self.nota.setWordWrap(True)
         self.nota.setStyleSheet("color: #b45309;")
@@ -169,13 +171,7 @@ class OtrasEstructurasPage(FormularioBase):
         lay.addWidget(self.tabla, 1)
         lay.addWidget(self.nota)
         self.tabs.addTab(pagina, "Resultados")
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

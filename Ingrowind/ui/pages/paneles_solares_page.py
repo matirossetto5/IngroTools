@@ -33,6 +33,7 @@ from gui.ejecutar_paneles_solares import (
     generar_reporte_paneles,
 )
 
+from ..widgets.reporte import ReporteTexto
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 
 logger = logging.getLogger(__name__)
@@ -193,13 +194,7 @@ class PanelesSolaresPage(FormularioBase):
         self.nota.setStyleSheet("color: #b45309;")
         lay.addWidget(self.nota)
         self.tabs.addTab(pagina, "Resultados")
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
+        self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

@@ -23,7 +23,7 @@ from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por
 from viento102.edificio_sprfv.tipos import CategoriaRiesgo
 
 from .. import reglamento
-from .visor_pagina import VisorPagina
+from .visor_pagina import abrir_pagina
 
 PERSONALIZADO = "(Personalizado)"
 CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
@@ -166,17 +166,8 @@ class FormularioBase(QWidget):
 
     # ------------------------------------------------------------ reglamento
     def ver_mapa_viento(self) -> None:
-        pagina = reglamento.pagina_mapa(self.valor("ciudad") == PERSONALIZADO,
-                                        self.valor("categoria_riesgo"))
-        try:
-            png = reglamento.renderizar_pagina(pagina)
-        except FileNotFoundError as exc:
-            QMessageBox.critical(self, "No se encontró el PDF", str(exc))
-            return
-        except Exception as exc:  # noqa: BLE001 -- cualquier falla de lectura se informa igual
-            QMessageBox.critical(self, "No se pudo leer el PDF", str(exc))
-            return
-        VisorPagina(f"CIRSOC 102-25 — página {pagina}", png, self).exec()
+        pagina = reglamento.pagina_mapa(self.valor("ciudad") == PERSONALIZADO, self.valor("categoria_riesgo"))
+        abrir_pagina(self, f"CIRSOC 102-25 — página {pagina}", pagina)
 
     def ver_reglamento_completo(self) -> None:
         if not reglamento.RUTA_REGLAMENTO.exists():

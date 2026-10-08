@@ -12,7 +12,7 @@ import logging
 import re
 from datetime import date
 
-from PySide6.QtCore import QRegularExpression, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QComboBox,
@@ -39,6 +39,7 @@ from viento102.edificio_sprfv.tipos import DireccionViento
 
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
+from ..widgets.reporte import ReporteTexto, resaltar_citas
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,6 @@ TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y 
 _RE_SECCION = re.compile(r"^\d+\.\s")
 _RE_SUBSECCION = re.compile(r"^\s{2}\d+\.\d+\s")
 _RE_ZONA = re.compile(r"^\s*·\s")
-_RE_CITA = QRegularExpression(r"\[[^\]]*(?:Art\.|Fig\.|Tabla)[^\]]*\]")
 
 
 def _fmt(color: str, negrita: bool = False) -> QTextCharFormat:
@@ -69,7 +69,7 @@ def _fmt(color: str, negrita: bool = False) -> QTextCharFormat:
 
 
 class ResaltadoReporte(QSyntaxHighlighter):
-    """Títulos de sección, subsecciones, zonas y citas normativas ([Art. …] / [Fig. …])."""
+    """Títulos de sección, subsecciones y zonas; las citas normativas (Art., Fig., Tabla) van subrayadas y son clicables."""
 
     def highlightBlock(self, linea: str) -> None:
         despojada = linea.strip()
@@ -87,10 +87,7 @@ class ResaltadoReporte(QSyntaxHighlighter):
             fmt = QTextCharFormat()
             fmt.setFontWeight(QFont.Bold)
             self.setFormat(0, len(linea), fmt)
-        it = _RE_CITA.globalMatch(linea)
-        while it.hasNext():
-            m = it.next()
-            self.setFormat(m.capturedStart(), m.capturedLength(), _fmt("#a15c00"))
+        resaltar_citas(self, linea)
 
 
 class EdificioSprfvPage(FormularioBase):
@@ -183,14 +180,7 @@ class EdificioSprfvPage(FormularioBase):
         lp.addWidget(self.presiones, 1)
         self.tabs.addTab(pres, "Esquema de presiones")
 
-        self.reporte = QPlainTextEdit()
-        self.reporte.setReadOnly(True)
-        self.reporte.setLineWrapMode(QPlainTextEdit.NoWrap)
-        fuente = QFont("Consolas")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(10)
-        self.reporte.setFont(fuente)
-        self._resaltado = ResaltadoReporte(self.reporte.document())
+        self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
         return self.tabs
