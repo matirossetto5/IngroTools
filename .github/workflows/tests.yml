@@ -71,7 +71,7 @@ jobs:
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
       - run: pip install matplotlib PyMuPDF PySide6 pytest
-      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py gui/test_ejecutar_edificio_cr.py gui/test_ejecutar_cartel.py gui/test_ejecutar_cubierta_aislada.py gui/test_ejecutar_paneles_solares.py ui
+      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py gui/test_ejecutar_edificio_cr.py gui/test_ejecutar_cartel.py gui/test_ejecutar_cubierta_aislada.py gui/test_ejecutar_paneles_solares.py gui/test_ejecutar_silos_tanques.py ui
 
   fundar:
     name: Ingroma Fundar
