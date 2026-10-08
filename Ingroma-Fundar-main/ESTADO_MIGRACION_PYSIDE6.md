@@ -48,6 +48,7 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
     `dialogos.py` — flujo de `python-docx` faltante (versión Qt de `ui/dialogos.py`).
   - `esquemas.py` — visor de planta/cortes (figuras del PDF), usado por `datos_page.py`.
   - `modelo.py` — lectura tolerante de campos y excentricidad para los dibujos en vivo.
+    - `combinada_page.py` — **migrada**: base combinada de N columnas (sección 4e).
     - `placeholder_page.py` — página gris "todavía no migrada", usada por
       las 4 pestañas restantes.
 - `run_ui_qt.py` (raíz) — lanzador con chequeo de dependencia (`PySide6`),
@@ -140,9 +141,20 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
   ancho disponible con scroll vertical.
 - La ventana ya no tiene pestañas provisorias (`placeholder_page.py` quedó sin uso).
 
+## 4e. Base combinada (migrada)
+
+`pages/combinada_page.py` (`CombinadaPage`) migra `ui/app_combinada.py`: sub-pestañas
+Geometría y datos (base, N columnas 2–8, bloque por columna con tronco), Cargas (grilla
+con las cargas de cada columna por fila) y Resultado (calcular, texto, exportar texto/PDF/Word).
+Es autocontenida (no usa `EstadoFundacion`, calcula con «Calcular», como la Tkinter) y expone
+`obtener_datos` / `cargar_datos` / `set_meta_proyecto`, la interfaz que usará la gestión de
+proyectos. Diferencias: conserva los campos sin widget (`superficie_junta`, etc.) al ir y venir
+de un proyecto, y al achicar N descarta de verdad los datos de las columnas que sobran. Test:
+`tests/test_ui_pyside_combinada.py`.
+
 ## 5. Pendiente (orden sugerido)
 
-1. **`app_combinada.py`** (bases combinadas de N columnas; ~520 líneas) y **`proyectos.py`**
+1. **`proyectos.py`**
    (gestión de proyectos, plano de replanteo con zoom/pan; ~900 líneas). La gestión de
    proyectos usará `EstadoFundacion.reemplazar` y completará `meta_proyecto` /
    `nombre_fundacion`; ya existen las figuras `fig_*_combinada` y `memoria_pdf_combinada` /
