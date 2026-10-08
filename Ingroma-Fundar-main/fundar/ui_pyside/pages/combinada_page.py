@@ -128,6 +128,9 @@ class CombinadaPage(QWidget):
     def set_meta_proyecto(self, meta: dict) -> None:
         self._meta_proyecto = dict(meta)
 
+    def set_nombre_fundacion(self, nombre: str) -> None:
+        self._nombre_fundacion = nombre
+
     def obtener_datos(self) -> dict:
         return {"campos": self._leer_campos(), "hipotesis": [dict(h) for h in self._hipotesis]}
 

@@ -14,9 +14,9 @@ IngroTools/
 │   └── ingro_brand/        # Marca compartida: ícono, isologo, QSS, FlowLayout
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
 ├── Ingrohydra/             # Módulo — PySide6 (ui/)
-├── Ingrowind/               # Módulo — Tkinter (pendiente)
-├── Ingroma-Fundar-main/     # Módulo — Tkinter (pendiente)
-├── IngroCZ/                 # Módulo — Tkinter (pendiente)
+├── Ingrowind/               # Módulo — PySide6 (Tkinter heredada en fundar/ui/)
+├── Ingroma-Fundar-main/     # Módulo — PySide6 (Tkinter heredada en fundar/ui/)
+├── IngroCZ/                 # Módulo — PySide6 (Tkinter heredada en fundar/ui/)
 └── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
 ```
 
@@ -70,7 +70,7 @@ a toda la plataforma con un solo commit.
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | Tkinter | Funciona, visual propio (pendiente). Cálculo/UI separados en carpetas (`viento102/`, `gui/`, `reportes/`) |
-| Ingroma Fundar | Tkinter + PySide6 (parcial) | En migración: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); faltan las bases combinadas y la gestión de proyectos, que siguen en Tkinter (`fundar/ui/`, `python run_ui.py`) |
+| Ingroma Fundar | PySide6 (Tkinter heredada) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter (`fundar/ui/`, `python run_ui.py`) queda hasta decidir su retiro |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 

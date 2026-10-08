@@ -152,16 +152,29 @@ proyectos. Diferencias: conserva los campos sin widget (`superficie_junta`, etc.
 de un proyecto, y al achicar N descarta de verdad los datos de las columnas que sobran. Test:
 `tests/test_ui_pyside_combinada.py`.
 
-## 5. Pendiente (orden sugerido)
+## 4f. Gestión de proyectos (migrada)
 
-1. **`proyectos.py`**
-   (gestión de proyectos, plano de replanteo con zoom/pan; ~900 líneas). La gestión de
-   proyectos usará `EstadoFundacion.reemplazar` y completará `meta_proyecto` /
-   `nombre_fundacion`; ya existen las figuras `fig_*_combinada` y `memoria_pdf_combinada` /
-   `memoria_pdf_proyecto` en `fundar/reporte`.
-2. Cuando 1 esté hecho: el shell pasa Fundar a `run_ui_qt.py` («Disponible») y se retira
-   `fundar/ui/` (los `tests/test_ui_*.py` de la Tkinter se retiran con ella) y
-   `placeholder_page.py`.
+- `inicio.py` (`PantallaInicio`): lista/crea/abre proyectos; es lo que abre `run_ui_qt.py`.
+- `ventana_proyecto.py` (`VentanaProyecto`): barra lateral de fundaciones (agregar con selector
+  de tipo, duplicar, renombrar —actualiza el plano—, eliminar), guardar / guardar como, datos
+  del proyecto, exportar informe del proyecto en PDF/Word y «Volver a proyectos». Un panel por
+  tipo, creado bajo demanda en un `QStackedWidget`; todos exponen `obtener_datos` /
+  `cargar_datos` / `set_meta_proyecto` / `set_nombre_fundacion`. Al cambiar de fundación se
+  vuelcan los datos del panel al `Fundacion` y se cargan los de la elegida (`EstadoFundacion.reemplazar`).
+  La portada de los informes usa `meta_proyecto`/`nombre_fundacion` del estado.
+- `pages/grilla_page.py` (`GrillaPage`): plano de replanteo con `reporte.grilla.dibujar_grilla`
+  en un canvas matplotlib Qt; zoom con rueda/botones, paneo arrastrando, menú para asignar
+  fundación a cada nudo y cómputo.
+- `proyecto_dialogos.py`, `zapata_widget.py` (las 5 pestañas + barra de estado, extraídas de
+  `MainWindow`, que queda como ventana de una sola zapata), `marca.py` (barra de marca).
+- Tests: `tests/test_ui_pyside_proyectos.py`.
+
+## 5. Pendiente
+
+1. **Retirar la Tkinter** (`fundar/ui/` salvo `controlador.py`, que usa la UI nueva; `run_ui.py`;
+   `tests/test_ui_app*.py`, `test_ui_grilla.py`, `test_ui_docx_dependencia.py` si dependen de
+   Tkinter) y `placeholder_page.py`. Decisión del usuario: hasta entonces conviven.
+   El shell ya abre Fundar con `run_ui_qt.py` («Disponible»).
 
 ### Nota de arquitectura
 

@@ -74,9 +74,9 @@ MODULES: list[ModuleInfo] = [
         name="Ingroma Fundar",
         description="Diseño y cálculo de fundaciones.",
         cwd=ROOT_DIR / "Ingroma-Fundar-main",
-        command=[PYTHON_PLACEHOLDER, "run_ui.py"],
-        ready=False,
-        requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
+        command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
+        ready=True,
+        requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
                   ("reportlab", "reportlab")),
     ),
     ModuleInfo(
