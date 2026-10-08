@@ -15,18 +15,14 @@ from datetime import date
 
 from matplotlib.figure import Figure
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -39,10 +35,8 @@ from gui.ejecutar_edificio_sprfv import (
     generar_reporte,
 )
 from reportes import memoria_pdf, visual_edificio
-from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
-from viento102.edificio_sprfv.tipos import CategoriaRiesgo, DireccionViento
+from viento102.edificio_sprfv.tipos import DireccionViento
 
-from .. import reglamento
 from ..modelo_edificio import (
     CAMPOS_GEOMETRICOS,
     CLASIFICACIONES_CON_ABERTURA,
@@ -51,6 +45,7 @@ from ..modelo_edificio import (
     armar_args,
     mensaje_de_error,
 )
+from ..widgets.formulario import Formulario
 from ..widgets.mpl_canvas import CanvasNavegable
 from ..widgets.reporte_view import ReporteView
 
@@ -66,27 +61,13 @@ MENSAJE_INICIAL = ("Completá los datos y apretá «Calcular» para ver el repor
 MUTED = "#6b7280"
 
 
-class VisorPagina(QDialog):
-    """Muestra una página del reglamento (mapa de viento / tabla de ciudades)."""
-
-    def __init__(self, imagen, titulo: str, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(titulo)
-        etiqueta = QLabel()
-        etiqueta.setPixmap(QPixmap.fromImage(imagen))
-        scroll = QScrollArea()
-        scroll.setWidget(etiqueta)
-        layout = QVBoxLayout(self)
-        layout.addWidget(scroll)
-        self.resize(900, 800)
-
-
 class EdificioPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo_resultado = None            # último ResultadoCalculo válido, o None
-        self._edits: dict[str, QLineEdit] = {}
-        self._combos: dict[str, QComboBox] = {}
+        self._fm = Formulario(self, VALORES_POR_DEFECTO)
+        self._edits = self._fm.edits
+        self._combos = self._fm.combos
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(RETARDO_REDIBUJADO_MS)
@@ -101,63 +82,25 @@ class EdificioPage(QWidget):
         self.actualizar_vistas()
 
     # ------------------------------------------------------------------ formulario
-    def _campo(self, form: QFormLayout, clave: str, etiqueta: str) -> QLineEdit:
-        edit = QLineEdit(VALORES_POR_DEFECTO[clave])
-        self._edits[clave] = edit
-        form.addRow(etiqueta, edit)
-        return edit
-
-    def _combo(self, form: QFormLayout, clave: str, etiqueta: str, opciones) -> QComboBox:
-        combo = QComboBox()
-        combo.addItems(list(opciones))
-        combo.setCurrentText(VALORES_POR_DEFECTO[clave])
-        self._combos[clave] = combo
-        form.addRow(etiqueta, combo)
-        return combo
-
     def _construir_formulario(self) -> QWidget:
         panel = QWidget()
         panel.setFixedWidth(360)
         layout = QVBoxLayout(panel)
         layout.addWidget(QLabel("<b>Datos de entrada</b>"))
         form = QFormLayout()
-        self._campo(form, "cumbrera", "Dimensión paralela a la cumbrera [m]")
-        self._campo(form, "normal_cumbrera", "Dimensión normal a la cumbrera [m]")
-        self._campo(form, "altura", "Altura media de cubierta h [m]")
-        self._campo(form, "theta", "Ángulo de cubierta θ [grados]")
-        self._campo(form, "v", "Velocidad básica del viento V [m/s]")
-
-        # Ciudad + Categoría de Riesgo (Fig. 1.5-1D, Art. 1.5.1): completa V al elegir una
-        # ciudad de la tabla del reglamento. Para otras localidades el reglamento no trae V:
-        # el botón de mapa muestra el mapa real en vez de inventar un valor.
-        self._combo(form, "ciudad", "Ciudad (Fig. 1.5-1D, opcional)",
-                    ["(Personalizado)"] + ciudades_disponibles())
-        self._combo(form, "categoria_riesgo", "Categoría de Riesgo (Art. 1.14)",
-                    ["I", "II", "III", "IV"])
-        self._combos["ciudad"].currentTextChanged.connect(self._on_ciudad_o_riesgo)
-        self._combos["categoria_riesgo"].currentTextChanged.connect(self._on_ciudad_o_riesgo)
-        botones_mapa = QHBoxLayout()
-        mapa = QPushButton("Ver mapa de viento")
-        mapa.clicked.connect(self._ver_mapa_viento)
-        completo = QPushButton("Ver reglamento completo")
-        completo.clicked.connect(self._ver_reglamento_completo)
-        botones_mapa.addWidget(mapa)
-        botones_mapa.addWidget(completo)
-        form.addRow(botones_mapa)
-
-        self._combo(form, "exposicion", "Categoría de exposición", ["B", "C", "D"])
-        self._combo(form, "clasificacion", "Clasificación de cerramiento",
-                    sorted(_NOMBRES_CLASIFICACION))
-        self._combos["clasificacion"].currentTextChanged.connect(self._on_clasificacion_cambiada)
-        self._campo(form, "kzt", "Factor topográfico Kzt (1,0 = sin efectos)")
-        self._campo(form, "altitud", "Altitud del terreno s.n.m. [m]")
-        self._campo(form, "altura_abertura", "Altura de la abertura más alta [m]")
+        fm = self._fm
+        fm.campo(form, "cumbrera", "Dimensión paralela a la cumbrera [m]")
+        fm.campo(form, "normal_cumbrera", "Dimensión normal a la cumbrera [m]")
+        fm.campo(form, "altura", "Altura media de cubierta h [m]")
+        fm.campo(form, "theta", "Ángulo de cubierta θ [grados]")
+        fm.agregar_viento(form, sorted(_NOMBRES_CLASIFICACION), self._on_clasificacion_cambiada)
+        fm.campo(form, "altura_abertura", "Altura de la abertura más alta [m]")
         nota = QLabel("Obligatorio para clasificación parcialmente abierta o parcialmente "
                       "cerrada (Art. 2.4.1).")
         nota.setWordWrap(True)
         nota.setStyleSheet(f"color: {MUTED};")
         form.addRow(nota)
-        self._campo(form, "g", "Forzar factor de ráfaga G (vacío = 0,85, rígido)")
+        fm.campo(form, "g", "Forzar factor de ráfaga G (vacío = 0,85, rígido)")
         layout.addLayout(form)
 
         fila = QHBoxLayout()
@@ -175,9 +118,7 @@ class EdificioPage(QWidget):
         return panel
 
     def valores(self) -> dict:
-        v = {clave: edit.text() for clave, edit in self._edits.items()}
-        v.update({clave: combo.currentText() for clave, combo in self._combos.items()})
-        return v
+        return self._fm.valores()
 
     # ------------------------------------------------------------------ resultado
     def _construir_resultado(self) -> QWidget:
@@ -222,11 +163,8 @@ class EdificioPage(QWidget):
 
     # ------------------------------------------------------------- vistas en vivo
     def _conectar_vista_en_vivo(self) -> None:
-        for clave, edit in self._edits.items():
-            if clave != "ciudad":
-                edit.textChanged.connect(self._programar_redibujado)
-        for combo in (*self._combos.values(), self.combo_direccion, self.combo_gcpi,
-                      self.combo_techo):
+        self._fm.conectar_cambios(self._programar_redibujado)
+        for combo in (self.combo_direccion, self.combo_gcpi, self.combo_techo):
             combo.currentTextChanged.connect(self._programar_redibujado)
 
     def _programar_redibujado(self, *_args) -> None:
@@ -271,19 +209,8 @@ class EdificioPage(QWidget):
         if not requiere:
             self._edits["altura_abertura"].clear()
 
-    def _on_ciudad_o_riesgo(self, *_args) -> None:
-        ciudad = self._combos["ciudad"].currentText()
-        if ciudad == "(Personalizado)":
-            return
-        categoria = CategoriaRiesgo[self._combos["categoria_riesgo"].currentText()]
-        self._edits["v"].setText(f"{v_por_ciudad(ciudad, categoria):.1f}")
-
     def restablecer(self) -> None:
-        for clave, valor in VALORES_POR_DEFECTO.items():
-            if clave in self._edits:
-                self._edits[clave].setText(valor)
-            else:
-                self._combos[clave].setCurrentText(valor)
+        self._fm.restablecer()
         self._on_clasificacion_cambiada()
         self.reporte.set_resultado(MENSAJE_INICIAL)
 
@@ -323,21 +250,7 @@ class EdificioPage(QWidget):
 
     # ------------------------------------------------------------------ reglamento
     def _ver_mapa_viento(self) -> None:
-        pagina = reglamento.pagina_de_mapa(self._combos["ciudad"].currentText(),
-                                           self._combos["categoria_riesgo"].currentText())
-        try:
-            imagen = reglamento.renderizar_pagina(pagina, dpi=150)
-        except reglamento.ReglamentoNoDisponible as exc:
-            QMessageBox.critical(self, "Reglamento", str(exc))
-            return
-        self._visor = VisorPagina(imagen, f"CIRSOC 102-25 — página {pagina}", self)
-        self._visor.show()
+        self._fm.ver_mapa_viento()
 
     def _ver_reglamento_completo(self) -> None:
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        if not reglamento.RUTA_REGLAMENTO.exists():
-            QMessageBox.critical(self, "Reglamento",
-                                 f"No está el archivo:\n{reglamento.RUTA_REGLAMENTO}")
-            return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(reglamento.RUTA_REGLAMENTO)))
+        self._fm.ver_reglamento_completo()

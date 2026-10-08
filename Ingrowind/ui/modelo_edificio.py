@@ -13,6 +13,11 @@ from gui.ejecutar_edificio_sprfv import ErrorEntrada
 CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
 CAMPOS_GEOMETRICOS = ("cumbrera", "normal_cumbrera", "altura", "theta")
 
+VIENTO_POR_DEFECTO = {
+    "v": "45", "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",
+    "ciudad": "(Personalizado)", "categoria_riesgo": "II",
+}
+
 VALORES_POR_DEFECTO = {
     "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "v": "45",
     "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",
