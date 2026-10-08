@@ -120,11 +120,17 @@ def test_cr_arranca_con_resultados(cr):
     assert "MEMORIA" in cr.reporte.toPlainText()
 
 
-def test_cr_h_mayor_20_muestra_aviso(cr):
-    cr.poner("altura", "30")
+def test_cr_h_mayor_20_pasa_a_la_parte_2_y_muestra_sus_datos(cr):
+    cr.poner("altura", "40")
+    cr.poner("theta", "3")
     cr.actualizar()
-    assert cr._ultimo_resultado is None and cr.tabla.rowCount() == 0
-    assert "Parte 2" in cr.resumen.text()
+    assert cr._ultimo_resultado is not None and cr._ultimo_resultado.parte == 2
+    assert not cr.g_parte2.isHidden() and cr.g_elevado.isHidden()
+    assert "Parte 2" in cr.resumen.text() and "qz(pared a barlovento)" in cr.resumen.text()
+    assert "Ec. 5.4-1" in cr.reporte.toPlainText()
+    cr.poner("altura", "8")
+    cr.actualizar()
+    assert cr.g_parte2.isHidden() and not cr.g_elevado.isHidden()
 
 
 def test_cr_zona_1_prima_y_baja_pendiente(cr):
@@ -406,3 +412,49 @@ def test_otras_exportar(otras, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
     otras.exportar_texto()
     assert "Ec. 4.5-2" in open(destino, encoding="utf-8").read()
+
+
+# ------------------------------------------------------------------ C&R: formas de cubierta restantes
+@pytest.mark.parametrize("forma,filas", [
+    ("Escalonada (Fig. 5.3-3)", 5), ("A dos aguas múltiple (Fig. 5.3-4)", 5), ("De vertiente única (Fig. 5.3-5)", 5),
+    ("En diente de sierra (Fig. 5.3-6)", 5), ("Abovedada (Fig. 5.3-8)", 4),
+])
+def test_cr_cada_forma_calcula_y_muestra_su_figura(cr, forma, filas):
+    cr.poner("theta", "3" if forma.startswith("Escalonada") else "15")
+    cr.poner("forma", forma)
+    cr.actualizar()
+    assert cr._ultimo_resultado is not None, cr.resumen.text()
+    assert cr.tabla.rowCount() == filas
+    assert forma.split("(")[1].rstrip(")") in cr.resumen.text() or "Fig." in cr.resumen.text()
+
+
+def test_cr_cupula_pide_la_altura_del_domo(cr):
+    cr.poner("forma", "Cúpula (Fig. 5.3-7)")
+    cr.poner("theta", "45")
+    cr.actualizar()
+    assert cr._ultimo_resultado is None and "hD+f" in cr.resumen.text()
+    assert not cr.g_forma.isHidden() and cr._campos["z_domo"].isEnabled()
+    cr.poner("z_domo", "14")
+    cr.actualizar()
+    assert cr._ultimo_resultado is not None and "q(hD+f)" in cr.resumen.text()
+    assert cr.tabla_areas.rowCount() == 0
+
+
+def test_cr_edificio_elevado_agrega_la_superficie_inferior(cr):
+    cr.poner("theta", "3")
+    cr._campos["elevado"].setChecked(True)
+    cr.actualizar()
+    assert cr._ultimo_resultado is not None and len(cr._ultimo_resultado.inferior) == 5
+    assert cr.tabla.rowCount() == 5 + 5 and "aB" in cr.resumen.text()
+    cr.poner("hb", "0.3")
+    cr.actualizar()
+    assert cr._ultimo_resultado is None and "hB" in cr.resumen.text() and "no aplica" in cr.resumen.text()
+
+
+def test_cr_sierra_habilita_solo_los_campos_de_su_forma(cr):
+    cr.poner("forma", "En diente de sierra (Fig. 5.3-6)")
+    cr.actualizar()
+    assert cr._campos["modulo_sierra"].isEnabled() and not cr._campos["r_flecha"].isEnabled()
+    cr.poner("forma", "Abovedada (Fig. 5.3-8)")
+    cr.actualizar()
+    assert cr._campos["r_flecha"].isEnabled() and not cr._campos["modulo_sierra"].isEnabled()

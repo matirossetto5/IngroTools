@@ -125,12 +125,19 @@ terminadas: 2a-1, 2a-2, 2a-3, 2a-3b y 2a-4.
 
 ## Interfaz y runner (2026-10-08)
 
-- Runner sin UI: `gui/ejecutar_edificio_cr.py` (`calcular_resultados_cr`, `generar_reporte_cr`),
-  tests en `gui/test_ejecutar_edificio_cr.py`. Cubre paredes (Fig. 5.3-1) y cubierta plana /
-  2 aguas / 4 aguas (Figs. 5.3-2A a 5.3-2G) con la Ec. 5.3-1 y el piso del Art. 5.2.2. Exige
-  h ≤ 20 m (Parte 1). Zona 1' y voladizo son opciones del usuario (solo θ ≤ 7°).
-- Pestaña «Edificio — C&R» en `ui/pages/edificio_cr_page.py`: presiones por zona para el área
-  tributaria indicada, tabla de sensibilidad al área (1 a 100 m²) y reporte de texto.
-- **Pendiente en la interfaz**: escalonada, vertiente única, diente de sierra, cúpula, abovedada,
-  superficie inferior de elevados, Parte 2 (h > 20 m), Parte 4 (accesorios, aleros), dibujo de las
-  zonas sobre la planta y exportación a PDF (la memoria PDF actual es solo de SPRFV).
+- Runner sin UI: `gui/ejecutar_edificio_cr.py` (`calcular_resultados_cr`, `generar_reporte_cr`, `zonas_y_gcp_cubierta`), tests en
+  `gui/test_ejecutar_edificio_cr.py` (34). **Parte 1 (h ≤ 20 m)**: paredes (Fig. 5.3-1) y todas las formas de cubierta con
+  núcleo: plana / 2 aguas / 4 aguas (5.3-2A a G), escalonada (5.3-3), 2 aguas múltiple (5.3-4), vertiente única (5.3-5A/B),
+  diente de sierra (5.3-6, módulo A o B/C/D), cúpula (5.3-7, q a hD+f) y abovedada (5.3-8, r = flecha/luz); más la superficie
+  inferior de edificios elevados (5.3-1A: zonas 1'/1/2/3 con h = hB y zona 4+, aB). Ec. 5.3-1 con el piso del Art. 5.2.2.
+  **Parte 2 (h > 20 m, Art. 5.4)**: Fig. 5.4-1 para θ ≤ 7° (con la regla del parapeto de ≥ 1 m) y las figuras de 5.3-2 para
+  2 y 4 aguas con θ > 7°; Ec. 5.4-1 con q = qz (GCp positivo en pared a barlovento, a la altura z indicada) o qh, y qi = qh o
+  qz de la abertura más alta para GCpi positivo (parcialmente cerrado/abierto; sin abertura se usa qh y se avisa).
+- Pestaña «Edificio — C&R» (`ui/pages/edificio_cr_page.py`): selector de forma, grupos de datos que aparecen según la forma y la
+  altura, presiones por zona, sensibilidad al área, reporte.
+- **Hallazgo en el núcleo (no tocado)**: `parte2_h_mayor_20m.calcular_presion_h_mayor_20` empareja GCp(+) con GCpi(+) y GCp(−)
+  con GCpi(−), que son las combinaciones que ALIVIAN (por ejemplo, edificio cerrado: p(−) = q·GCp(−) + 0,18·qh). La envolvente
+  es GCp(+) con GCpi(−) y GCp(−) con GCpi(+), como en la Parte 1. El runner usa la envolvente y no esa función; su test
+  (`test_bloque_2b.py`) fija el emparejamiento actual. Pendiente de decidir si se corrige el núcleo.
+- Sin cubrir: formas distintas de 2 y 4 aguas con h > 20 m (el Art. 5.4.2 remite a las figuras de la Parte 1), la presión mínima
+  del Art. 5.2.2 en la Parte 2 (el núcleo no la define allí), y el dibujo de zonas sobre la planta.
