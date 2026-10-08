@@ -8,11 +8,12 @@ from .pages.cartel_page import CartelPage
 from .pages.cubierta_aislada_page import CubiertaAisladaPage
 from .pages.edificio_cr_page import EdificioCrPage
 from .pages.edificio_sprfv_page import EdificioSprfvPage
+from .pages.silos_page import SilosPage
 
 
 class MainWindow(QMainWindow):
-    """Una pestaña por tipología. Hoy: SPRFV y C&R de edificio, cartel y cubierta aislada; las demás
-    (silos/tanques, paneles solares, otras estructuras) se suman acá."""
+    """Una pestaña por tipología. Hoy: SPRFV y C&R de edificio, cartel, cubierta aislada y silos; las demás
+    (paneles solares, otras estructuras) se suman acá."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -30,6 +31,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.cartel, "Cartel")
         self.cubierta_aislada = CubiertaAisladaPage()
         self.tabs.addTab(self.cubierta_aislada, "Cubierta aislada")
+        self.silos = SilosPage()
+        self.tabs.addTab(self.silos, "Silos y tanques")
 
         central = QWidget()
         layout = QVBoxLayout(central)

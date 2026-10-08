@@ -257,3 +257,52 @@ def test_ningun_texto_de_pestana_o_etiqueta_pierde_un_ampersand(qapp):
             sueltos += re.findall(r"(?<!&)&(?!&|\w+;)\w", w.text())
     ventana.close()
     assert not sueltos, sueltos
+
+
+# ------------------------------------------------------------------ pestaña Silos y tanques
+@pytest.fixture
+def silos(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.silos
+    ventana.close()
+
+
+def test_silos_arranca_con_tablas_y_empuje(silos):
+    assert silos._ultimo is not None and "Fe" in silos.resumen.text()
+    assert silos.tablas["SPRFV"].rowCount() == 3                 # pared + techo zonas 1 y 2
+    assert silos.tablas["C&R paredes"].rowCount() == 13          # α = 0° a 180° cada 15°
+    assert silos.tablas["C&R fondo"].rowCount() == 0
+
+
+def test_silos_agrupado_cambia_las_filas_y_avisa_en_intermedio(silos):
+    silos.poner("s_d", "1.0")
+    silos.actualizar()
+    assert all("agrupada" in silos.tablas["C&R paredes"].item(r, 0).text()
+               for r in range(silos.tablas["C&R paredes"].rowCount()))
+    silos.poner("s_d", "1.6")
+    silos.actualizar()
+    assert "interpola" in silos.resumen.text()
+
+
+def test_silos_fondo_separado_llena_la_tabla(silos):
+    silos.poner("separacion_fondo", "1")
+    silos.actualizar()
+    assert silos.tablas["C&R fondo"].rowCount() == 4
+
+
+def test_silos_fuera_de_rango_avisa(silos):
+    silos.poner("altura", "100")
+    silos.actualizar()
+    assert silos._ultimo is None
+    assert "40" in silos.resumen.text()                          # «h ≤ 40 m»
+    assert silos.tablas["SPRFV"].rowCount() == 0
+
+
+def test_silos_exportar(silos, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    destino = str(tmp_path / "s.txt")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    silos.exportar_texto()
+    assert "Ec. 5.10-7" in open(destino, encoding="utf-8").read()

@@ -72,3 +72,20 @@ derivación automática de geometría en planta de un grupo real de
 silos (más de 2 unidades, posiciones no alineadas).
 
 **Total del proyecto: 508 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_silos.py` (`calcular_resultados_silo`, `generar_reporte_silo`), tests en
+  `gui/test_ejecutar_silos.py` (21). La configuración sale de s/D: vacío o ≥ 2 aislado, ≤ 1,25 agrupado,
+  entre ambos intermedio. SPRFV: arrastre en pared (Ec. 4.5-1, qz en H/2 para aislado; qh para agrupado),
+  techo zonas 1/2 (Ec. 4.5-4) y fondo separado del suelo. C&R: paredes (Fig. 5.10-1 con la fórmula
+  5.10-2/3/4 al lado, o Fig. 5.10-4 agrupadas, caso A/B), cubierta (Figs. 5.10-2/3, zona 4 solo con θ > 15°),
+  fondo (Art. 5.10.5), presión interna de silos abiertos (Ec. 5.10-5) y empuje total (Ec. 5.10-7).
+  Valida h ≤ 40 m, D ≤ 40 m, 0,25 ≤ H/D ≤ 4 y θ < 30°.
+- Pestaña «Silos y tanques» en `ui/pages/silos_page.py`: una tabla por tipo de cálculo + reporte.
+- **Decisiones del runner a confirmar** (el núcleo no las fija): (1) con espaciamiento intermedio, el SPRFV
+  interpola Cf/Cp entre agrupado y aislado y usa qh para la pared; en C&R se informan ambos casos sin
+  interpolar porque las zonas aislada/agrupada no se corresponden; (2) la pared agrupada usa la misma forma
+  F = q·G·Cf·Af de la Ec. 4.5-1 con qh; (3) en techos, GCpi lo ingresa el usuario (por defecto 0 = solo presión
+  externa) salvo silos abiertos (Ec. 5.10-5); (4) qz de la pared aislada se evalúa en H/2 (silo apoyado en el suelo).
+- Pendiente: domos θ ≥ 10° (Fig. 2.4-2), grupos reales de más de 2 silos, dibujo de zonas, exportación a PDF.
