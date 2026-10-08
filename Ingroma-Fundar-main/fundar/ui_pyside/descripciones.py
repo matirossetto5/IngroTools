@@ -1,8 +1,6 @@
 """Descripciones (tooltips) de cada variable de entrada de Fundar.
 
-Copia de `fundar/ui/app.py::_DESCRIPCIONES` (la interfaz Tkinter importa
-`tkinter` al cargarse, así que no se puede reusar desde PySide6 sin arrastrarlo).
-Cuando se retire la Tkinter, esta pasa a ser la única fuente.
+Vienen de la interfaz Tkinter anterior (retirada; sigue en el historial de git). Esta es la única fuente.
 """
 
 DESCRIPCIONES: dict[str, str] = {'L': 'Largo de la base, en la dirección x (planta).',

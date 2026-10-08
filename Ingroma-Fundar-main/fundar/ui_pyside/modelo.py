@@ -7,7 +7,7 @@ funciones nunca lanzan, devuelven un valor por defecto. Es lo que hacía la Tkin
 from __future__ import annotations
 
 from ..core.geometria import Base
-from ..ui import controlador as ctrl
+from .. import controlador as ctrl
 
 
 def valor(campos: dict, clave: str, defecto: float) -> float:

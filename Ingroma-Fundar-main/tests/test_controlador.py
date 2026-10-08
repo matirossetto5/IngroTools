@@ -2,7 +2,7 @@
 
 import pytest
 
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 from fundar.core.resultado import Estado
 
 

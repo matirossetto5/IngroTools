@@ -8,7 +8,7 @@ rutina `instalar_docx` (con pip simulado, sin instalar nada de verdad).
 import subprocess
 import sys
 
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 
 
 def test_comando_instalar_usa_el_interprete_actual():

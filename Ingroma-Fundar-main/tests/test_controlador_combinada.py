@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 
 
 def test_n_columnas_combinada_por_defecto():

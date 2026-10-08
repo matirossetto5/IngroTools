@@ -29,7 +29,7 @@ from ingro_brand import app_icon
 
 from ..core.proyecto import Fundacion, Proyecto, TipoFundacion, carpeta_por_defecto, guardar
 from ..reporte.memoria import memoria_docx_proyecto, memoria_pdf_proyecto
-from ..ui import controlador as ctrl
+from .. import controlador as ctrl
 from .dialogos import exportar_docx_con_autoinstall
 from .marca import barra_marca
 from .pages.combinada_page import CombinadaPage

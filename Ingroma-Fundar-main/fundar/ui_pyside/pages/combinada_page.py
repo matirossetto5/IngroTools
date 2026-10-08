@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada
-from ...ui import controlador as ctrl
+from ... import controlador as ctrl
 from ..dialogos import exportar_docx_con_autoinstall
 
 N_COLUMNAS_MIN = ctrl.MIN_COLUMNAS

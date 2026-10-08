@@ -15,7 +15,7 @@ IngroTools/
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
 ├── Ingrohydra/             # Módulo — PySide6 (ui/)
 ├── Ingrowind/               # Módulo — PySide6 (ui/); la Tkinter vieja se retiró
-├── Ingroma-Fundar-main/     # Módulo — PySide6 (Tkinter heredada en fundar/ui/)
+├── Ingroma-Fundar-main/     # Módulo — PySide6 (ui_pyside/); la Tkinter vieja se retiró
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
 └── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
 ```
@@ -70,7 +70,7 @@ a toda la plataforma con un solo commit.
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | PySide6 (`ui/`) | Pestañas «Edificio — SPRFV», «Edificio — C&R» (Partes 1 y 2, todas las formas de cubierta), «Cartel», «Cubierta aislada», «Silos y tanques», «Paneles solares» y «Otras estructuras» en PySide6 (`ui/`, `python run_ui_qt.py`) con el look de plataforma; una pestaña por tipología con núcleo (`viento102/`). `python main.py` o `python run_ui_qt.py`. La ventana Tkinter anterior se retiró (paridad confirmada; sigue en el historial de git) |
-| Ingroma Fundar | PySide6 (Tkinter heredada) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter (`fundar/ui/`, `python run_ui.py`) queda hasta decidir su retiro |
+| Ingroma Fundar | PySide6 (`ui_pyside/`) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter se retiró (sigue en el historial de git) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 
@@ -94,38 +94,22 @@ Tkinter a `QPainter` (API `mostrar()`/`limpiar()`).
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 
-Migración en curso, pestaña por pestaña (la app Tkinter tiene ~4600 líneas
-de UI, mucho más grande que Ingrohydra) — ver
-`Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md` para el detalle y el
-orden pendiente. Por ahora:
-
-- **"Cargas" migrada** (`fundar/ui_pyside/pages/cargas_page.py`):
-  coeficientes de combinación, alta/edición de hipótesis de carga y
-  combinaciones generadas, calculando con el motor real
-  (`fundar.ui.controlador`, sin cambios). Usa `campos_por_defecto()` para
-  el resto de los datos de la fundación hasta que se migre "Geometría y
-  datos".
-- Las otras 4 pestañas (Geometría y datos, Vista 3D, Cómputos, Informe)
-  son placeholders; siguen disponibles completas en la Tkinter
-  (`python run_ui.py`). Probar la nueva: `python run_ui_qt.py`.
-- No se renombró `fundar/ui/` (Tkinter) a `gui/` para igualar el patrón de
-  Ingrohydra, porque rompería los tests `test_ui_*.py` existentes — la UI
-  nueva vive en `fundar/ui_pyside/` en su lugar.
+Migración terminada y la Tkinter retirada (2026-10-08; sigue en el historial de git). `python run_ui_qt.py`
+(alias `python run_ui.py`) abre la pantalla de proyectos; dentro de un proyecto hay zapatas aisladas (Cargas,
+Geometría y datos con esquemas, Vista 3D, Cómputos, Informe con PDF/Word), bases combinadas de N columnas y el
+plano de replanteo. Un estado compartido (`EstadoFundacion`) recalcula solo al editar. El detalle de cómo se hizo
+está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fundar/controlador.py`) y los logos
+(`fundar/assets/`) salieron de la vieja carpeta `fundar/ui/`.
 
 ## Próximos pasos
 
-1. Migrar **Ingrowind** a PySide6, ahora que ya está separado en carpetas
-   (`viento102/` núcleo, `gui/` entry points + runner, `reportes/` PDF y
-   dibujos — mismo patrón que Ingrohydra). IngroCZ e Ingrowind quedan
-   resueltos en este punto.
-2. Seguir migrando **Ingroma Fundar** a PySide6, pestaña por pestaña (ver
-   `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`): sigue "Geometría y
-   datos", después Vista 3D, Cómputos e Informe, y por último
-   `app_combinada.py`/`proyectos.py`.
+1. ~~Migrar **Ingrowind** a PySide6~~ — hecho (`Ingrowind/ui/`, una pestaña por tipología; Tkinter retirada).
+2. ~~Migrar **Ingroma Fundar** a PySide6~~ — hecho (`fundar/ui_pyside/`; Tkinter retirada).
 3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
    PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
-4. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
+4. Migrar **IngroCZ** (sigue en Tkinter) y decidir qué hacer con **Losetas Pretensadas** (web empaquetada en
+   ventana Qt). Ver `PLAN_MEJORAS.md`.
+5. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
    de una sola ventana en vez de lanzarlos como procesos aparte (hoy se
-   prefirió procesos aparte por ser más simple y más seguro mientras se
-   migra) — ya hay 2 módulos completos en PySide6 (Solar, Ingrohydra) más
-   Fundar en curso.
+   prefirió procesos aparte por ser más simple y más seguro) — ya hay 4
+   módulos completos en PySide6 (Solar, Ingrohydra, Ingrowind, Fundar).

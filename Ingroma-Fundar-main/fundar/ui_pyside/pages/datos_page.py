@@ -3,7 +3,7 @@ materiales, suelo, asentamientos y opciones de armado, más el resumen de
 verificaciones. Migración de `fundar/ui/app.py::_build_datos` (Tkinter).
 
 Los widgets leen y escriben el `EstadoFundacion` compartido: cada edición actualiza
-`estado.campos` (los mismos textos que consume `fundar.ui.controlador`) y agenda el
+`estado.campos` (los mismos textos que consume `fundar.controlador`) y agenda el
 recálculo. Los esquemas en planta y cortes son las figuras del PDF (`esquemas.py`)."""
 
 from __future__ import annotations

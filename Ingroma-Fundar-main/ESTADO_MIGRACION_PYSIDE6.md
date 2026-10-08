@@ -1,8 +1,10 @@
 # Migración de Ingroma Fundar a PySide6 — estado
 
-> Este documento existe para que una sesión nueva pueda retomar la migración
-> sin releer todo el código. Leer primero esto, después el archivo puntual
-> que toque.
+> **Migración terminada (2026-10-08).** La interfaz Tkinter (`fundar/ui/`) se retiró; sigue en el historial de
+> git. La interfaz es `fundar/ui_pyside/` (`python run_ui_qt.py`, alias `python run_ui.py`). Este documento queda
+> como registro de cómo se hizo y de las decisiones; **las menciones a «la Tkinter» o a `fundar/ui/` de abajo son
+> históricas** (describen lo que había antes). El controlador pasó de `fundar/ui/controlador.py` a `fundar/controlador.py`
+> y los logos de `fundar/ui/assets/` a `fundar/assets/` (los usa el informe PDF).
 
 ## 1. Qué es esto
 
@@ -49,8 +51,7 @@ es "solo" de widgets: la UI nueva reusa `fundar.ui.controlador` tal cual.
   - `esquemas.py` — visor de planta/cortes (figuras del PDF), usado por `datos_page.py`.
   - `modelo.py` — lectura tolerante de campos y excentricidad para los dibujos en vivo.
     - `combinada_page.py` — **migrada**: base combinada de N columnas (sección 4e).
-    - `placeholder_page.py` — página gris "todavía no migrada", usada por
-      las 4 pestañas restantes.
+    - (`placeholder_page.py` — borrada: ya no quedan páginas provisorias)
 - `run_ui_qt.py` (raíz) — lanzador con chequeo de dependencia (`PySide6`),
   mismo patrón que `run_ui.py`.
 - `requirements.txt` — `PySide6>=6.7` agregado al final, con nota de que es
@@ -169,12 +170,16 @@ de un proyecto, y al achicar N descarta de verdad los datos de las columnas que 
   `MainWindow`, que queda como ventana de una sola zapata), `marca.py` (barra de marca).
 - Tests: `tests/test_ui_pyside_proyectos.py`.
 
-## 5. Pendiente
+## 5. Retiro de la Tkinter (hecho, 2026-10-08)
 
-1. **Retirar la Tkinter** (`fundar/ui/` salvo `controlador.py`, que usa la UI nueva; `run_ui.py`;
-   `tests/test_ui_app*.py`, `test_ui_grilla.py`, `test_ui_docx_dependencia.py` si dependen de
-   Tkinter) y `placeholder_page.py`. Decisión del usuario: hasta entonces conviven.
-   El shell ya abre Fundar con `run_ui_qt.py` («Disponible»).
+- Borrado: `fundar/ui/` (`app.py`, `app_combinada.py`, `proyectos.py`, `dialogos.py`), `tests/test_ui_app*.py`,
+  `tests/test_ui_grilla.py` y `fundar/ui_pyside/pages/placeholder_page.py` (sin uso). `run_ui.py` quedó como alias de
+  `run_ui_qt.py`.
+- Movido: `controlador.py` → `fundar/controlador.py` (los tests `test_ui_controlador*.py` y `test_ui_docx_dependencia.py`
+  pasaron a `test_controlador*.py` y `test_docx_dependencia.py`); `assets/` → `fundar/assets/`.
+- **Cuidado que casi se pierde**: `fundar/reporte/memoria.py` toma los logos por defecto del PDF de `fundar/assets/` y, si faltan,
+  genera el informe sin logo y sin avisar. `tests/test_retiro_tkinter.py` lo cubre (junto con un arranque completo de la interfaz con
+  `tkinter` bloqueado).
 
 ### Nota de arquitectura
 
@@ -183,8 +188,8 @@ Resuelta: ver sección 4b (estado compartido con señales + recálculo automáti
 ## 6. Cómo probar
 
 ```powershell
-python run_ui_qt.py                          # abre la ventana (pestaña Cargas real)
-python -m pytest tests/test_ui_pyside_cargas.py tests/test_ui_pyside_estado.py -v   # offscreen
+python run_ui_qt.py                          # pantalla de proyectos (o: python run_ui.py)
+python -m pytest -q                          # todos los tests (Qt en modo offscreen)
 ```
 
 `tests/test_ui_pyside_cargas.py` se salta solo (`pytest.importorskip`) si

@@ -12,7 +12,7 @@ import json
 import os
 
 from fundar.core.proyecto import Fundacion, Proyecto, TipoFundacion, cargar, guardar, listar_proyectos
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 
 
 def _fundacion_demo(nombre: str = "ZP-01") -> Fundacion:

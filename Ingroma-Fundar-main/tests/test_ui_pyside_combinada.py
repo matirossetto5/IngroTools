@@ -18,7 +18,7 @@ if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
 
 from PySide6.QtWidgets import QApplication
 
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 from fundar.ui_pyside.pages.combinada_page import CombinadaPage
 
 

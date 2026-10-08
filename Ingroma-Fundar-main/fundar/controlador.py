@@ -2,8 +2,9 @@
 Controlador de la interfaz: convierte los datos de los campos (texto) en objetos
 del dominio, ejecuta el cálculo y devuelve el resultado.
 
-Está SEPARADO de los widgets (Tkinter) para poder testearlo sin display. La
-vista (`app.py`) solo lee/escribe strings y delega acá.
+Está SEPARADO de los widgets para poder testearlo sin display. La vista
+(`fundar/ui_pyside/`) solo lee/escribe strings y delega acá. (Vivía en `fundar/ui/`
+junto a la interfaz Tkinter, ya retirada.)
 
 Unidades canónicas del motor: longitudes m, fuerzas kN, momentos kN·m,
 presiones/tensiones kPa, resistencias MPa, ángulos en grados.
@@ -21,17 +22,17 @@ import importlib.util
 import subprocess
 import sys
 
-from ..core.geometria import Base, Columna, Tronco, columna_excentrica
-from ..core.materiales import Hormigon, Acero
-from ..core.suelo import Suelo
-from ..core.solicitaciones import Combinacion, TipoCombinacion
-from ..core.acciones import (
+from .core.geometria import Base, Columna, Tronco, columna_excentrica
+from .core.materiales import Hormigon, Acero
+from .core.suelo import Suelo
+from .core.solicitaciones import Combinacion, TipoCombinacion
+from .core.acciones import (
     TipoAccion, Solicitacion, HipotesisCarga, OpcionesCombinacion,
 )
-from ..core.unidades import a_canonico, desde_canonico
-from ..calculo.combinaciones import generar_todas
-from ..calculo.pipeline import calcular_zapata, ResultadoZapata
-from ..calculo.combinada import (
+from .core.unidades import a_canonico, desde_canonico
+from .calculo.combinaciones import generar_todas
+from .calculo.pipeline import calcular_zapata, ResultadoZapata
+from .calculo.combinada import (
     calcular_base_combinada, ResultadoBaseCombinada, MIN_COLUMNAS, MAX_COLUMNAS,
 )
 
@@ -440,7 +441,7 @@ def calcular_desde_hipotesis(
         raise EntradaInvalida("Cargá al menos una hipótesis de carga.")
     hipotesis = [convertir_hipotesis(f, i) for i, f in enumerate(filas_hipotesis)]
 
-    from ..core.acciones import TipoAccion as _TA
+    from .core.acciones import TipoAccion as _TA
     if not any(h.tipo is _TA.D for h in hipotesis):
         raise EntradaInvalida(
             "Falta al menos una hipótesis de carga permanente (D)."
@@ -694,7 +695,7 @@ def calcular_desde_hipotesis_combinada(
         [fila[i] for fila in hipotesis_por_fila] for i in range(n_columnas)
     ]
 
-    from ..core.acciones import TipoAccion as _TA
+    from .core.acciones import TipoAccion as _TA
     for i, hip_col in enumerate(hipotesis_por_columna, start=1):
         if not any(h.tipo is _TA.D for h in hip_col):
             raise EntradaInvalida(

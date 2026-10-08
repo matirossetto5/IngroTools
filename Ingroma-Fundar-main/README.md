@@ -43,7 +43,7 @@ según reglamentación **CIRSOC**, con fundamentación normativa trazable de cad
     estructuralmente.
 - [x] Pipeline `calcular_zapata` (enruta servicio→A, última→B, y C si hay tronco) +
       memoria de cálculo (texto y PDF)
-- [x] Interfaz de escritorio (Tkinter): `run_ui.py`
+- [x] Interfaz de escritorio (PySide6): `run_ui_qt.py`
 - [x] Bases excéntricas (medianera/lindero): columna corrida hacia un lado o una esquina de
       la base, indicando el lado y la distancia al borde (`columna_excentrica` en
       `fundar/core/geometria.py`; selector "Excentricidad" en la UI)
