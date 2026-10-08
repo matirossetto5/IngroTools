@@ -66,9 +66,10 @@ class Formulario:
             combo.currentTextChanged.connect(callback)
 
     # ------------------------------------------------------------ viento y terreno
-    def agregar_viento(self, form: QFormLayout, clasificaciones, al_cambiar_clasificacion=None) -> None:
+    def agregar_viento(self, form: QFormLayout, clasificaciones=None,
+                      al_cambiar_clasificacion=None) -> None:
         """V, ciudad, categoría de riesgo, botones de mapa/reglamento, exposición,
-        cerramiento, Kzt y altitud. Elegir ciudad completa V (Fig. 1.5-1D, Art. 1.5.1); para
+        cerramiento (si ``clasificaciones`` no es None), Kzt y altitud. Elegir ciudad completa V (Fig. 1.5-1D, Art. 1.5.1); para
         otras localidades el reglamento no trae V y el mapa real se muestra con el botón."""
         self.campo(form, "v", "Velocidad básica del viento V [m/s]")
         self.combo(form, "ciudad", "Ciudad (Fig. 1.5-1D, opcional)",
@@ -86,9 +87,10 @@ class Formulario:
         botones.addWidget(completo)
         form.addRow(botones)
         self.combo(form, "exposicion", "Categoría de exposición", ["B", "C", "D"])
-        self.combo(form, "clasificacion", "Clasificación de cerramiento", clasificaciones)
-        if al_cambiar_clasificacion is not None:
-            self.combos["clasificacion"].currentTextChanged.connect(al_cambiar_clasificacion)
+        if clasificaciones is not None:
+            self.combo(form, "clasificacion", "Clasificación de cerramiento", clasificaciones)
+            if al_cambiar_clasificacion is not None:
+                self.combos["clasificacion"].currentTextChanged.connect(al_cambiar_clasificacion)
         self.campo(form, "kzt", "Factor topográfico Kzt (1,0 = sin efectos)")
         self.campo(form, "altitud", "Altitud del terreno s.n.m. [m]")
 

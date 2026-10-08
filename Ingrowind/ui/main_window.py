@@ -1,7 +1,6 @@
 """Ventana principal de Ingrowind (PySide6): barra de marca + una pestaña por tipología.
 
-Hoy están migradas «SPRFV de Edificio» y «C&R de Edificio» (Parte 1); las demás (cartel,
-cubierta aislada, silos y tanques, paneles solares, otras estructuras) tienen núcleo de cálculo
+Hoy están migradas «SPRFV de Edificio», «C&R de Edificio» (Parte 1) y «Cartel»; las demás (cubierta aislada, silos y tanques, paneles solares, otras estructuras) tienen núcleo de cálculo
 en ``viento102/`` y sumarán una pestaña cada una (ver ESTADO_PROYECTO.md)."""
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBo
 
 from ingro_brand import app_icon, wordmark_pixmap
 
+from .pages.cartel_page import CartelPage
 from .pages.cr_edificio_page import CREdificioPage
 from .pages.edificio_page import EdificioPage
 
@@ -25,6 +25,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.edificio, "SPRFV de Edificio")
         self.cr_edificio = CREdificioPage()
         self.tabs.addTab(self.cr_edificio, "C&R de Edificio")
+        self.cartel = CartelPage()
+        self.tabs.addTab(self.cartel, "Cartel")
 
         central = QWidget()
         layout = QVBoxLayout(central)

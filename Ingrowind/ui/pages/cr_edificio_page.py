@@ -45,6 +45,21 @@ COLUMNAS = ("Elemento / zona", "Figura", "A [m²]", "GCp (+)", "GCp (−)",
             "p (+) [N/m²]", "p (−) [N/m²]")
 
 
+def escribir_pdf(ruta: str, texto: str, titulo: str) -> None:
+    """Escribe ``texto`` (memoria de cálculo) como PDF A4 en monoespaciado."""
+    escritor = QPdfWriter(ruta)
+    escritor.setPageSize(QPageSize(QPageSize.A4))
+    escritor.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter)
+    escritor.setTitle(titulo)
+    documento = QTextDocument()
+    fuente = QFont("Courier New")
+    fuente.setStyleHint(QFont.Monospace)
+    fuente.setPointSize(8)
+    documento.setDefaultFont(fuente)
+    documento.setPlainText(texto)
+    documento.print_(escritor)
+
+
 class CREdificioPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -197,23 +212,10 @@ class CREdificioPage(QWidget):
         if not ruta:
             return
         try:
-            self._escribir_pdf(ruta, generar_reporte_cr(self._resultado))
+            escribir_pdf(ruta, generar_reporte_cr(self._resultado),
+                         "Memoria de cálculo — C&R de Edificio")
         except OSError as exc:
             QMessageBox.critical(self, "No se pudo guardar el PDF", str(exc))
             return
         QMessageBox.information(self, "Memoria exportada",
                                 f"Se guardó la memoria de cálculo en:\n{ruta}")
-
-    @staticmethod
-    def _escribir_pdf(ruta: str, texto: str) -> None:
-        escritor = QPdfWriter(ruta)
-        escritor.setPageSize(QPageSize(QPageSize.A4))
-        escritor.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout.Millimeter)
-        escritor.setTitle("Memoria de cálculo — C&R de Edificio")
-        documento = QTextDocument()
-        fuente = QFont("Courier New")
-        fuente.setStyleHint(QFont.Monospace)
-        fuente.setPointSize(8)
-        documento.setDefaultFont(fuente)
-        documento.setPlainText(texto)
-        documento.print_(escritor)

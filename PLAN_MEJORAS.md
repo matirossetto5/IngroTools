@@ -10,13 +10,12 @@
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ migrado a PySide6 (tandas 1-4) y el shell ya lo lanza; **falta retirar la Tkinter** (mover antes `controlador.py`) cuando el usuario pruebe la Qt |
-| 6 Ingrowind | 🟡 en curso: `ESTADO_PROYECTO.md` partido en índice + `docs/estado/`; ventanas de Edificio SPRFV y C&R de Edificio (Parte 1) en PySide6 (`ui/`), lanzadas por el shell. **Falta**: C&R h > 20 m y cubiertas especiales, y GUI de las demás tipologías (cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras), enlaces al PDF por cita, comparador 2005 vs 2025, y retirar la Tkinter |
+| 6 Ingrowind | 🟡 en curso: `ESTADO_PROYECTO.md` partido en índice + `docs/estado/`; ventanas de Edificio SPRFV, C&R de Edificio (Parte 1) y Cartel en PySide6 (`ui/`), lanzadas por el shell. **Falta**: C&R h > 20 m y cubiertas especiales, y GUI de las demás tipologías ( cubierta aislada, silos/tanques, paneles solares, otras estructuras), enlaces al PDF por cita, comparador 2005 vs 2025, y retirar la Tkinter |
 | 7 Losetas | ⏳ sin empezar |
 | 8 Producto | ⏳ opcional |
 
-**Próximo paso sugerido:** seguir la Fase 6 con la GUI de otra tipología (sugerida: cartel o cubierta
-aislada, que ya tienen núcleo; patrón en `Ingrowind/ui/pages/cr_edificio_page.py` y
-`gui/ejecutar_edificio_cr.py`), o integrar el viento
+**Próximo paso sugerido:** seguir la Fase 6 con la GUI de otra tipología (sugerida: cubierta aislada,
+que ya tiene núcleo; patrón en `Ingrowind/ui/pages/cartel_page.py` y `gui/ejecutar_cartel.py`), o integrar el viento
 en la pantalla de Solar (Fase 2). Retirar la Tkinter de Fundar cuando el usuario confirme que la Qt le sirve.
 
 **Pendientes del usuario:**
