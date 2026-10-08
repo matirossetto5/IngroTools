@@ -53,3 +53,17 @@ nada de esta tipología). Tests en `test_bloque_cartel1.py` (46).
   arme el cálculo, no deriva la geometría del cartel.
 
 **Total del proyecto: 428 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_cartel.py` (`calcular_resultados_cartel`, `generar_reporte_cartel`),
+  tests en `gui/test_ejecutar_cartel.py` (14). Calcula F = qh·G·Cf·As para los Casos A/B (con
+  excentricidad 0,2·B o la alternativa de dos caras cerradas), las franjas del Caso C (B/s ≥ 2;
+  deriva el ancho de cada franja desde B y s) y aplica las Notas 1 (porosidad, opcional), 2 (dos
+  caras cerradas, opcional) y 3 (obligatoria si 0,8 < s/h ≤ 1). Exige s ≤ h.
+- Pestaña «Cartel» en `ui/pages/cartel_page.py`: fuerza, excentricidad, franjas del Caso C, esquema
+  (elevación + planta de franjas) y reporte de texto.
+- **Supuesto a confirmar con el reglamento**: h = altura del borde superior del cartel sobre el
+  terreno (consistente con s/h ≤ 1); el docstring del núcleo solo dice «altura h del cartel».
+- Sin cubrir: reducción por esquina de retorno (celdas «*»), 10 < B/s < 13 en el Caso C, y
+  carteles adosados a pared (Art. 4.4.2, se resuelven con las paredes de C&R con GCpi = 0).

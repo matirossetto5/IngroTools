@@ -157,3 +157,43 @@ def test_titulo_de_pestana_cr_muestra_el_ampersand():
     ventana = MainWindow()
     assert ventana.tabs.tabText(1).replace("&&", "&") == "Edificio — C&R"
     ventana.close()
+
+
+# ------------------------------------------------------------------ pestaña Cartel
+@pytest.fixture
+def cartel(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.cartel
+    ventana.close()
+
+
+def test_cartel_arranca_con_resultado_y_esquema(cartel):
+    assert cartel._ultimo is not None and "kN" in cartel.resumen.text()
+    assert len(cartel.esquema.figura.axes) == 2
+    assert "Ec. 4.4-1" in cartel.reporte.toPlainText()
+
+
+def test_cartel_caso_c_aparece_con_b_s_mayor_2(cartel):
+    cartel.poner("ancho", "4")
+    cartel.actualizar()
+    assert "Caso C obligatorio" not in cartel.resumen.text()
+    cartel.poner("ancho", "12")
+    cartel.actualizar()
+    assert "Caso C obligatorio" in cartel.resumen.text()
+
+
+def test_cartel_s_mayor_que_h_avisa(cartel):
+    cartel.poner("alto", "10")
+    cartel.actualizar()
+    assert cartel._ultimo is None and "s/h" in cartel.resumen.text()
+
+
+def test_cartel_opcionales_vacios_y_con_valor(cartel):
+    cartel.poner("solidez", "0.8")
+    cartel.actualizar()
+    assert cartel._ultimo.factor_porosidad < 1.0
+    cartel.poner("solidez", "x")
+    cartel.actualizar()
+    assert cartel._ultimo is None
