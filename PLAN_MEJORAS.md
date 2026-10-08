@@ -9,13 +9,14 @@
 | 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
-| 5 Fundar | ✅ parcial: tandas 1-3 hechas; **falta la tanda 4 (bases combinadas + proyectos)** y luego pasar el shell a Qt y retirar la Tkinter |
-| 6 Ingrowind | ⏳ sin empezar |
+| 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell ya la abre. **Falta decidir el retiro de la Tkinter** |
+| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
 | 7 Losetas | ⏳ sin empezar |
 | 8 Producto | ⏳ opcional |
 
-**Próximo paso sugerido:** Fase 6 (Ingrowind). Fase 5 funcionalmente completa; queda
-decidir el retiro de la Tkinter de Fundar (ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`). Ingrowind ya la retiró.
+**Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
+no están en el repo) o Fase 7 (Losetas). Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las
+dudas acumuladas en `Ingrowind/estado/`. Pendiente de decisión: retiro de la Tkinter de Fundar.
 
 **Pendientes del usuario:**
 1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
