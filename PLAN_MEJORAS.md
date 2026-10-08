@@ -100,7 +100,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 
 ## Fase 6 — Ingrowind (3–6 semanas, por tipologías)
 
-1. Partir `ESTADO_PROYECTO.md` (1290 líneas) en un índice + un archivo por bloque.
+1. ✅ Partir `ESTADO_PROYECTO.md` en un índice + un archivo por bloque (`Ingrowind/estado/`, 2026-10-08).
 2. GUI para las tipologías que hoy solo tienen núcleo: C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras. Una pestaña o ventana por tipología, siguiendo el patrón de Ingrohydra.
 3. Migrar la ventana de Tkinter a PySide6 aprovechando la separación `viento102/` / `gui/` / `reportes/`.
 4. Enlaces directos a la página del PDF por cada `[Art. …]`/`[Fig. …]` citado.
