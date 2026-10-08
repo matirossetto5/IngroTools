@@ -1,4 +1,4 @@
-"""Pestaña «Edificio — SPRFV» (PySide6): migración de `gui/gui_edificio.py` (Tkinter).
+"""Pestaña «Edificio — SPRFV» (PySide6): migrada de la ventana Tkinter anterior (retirada, ver el historial de git).
 
 Formulario a la izquierda; a la derecha la vista de la nave, el esquema de presiones y el
 reporte / memoria de cálculo. Las vistas se redibujan solas al editar (con retardo), el

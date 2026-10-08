@@ -14,7 +14,7 @@ IngroTools/
 │   └── ingro_brand/        # Marca compartida: ícono, isologo, QSS, FlowLayout
 ├── Ingroma Solar/          # Módulo — PySide6, ya con el look de plataforma
 ├── Ingrohydra/             # Módulo — PySide6 (ui/)
-├── Ingrowind/               # Módulo — PySide6 (ui/); Tkinter heredada en gui/gui_edificio.py
+├── Ingrowind/               # Módulo — PySide6 (ui/); la Tkinter vieja se retiró
 ├── Ingroma-Fundar-main/     # Módulo — PySide6 (Tkinter heredada en fundar/ui/)
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
 └── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
@@ -69,7 +69,7 @@ a toda la plataforma con un solo commit.
 |---|---|---|
 | Ingroma Solar | PySide6 | Con el look de plataforma (marca, tema). Viento sobre paneles: usa el núcleo CIRSOC 102-25 de Ingrowind (`engine/structural/wind_cirsoc102.py`) |
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
-| Ingrowind | PySide6 (Tkinter heredada) | Pestañas «Edificio — SPRFV», «Edificio — C&R» (Partes 1 y 2, todas las formas de cubierta), «Cartel», «Cubierta aislada», «Silos y tanques», «Paneles solares» y «Otras estructuras» en PySide6 (`ui/`, `python run_ui_qt.py`) con el look de plataforma; una pestaña por tipología con núcleo (`viento102/`). Tkinter: `python main.py` |
+| Ingrowind | PySide6 (`ui/`) | Pestañas «Edificio — SPRFV», «Edificio — C&R» (Partes 1 y 2, todas las formas de cubierta), «Cartel», «Cubierta aislada», «Silos y tanques», «Paneles solares» y «Otras estructuras» en PySide6 (`ui/`, `python run_ui_qt.py`) con el look de plataforma; una pestaña por tipología con núcleo (`viento102/`). `python main.py` o `python run_ui_qt.py`. La ventana Tkinter anterior se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingroma Fundar | PySide6 (Tkinter heredada) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter (`fundar/ui/`, `python run_ui.py`) queda hasta decidir su retiro |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
 | Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |

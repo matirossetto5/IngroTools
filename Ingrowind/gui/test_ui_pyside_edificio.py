@@ -458,3 +458,64 @@ def test_cr_sierra_habilita_solo_los_campos_de_su_forma(cr):
     cr.poner("forma", "Abovedada (Fig. 5.3-8)")
     cr.actualizar()
     assert cr._campos["r_flecha"].isEnabled() and not cr._campos["modulo_sierra"].isEnabled()
+
+
+# ------------------------------------------------------------------ retiro de la Tkinter
+def test_configurar_log_escribe_en_el_archivo_y_registra_excepciones(tmp_path, monkeypatch):
+    import logging
+    import sys as _sys
+    from ui import app as ui_app
+    log = tmp_path / "sub" / "errores.log"
+    raiz = logging.getLogger()
+    antes_handlers, antes_hook, antes_nivel = list(raiz.handlers), _sys.excepthook, raiz.level
+    try:
+        assert ui_app.configurar_log(log) is True
+        logging.getLogger("prueba").warning("algo raro")
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            _sys.excepthook(*_sys.exc_info())
+        for h in raiz.handlers:
+            h.flush()
+        texto = log.read_text(encoding="utf-8")
+        assert "algo raro" in texto and "Excepción no capturada" in texto and "boom" in texto
+    finally:
+        for h in list(raiz.handlers):
+            if h not in antes_handlers:
+                raiz.removeHandler(h)
+                h.close()
+        _sys.excepthook = antes_hook
+        raiz.setLevel(antes_nivel)
+
+
+def test_configurar_log_sin_permisos_no_rompe(tmp_path):
+    from ui import app as ui_app
+    archivo = tmp_path / "es_un_archivo"
+    archivo.write_text("x")
+    assert ui_app.configurar_log(archivo / "errores.log") is False      # el «directorio» es un archivo
+
+
+def test_main_py_lanza_la_interfaz_pyside():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ingrowind_main", Path(__file__).resolve().parent.parent / "main.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    from ui.app import main
+    assert mod.main is main
+
+
+def test_ingrowind_no_necesita_tkinter():
+    """Importar y construir toda la interfaz con tkinter bloqueado: sin dependencias de la ventana vieja."""
+    import subprocess
+    codigo = (
+        "import sys; sys.modules['tkinter'] = None; sys.modules['matplotlib.backends.backend_tkagg'] = None\n"
+        "sys.path.insert(0, '../shared')\n"
+        "from PySide6.QtWidgets import QApplication\n"
+        "app = QApplication([])\n"
+        "from ui.main_window import MainWindow\n"
+        "w = MainWindow(); print('ok', w.tabs.count())\n"
+    )
+    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, timeout=120,
+                       cwd=Path(__file__).resolve().parent.parent,
+                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "MPLBACKEND": "Agg"})
+    assert r.returncode == 0 and "ok 7" in r.stdout, r.stderr[-800:]

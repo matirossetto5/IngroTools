@@ -7,7 +7,7 @@ Reusa exactamente los mismos datos que ya calcula
 ``ejecutar_edificio_sprfv.calcular_resultados`` y los mismos dibujos
 que ``visual_edificio`` (vista geométrica y esquema de presiones) --
 no agrega ningún cálculo nuevo, solo compagina lo que ya existía en
-texto plano / figuras de tkinter en un documento imprimible.
+texto plano / figuras de matplotlib en un documento imprimible.
 
 Usa ``matplotlib.backends.backend_pdf.PdfPages`` en vez de una
 librería de PDF nueva porque matplotlib ya es una dependencia del

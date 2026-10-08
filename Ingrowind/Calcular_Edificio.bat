@@ -19,9 +19,9 @@ if not defined LANZADOR (
 if not defined LANZADOR goto sin_python
 
 if "%LANZADOR%"=="py" (
-    py -3 -c "import tkinter, matplotlib, fitz" 2>nul
+    py -3 -c "import PySide6, matplotlib, fitz" 2>nul
 ) else (
-    python -c "import tkinter, matplotlib, fitz" 2>nul
+    python -c "import PySide6, matplotlib, fitz" 2>nul
 )
 if errorlevel 1 goto faltan_dependencias
 
@@ -54,13 +54,13 @@ goto fin
 :faltan_dependencias
 chcp 65001 >nul
 echo.
-echo Falta instalar dependencias de Python (matplotlib, numpy y/o PyMuPDF).
+echo Falta instalar dependencias de Python (PySide6, matplotlib, numpy y/o PyMuPDF).
 echo Abri una terminal en esta carpeta y ejecuta:
 echo.
 if "%LANZADOR%"=="py" (
-    echo     py -3 -m pip install matplotlib numpy pymupdf
+    echo     py -3 -m pip install PySide6 matplotlib numpy pymupdf
 ) else (
-    echo     python -m pip install matplotlib numpy pymupdf
+    echo     python -m pip install PySide6 matplotlib numpy pymupdf
 )
 echo.
 echo y despues volve a hacer doble clic en este archivo.

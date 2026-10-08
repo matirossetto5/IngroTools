@@ -15,7 +15,7 @@
 | 8 Producto | ⏳ opcional |
 
 **Próximo paso sugerido:** Fase 6 (Ingrowind). Fase 5 funcionalmente completa; queda
-decidir el retiro de la Tkinter de Fundar (ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`).
+decidir el retiro de la Tkinter de Fundar (ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`). Ingrowind ya la retiró.
 
 **Pendientes del usuario:**
 1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
@@ -102,7 +102,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 
 1. ✅ Partir `ESTADO_PROYECTO.md` en un índice + un archivo por bloque (`Ingrowind/estado/`, 2026-10-08).
 2. ✅ GUI para las tipologías que tenían solo núcleo (2026-10-08): una pestaña por tipología en `Ingrowind/ui/` — edificio SPRFV, edificio C&R (Partes 1 y 2, todas las formas de cubierta), cartel, cubierta aislada, silos/tanques, paneles solares y otras estructuras. Quedan fuera: chimeneas, tanques, carteles abiertos y torres (Figs. 4.5-1 a 4.5-3, sin núcleo).
-3. ✅ (parcial) Migrar la ventana de Tkinter a PySide6: pestaña «Edificio — SPRFV» hecha en `Ingrowind/ui/` (2026-10-08), el shell la abre. Falta sumar una pestaña por tipología (punto 2) y luego retirar `gui/gui_edificio.py`.
+3. ✅ Migrar la ventana de Tkinter a PySide6 y retirarla (2026-10-08): `Ingrowind/ui/` reemplaza a `gui/gui_edificio.py` (borrado; sigue en el historial de git); `main.py` y `Calcular_Edificio.bat` abren la interfaz PySide6 y se conserva el registro de errores en `~/.ingrowind/errores.log`.
 4. ✅ (a verificar con el PDF real) Enlaces a la página del PDF por cada `Art.`/`Fig.`/`Tabla` citado: clic en los reportes y doble clic en las tablas; ver `Ingrowind/estado/00-enlaces-al-reglamento.md`.
 5. Comparador CIRSOC 102-2005 vs 2025.
 6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.

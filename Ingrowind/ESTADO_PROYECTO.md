@@ -30,14 +30,14 @@ El resto (C&R, Cartel, Cubierta Aislada, GUI, 3D, reportes) todavía no se empez
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |
 | `viento102/tests/test_bloque_1a.py` … `test_bloque_1f.py` | Tests, uno por bloque, cada uno citando el artículo/tabla del reglamento contra el que se verificó. |
-| `main.py` | Punto de entrada: `python main.py` abre la GUI (`gui/gui_edificio.py`). |
-| `gui/gui_edificio.py` | Ventana gráfica (tkinter) del runner de SPRFV de Edificio. Reemplaza a `gui/interactivo.py` como forma normal de uso -- ver nota al final de la sección 9. |
+| `main.py`, `run_ui_qt.py` | Puntos de entrada: `python main.py` (o `run_ui_qt.py`) abre la interfaz PySide6 de `ui/`. |
+| `ui/` | Interfaz PySide6: una pestaña por tipología (ver `estado/`). La ventana Tkinter anterior, `gui/gui_edificio.py`, se retiró el 2026-10-08 (paridad confirmada; sigue en el historial de git). Las secciones históricas de abajo que la nombran describen esa ventana. |
 | `gui/interactivo.py` | Modo interactivo por consola (pregunta-respuesta). Se mantiene para uso desde terminal / scripting, pero `Calcular_Edificio.bat` ahora abre la GUI en vez de esto. |
-| `gui/ejecutar_edificio_sprfv.py` | Runner/CLI que arma el pipeline sobre `viento102` (`python -m gui.ejecutar_edificio_sprfv`); lo usan tanto `gui_edificio.py` como `interactivo.py`. |
-| `reportes/memoria_pdf.py`, `reportes/visual_edificio.py` | Exportación a PDF y dibujos (matplotlib) de la memoria de cálculo, sin dependencia de tkinter. |
+| `gui/ejecutar_edificio_sprfv.py` | Runner/CLI que arma el pipeline sobre `viento102` (`python -m gui.ejecutar_edificio_sprfv`); lo usan la interfaz `ui/` y `interactivo.py`; los runners de las otras tipologías están en `gui/ejecutar_*.py`. |
+| `reportes/memoria_pdf.py`, `reportes/visual_edificio.py` | Exportación a PDF y dibujos (matplotlib) de la memoria de cálculo, sin dependencia de ninguna biblioteca de interfaz. |
 
 **Reorganización en carpetas (2026-09-24)**: separado en `viento102/` (núcleo
-puro), `gui/` (entry points + runner CLI, tkinter) y `reportes/` (PDF +
+puro), `gui/` (runners sin UI + CLI; el nombre quedó de la época de la ventana Tkinter) y `reportes/` (PDF +
 dibujos), siguiendo el mismo patrón que Ingrohydra. No hubo cambios de
 comportamiento, solo de ubicación/imports -- ver el `README.md` del monorepo,
 sección "Próximos pasos".

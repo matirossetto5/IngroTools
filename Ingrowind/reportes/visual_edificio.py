@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Esquema geométrico (2D y 3D) de la nave, para uso exclusivo de
-``gui_edificio.py`` como referencia visual mientras se cargan los
+la interfaz de ``ui/`` como referencia visual mientras se cargan los
 datos.
 
 **No es un "director geométrico"** de los que prevé el roadmap del
