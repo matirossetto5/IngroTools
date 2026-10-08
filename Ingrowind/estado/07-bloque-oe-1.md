@@ -26,3 +26,5 @@ Tests en `test_bloque_oe1.py` (12).
   techo >= centroide de Af, mencionado en el artículo) no se deriva
   automáticamente — es responsabilidad de quien ensambla el cálculo,
   mismo criterio que el resto del proyecto para geometría derivada.
+
+> Interfaz y runner: ver `08-bloque-oe-2.md` (pestaña «Otras estructuras»).

@@ -355,3 +355,54 @@ def test_paneles_dato_invalido_y_exportar(paneles, monkeypatch, tmp_path):
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
     paneles.exportar_texto()
     assert "Ec. 4.5-5" in open(destino, encoding="utf-8").read()
+
+
+# ------------------------------------------------------------------ pestaña Otras estructuras
+@pytest.fixture
+def otras(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.otras
+    ventana.close()
+
+
+def test_otras_arranca_con_equipo_y_su_control_minimo(otras):
+    assert otras._ultimo is not None and otras.tabla.rowCount() == 5
+    assert not otras.g_equipo.isHidden() and otras.g_parapeto.isHidden() and otras.g_cubierta.isHidden()
+    assert "0,8" in otras.tabla.item(4, 0).text()
+
+
+@pytest.mark.parametrize("elemento,filas", [
+    ("Parapeto (Arts. 2.4.5 y 5.6)", 2 + 8),
+    ("Voladizo de cubierta (Arts. 2.4.4 y 5.7)", 2),
+    ("Alero adosado a pared (Art. 5.9)", 6),
+])
+def test_otras_cada_elemento_muestra_sus_grupos_y_filas(otras, elemento, filas):
+    otras.poner("modo", elemento)
+    otras.actualizar()
+    assert otras._ultimo is not None and otras.tabla.rowCount() == filas
+    assert otras.g_equipo.isHidden()
+    assert otras.g_parapeto.isHidden() == (not elemento.startswith("Parapeto"))
+    assert otras.g_alero.isHidden() == (not elemento.startswith("Alero"))
+
+
+def test_otras_h_mayor_20_en_parapeto_avisa(otras):
+    otras.poner("modo", "Parapeto (Arts. 2.4.5 y 5.6)")
+    otras.poner("altura", "30")
+    otras.actualizar()
+    assert otras._ultimo is None and "Parte 2" in otras.resumen.text()
+
+
+def test_otras_viento_bajo_activa_el_aviso_de_carga_minima(otras):
+    otras.poner("v", "15")
+    otras.actualizar()
+    assert "Art. 4.8" in otras.nota.text()
+
+
+def test_otras_exportar(otras, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    destino = str(tmp_path / "o.txt")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    otras.exportar_texto()
+    assert "Ec. 4.5-2" in open(destino, encoding="utf-8").read()

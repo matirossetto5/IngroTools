@@ -47,3 +47,19 @@ Con esto, el Cap. 4 completo queda: Art. 4.4 ✅, 4.5.1 ✅, 4.6/4.7 ✅
 — formas de "otras estructuras" fuera de Cartel y equipos de techo).
 
 **Total del proyecto: 449 tests, todos pasando** (`python -m pytest viento102/ -v`).
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_otras_estructuras.py` (`calcular_resultados_oe`, `generar_reporte_oe`), tests en
+  `gui/test_ejecutar_otras_estructuras.py` (20). Cuatro elementos, cada uno con su SPRFV y su C&R:
+  - **Equipo sobre techo**: Fh y Fv (Ecs. 4.5-2/4.5-3), presiones de C&R por fuerza/área (Art. 5.8) y control de la
+    carga mínima 0,8 kN/m²·Af (Art. 4.8, solo advierte).
+  - **Parapeto**: pp = qp·(GCpn) (Art. 2.4.5, qp a h + altura del parapeto) y C&R casos A y B (Art. 5.6) con ±GCpi.
+  - **Voladizo**: SPRFV (Art. 2.4.4) y C&R (Art. 5.7: GCp cubierta − GCp pared adyacente, GCpi = 0).
+  - **Alero adosado**: (GCp) por superficie y neto (Art. 5.9, h ≤ 20 m y h > 20 m), p = qh·(GCp).
+- Pestaña «Otras estructuras» en `ui/pages/otras_estructuras_page.py`; el selector de elemento muestra solo sus datos.
+- **Supuestos a confirmar**: B y L del Art. 4.5.1 = dimensiones horizontales del edificio normal y paralela al viento
+  (el núcleo no los define); el voladizo SPRFV usa viento normal a la cumbrera sobre el alero de barlovento y combina
+  por RESTA por analogía con el Art. 5.7; la zona de pared/cubierta donde cae el elemento la declara el usuario.
+- Sin cubrir: chimeneas, tanques, carteles abiertos/entramados y torres reticuladas (Figs. 4.5-1 a 4.5-3, sin núcleo),
+  parapeto y voladizo con h > 20 m (Parte 2 del Cap. 5), interpolación en h del Art. 5.9 (20 a 30 m).
