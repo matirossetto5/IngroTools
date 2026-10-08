@@ -101,7 +101,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 ## Fase 6 — Ingrowind (3–6 semanas, por tipologías)
 
 1. ✅ Partir `ESTADO_PROYECTO.md` en un índice + un archivo por bloque (`Ingrowind/estado/`, 2026-10-08).
-2. GUI para las tipologías que hoy solo tienen núcleo (hechas: C&R de edificio, Parte 1 — formas restantes pendientes — cartel, cubierta aislada, silos/tanques, paneles solares y otras estructuras — todas las tipologías con núcleo ya tienen pestaña; C&R de edificio ya cubre la Parte 1 completa y la Parte 2): C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras. Una pestaña o ventana por tipología, siguiendo el patrón de Ingrohydra.
+2. ✅ GUI para las tipologías que tenían solo núcleo (2026-10-08): una pestaña por tipología en `Ingrowind/ui/` — edificio SPRFV, edificio C&R (Partes 1 y 2, todas las formas de cubierta), cartel, cubierta aislada, silos/tanques, paneles solares y otras estructuras. Quedan fuera: chimeneas, tanques, carteles abiertos y torres (Figs. 4.5-1 a 4.5-3, sin núcleo).
 3. ✅ (parcial) Migrar la ventana de Tkinter a PySide6: pestaña «Edificio — SPRFV» hecha en `Ingrowind/ui/` (2026-10-08), el shell la abre. Falta sumar una pestaña por tipología (punto 2) y luego retirar `gui/gui_edificio.py`.
 4. ✅ (a verificar con el PDF real) Enlaces a la página del PDF por cada `Art.`/`Fig.`/`Tabla` citado: clic en los reportes y doble clic en las tablas; ver `Ingrowind/estado/00-enlaces-al-reglamento.md`.
 5. Comparador CIRSOC 102-2005 vs 2025.
