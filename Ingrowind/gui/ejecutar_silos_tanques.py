@@ -18,10 +18,11 @@ fórmula de las Ecs. 5.10-2/3/4 no coincide con ella; se muestra al lado); qz de
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.tablas_resultado import Fila as FilaSilo
+from gui.tablas_resultado import Seccion, texto_secciones
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido
@@ -33,21 +34,6 @@ from viento102.silos_tanques.espaciamiento import interpolar_espaciamiento_inter
 
 D_MAX, H_MAX = 40.0, 40.0
 ALFAS = tuple(cr._ALPHAS_TABLA)      # ángulos tabulados de la Fig. 5.10-1
-
-
-@dataclass(frozen=True)
-class FilaSilo:
-    etiqueta: str
-    valores: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class Seccion:
-    titulo: str
-    cita: str
-    columnas: tuple[tuple[str, str, str], ...]       # (clave, título, formato)
-    filas: tuple[FilaSilo, ...]
-    notas: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -292,18 +278,7 @@ def generar_reporte_silo(r: ResultadoSilo) -> str:
          f"  Kd = {r.kd:.3f}   Ke = {r.ke:.4f}   Kh = {r.kh:.4f}   [Arts. 1.6, 1.12, 1.13]",
          f"  qh = {r.qh:.1f} N/m² (z = h);  qz = {r.qz_pared:.1f} N/m² (z = {r.z_pared:g} m)   [Art. 1.13]",
          f"  G = {r.g:.3f}   [Art. 1.9.1];   GCpi = {r.gcpi:+.2f}", "", "3. Resultados", "─" * _ANCHO]
-    for sec in r.secciones:
-        L += [f"  ▸ {sec.titulo}   [{sec.cita}]"]
-        L.append("      " + f"{'':<30}" + "".join(f"{t:>24}" for _, t, _ in sec.columnas))
-        for f in sec.filas:
-            celdas = []
-            for k, _, fmt in sec.columnas:
-                v = f.valores[k]
-                celdas.append("—" if isinstance(v, float) and math.isnan(v) else fmt.format(v))
-            L.append("      " + f"{f.etiqueta:<30}" + "".join(f"{c:>24}" for c in celdas))
-        for n in sec.notas:
-            L.append(f"      ({n})")
-        L.append("")
+    L += texto_secciones(r.secciones)
     L += ["  Avisos:"] + [f"  ! {x}" for x in r.avisos]
     L += ["", "4. Alcance y limitaciones", "─" * _ANCHO,
           "  · Silos, tanques y recipientes cilíndricos verticales con h ≤ 40 m, D ≤ 40 m y 0,25 ≤ H/D ≤ 4.",

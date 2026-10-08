@@ -5,22 +5,17 @@ datos se muestran en el panel. El cálculo vive en ``gui/ejecutar_silos_tanques.
 
 from __future__ import annotations
 
-import math
 from datetime import date
 
-from PySide6.QtCore import QTimer, Qt
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -33,7 +28,8 @@ from ..modelo_edificio import mensaje_de_error
 from ..modelo_silos import VALORES_POR_DEFECTO, armar_args_silo
 from ..widgets.formulario import Formulario
 from ..widgets.reporte_view import ReporteView
-from .cr_edificio_page import ACENTO_TENUE, MAL, MUTED, RETARDO_MS, escribir_pdf
+from ..widgets.tabla_secciones import crear_tabla, poblar
+from .cr_edificio_page import MAL, MUTED, RETARDO_MS, escribir_pdf
 
 ETIQUETAS_CASO = {"A": "Caso A (0 < S < 0,25D)", "B": "Caso B (silos intermedios, S ≤ 0)"}
 
@@ -117,11 +113,7 @@ class SilosTanquesPage(QWidget):
         self.lbl_resumen = QLabel("")
         self.lbl_resumen.setWordWrap(True)
         lp.addWidget(self.lbl_resumen)
-        self.tabla = QTableWidget(0, 1)
-        self.tabla.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.tabla.verticalHeader().setVisible(False)
-        self.tabla.horizontalHeader().setVisible(False)
-        self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.tabla = crear_tabla()
         lp.addWidget(self.tabla, 1)
         self.lbl_avisos = QLabel("")
         self.lbl_avisos.setWordWrap(True)
@@ -157,56 +149,12 @@ class SilosTanquesPage(QWidget):
         self._mostrar(self._resultado)
         return True
 
-    def _item(self, texto: str, negrita: bool = False, derecha: bool = False,
-              fondo: str | None = None, color: str | None = None) -> QTableWidgetItem:
-        item = QTableWidgetItem(texto)
-        if negrita:
-            f = QFont(item.font())
-            f.setBold(True)
-            item.setFont(f)
-        if derecha:
-            item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        if fondo:
-            item.setBackground(QBrush(QColor(fondo)))
-        if color:
-            item.setForeground(QBrush(QColor(color)))
-        return item
-
     def _mostrar(self, r) -> None:
         self.lbl_resumen.setText(
             f"<b>qh = {r.qh:.0f} N/m²</b> · qz (z = {r.z_pared:g} m) = {r.qz_pared:.0f} N/m² · "
             f"G = {r.g:.2f} · H/D = {r.h_d:.2f} · espaciamiento: <b>{r.regimen}</b> · "
             f"GCpi = {r.gcpi:+.2f}")
-        ncols = 1 + max(len(s.columnas) for s in r.secciones)
-        self.tabla.setColumnCount(ncols)
-        self.tabla.setRowCount(0)
-        for sec in r.secciones:
-            fila = self.tabla.rowCount()
-            self.tabla.insertRow(fila)
-            self.tabla.setItem(fila, 0, self._item(f"{sec.titulo}   [{sec.cita}]", negrita=True,
-                                                   fondo=ACENTO_TENUE))
-            self.tabla.setSpan(fila, 0, 1, ncols)
-            fila += 1
-            self.tabla.insertRow(fila)
-            self.tabla.setItem(fila, 0, self._item("", negrita=True))
-            for c, (_, titulo, _) in enumerate(sec.columnas, start=1):
-                self.tabla.setItem(fila, c, self._item(titulo, negrita=True, derecha=True))
-            for f in sec.filas:
-                fila = self.tabla.rowCount()
-                self.tabla.insertRow(fila)
-                self.tabla.setItem(fila, 0, self._item(f.etiqueta))
-                for c, (clave, _, fmt) in enumerate(sec.columnas, start=1):
-                    v = f.valores[clave]
-                    texto = "—" if isinstance(v, float) and math.isnan(v) else fmt.format(v)
-                    negativo = isinstance(v, (int, float)) and not math.isnan(v) and v < 0 \
-                        and clave.startswith(("p", "cp", "gcp", "neg", "tabla", "formula", "a", "b"))
-                    self.tabla.setItem(fila, c, self._item(texto, derecha=True,
-                                                           color=MAL if negativo else None))
-            for nota in sec.notas:
-                fila = self.tabla.rowCount()
-                self.tabla.insertRow(fila)
-                self.tabla.setItem(fila, 0, self._item(nota, color=MUTED))
-                self.tabla.setSpan(fila, 0, 1, ncols)
+        poblar(self.tabla, r.secciones)
         self.lbl_avisos.setText("\n".join("⚠ " + a for a in r.avisos))
         self.reporte.set_resultado(generar_reporte_silo(r))
 
