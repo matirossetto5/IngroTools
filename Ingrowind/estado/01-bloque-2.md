@@ -122,3 +122,15 @@ necesita precisión mayor):
 
 Todas las fases del Bloque 2a (Parte 1 del Cap. 5, edificios h<=20 m) están
 terminadas: 2a-1, 2a-2, 2a-3, 2a-3b y 2a-4.
+
+## Interfaz y runner (2026-10-08)
+
+- Runner sin UI: `gui/ejecutar_edificio_cr.py` (`calcular_resultados_cr`, `generar_reporte_cr`),
+  tests en `gui/test_ejecutar_edificio_cr.py`. Cubre paredes (Fig. 5.3-1) y cubierta plana /
+  2 aguas / 4 aguas (Figs. 5.3-2A a 5.3-2G) con la Ec. 5.3-1 y el piso del Art. 5.2.2. Exige
+  h ≤ 20 m (Parte 1). Zona 1' y voladizo son opciones del usuario (solo θ ≤ 7°).
+- Pestaña «Edificio — C&R» en `ui/pages/edificio_cr_page.py`: presiones por zona para el área
+  tributaria indicada, tabla de sensibilidad al área (1 a 100 m²) y reporte de texto.
+- **Pendiente en la interfaz**: escalonada, vertiente única, diente de sierra, cúpula, abovedada,
+  superficie inferior de elevados, Parte 2 (h > 20 m), Parte 4 (accesorios, aleros), dibujo de las
+  zonas sobre la planta y exportación a PDF (la memoria PDF actual es solo de SPRFV).

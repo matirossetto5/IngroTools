@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada
 from ui.main_window import MainWindow
-from ui.pages import edificio_sprfv_page as pg
+from ui.widgets import formulario as fm
 
 
 @pytest.fixture(scope="module")
@@ -71,9 +71,9 @@ def test_clasificacion_parcial_exige_abertura(pagina):
 
 
 def test_ciudad_completa_velocidad(pagina):
-    ciudad = pg.ciudades_disponibles()[0]
+    ciudad = fm.ciudades_disponibles()[0]
     pagina.poner("ciudad", ciudad)
-    esperado = pg.v_por_ciudad(ciudad, pg.CategoriaRiesgo.II)
+    esperado = fm.v_por_ciudad(ciudad, fm.CategoriaRiesgo.II)
     assert float(pagina.valor("v")) == pytest.approx(esperado, abs=0.05)
 
 
@@ -100,3 +100,60 @@ def test_sin_pdf_del_reglamento_avisa(pagina, monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("falta")))
     pagina.ver_mapa_viento()
     assert mensajes
+
+
+# ------------------------------------------------------------------ pestaña C&R
+@pytest.fixture
+def cr(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.edificio_cr
+    ventana.close()
+
+
+def test_cr_arranca_con_resultados(cr):
+    assert cr._ultimo_resultado is not None
+    assert cr.tabla.rowCount() == 5                      # 2 de pared + 3 de cubierta
+    assert cr.tabla_areas.rowCount() == 5 * 7
+    assert "MEMORIA" in cr.reporte.toPlainText()
+
+
+def test_cr_h_mayor_20_muestra_aviso(cr):
+    cr.poner("altura", "30")
+    cr.actualizar()
+    assert cr._ultimo_resultado is None and cr.tabla.rowCount() == 0
+    assert "Parte 2" in cr.resumen.text()
+
+
+def test_cr_zona_1_prima_y_baja_pendiente(cr):
+    cr.poner("theta", "3")
+    cr._campos["zona_1_prima"].setChecked(True)
+    cr.actualizar()
+    assert cr.tabla.rowCount() == 6
+
+
+def test_cr_piso_minimo_marcado(cr):
+    cr.poner("area", "100")
+    cr.actualizar()
+    celdas = [cr.tabla.item(r, 5) for r in range(cr.tabla.rowCount())]
+    assert any("800" in (c.toolTip() or "") for c in celdas)
+
+
+def test_cr_exportar_texto(cr, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    destino = str(tmp_path / "r.txt")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    cr.exportar_texto()
+    assert "Ec. 5.3-1" in open(destino, encoding="utf-8").read()
+
+
+def test_cr_resumen_no_pierde_texto_con_menor_que(cr):
+    # «7°<θ≤20°» se leía como una etiqueta HTML y cortaba el resumen
+    assert "&lt;" in cr.resumen.text() and "20°" in cr.resumen.text()
+
+
+def test_titulo_de_pestana_cr_muestra_el_ampersand():
+    ventana = MainWindow()
+    assert ventana.tabs.tabText(1).replace("&&", "&") == "Edificio — C&R"
+    ventana.close()

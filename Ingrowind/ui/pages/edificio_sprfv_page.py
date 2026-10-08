@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -31,23 +30,18 @@ from PySide6.QtWidgets import (
 )
 
 from gui.ejecutar_edificio_sprfv import (
-    _NOMBRES_CLASIFICACION,
     ErrorEntrada,
     calcular_resultados,
     generar_reporte,
 )
 from reportes import memoria_pdf, visual_edificio
-from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
-from viento102.edificio_sprfv.tipos import CategoriaRiesgo, DireccionViento
+from viento102.edificio_sprfv.tipos import DireccionViento
 
-from .. import reglamento
+from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
-from ..widgets.visor_pagina import VisorPagina
 
 logger = logging.getLogger(__name__)
 
-PERSONALIZADO = "(Personalizado)"
-CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
 CAMPOS_GEOMETRICOS = ("cumbrera", "normal_cumbrera", "altura", "theta")
 RETARDO_REDIBUJADO_MS = 150
 DIRECCIONES_VISTA = {
@@ -55,9 +49,8 @@ DIRECCIONES_VISTA = {
     "Paralela a la cumbrera": DireccionViento.PARALELA_A_CUMBRERA,
 }
 DEFECTOS = {
-    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "v": "45",
-    "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",
-    "altura_abertura": "", "g": "", "ciudad": PERSONALIZADO, "categoria_riesgo": "II",
+    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "",
+    **DEFECTOS_VIENTO,
 }
 TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y la memoria de cálculo acá.'
 
@@ -100,17 +93,9 @@ class ResaltadoReporte(QSyntaxHighlighter):
             self.setFormat(m.capturedStart(), m.capturedLength(), _fmt("#a15c00"))
 
 
-def _a_float(texto: str) -> float | None:
-    try:
-        return float(texto.strip().replace(",", "."))
-    except ValueError:
-        return None
-
-
-class EdificioSprfvPage(QWidget):
+class EdificioSprfvPage(FormularioBase):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._campos: dict[str, QWidget] = {}
         self._ultimo_resultado = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -123,61 +108,19 @@ class EdificioSprfvPage(QWidget):
 
         self._on_clasificacion()
         self.restablecer(avisar=False)
-        for w in self._campos.values():
-            (w.currentIndexChanged if isinstance(w, QComboBox) else w.textChanged).connect(
-                self._programar)
+        self.conectar_cambios(self._programar)
         for combo in (self.combo_direccion, self.combo_gcpi, self.combo_techo):
             combo.currentIndexChanged.connect(self._programar)
         self.actualizar_vistas()
 
     # ---------------------------------------------------------------- formulario
-    def _texto(self, clave: str) -> QLineEdit:
-        edit = QLineEdit()
-        self._campos[clave] = edit
-        return edit
-
-    def _combo(self, clave: str, opciones: list[str]) -> QComboBox:
-        combo = QComboBox()
-        combo.addItems(opciones)
-        self._campos[clave] = combo
-        return combo
-
     def _build_formulario(self) -> QWidget:
         form = QFormLayout()
         form.addRow("Dimensión paralela a la cumbrera [m]", self._texto("cumbrera"))
         form.addRow("Dimensión normal a la cumbrera [m]", self._texto("normal_cumbrera"))
         form.addRow("Altura media de cubierta h [m]", self._texto("altura"))
         form.addRow("Ángulo de cubierta θ [grados]", self._texto("theta"))
-        form.addRow("Velocidad básica del viento V [m/s]", self._texto("v"))
-
-        # Ciudad + categoría de riesgo (Fig. 1.5-1D, Art. 1.5.1): completan V con la tabla del
-        # propio reglamento. Para otras localidades, «Ver mapa de viento» abre el mapa real.
-        form.addRow("Ciudad (Fig. 1.5-1D, opcional)",
-                    self._combo("ciudad", [PERSONALIZADO] + ciudades_disponibles()))
-        form.addRow("Categoría de Riesgo (Art. 1.14)", self._combo("categoria_riesgo", ["I", "II", "III", "IV"]))
-        self._campos["ciudad"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
-        self._campos["categoria_riesgo"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
-        mapa = QPushButton("Ver mapa de viento")
-        mapa.clicked.connect(self.ver_mapa_viento)
-        completo = QPushButton("Ver reglamento completo")
-        completo.clicked.connect(self.ver_reglamento_completo)
-        fila_mapa = QHBoxLayout()
-        fila_mapa.addWidget(mapa)
-        fila_mapa.addWidget(completo)
-        form.addRow(fila_mapa)
-
-        form.addRow("Categoría de exposición", self._combo("exposicion", ["B", "C", "D"]))
-        form.addRow("Clasificación de cerramiento",
-                    self._combo("clasificacion", sorted(_NOMBRES_CLASIFICACION)))
-        self._campos["clasificacion"].currentIndexChanged.connect(self._on_clasificacion)
-        form.addRow("Factor topográfico Kzt (1,0 = sin efectos)", self._texto("kzt"))
-        form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
-        form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
-        nota = QLabel("Obligatorio para clasificación parcialmente abierta o parcialmente "
-                      "cerrada (Art. 2.4.1).")
-        nota.setWordWrap(True)
-        nota.setStyleSheet("color: #6b7280;")
-        form.addRow(nota)
+        self.agregar_bloque_viento(form)
         form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
 
         calcular = QPushButton("Calcular")
@@ -252,40 +195,11 @@ class EdificioSprfvPage(QWidget):
         self.reporte.setPlainText(TEXTO_INICIAL)
         return self.tabs
 
-    # ---------------------------------------------------------------- lectura / escritura
-    def valor(self, clave: str) -> str:
-        w = self._campos[clave]
-        return w.currentText() if isinstance(w, QComboBox) else w.text()
-
-    def poner(self, clave: str, valor: str) -> None:
-        w = self._campos[clave]
-        if isinstance(w, QComboBox):
-            i = w.findText(valor)
-            if i >= 0:
-                w.setCurrentIndex(i)
-        else:
-            w.setText(valor)
-
-    def _leer_float(self, clave: str, etiqueta: str) -> float:
-        texto = self.valor(clave).strip().replace(",", ".")
-        try:
-            return float(texto)
-        except ValueError:
-            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {texto!r}") from None
-
-    def _leer_float_opcional(self, clave: str, etiqueta: str) -> float | None:
-        if not self.valor(clave).strip():
-            return None
-        return self._leer_float(clave, etiqueta)
-
+    # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
         """Arma el `Namespace` del pipeline; levanta `ErrorEntrada` ante datos faltantes o inválidos."""
         clasificacion = self.valor("clasificacion")
-        altura_abertura = None
-        if clasificacion in CLASIFICACIONES_CON_ABERTURA:
-            altura_abertura = self._leer_float_opcional("altura_abertura", "Altura de la abertura más alta")
-            if altura_abertura is None:
-                raise ErrorEntrada("Esta clasificación necesita la altura de la abertura más alta (Art. 2.4.1).")
+        altura_abertura = self.altura_abertura()
         return argparse.Namespace(
             cumbrera=self._leer_float("cumbrera", "Dimensión paralela a la cumbrera"),
             normal_cumbrera=self._leer_float("normal_cumbrera", "Dimensión normal a la cumbrera"),
@@ -301,20 +215,6 @@ class EdificioSprfvPage(QWidget):
         )
 
     # ---------------------------------------------------------------- reacciones
-    def _on_clasificacion(self) -> None:
-        requiere = self.valor("clasificacion") in CLASIFICACIONES_CON_ABERTURA
-        edit = self._campos["altura_abertura"]
-        edit.setEnabled(requiere)
-        if not requiere:
-            edit.setText("")
-
-    def _on_ciudad_o_riesgo(self) -> None:
-        ciudad = self.valor("ciudad")
-        if ciudad == PERSONALIZADO:
-            return
-        categoria = CategoriaRiesgo[self.valor("categoria_riesgo")]
-        self.poner("v", f"{v_por_ciudad(ciudad, categoria):.1f}")
-
     def _programar(self) -> None:
         self._timer.start()
 
@@ -329,7 +229,7 @@ class EdificioSprfvPage(QWidget):
         """Redibuja la vista y el esquema de presiones con el formulario actual, sin esperar a
         «Calcular». Ante datos incompletos deja un aviso en vez de lanzar una excepción."""
         self._timer.stop()
-        valores = {c: _a_float(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
+        valores = {c: a_float(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
         geo = None
         if all(v is not None for v in valores.values()):
             geo = visual_edificio.geometria_valida(
@@ -353,15 +253,11 @@ class EdificioSprfvPage(QWidget):
         self.presiones.redibujar()
 
     # ---------------------------------------------------------------- acciones
-    @staticmethod
-    def _mensaje(exc: ErrorEntrada) -> str:
-        return str(exc) + (f"\n\n{exc.sugerencia}" if exc.sugerencia else "")
-
     def calcular(self) -> None:
         try:
             reporte = generar_reporte(self.armar_args())
         except ErrorEntrada as exc:
-            QMessageBox.critical(self, "Error de cálculo", self._mensaje(exc))
+            QMessageBox.critical(self, "Error de cálculo", self.mensaje_error(exc))
             return
         self.reporte.setPlainText(reporte)
         self.tabs.setCurrentIndex(2)
@@ -371,7 +267,7 @@ class EdificioSprfvPage(QWidget):
             args = self.armar_args()
             resultado = calcular_resultados(args)
         except ErrorEntrada as exc:
-            QMessageBox.critical(self, "No se puede exportar", self._mensaje(exc))
+            QMessageBox.critical(self, "No se puede exportar", self.mensaje_error(exc))
             return
         ruta, _ = QFileDialog.getSaveFileName(
             self, "Exportar memoria de cálculo",
@@ -387,25 +283,3 @@ class EdificioSprfvPage(QWidget):
             return
         QMessageBox.information(self, "Memoria exportada",
                                 f"Se guardó la memoria de cálculo en:\n{ruta}")
-
-    def ver_mapa_viento(self) -> None:
-        pagina = reglamento.pagina_mapa(self.valor("ciudad") == PERSONALIZADO,
-                                        self.valor("categoria_riesgo"))
-        try:
-            png = reglamento.renderizar_pagina(pagina)
-        except FileNotFoundError as exc:
-            QMessageBox.critical(self, "No se encontró el PDF", str(exc))
-            return
-        except Exception as exc:  # noqa: BLE001 -- cualquier falla de lectura se informa igual
-            QMessageBox.critical(self, "No se pudo leer el PDF", str(exc))
-            return
-        VisorPagina(f"CIRSOC 102-25 — página {pagina}", png, self).exec()
-
-    def ver_reglamento_completo(self) -> None:
-        if not reglamento.RUTA_REGLAMENTO.exists():
-            QMessageBox.critical(self, "No se encontró el PDF",
-                                 f"No está el archivo:\n{reglamento.RUTA_REGLAMENTO}")
-            return
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(reglamento.RUTA_REGLAMENTO)))
