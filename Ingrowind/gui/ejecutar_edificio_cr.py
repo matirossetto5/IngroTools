@@ -151,6 +151,12 @@ def _zonas_y_funcion_cubierta(forma: str, theta: float, con_voladizo: bool):
         for z in (Z.ZONA_1, Z.ZONA_2, Z.ZONA_3)]
 
 
+def zonas_cubierta(forma: str, theta: float, con_voladizo: bool = False):
+    """API pública: (fuente, [(rótulo, función(area)->CasosCpCR, nota)]) de las zonas de cubierta
+    de la Parte 1 para esa forma y pendiente (la usa también el Art. 4.5.4, paneles paralelos)."""
+    return _zonas_y_funcion_cubierta(forma, theta, con_voladizo)
+
+
 def calcular_cr(args) -> ResultadoCR:
     """Calcula las presiones de C&R. ``args`` trae: cumbrera, normal_cumbrera, altura, theta, v,
     exposicion, clasificacion, kzt, altitud, forma_cubierta, con_voladizo, areas (lista de m²).
