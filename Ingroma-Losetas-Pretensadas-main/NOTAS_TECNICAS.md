@@ -23,8 +23,8 @@ Luz de cálculo: SHAP usa luz libre + 0,10 m; VIBROCOM usa la luz libre.
 1. **No se reduce la resistencia a flexión (φ = 1,0).** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
    φ < 1 en flexión (0,9 para secciones controladas por tracción), así que el resultado de flexión es **menos conservador**
    que el reglamento. Decidir si se mantiene.
-2. **Las propiedades de la sección no son datos del fabricante, son estimaciones** (`constants.ts`, `enhanceEntry`): factor de
-   vacíos 0,65 sobre 100 cm de ancho (área e inercia), ancho de almas bw = 22 cm, excentricidad = h/2 − 3 cm y fuerza de
+2. **Las propiedades de la sección no son datos del fabricante, son estimaciones** (`constants.ts`, `enhanceEntry`): área = peso propio de la ficha / 2400 kg/m³ (factor de
+   vacíos equivalente de 0,51 a 0,71) e inercia escalada con ese mismo factor, ancho de almas bw = 22 cm, excentricidad = h/2 − 3 cm y fuerza de
    pretensado efectiva Pe = 15 000 + 6 000·serie + 500·h [kg]. Sobre ellas se apoyan el corte vertical, la contraflecha y las
    flechas. **Reemplazar por los valores de las fichas técnicas SHAP y VIBROCOM** antes de usar esos resultados.
 3. **Mn de la loseta = 1,6·Madm.** El momento nominal se estima a partir del momento admisible del catálogo con un factor fijo,
@@ -120,8 +120,10 @@ Fichas recibidas: SHAP «FICHA TÉCNICA LHP rev. 0.7» y VIBROCOM «Folleto Losa
   Se agregó la comprobación «M de servicio ≤ Madm» (sin capa) como verificación adicional; la flexión mayorada no se tocó.
 - **Las fichas no traen** cordones, Pe, excentricidad, inercias ni ancho de almas: los puntos 2 y la Pe de la sección anterior siguen sin cerrar.
   Sí permiten una referencia: del peso propio (a 2400 kg/m³) sale el área real por metro de ancho, que da un factor de vacíos de 0,51 a
-  0,71 según el tipo (SHAP LH20/LH24: 0,53; VIBROCOM LP10: 0,71), contra el 0,65 fijo del código. La app sobrestima el área de las
-  losetas gruesas de SHAP en hasta un 23 % (LH20, LH24), lo que baja la compresión fpc y sobrestima la inercia.
+  0,71 según el tipo (SHAP LH20/LH24: 0,53; VIBROCOM LP10: 0,71), contra el 0,65 fijo del código. **Aplicado**: el área ahora sale del peso propio
+  de la ficha (antes se sobrestimaba hasta un 23 % en SHAP LH20 y LH24) y la inercia se escala con el mismo factor de vacíos. Es una
+  aproximación de la inercia (la forma real de los alvéolos no está en las fichas). Efecto en el caso por defecto (SHAP LH12-2): área 780 → 750 cm²,
+  contraflecha 1,066 → 1,108 cm, φVcw 6673 → 6791 kg.
 - **SHAP 30** (espesor 9,5 cm, series A, B y C; 155 kg/m²; Madm 680, 1175 y 1483 kgm/m) **se agregó al catálogo** (tipo `SHAP30`, series A, B y C guardadas como 1, 2, 3). Sus propiedades de sección y la Pe son estimadas como las demás. La ficha da además Madm con capa de compresión (0,903, 1,691 y 1,757 tm/m; la C, 2,098 tm/m hasta 4,60 m de luz libre) que la app no usa. Las luces máximas de la ficha para 200 y 300 kg/m² están topadas por la longitud estándar de cada serie (3,30, 4,30 y 5,30 m). SHAP 60 y SHAP 120 comparten la misma tabla (ancho 0,60 y 1,20 m).
 - La ficha de SHAP recomienda capa de compresión de 4 a 6 cm en H20 o superior, juntas llenadas 72 h antes y voladizos solo con capa
   de 4 a 6 cm (hasta 1,40 m en series 1 y 2 de 10 a 24 cm). La app admite capas de otros espesores y no avisa por estos límites.

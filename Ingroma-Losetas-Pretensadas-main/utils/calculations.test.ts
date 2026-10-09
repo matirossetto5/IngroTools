@@ -51,10 +51,13 @@ describe("catálogos", () => {
     }
   });
 
-  it("las propiedades de sección salen del espesor (factor de vacíos 0,65 sobre 100 cm de ancho)", () => {
+  it("el área sale del peso propio de la ficha (hormigón de 2400 kg/m³) y la inercia se escala con el mismo factor de vacíos", () => {
     for (const s of [...CATALOGS.SHAP, ...CATALOGS.VIBROCOM]) {
-      cerca(s.area, 0.65 * 100 * s.thickness);
-      cerca(s.inertia, (0.65 * 100 * s.thickness ** 3) / 12);
+      cerca(s.area, (s.weight / 2400) * 10000);
+      const vacios = s.area / (100 * s.thickness);
+      expect(vacios).toBeGreaterThan(0.5);
+      expect(vacios).toBeLessThan(0.75);
+      cerca(s.inertia, (vacios * 100 * s.thickness ** 3) / 12);
       cerca(s.eccentricity, s.thickness / 2 - 3);
       expect(s.prestressForce).toBe(15000 + s.series * 6000 + s.thickness * 500);
     }
@@ -175,7 +178,7 @@ describe("flechas", () => {
 
   it("contraflecha del pretensado: Pe·e·L²/(8EI)", () => {
     cerca(r.deflections.camber, 100 * ((BASE.prestressForce * GRAVITY * (BASE.eccentricity / 100) * L ** 2) / (8 * E_LOSETA * Ipp)), 1e-9);
-    expect(r.deflections.camber).toBeCloseTo(1.0658, 3);
+    expect(r.deflections.camber).toBeCloseTo(1.1084, 3);
   });
 
   it("flecha instantánea: pp y capa con la inercia de la loseta, muerta adicional y viva con la compuesta", () => {
@@ -214,7 +217,7 @@ describe("corte vertical", () => {
     const fpc = (BASE.prestressForce * GRAVITY) / (BASE.area / 1e4) / 1e6; // MPa
     const esperado = (0.75 * (0.29 * Math.sqrt(30) + 0.3 * fpc) * 0.22 * (0.17 - 0.03) * 1e6) / GRAVITY;
     cerca(r.shearData[0].Vcw, esperado, 1e-4);
-    expect(esperado).toBeCloseTo(6673.3, 1);
+    expect(esperado).toBeCloseTo(6790.6, 1);
   });
 
   it("la resistencia de diseño nunca supera φVcw ni φVci, y φ = 0,75", () => {
