@@ -11,11 +11,11 @@
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
 | 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
-| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; falta decidir web-en-Qt vs PySide6 y revisar los supuestos de cálculo (`NOTAS_TECNICAS.md`) |
+| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; falta revisar los supuestos de cálculo (`NOTAS_TECNICAS.md`) |
 | 8 Producto | ⏳ opcional |
 
 **Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
-no están en el repo) o Fase 7 (Losetas). Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las
+no están en el repo) o revisar los supuestos de Losetas. Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las
 dudas acumuladas en `Ingrowind/estado/`.
 
 **Pendientes del usuario:**
@@ -108,10 +108,10 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 5. Comparador CIRSOC 102-2005 vs 2025.
 6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.
 
-## Fase 7 — Losetas Pretensadas — 🟡 casi (2026-10-08)
+## Fase 7 — Losetas Pretensadas — 🟡 casi (2026-10-09)
 
 1. ✅ Tests de la lógica de cálculo: `utils/calculations.test.ts` (vitest, 44 casos con valores calculados a mano; verificados con mutaciones) y `npm test`. Los puntos a revisar del cálculo están en `Ingroma-Losetas-Pretensadas-main/NOTAS_TECNICAS.md` (φ = 1 en flexión, propiedades de sección estimadas, Mn = 1,6·Madm).
-2. ⏳ Decidir: seguir como web en ventana Qt o reescribir en PySide6. **Recomendación: mantener la web en Qt por ahora** (razones en el README del módulo); decisión del usuario.
+2. ✅ Decidido (2026-10-09): se mantiene la web en ventana Qt por ahora (razones y condiciones de reevaluación en el README del módulo).
 3. ✅ Clave de Gemini: el bundle no la contiene (test), solo se inyecta `GEMINI_API_KEY` (antes se entregaba todo `.env.local` a la página) y el riesgo de distribuir una clave propia quedó documentado en el README (para terceros: clave de cada usuario o proxy).
 4. ✅ Servidor local: escucha solo en 127.0.0.1, sirve solo `www/` (traversal, `.env.local`, código fuente → 404), ahora sin listado de carpetas y solo lectura; `tests/test_run_local.py`.
 5. ✅ CI: job «Losetas Pretensadas» (vitest, `npm run build` + comprobación de que `www/` está al día, pytest del lanzador).

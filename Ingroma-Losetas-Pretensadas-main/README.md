@@ -66,7 +66,7 @@ se cierra con la ventana. Cubierto por `tests/test_run_local.py`.
 
 ## Web en ventana Qt o reescritura en PySide6
 
-Hoy funciona como web dentro de Qt. Recomendación (decisión pendiente): **mantenerlo así por ahora**. Reescribirlo en
+Hoy funciona como web dentro de Qt. Decisión tomada (2026-10-09): **mantenerlo así por ahora**. Reescribirlo en
 PySide6 serviría para unificar el aspecto con el resto de la plataforma y sacar el paso de compilación con Node, pero
 implica portar `calculations.ts`, el formulario, los gráficos y el informe, con riesgo de que cambien los números. Si se
 decide hacerlo, los tests de `utils/calculations.test.ts` sirven como valores de referencia del portado. Conviene
