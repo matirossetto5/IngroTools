@@ -27,7 +27,7 @@ const E_LOSETA = 4700 * Math.sqrt(30) * 1e6; // Pa, hormigón de la loseta H30
 
 describe("catálogos", () => {
   it("tienen las cantidades esperadas y ninguna loseta repetida", () => {
-    expect(CATALOGS.SHAP).toHaveLength(21);
+    expect(CATALOGS.SHAP).toHaveLength(24);
     expect(CATALOGS.VIBROCOM).toHaveLength(24);
     for (const lista of Object.values(CATALOGS)) {
       const claves = lista.map((s) => `${s.type}|${s.series}`);
@@ -46,7 +46,7 @@ describe("catálogos", () => {
           expect(s.weight).toBe(series[0].weight);
           expect(s.thickness).toBe(series[0].thickness);
         });
-        expect(series[0].thickness).toBe(Number(tipo.replace(/\D/g, "")));
+        expect(series[0].thickness).toBe(tipo === "SHAP30" ? 9.5 : Number(tipo.replace(/\D/g, "")));
       }
     }
   });
@@ -79,9 +79,10 @@ describe("caso por defecto (SHAP LH12 serie 2, 4,5 m, capa de 5 cm H25)", () => 
     expect(r.forces.momentUltimate).toBeCloseTo(2274.7, 1);
   });
 
-  it("resultado coherente: aprueba las 5 verificaciones y no pide puntales", () => {
+  it("resultado coherente: aprueba las 6 verificaciones y no pide puntales", () => {
     expect(r.checks.map((c) => c.label)).toEqual([
       "Flexión (Mu vs Mn)", "Corte Vertical (Vu vs φVn)", "Corte Horizontal (Rasante)", "Etapa Constructiva", "Flecha Activa",
+      "Servicio (M vs Madm del catálogo)",
     ]);
     expect(r.checks.every((c) => c.passed)).toBe(true);
     expect(r.composite.shoredRequired).toBe(false);
@@ -356,5 +357,38 @@ describe("robustez", () => {
         }
       }
     }
+  });
+
+  describe("verificación de servicio contra el Madm del catálogo", () => {
+    const servicio = (r: ReturnType<typeof calculateSlab>) => r.checks.find((c) => c.label.startsWith("Servicio"))!;
+
+    it("sin capa compara (peso + sobrecarga)·L²/8 con el Madm de la ficha", () => {
+      const r = calculateSlab(sinCapa({ loads: { deadLoad: 0, liveLoad: 300 } }));
+      const c = servicio(r);
+      cerca(c.value, ((BASE.weight + 300) * L * L) / 8, 1e-9);
+      cerca(c.limit, BASE.madm, 1e-9);
+      expect(c.passed).toBe(true);
+    });
+
+    it("falla apenas se supera el Madm aunque la flexión mayorada todavía pase", () => {
+      // LH12-2 (Madm 1424, peso 180): con q = 200 la luz libre máxima de la ficha es 5,38 m. A 5,60 m se pasa del Madm
+      // de servicio, pero 1,2D + 1,6L contra 1,6·Madm todavía da holgura: justo la diferencia que cubre este chequeo.
+      const r = calculateSlab(sinCapa({ geometry: { span: 5.6 }, loads: { deadLoad: 0, liveLoad: 200 } }));
+      expect(servicio(r).passed).toBe(false);
+      expect(servicio(r).info).toMatch(/Madm/);
+      expect(r.checks.find((x) => x.label.startsWith("Flexión"))!.passed).toBe(true);
+    });
+
+    it("con la luz máxima de la ficha da el Madm y pasa; 5 cm más ya no", () => {
+      const justo = calculateSlab(sinCapa({ geometry: { span: 5.38 }, loads: { deadLoad: 0, liveLoad: 200 } }));
+      expect(servicio(justo).value / servicio(justo).limit).toBeGreaterThan(0.99);
+      expect(servicio(calculateSlab(sinCapa({ geometry: { span: 5.43 }, loads: { deadLoad: 0, liveLoad: 200 } }))).passed).toBe(false);
+    });
+
+    it("con capa de compresión no se aplica (N/A) porque el catálogo no trae el Madm compuesto", () => {
+      const c = servicio(calculateSlab(con({ geometry: { span: 8 } })));
+      expect(c.passed).toBe(true);
+      expect(c.info).toMatch(/N\/A/);
+    });
   });
 });

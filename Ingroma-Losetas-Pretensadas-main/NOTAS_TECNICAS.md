@@ -8,6 +8,7 @@ confiar en los resultados para un proyecto. No se cambió ningún valor: esto es
 
 | Verificación | Cómo |
 |---|---|
+| Servicio (Madm del catálogo) | (peso + carga muerta + viva)·L²/8 ≤ Madm de la ficha del fabricante, sin mayorar. Solo sin capa (con capa figura N/A: el catálogo no trae el Madm compuesto). Es el chequeo con el que los fabricantes arman sus tablas de luces. |
 | Flexión | Mu = wu·L²/8 con wu = 1,2·(pp + capa + muerta) + 1,6·viva, contra Mn de la loseta (con la capa, si hay). |
 | Corte vertical | Diagrama de media luz (41 puntos): φVn = 0,75·mín(Vcw; Vci) con Vcw = (0,29√f'c + 0,3·fpc)·bw·dp y Vci = 0,05√f'c·bw·dp + Vd + Vi·Mcre/Mmax (mínimo 0,14√f'c·bw·dp); se compara en h/2 del apoyo. |
 | Corte horizontal | φ·ν·bv·d con ν = 0,55 MPa (superficie rugosa) o 0,20 MPa (lisa), φ = 0,75. |
@@ -112,17 +113,16 @@ Fichas recibidas: SHAP «FICHA TÉCNICA LHP rev. 0.7» y VIBROCOM «Folleto Losa
 - **VIBROCOM**: el folleto equivale a una luz de cálculo = luz libre **− 0,10 m** (la tabla da luz = √(8·Madm/(peso+sobrecarga)) + 0,10).
   La app usa la luz libre, así que sale un 1 a 6 % más exigente que el folleto (más conservador). Confirmar con VIBROCOM qué luz
   representa su tabla (¿entre ejes de apoyo?) antes de cambiar nada.
-- **El Madm de las fichas es un límite de servicio**: sus tablas comprueban (peso + sobrecarga)·L²/8 ≤ Madm, sin mayorar. La app no
+- **El Madm de las fichas es un límite de servicio** (ya resuelto con la verificación «Servicio», ver arriba): sus tablas comprueban (peso + sobrecarga)·L²/8 ≤ Madm, sin mayorar. La app no
   hace esa comprobación: compara 1,2D + 1,6L contra 1,6·Madm sin φ, que equivale a (0,75·peso + sobrecarga) ≤ 8·Madm/L². Con el
   peso propio de la loseta (160 a 430 kg/m²) la app admite **más carga que la propia tabla del fabricante** (por ejemplo, LH12 con 200 kg/m² de
   sobrecarga: +45 kg/m², unos 6 % más de luz). Con el factor 1,6 solo coincidiría si la sobrecarga fuera mucho mayor que el peso propio.
-  Sugerencia: agregar la comprobación «M de servicio ≤ Madm» (sin capa) como verificación adicional, o usar Mn = Madm·(1,2·peso + 1,6·q)/(peso + q).
+  Se agregó la comprobación «M de servicio ≤ Madm» (sin capa) como verificación adicional; la flexión mayorada no se tocó.
 - **Las fichas no traen** cordones, Pe, excentricidad, inercias ni ancho de almas: los puntos 2 y la Pe de la sección anterior siguen sin cerrar.
   Sí permiten una referencia: del peso propio (a 2400 kg/m³) sale el área real por metro de ancho, que da un factor de vacíos de 0,51 a
   0,71 según el tipo (SHAP LH20/LH24: 0,53; VIBROCOM LP10: 0,71), contra el 0,65 fijo del código. La app sobrestima el área de las
   losetas gruesas de SHAP en hasta un 23 % (LH20, LH24), lo que baja la compresión fpc y sobrestima la inercia.
-- **SHAP 30** (espesor 9,5 cm, series A, B y C; 155 kg/m²; Madm 680, 1175 y 1483 kgm/m; con capa 0,903, 1,691 y 1,757 tm/m) está en la ficha y **no está
-  en el catálogo de la app**. SHAP 60 y SHAP 120 comparten la misma tabla (ancho 0,60 y 1,20 m).
+- **SHAP 30** (espesor 9,5 cm, series A, B y C; 155 kg/m²; Madm 680, 1175 y 1483 kgm/m) **se agregó al catálogo** (tipo `SHAP30`, series A, B y C guardadas como 1, 2, 3). Sus propiedades de sección y la Pe son estimadas como las demás. La ficha da además Madm con capa de compresión (0,903, 1,691 y 1,757 tm/m; la C, 2,098 tm/m hasta 4,60 m de luz libre) que la app no usa. Las luces máximas de la ficha para 200 y 300 kg/m² están topadas por la longitud estándar de cada serie (3,30, 4,30 y 5,30 m). SHAP 60 y SHAP 120 comparten la misma tabla (ancho 0,60 y 1,20 m).
 - La ficha de SHAP recomienda capa de compresión de 4 a 6 cm en H20 o superior, juntas llenadas 72 h antes y voladizos solo con capa
   de 4 a 6 cm (hasta 1,40 m en series 1 y 2 de 10 a 24 cm). La app admite capas de otros espesores y no avisa por estos límites.
 

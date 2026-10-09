@@ -153,7 +153,7 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                     >
-                        {s}
+                        {currentCatalog.find(c => c.type === data.selection.type && c.series === s)?.seriesLabel ?? s}
                     </button>
                 ))}
             </div>

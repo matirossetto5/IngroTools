@@ -71,6 +71,10 @@ const RAW_SHAP: Partial<CatalogEntry>[] = [
   // LH30
   { type: "LH30", thickness: 30, series: 1, weight: 430, madm: 14800 },
   { type: "LH30", thickness: 30, series: 2, weight: 430, madm: 16910 },
+  // SHAP 30 (ancho 0,60 m, espesor 9,5 cm): series A, B y C de la ficha técnica; se guardan como series 1, 2 y 3
+  { type: "SHAP30", thickness: 9.5, series: 1, seriesLabel: "A", weight: 155, madm: 680 },
+  { type: "SHAP30", thickness: 9.5, series: 2, seriesLabel: "B", weight: 155, madm: 1175 },
+  { type: "SHAP30", thickness: 9.5, series: 3, seriesLabel: "C", weight: 155, madm: 1483 },
 ];
 
 export const SHAP_CATALOG: CatalogEntry[] = RAW_SHAP.map(enhanceEntry);

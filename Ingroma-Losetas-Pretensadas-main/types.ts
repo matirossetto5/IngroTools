@@ -3,6 +3,7 @@ export interface CatalogEntry {
   type: string;
   thickness: number; // cm
   series: number;
+  seriesLabel?: string; // etiqueta del fabricante si no es numérica (SHAP 30: A, B, C)
   weight: number; // kg/m2
   madm: number; // kgm/m (Admissible Moment in kgm)
   // Advanced properties for deflection & shear

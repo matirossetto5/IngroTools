@@ -11,7 +11,7 @@
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
 | 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
-| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; supuestos de cálculo revisados (`NOTAS_TECNICAS.md`): catálogo contrastado con las fichas de SHAP y VIBROCOM (pesos y Madm coinciden); faltan Pe y secciones reales (no vienen en las fichas) y decidir φ y la comprobación de servicio |
+| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; supuestos de cálculo revisados (`NOTAS_TECNICAS.md`): catálogo contrastado con las fichas de SHAP y VIBROCOM (pesos y Madm coinciden); se agregaron la verificación de servicio (M ≤ Madm) y SHAP 30; faltan Pe y secciones reales (no vienen en las fichas) y decidir φ |
 | 8 Producto | ⏳ opcional |
 
 **Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que

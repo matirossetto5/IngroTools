@@ -15,6 +15,8 @@ const SHAP: Fila[] = [
   ...[7358, 8346, 9369].map((m, i) => ({ tipo: "LH24", serie: i + 1, peso: 305, madm: m })),
   ...[10438, 12329].map((m, i) => ({ tipo: "LH26", serie: i + 1, peso: 350, madm: m })),
   ...[14800, 16910].map((m, i) => ({ tipo: "LH30", serie: i + 1, peso: 430, madm: m })),
+  // SHAP 30: series A, B, C = 1, 2, 3
+  ...[680, 1175, 1483].map((m, i) => ({ tipo: "SHAP30", serie: i + 1, peso: 155, madm: m })),
 ];
 const VIBROCOM: Fila[] = [
   ...[430, 589, 827, 1079].map((m, i) => ({ tipo: "LP 10", serie: i + 1, peso: 170, madm: m })),
@@ -30,6 +32,8 @@ const VIBROCOM: Fila[] = [
 const SPANS_SHAP: [string, number, number, number][] = [
   ["LH10", 1, 200, 2.86], ["LH10", 4, 1000, 2.75], ["LH12", 2, 500, 3.99], ["LH12", 4, 200, 6.67],
   ["LH16", 3, 500, 6.93], ["LH20", 2, 200, 10.04], ["LH24", 3, 1000, 7.48], ["LH26", 1, 500, 9.81], ["LH30", 2, 1000, 9.63],
+  // SHAP 30 (las luces de 200 y 300 kgm/m² están topadas por la longitud estándar de la serie, por eso se usan sobrecargas altas)
+  ["SHAP30", 1, 400, 3.03], ["SHAP30", 2, 400, 4.02], ["SHAP30", 3, 400, 4.52], ["SHAP30", 3, 1000, 3.10],
 ];
 const SPANS_VIBROCOM: [string, number, number, number][] = [
   ["LP 10", 1, 100, 3.67], ["LP 10", 4, 600, 3.45], ["LP 12", 2, 300, 4.82], ["LP 16", 3, 100, 9.99],
@@ -53,6 +57,10 @@ describe("catálogo contra las fichas de los fabricantes", () => {
       expect(e!.weight, `${marca} ${f.tipo}-${f.serie} peso`).toBe(f.peso);
       expect(e!.madm, `${marca} ${f.tipo}-${f.serie} Madm`).toBe(f.madm);
     }
+  });
+
+  it("SHAP 30 tiene series A, B y C", () => {
+    expect(CATALOGS.SHAP.filter((x) => x.type === "SHAP30").map((x) => x.seriesLabel)).toEqual(["A", "B", "C"]);
   });
 
   it("SHAP: la luz de cálculo de la app (libre + 0,10 m) reproduce la tabla de luces máximas", () => {

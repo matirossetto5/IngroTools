@@ -59,7 +59,7 @@ const CatalogViewer: React.FC<Props> = ({ brand, isOpen, onClose, currentType, c
                   return (
                     <tr key={type} className="hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-0">
                       <td className="p-3 font-medium text-slate-700">
-                        {brand === 'SHAP' ? `SHAP 60 / 120 (${thickness}cm)` : `Loseta ${thickness}cm`}
+                        {type === 'SHAP30' ? `SHAP 30 (${thickness}cm; series 1, 2, 3 = A, B, C)` : brand === 'SHAP' ? `SHAP 60 / 120 (${thickness}cm)` : `Loseta ${thickness}cm`}
                         <div className="text-xs text-slate-400 font-normal">{type}</div>
                       </td>
                       {series.map(s => {
