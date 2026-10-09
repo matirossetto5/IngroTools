@@ -37,6 +37,66 @@ Luz de cálculo: SHAP usa luz libre + 0,10 m; VIBROCOM usa la luz libre.
 7. **Datos del catálogo**: los momentos admisibles son los transcriptos de los catálogos; los tests solo comprueban que crecen
    con la serie dentro de cada tipo. No hay verificación contra los catálogos originales.
 
+## Revisión de los supuestos (2026-10-09)
+
+Revisión del código contra las fórmulas que cita (CIRSOC 201 / ACI 318 para hormigón pretensado). **No se cambió ningún valor**;
+quedan como hallazgos para que decida un ingeniero. Lo que depende de datos del fabricante no se pudo cerrar sin esas fichas.
+
+### Lo más importante: la fuerza de pretensado estimada no es coherente con el catálogo
+
+`Pe = 15 000 + 6 000·serie + 500·h` kg crece con la serie y el espesor, pero el momento admisible del catálogo crece mucho más
+rápido con el espesor. Si se deduce la fuerza que haría falta para el Mn estimado (Mn = 1,6·Madm, brazo 0,9·d, fps ≈ 1,3·fpe) y se
+la compara con la estimada:
+
+| Tipo | Pe estimada / Pe implícita en el catálogo |
+|---|---|
+| LH10, LP 10 (esp. 10 cm) | 2,1 a 3,6 (sobrestima) |
+| LH12, LP 12 | 1,4 a 1,9 (sobrestima) |
+| LH16 a LH24 | 0,7 a 1,2 (SHAP; VIBROCOM ≈ 0,9 a 1,2) |
+| LH26, LH30, LP 26, LP 30 | 0,5 (subestima a la mitad) |
+
+Consecuencias, según el espesor:
+- **Losetas finas (10 y 12 cm): la contraflecha y la compresión por pretensado quedan sobrestimadas.** La contraflecha reduce la
+  flecha activa y la compresión aumenta Vcw, así que la flecha y el corte salen del lado **inseguro**. Se ve en el caso por defecto:
+  con LH12 serie 2 la «flecha activa» da negativa (contraflecha neta) hasta unos 5 m de luz, algo poco creíble para una loseta con
+  capa y 350 kg/m² de carga.
+- **Losetas gruesas (26 y 30 cm): ocurre al revés** (subestima, del lado seguro, pero también poco realista).
+- Corte vertical y flecha son, por lo tanto, los resultados menos confiables. **Con las fichas de los fabricantes (cantidad y
+  diámetro de cordones, Pe efectiva, excentricidad, áreas e inercias reales) se resuelve de raíz**; sin ellas, no conviene
+  usar esas dos verificaciones para decidir.
+
+### Otros hallazgos
+
+- **φ = 1,0 en flexión** (punto 1): con φ = 0,9 la relación Mu/φMn de una LH12 serie 2 con capa sube un 11 %, y la luz máxima baja
+  alrededor de un 5 % (de unos 5,8 m a unos 5,5 m con la carga por defecto). Es el único supuesto de la lista que solo se resuelve con
+  una decisión de criterio, no con datos.
+- **Mn con capa**: el bloque de compresión `a` se calcula con el f'c de la capa en 1 m de ancho. Con capa de 5 cm, `a` supera el
+  espesor de la capa (el bloque entra en la loseta, con otro f'c y con vacíos) en LH30/LP 30 y queda al límite en LH26/LP 26
+  (45 a 53 mm). En esos casos el brazo interno es algo optimista. Para las losetas de hasta 24 cm no pasa.
+- **Altura útil de corte**: dp = h − 3 cm. El reglamento exige dp ≥ 0,8·h; en una loseta de 10 cm sin capa (dp = 7 cm < 8 cm) el
+  corte queda un 12 % optimista. Con capa de 5 cm no hay diferencia (dp = 12 cm = 0,8·15).
+- **Longitud de transferencia**: Vcw usa el pretensado completo (fpc) en la sección crítica a h/2 del apoyo, donde los cordones aún
+  no desarrollaron toda la fuerza (el reglamento pide reducirlo con la longitud de transferencia, unos 50 diámetros). Optimista
+  cerca de los apoyos; no cambia el resultado actual porque gobierna con mucho margen (relación Vu/φVn ≈ 0,2 a 0,4 en los casos probados),
+  pero deja de ser cierto si se corrige la Pe (punto anterior).
+- **Mcre en sección compuesta**: la tensión de pretensado (Pe·e/Sb) y la de peso propio se dividen por el Sb de la sección
+  compuesta; la forma del reglamento usa la sección sola para el pretensado y el peso propio, y la compuesta solo para las cargas
+  posteriores. Mezcla efectos de signo opuesto; no se pudo cuantificar sin datos reales.
+- **Sección crítica de corte**: el bucle elige el primer punto del diagrama a menos de un paso de h/2, que puede ser hasta un paso
+  después (≈ 3 cm); el efecto en Vu es de ≈ 1 %, despreciable. Para SHAP no se descuenta el apoyo (L + 0,10) al ubicar la cara del apoyo.
+- **Vi/Mmax en Vci**: se usan Vu y Mu totales. Para carga uniforme la relación coincide con la de las cargas externas solas,
+  así que no es un error.
+- **Etapa constructiva**: compara contra 1,6·Madm sin φ; el chequeo no incluye otras cargas de montaje (punto 5).
+- **Coherentes sin observaciones**: conversión de unidades (kg ↔ N, cm ↔ m), combinación 1,2D + 1,6L, flechas de elástica (5wL⁴/384EI y
+  P·e·L²/8EI con cordón recto), sección transformada con n = Ec capa/Ec loseta, rasante con bv = 1 m, malla de retracción 0,0018·b·t.
+
+### Qué hace falta para cerrarlo
+
+1. Fichas técnicas de SHAP y VIBROCOM con, por cada tipo y serie: cordones (n.º y diámetro), Pe efectiva, excentricidad, área, inercia,
+   ancho total de almas y f'c de la loseta. Con eso se reemplaza `enhanceEntry` por datos reales.
+2. Un ejemplo resuelto por cada fabricante (carga admisible para una luz dada) para comparar con el resultado de la aplicación.
+3. Decisión sobre φ en flexión (0,9 o mantener 1,0 y dejarlo indicado en el informe).
+
 ## Cómo está cubierto
 
 - `npm test`: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
