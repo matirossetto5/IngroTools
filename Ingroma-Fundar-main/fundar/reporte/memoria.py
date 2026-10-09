@@ -40,10 +40,10 @@ logger = logging.getLogger(__name__)
 # Logo de marca por defecto, usado cuando el proyecto no tiene uno propio
 # configurado (`meta["logo_path"]`). Opcional: si el archivo no está
 # presente, el informe se genera igual, sin logo.
-_LOGO_NEGRO = os.path.join(os.path.dirname(__file__), "..", "ui", "assets", "logo_negro.png")
+_LOGO_NEGRO = os.path.join(os.path.dirname(__file__), "..", "assets", "logo_negro.png")
 # Ícono cuadrado (sin texto), para el encabezado de las páginas interiores,
 # donde el ancho disponible es chico.
-_ICONO_NEGRO = os.path.join(os.path.dirname(__file__), "..", "ui", "assets", "icono_negro.png")
+_ICONO_NEGRO = os.path.join(os.path.dirname(__file__), "..", "assets", "icono_negro.png")
 
 
 def _resolver_logo(meta: dict, alternativas: tuple[str, ...]) -> str:

@@ -1,0 +1,181 @@
+"""Base común de las pestañas de tipología: campos de texto/combo registrados por clave, lectura
+numérica con `ErrorEntrada`, y el bloque de «datos de viento» (V, ciudad, categoría de riesgo,
+exposición, clasificación de cerramiento, Kzt, altitud) que comparten todas las tipologías."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QWidget,
+)
+
+from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
+from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
+from viento102.edificio_sprfv.tipos import CategoriaRiesgo
+
+from .. import reglamento
+from .visor_pagina import abrir_pagina
+
+PERSONALIZADO = "(Personalizado)"
+CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
+DEFECTOS_VIENTO = {
+    "v": "45", "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",
+    "altura_abertura": "", "ciudad": PERSONALIZADO, "categoria_riesgo": "II",
+}
+
+
+def a_float(texto: str) -> float | None:
+    try:
+        return float(texto.strip().replace(",", "."))
+    except ValueError:
+        return None
+
+
+class FormularioBase(QWidget):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._campos: dict[str, QWidget] = {}
+
+    # ------------------------------------------------------------ campos
+    def _texto(self, clave: str) -> QLineEdit:
+        edit = QLineEdit()
+        self._campos[clave] = edit
+        return edit
+
+    def _combo(self, clave: str, opciones: list[str]) -> QComboBox:
+        combo = QComboBox()
+        combo.addItems(opciones)
+        self._campos[clave] = combo
+        return combo
+
+    def _check(self, clave: str, texto: str) -> QCheckBox:
+        check = QCheckBox(texto)
+        self._campos[clave] = check
+        return check
+
+    def marcado(self, clave: str) -> bool:
+        return self._campos[clave].isChecked()
+
+    def valor(self, clave: str) -> str:
+        w = self._campos[clave]
+        if isinstance(w, QCheckBox):
+            return "1" if w.isChecked() else ""
+        return w.currentText() if isinstance(w, QComboBox) else w.text()
+
+    def poner(self, clave: str, valor: str) -> None:
+        w = self._campos[clave]
+        if isinstance(w, QCheckBox):
+            w.setChecked(valor == "1")
+        elif isinstance(w, QComboBox):
+            i = w.findText(valor)
+            if i >= 0:
+                w.setCurrentIndex(i)
+        else:
+            w.setText(valor)
+
+    def conectar_cambios(self, slot) -> None:
+        for w in self._campos.values():
+            señal = (w.toggled if isinstance(w, QCheckBox) else
+                     w.currentIndexChanged if isinstance(w, QComboBox) else w.textChanged)
+            señal.connect(slot)
+
+    def _leer_float(self, clave: str, etiqueta: str) -> float:
+        texto = self.valor(clave).strip().replace(",", ".")
+        try:
+            return float(texto)
+        except ValueError:
+            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {texto!r}") from None
+
+    def _leer_float_opcional(self, clave: str, etiqueta: str) -> float | None:
+        if not self.valor(clave).strip():
+            return None
+        return self._leer_float(clave, etiqueta)
+
+    # ------------------------------------------------------------ bloque de viento
+    def agregar_bloque_viento(self, form: QFormLayout, con_abertura: bool = True) -> None:
+        form.addRow("Velocidad básica del viento V [m/s]", self._texto("v"))
+        # Ciudad + categoría de riesgo (Fig. 1.5-1D, Art. 1.5.1): completan V con la tabla del
+        # propio reglamento. Para otras localidades, «Ver mapa de viento» abre el mapa real.
+        form.addRow("Ciudad (Fig. 1.5-1D, opcional)",
+                    self._combo("ciudad", [PERSONALIZADO] + ciudades_disponibles()))
+        form.addRow("Categoría de Riesgo (Art. 1.14)",
+                    self._combo("categoria_riesgo", ["I", "II", "III", "IV"]))
+        self._campos["ciudad"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
+        self._campos["categoria_riesgo"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
+        mapa = QPushButton("Ver mapa de viento")
+        mapa.clicked.connect(self.ver_mapa_viento)
+        completo = QPushButton("Ver reglamento completo")
+        completo.clicked.connect(self.ver_reglamento_completo)
+        fila = QHBoxLayout()
+        fila.addWidget(mapa)
+        fila.addWidget(completo)
+        form.addRow(fila)
+
+        form.addRow("Categoría de exposición", self._combo("exposicion", ["B", "C", "D"]))
+        form.addRow("Clasificación de cerramiento",
+                    self._combo("clasificacion", sorted(_NOMBRES_CLASIFICACION)))
+        form.addRow("Factor topográfico Kzt (1,0 = sin efectos)", self._texto("kzt"))
+        form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
+        if con_abertura:
+            self._campos["clasificacion"].currentIndexChanged.connect(self._on_clasificacion)
+            form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
+            nota = QLabel("Obligatorio para clasificación parcialmente abierta o parcialmente "
+                          "cerrada (Art. 2.4.1).")
+            nota.setWordWrap(True)
+            nota.setStyleSheet("color: #6b7280;")
+            form.addRow(nota)
+
+    def restablecer_viento(self) -> None:
+        for clave, valor in DEFECTOS_VIENTO.items():
+            if clave in self._campos:
+                self.poner(clave, valor)
+        if "altura_abertura" in self._campos:
+            self._on_clasificacion()
+
+    def _on_clasificacion(self) -> None:
+        requiere = self.valor("clasificacion") in CLASIFICACIONES_CON_ABERTURA
+        edit = self._campos["altura_abertura"]
+        edit.setEnabled(requiere)
+        if not requiere:
+            edit.setText("")
+
+    def altura_abertura(self) -> float | None:
+        """Altura de la abertura más alta; obligatoria si la clasificación es parcial."""
+        if self.valor("clasificacion") not in CLASIFICACIONES_CON_ABERTURA:
+            return None
+        altura = self._leer_float_opcional("altura_abertura", "Altura de la abertura más alta")
+        if altura is None:
+            raise ErrorEntrada("Esta clasificación necesita la altura de la abertura más alta (Art. 2.4.1).")
+        return altura
+
+    def _on_ciudad_o_riesgo(self) -> None:
+        ciudad = self.valor("ciudad")
+        if ciudad == PERSONALIZADO:
+            return
+        categoria = CategoriaRiesgo[self.valor("categoria_riesgo")]
+        self.poner("v", f"{v_por_ciudad(ciudad, categoria):.1f}")
+
+    # ------------------------------------------------------------ reglamento
+    def ver_mapa_viento(self) -> None:
+        pagina = reglamento.pagina_mapa(self.valor("ciudad") == PERSONALIZADO, self.valor("categoria_riesgo"))
+        abrir_pagina(self, f"CIRSOC 102-25 — página {pagina}", pagina)
+
+    def ver_reglamento_completo(self) -> None:
+        if not reglamento.RUTA_REGLAMENTO.exists():
+            QMessageBox.critical(self, "No se encontró el PDF",
+                                 f"No está el archivo:\n{reglamento.RUTA_REGLAMENTO}")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(reglamento.RUTA_REGLAMENTO)))
+
+    @staticmethod
+    def mensaje_error(exc: ErrorEntrada) -> str:
+        return str(exc) + (f"\n\n{exc.sugerencia}" if exc.sugerencia else "")

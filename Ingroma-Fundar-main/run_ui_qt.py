@@ -1,10 +1,9 @@
 """Lanzador de la interfaz de escritorio nueva (PySide6) de Ingroma Fundar.
 
-Fase 1 de la migración desde Tkinter: por ahora solo la pestaña "Cargas"
-está migrada (ver ESTADO_MIGRACION_PYSIDE6.md); el resto son placeholders.
-La interfaz Tkinter completa sigue disponible con `python run_ui.py`.
+Abre la pantalla de proyectos (crear/abrir un proyecto y, dentro de él, agregar y calcular
+sus fundaciones). La interfaz Tkinter anterior se retiró; ver ESTADO_MIGRACION_PYSIDE6.md.
 
-Ejecutar:  python run_ui_qt.py
+Ejecutar:  python run_ui_qt.py   (o el alias  python run_ui.py)
 """
 
 import importlib.util
@@ -17,9 +16,7 @@ MSG_INSTALAR = (
     "Instalala ejecutando en una terminal (cmd o PowerShell), dentro de la "
     "carpeta del proyecto:\n\n"
     "    pip install PySide6\n\n"
-    "y luego volvé a ejecutar run_ui_qt.py.\n\n"
-    "(Mientras tanto, la interfaz Tkinter completa sigue disponible con "
-    "python run_ui.py.)"
+    "y luego volvé a ejecutar run_ui_qt.py."
 )
 
 

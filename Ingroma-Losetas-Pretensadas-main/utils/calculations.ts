@@ -332,6 +332,17 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       unit: "cm",
       passed: Math.abs(delta_active_m) <= L_def / 480, // Check magnitude vs limit
       type: 'max'
+    },
+    {
+      // Los momentos admisibles de las fichas (SHAP, VIBROCOM) son de servicio: (peso + sobrecarga)·L²/8 <= Madm, sin mayorar.
+      // Con capa de compresión el catálogo no da el Madm compuesto, por eso solo se verifica la loseta sola.
+      label: "Servicio (M vs Madm del catálogo)",
+      value: M_service_Nm * N_TO_KG,
+      limit: M_adm_base_Nm * N_TO_KG,
+      unit: "kgm",
+      passed: geometry.hasTopping || M_service_Nm <= M_adm_base_Nm,
+      type: 'max',
+      info: geometry.hasTopping ? "N/A (con capa)" : (M_service_Nm > M_adm_base_Nm ? "Supera el Madm del catálogo" : undefined)
     }
   ];
 

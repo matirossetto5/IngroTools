@@ -12,12 +12,15 @@ const enhanceEntry = (e: Partial<CatalogEntry>): CatalogEntry => {
     const h = e.thickness!;
     const series = e.series!;
     
-    // Void factor (Hollow core)
-    const voidFactor = 0.65; 
     const b = 100; // 100cm width strip
+
+    // Área real: sale del peso propio de la ficha del fabricante (kg/m² de losa, hormigón de 2400 kg/m³).
+    // Factor de vacíos equivalente = área / (b·h): da 0,51 a 0,71 según el tipo (antes se suponía 0,65 fijo).
+    // La inercia se escala con el mismo factor (aproximación: la forma real de los alvéolos no está en las fichas).
+    const area = (e.weight! / CONCRETE_DENSITY) * 10000; // cm2 por 100 cm de ancho
+    const voidFactor = area / (b * h);
     
     const inertia = (b * Math.pow(h, 3) / 12) * voidFactor;
-    const area = (b * h) * voidFactor;
     
     // Web Width Estimation (bw)
     // Assuming typical geometry: 5-6 webs of ~3-4cm each per meter
@@ -71,6 +74,10 @@ const RAW_SHAP: Partial<CatalogEntry>[] = [
   // LH30
   { type: "LH30", thickness: 30, series: 1, weight: 430, madm: 14800 },
   { type: "LH30", thickness: 30, series: 2, weight: 430, madm: 16910 },
+  // SHAP 30 (ancho 0,60 m, espesor 9,5 cm): series A, B y C de la ficha técnica; se guardan como series 1, 2 y 3
+  { type: "SHAP30", thickness: 9.5, series: 1, seriesLabel: "A", weight: 155, madm: 680 },
+  { type: "SHAP30", thickness: 9.5, series: 2, seriesLabel: "B", weight: 155, madm: 1175 },
+  { type: "SHAP30", thickness: 9.5, series: 3, seriesLabel: "C", weight: 155, madm: 1483 },
 ];
 
 export const SHAP_CATALOG: CatalogEntry[] = RAW_SHAP.map(enhanceEntry);

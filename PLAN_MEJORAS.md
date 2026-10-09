@@ -9,14 +9,14 @@
 | 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
-| 5 Fundar | ✅ parcial: tandas 1-3 hechas; **falta la tanda 4 (bases combinadas + proyectos)** y luego pasar el shell a Qt y retirar la Tkinter |
-| 6 Ingrowind | ⏳ sin empezar |
-| 7 Losetas | ⏳ sin empezar |
+| 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
+| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
+| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; supuestos de cálculo revisados (`NOTAS_TECNICAS.md`): catálogo contrastado con las fichas de SHAP y VIBROCOM (pesos y Madm coinciden); se agregaron la verificación de servicio (M ≤ Madm) y SHAP 30; faltan Pe y secciones reales (no vienen en las fichas) y decidir φ |
 | 8 Producto | ⏳ opcional |
 
-**Próximo paso sugerido:** Fase 5, tanda 4 (`fundar/ui/app_combinada.py` ~520 líneas y
-`fundar/ui/proyectos.py` ~900 líneas; ver `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`),
-o Fase 6 (Ingrowind).
+**Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
+no están en el repo) o decidir los puntos abiertos de Losetas (`NOTAS_TECNICAS.md`). Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las
+dudas acumuladas en `Ingrowind/estado/`.
 
 **Pendientes del usuario:**
 1. Revisor técnico de los valores del CIRSOC 102-25 sin verificar (Fase 6).
@@ -93,27 +93,28 @@ Hecho: A.1/A.2 (Fase 0), B.3 (excepciones acotadas), tests de A.4.3-5/A.4.3-7, d
 4. Decisiones de producto: destino de `io_excel.py`; DSM implementar o corregir `ARQUITECTURA_FASE0.md`.
 5. Migrar a PySide6 después de Ingrowind (misma plantilla de página y tablas).
 
-## Fase 5 — Ingroma Fundar: migración a PySide6 (2–3 semanas) — ✅ parcial (2026-10-07)
+## Fase 5 — Ingroma Fundar: migración a PySide6 (2–3 semanas) — ✅ completa (2026-10-08)
 
-Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D y Cómputos. Informe (+PDF/Word) y esquema de cargas: hechos. Pendiente: bases combinadas y gestión de proyectos, y luego retirar la Tkinter.
+Hecho: estado compartido (`EstadoFundacion`), «Geometría y datos» con esquemas, Cargas sobre datos reales, Vista 3D, Cómputos, Informe (+PDF/Word), esquema de cargas y base combinada y gestión de proyectos con plano de replanteo (UI PySide6 completa; el shell abre Fundar como «Disponible»). Tkinter retirada el 2026-10-08.
 
 Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: objeto de estado con señales Qt) → (2) Geometría y datos + esquema en `QPainter` → (3) Vista 3D (`FigureCanvasQTAgg`) → (4) Cómputos → (5) Informe (widget de texto enriquecido como en Ingrohydra) → (6) `app_combinada` y `proyectos`. En cada paso: `cargas_page.py` deja de usar `campos_por_defecto()` cuando exista el formulario real; tests offscreen por pestaña. Al terminar, el shell marca Fundar como "Disponible" y se retira `fundar/ui/`.
 
 ## Fase 6 — Ingrowind (3–6 semanas, por tipologías)
 
-1. Partir `ESTADO_PROYECTO.md` (1290 líneas) en un índice + un archivo por bloque.
-2. GUI para las tipologías que hoy solo tienen núcleo: C&R de edificio, cartel, cubierta aislada, silos/tanques, paneles solares, otras estructuras. Una pestaña o ventana por tipología, siguiendo el patrón de Ingrohydra.
-3. Migrar la ventana de Tkinter a PySide6 aprovechando la separación `viento102/` / `gui/` / `reportes/`.
-4. Enlaces directos a la página del PDF por cada `[Art. …]`/`[Fig. …]` citado.
+1. ✅ Partir `ESTADO_PROYECTO.md` en un índice + un archivo por bloque (`Ingrowind/estado/`, 2026-10-08).
+2. ✅ GUI para las tipologías que tenían solo núcleo (2026-10-08): una pestaña por tipología en `Ingrowind/ui/` — edificio SPRFV, edificio C&R (Partes 1 y 2, todas las formas de cubierta), cartel, cubierta aislada, silos/tanques, paneles solares y otras estructuras. Quedan fuera: chimeneas, tanques, carteles abiertos y torres (Figs. 4.5-1 a 4.5-3, sin núcleo).
+3. ✅ Migrar la ventana de Tkinter a PySide6 y retirarla (2026-10-08): `Ingrowind/ui/` reemplaza a `gui/gui_edificio.py` (borrado; sigue en el historial de git); `main.py` y `Calcular_Edificio.bat` abren la interfaz PySide6 y se conserva el registro de errores en `~/.ingrowind/errores.log`.
+4. ✅ (a verificar con el PDF real) Enlaces a la página del PDF por cada `Art.`/`Fig.`/`Tabla` citado: clic en los reportes y doble clic en las tablas; ver `Ingrowind/estado/00-enlaces-al-reglamento.md`.
 5. Comparador CIRSOC 102-2005 vs 2025.
 6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.
 
-## Fase 7 — Losetas Pretensadas (1–2 semanas)
+## Fase 7 — Losetas Pretensadas — 🟡 casi (2026-10-09)
 
-1. Tests de la lógica de cálculo (separada de la UI React si es posible).
-2. Decidir: seguir como web en ventana Qt o reescribir en PySide6.
-3. Clave de Gemini: mover a un proxy si se distribuye fuera de uso interno; documentar el riesgo mientras tanto.
-4. Servidor local: confirmar que escucha solo en 127.0.0.1 y que no sirve nada fuera de `www/`.
+1. ✅ Tests de la lógica de cálculo: `utils/calculations.test.ts` (vitest, 44 casos con valores calculados a mano; verificados con mutaciones) y `npm test`. Los puntos a revisar del cálculo están en `Ingroma-Losetas-Pretensadas-main/NOTAS_TECNICAS.md` (φ = 1 en flexión, propiedades de sección estimadas, Mn = 1,6·Madm).
+2. ✅ Decidido (2026-10-09): se mantiene la web en ventana Qt por ahora (razones y condiciones de reevaluación en el README del módulo).
+3. ✅ Clave de Gemini: el bundle no la contiene (test), solo se inyecta `GEMINI_API_KEY` (antes se entregaba todo `.env.local` a la página) y el riesgo de distribuir una clave propia quedó documentado en el README (para terceros: clave de cada usuario o proxy).
+4. ✅ Servidor local: escucha solo en 127.0.0.1, sirve solo `www/` (traversal, `.env.local`, código fuente → 404), ahora sin listado de carpetas y solo lectura; `tests/test_run_local.py`.
+5. ✅ CI: job «Losetas Pretensadas» (vitest, `npm run build` + comprobación de que `www/` está al día, pytest del lanzador).
 
 ## Fase 8 — Producto (opcional, según estrategia)
 

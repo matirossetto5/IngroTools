@@ -20,7 +20,7 @@ from fundar.core.geometria import Base, Columna, Tronco
 from fundar.core.materiales import Acero, Hormigon
 from fundar.core.solicitaciones import Combinacion, TipoCombinacion
 from fundar.core.suelo import Suelo
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 
 
 def _combos():

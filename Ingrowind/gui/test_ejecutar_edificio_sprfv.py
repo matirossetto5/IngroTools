@@ -6,7 +6,7 @@ Cubre específicamente el bug encontrado en el análisis de la sesión:
 de ``ErrorEntrada``) cuando ``h`` o la altura de abertura quedaban
 fuera del rango válido de ``calcular_kz`` ([0, 1000] m, Art. 1.13.1) --
 eso rompía tanto la CLI (traceback sin formatear) como el redibujado
-en vivo de la GUI (excepción no capturada en el callback de tkinter).
+en vivo de la GUI (excepción no capturada en el callback de Qt).
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def test_clasificacion_invalida_levanta_error_entrada_no_key_error():
 
 def test_generar_reporte_altura_excesiva_no_escapa_value_error_crudo():
     """Reproduce el bug tal como lo dispararía la CLI/GUI: llamar
-    generar_reporte (lo que usan ejecutar() y gui_edificio._calcular)
+    generar_reporte (lo que usan ejecutar() y la pestaña de ui/)
     con un dato fuera de rango debe dar ErrorEntrada, nunca un
     ValueError sin envolver."""
     try:

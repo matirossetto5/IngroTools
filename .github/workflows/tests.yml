@@ -68,8 +68,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install matplotlib PyMuPDF pytest
-      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
+      - run: pip install matplotlib PyMuPDF PySide6 pytest
+      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py gui/test_ejecutar_edificio_cr.py gui/test_ejecutar_cartel.py gui/test_ejecutar_cubierta_aislada.py gui/test_ejecutar_silos.py gui/test_ejecutar_paneles_solares.py gui/test_ejecutar_otras_estructuras.py gui/test_citas_reglamento.py gui/test_ui_pyside_edificio.py
 
   fundar:
     name: Ingroma Fundar
@@ -98,3 +100,25 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install numpy matplotlib openpyxl pypdf pytest
       - run: python -m pytest -q
+
+  losetas:
+    name: Losetas Pretensadas
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Ingroma-Losetas-Pretensadas-main
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm ci
+      - name: Lógica de cálculo (vitest)
+        run: npm test
+      - name: La interfaz compilada (www/) está al día con el código fuente
+        run: |
+          npm run build
+          git diff --exit-code -- www || (echo "www/ no coincide con el código fuente: correr 'npm run build' y commitear" && exit 1)
+      - name: Servidor local y manejo de la clave
+        run: pip install pytest && python -m pytest -q tests

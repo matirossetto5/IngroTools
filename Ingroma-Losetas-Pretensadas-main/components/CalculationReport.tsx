@@ -161,7 +161,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                     <div>
                         <p><span className="font-bold">Elemento:</span> Loseta Hueca {selection.brand}</p>
                         <p><span className="font-bold">Modelo:</span> {slab.type}</p>
-                        <p><span className="font-bold">Serie Armadura:</span> {slab.series}</p>
+                        <p><span className="font-bold">Serie Armadura:</span> {slab.seriesLabel ?? slab.series}</p>
                         <p><span className="font-bold">Altura Loseta (h):</span> {slab.thickness} cm</p>
                     </div>
                     <div>

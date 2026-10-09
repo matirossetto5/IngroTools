@@ -111,7 +111,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
-          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Loseta {results.slabProperties.type} S{results.slabProperties.series}</span>
+          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Loseta {results.slabProperties.type} S{results.slabProperties.seriesLabel ?? results.slabProperties.series}</span>
         </div>
         <div>
           {results.checks.map((check, idx) => (

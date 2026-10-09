@@ -2,7 +2,7 @@
 
 Decisión de arquitectura (ver ESTADO_MIGRACION_PYSIDE6.md): un único objeto
 `EstadoFundacion` guarda los datos de entrada —los mismos `campos: dict` de
-texto y la lista de `hipotesis` que ya consume `fundar.ui.controlador`— y las
+texto y la lista de `hipotesis` que ya consume `fundar.controlador`— y las
 pestañas lo leen y lo modifican. Cada cambio agenda un recálculo con retardo
 (debounce, como la Tkinter original), así que no hace falta un botón «Calcular»
 por pestaña: cualquier edición, en la pestaña que sea, actualiza el resultado
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from ..ui import controlador as ctrl
+from .. import controlador as ctrl
 
 RETARDO_RECALCULO_MS = 300
 

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...ui import controlador as ctrl
+from ... import controlador as ctrl
 from ..esquema_cargas import EsquemaCargasWidget
 from ..estado import ERROR, FALLA, OK, EstadoFundacion
 

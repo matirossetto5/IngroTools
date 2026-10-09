@@ -22,7 +22,7 @@ from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from fundar.reporte.informe import construir_informe, segmentos, texto_de_runs
-from fundar.ui import controlador as ctrl
+from fundar import controlador as ctrl
 from fundar.ui_pyside import dialogos
 from fundar.ui_pyside.esquema_cargas import EsquemaCargasWidget
 from fundar.ui_pyside.estado import EstadoFundacion
@@ -236,7 +236,7 @@ def test_esquema_de_cargas_se_escala_al_ancho(estado):
 
 
 def test_la_ventana_ya_no_tiene_pestanas_provisorias(qapp):
-    from fundar.ui_pyside.pages.placeholder_page import PlaceholderPage
     w = MainWindow()
-    assert not any(isinstance(w.tabs.widget(i), PlaceholderPage) for i in range(w.tabs.count()))
+    assert [type(w.tabs.widget(i)).__name__ for i in range(w.tabs.count())] == [
+        "CargasPage", "DatosPage", "Vista3DPage", "ComputosPage", "InformePage"]
     assert isinstance(w.tabs.widget(4), InformePage)

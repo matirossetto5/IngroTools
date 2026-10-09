@@ -331,7 +331,7 @@ def generar_reporte(args: argparse.Namespace) -> str:
     mínima).
 
     No imprime ni escribe a stdout/stderr -- eso es responsabilidad de
-    quien la llama (``ejecutar`` para la CLI, ``gui_edificio.py`` para
+    quien la llama (``ejecutar`` para la CLI, la pestaña de ``ui/`` para
     la ventana gráfica). Ante datos inválidos levanta ``ErrorEntrada``
     con el mensaje y, si corresponde, una sugerencia para el usuario.
     """

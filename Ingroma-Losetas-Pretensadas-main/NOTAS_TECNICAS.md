@@ -1,0 +1,138 @@
+# Notas técnicas del cálculo (Losetas Pretensadas)
+
+Qué hace `utils/calculations.ts`, los supuestos que adopta y los puntos que **necesitan revisión de un ingeniero** antes de
+confiar en los resultados para un proyecto. No se cambió ningún valor: esto es lo que se encontró al escribir los tests
+(`utils/calculations.test.ts`, 44 casos con valores calculados a mano).
+
+## Qué verifica
+
+| Verificación | Cómo |
+|---|---|
+| Servicio (Madm del catálogo) | (peso + carga muerta + viva)·L²/8 ≤ Madm de la ficha del fabricante, sin mayorar. Solo sin capa (con capa figura N/A: el catálogo no trae el Madm compuesto). Es el chequeo con el que los fabricantes arman sus tablas de luces. |
+| Flexión | Mu = wu·L²/8 con wu = 1,2·(pp + capa + muerta) + 1,6·viva, contra Mn de la loseta (con la capa, si hay). |
+| Corte vertical | Diagrama de media luz (41 puntos): φVn = 0,75·mín(Vcw; Vci) con Vcw = (0,29√f'c + 0,3·fpc)·bw·dp y Vci = 0,05√f'c·bw·dp + Vd + Vi·Mcre/Mmax (mínimo 0,14√f'c·bw·dp); se compara en h/2 del apoyo. |
+| Corte horizontal | φ·ν·bv·d con ν = 0,55 MPa (superficie rugosa) o 0,20 MPa (lisa), φ = 0,75. |
+| Etapa constructiva | Momento de obra (1,2·pp + 1,6·capa + 1,6·100 kg/m²) contra la capacidad de la loseta sola: avisa si hacen falta puntales. |
+| Flecha activa | Viva + λ·(sostenida − contraflecha), λ = 2, contra L/480. |
+| Malla de retracción | 0,0018·b·t, con sugerencia de malla Q131 a Q524. |
+
+Luz de cálculo: SHAP usa luz libre + 0,10 m; VIBROCOM usa la luz libre.
+
+## Puntos a revisar
+
+1. **No se reduce la resistencia a flexión (φ = 1,0).** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
+   φ < 1 en flexión (0,9 para secciones controladas por tracción), así que el resultado de flexión es **menos conservador**
+   que el reglamento. Decidir si se mantiene.
+2. **Las propiedades de la sección no son datos del fabricante, son estimaciones** (`constants.ts`, `enhanceEntry`): área = peso propio de la ficha / 2400 kg/m³ (factor de
+   vacíos equivalente de 0,51 a 0,71) e inercia escalada con ese mismo factor, ancho de almas bw = 22 cm, excentricidad = h/2 − 3 cm y fuerza de
+   pretensado efectiva Pe = 15 000 + 6 000·serie + 500·h [kg]. Sobre ellas se apoyan el corte vertical, la contraflecha y las
+   flechas. **Reemplazar por los valores de las fichas técnicas SHAP y VIBROCOM** antes de usar esos resultados.
+3. **Mn de la loseta = 1,6·Madm.** El momento nominal se estima a partir del momento admisible del catálogo con un factor fijo,
+   no desde el área y la tensión de las armaduras. Con capa, el brazo interno se corrige con un bloque de compresión
+   aproximado. Es una simplificación a validar.
+4. **f'c de la loseta = 30 MPa** fijo (el de la capa es una entrada). Confirmar con los fabricantes.
+5. **Carga de obra**: solo 100 kg/m² de personal, sin otras cargas de montaje.
+6. **El diagrama de corte en el apoyo no tiene sentido físico para Vci**: donde el momento es casi cero el código usa un valor
+   de reemplazo de 10 MN. No afecta el resultado (gobierna Vcw) pero explica el valor enorme que aparece en el primer punto del
+   diagrama de Vci.
+7. **Datos del catálogo**: verificados contra las fichas de SHAP y VIBROCOM (ver «Contraste con las fichas de los fabricantes»).
+
+## Revisión de los supuestos (2026-10-09)
+
+Revisión del código contra las fórmulas que cita (CIRSOC 201 / ACI 318 para hormigón pretensado). **No se cambió ningún valor**;
+quedan como hallazgos para que decida un ingeniero. Lo que depende de datos del fabricante no se pudo cerrar sin esas fichas.
+
+### Lo más importante: la fuerza de pretensado estimada no es coherente con el catálogo
+
+`Pe = 15 000 + 6 000·serie + 500·h` kg crece con la serie y el espesor, pero el momento admisible del catálogo crece mucho más
+rápido con el espesor. Si se deduce la fuerza que haría falta para el Mn estimado (Mn = 1,6·Madm, brazo 0,9·d, fps ≈ 1,3·fpe) y se
+la compara con la estimada:
+
+| Tipo | Pe estimada / Pe implícita en el catálogo |
+|---|---|
+| LH10, LP 10 (esp. 10 cm) | 2,1 a 3,6 (sobrestima) |
+| LH12, LP 12 | 1,4 a 1,9 (sobrestima) |
+| LH16 a LH24 | 0,7 a 1,2 (SHAP; VIBROCOM ≈ 0,9 a 1,2) |
+| LH26, LH30, LP 26, LP 30 | 0,5 (subestima a la mitad) |
+
+Consecuencias, según el espesor:
+- **Losetas finas (10 y 12 cm): la contraflecha y la compresión por pretensado quedan sobrestimadas.** La contraflecha reduce la
+  flecha activa y la compresión aumenta Vcw, así que la flecha y el corte salen del lado **inseguro**. Se ve en el caso por defecto:
+  con LH12 serie 2 la «flecha activa» da negativa (contraflecha neta) hasta unos 5 m de luz, algo poco creíble para una loseta con
+  capa y 350 kg/m² de carga.
+- **Losetas gruesas (26 y 30 cm): ocurre al revés** (subestima, del lado seguro, pero también poco realista).
+- Corte vertical y flecha son, por lo tanto, los resultados menos confiables. **Con las fichas de los fabricantes (cantidad y
+  diámetro de cordones, Pe efectiva, excentricidad, áreas e inercias reales) se resuelve de raíz**; sin ellas, no conviene
+  usar esas dos verificaciones para decidir.
+
+### Otros hallazgos
+
+- **φ = 1,0 en flexión** (punto 1): con φ = 0,9 la relación Mu/φMn de una LH12 serie 2 con capa sube un 11 %, y la luz máxima baja
+  alrededor de un 5 % (de unos 5,8 m a unos 5,5 m con la carga por defecto). Es el único supuesto de la lista que solo se resuelve con
+  una decisión de criterio, no con datos.
+- **Mn con capa**: el bloque de compresión `a` se calcula con el f'c de la capa en 1 m de ancho. Con capa de 5 cm, `a` supera el
+  espesor de la capa (el bloque entra en la loseta, con otro f'c y con vacíos) en LH30/LP 30 y queda al límite en LH26/LP 26
+  (45 a 53 mm). En esos casos el brazo interno es algo optimista. Para las losetas de hasta 24 cm no pasa.
+- **Altura útil de corte**: dp = h − 3 cm. El reglamento exige dp ≥ 0,8·h; en una loseta de 10 cm sin capa (dp = 7 cm < 8 cm) el
+  corte queda un 12 % optimista. Con capa de 5 cm no hay diferencia (dp = 12 cm = 0,8·15).
+- **Longitud de transferencia**: Vcw usa el pretensado completo (fpc) en la sección crítica a h/2 del apoyo, donde los cordones aún
+  no desarrollaron toda la fuerza (el reglamento pide reducirlo con la longitud de transferencia, unos 50 diámetros). Optimista
+  cerca de los apoyos; no cambia el resultado actual porque gobierna con mucho margen (relación Vu/φVn ≈ 0,2 a 0,4 en los casos probados),
+  pero deja de ser cierto si se corrige la Pe (punto anterior).
+- **Mcre en sección compuesta**: la tensión de pretensado (Pe·e/Sb) y la de peso propio se dividen por el Sb de la sección
+  compuesta; la forma del reglamento usa la sección sola para el pretensado y el peso propio, y la compuesta solo para las cargas
+  posteriores. Mezcla efectos de signo opuesto; no se pudo cuantificar sin datos reales.
+- **Sección crítica de corte**: el bucle elige el primer punto del diagrama a menos de un paso de h/2, que puede ser hasta un paso
+  después (≈ 3 cm); el efecto en Vu es de ≈ 1 %, despreciable. Para SHAP no se descuenta el apoyo (L + 0,10) al ubicar la cara del apoyo.
+- **Vi/Mmax en Vci**: se usan Vu y Mu totales. Para carga uniforme la relación coincide con la de las cargas externas solas,
+  así que no es un error.
+- **Etapa constructiva**: compara contra 1,6·Madm sin φ; el chequeo no incluye otras cargas de montaje (punto 5).
+- **Coherentes sin observaciones**: conversión de unidades (kg ↔ N, cm ↔ m), combinación 1,2D + 1,6L, flechas de elástica (5wL⁴/384EI y
+  P·e·L²/8EI con cordón recto), sección transformada con n = Ec capa/Ec loseta, rasante con bv = 1 m, malla de retracción 0,0018·b·t.
+
+### Qué hace falta para cerrarlo
+
+1. Fichas técnicas de SHAP y VIBROCOM con, por cada tipo y serie: cordones (n.º y diámetro), Pe efectiva, excentricidad, área, inercia,
+   ancho total de almas y f'c de la loseta. Con eso se reemplaza `enhanceEntry` por datos reales.
+2. Un ejemplo resuelto por cada fabricante (carga admisible para una luz dada) para comparar con el resultado de la aplicación.
+3. Decisión sobre φ en flexión (0,9 o mantener 1,0 y dejarlo indicado en el informe).
+
+## Contraste con las fichas de los fabricantes (2026-10-09)
+
+Fichas recibidas: SHAP «FICHA TÉCNICA LHP rev. 0.7» y VIBROCOM «Folleto Losa Hueca Pretensada 2022». Test: `utils/catalogo_fabricantes.test.ts`.
+
+**Confirmado**
+- Los **pesos propios y momentos admisibles** de los dos catálogos de `constants.ts` coinciden con las fichas, entrada por entrada
+  (21 de SHAP y 24 de VIBROCOM). El punto 7 de «Puntos a revisar» queda cerrado.
+- **SHAP**: las tablas de luces máximas salen de (peso + sobrecarga)·L²/8 = Madm con L = luz libre + 0,10 m. Es exactamente la luz de
+  cálculo de la app (comprobado en las 20 filas y 3 sobrecargas).
+- **Corrección menor de la ficha**: en SHAP LH16 serie 2, sobrecarga 900, la tabla dice 4,04 m; por la fórmula y por las columnas vecinas
+  debería ser ≈ 4,64 m (probable error de tipeo del fabricante).
+
+**Diferencias que conviene decidir**
+- **VIBROCOM**: el folleto equivale a una luz de cálculo = luz libre **− 0,10 m** (la tabla da luz = √(8·Madm/(peso+sobrecarga)) + 0,10).
+  La app usa la luz libre, así que sale un 1 a 6 % más exigente que el folleto (más conservador). Confirmar con VIBROCOM qué luz
+  representa su tabla (¿entre ejes de apoyo?) antes de cambiar nada.
+- **El Madm de las fichas es un límite de servicio** (ya resuelto con la verificación «Servicio», ver arriba): sus tablas comprueban (peso + sobrecarga)·L²/8 ≤ Madm, sin mayorar. La app no
+  hace esa comprobación: compara 1,2D + 1,6L contra 1,6·Madm sin φ, que equivale a (0,75·peso + sobrecarga) ≤ 8·Madm/L². Con el
+  peso propio de la loseta (160 a 430 kg/m²) la app admite **más carga que la propia tabla del fabricante** (por ejemplo, LH12 con 200 kg/m² de
+  sobrecarga: +45 kg/m², unos 6 % más de luz). Con el factor 1,6 solo coincidiría si la sobrecarga fuera mucho mayor que el peso propio.
+  Se agregó la comprobación «M de servicio ≤ Madm» (sin capa) como verificación adicional; la flexión mayorada no se tocó.
+- **Las fichas no traen** cordones, Pe, excentricidad, inercias ni ancho de almas: los puntos 2 y la Pe de la sección anterior siguen sin cerrar.
+  Sí permiten una referencia: del peso propio (a 2400 kg/m³) sale el área real por metro de ancho, que da un factor de vacíos de 0,51 a
+  0,71 según el tipo (SHAP LH20/LH24: 0,53; VIBROCOM LP10: 0,71), contra el 0,65 fijo del código. **Aplicado**: el área ahora sale del peso propio
+  de la ficha (antes se sobrestimaba hasta un 23 % en SHAP LH20 y LH24) y la inercia se escala con el mismo factor de vacíos. Es una
+  aproximación de la inercia (la forma real de los alvéolos no está en las fichas). Efecto en el caso por defecto (SHAP LH12-2): área 780 → 750 cm²,
+  contraflecha 1,066 → 1,108 cm, φVcw 6673 → 6791 kg.
+- **SHAP 30** (espesor 9,5 cm, series A, B y C; 155 kg/m²; Madm 680, 1175 y 1483 kgm/m) **se agregó al catálogo** (tipo `SHAP30`, series A, B y C guardadas como 1, 2, 3). Sus propiedades de sección y la Pe son estimadas como las demás. La ficha da además Madm con capa de compresión (0,903, 1,691 y 1,757 tm/m; la C, 2,098 tm/m hasta 4,60 m de luz libre) que la app no usa. Las luces máximas de la ficha para 200 y 300 kg/m² están topadas por la longitud estándar de cada serie (3,30, 4,30 y 5,30 m). SHAP 60 y SHAP 120 comparten la misma tabla (ancho 0,60 y 1,20 m).
+- La ficha de SHAP recomienda capa de compresión de 4 a 6 cm en H20 o superior, juntas llenadas 72 h antes y voladizos solo con capa
+  de 4 a 6 cm (hasta 1,40 m en series 1 y 2 de 10 a 24 cm). La app admite capas de otros espesores y no avisa por estos límites.
+
+## Cómo está cubierto
+
+- `npm test`: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
+  capacidad con y sin capa, sección transformada, flechas, corte vertical y horizontal, etapa constructiva, malla, diagramas,
+  monotonía y que ningún catálogo produzca valores no finitos). Se comprobó con mutaciones (cambiar 1,6 por 1,5 en la carga
+  viva, φ de corte, inercia de la viva) que los tests fallan cuando el cálculo se rompe.
+- No se verificó el cálculo contra un ejemplo resuelto de un fabricante ni contra el reglamento: los valores esperados salen de
+  las mismas fórmulas aplicadas a mano.

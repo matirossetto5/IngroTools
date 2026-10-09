@@ -25,8 +25,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 WWW = HERE / "www"
 
+# Únicas variables de `.env.local` que se le entregan a la página: el resto no debe llegar al navegador.
+ENV_PERMITIDAS = frozenset({"GEMINI_API_KEY"})
+
 
 def _leer_env_local() -> dict[str, str]:
+    """Lee `.env.local` y devuelve SOLO las variables de `ENV_PERMITIDAS`."""
     env: dict[str, str] = {}
     f = HERE / ".env.local"
     if f.is_file():
@@ -34,13 +38,18 @@ def _leer_env_local() -> dict[str, str]:
             linea = linea.strip()
             if linea and not linea.startswith("#") and "=" in linea:
                 k, v = linea.split("=", 1)
-                env[k.strip()] = v.strip().strip("\"'")
+                if k.strip() in ENV_PERMITIDAS:
+                    env[k.strip()] = v.strip().strip("\"'")
     return env
 
 
 class _Silencioso(SimpleHTTPRequestHandler):
     def log_message(self, *args):  # pythonw no tiene stderr
         pass
+
+    def list_directory(self, path):  # sin listado de carpetas: solo se sirven archivos que la página pide por nombre
+        self.send_error(404, "No encontrado")
+        return None
 
 
 def _servir() -> ThreadingHTTPServer:

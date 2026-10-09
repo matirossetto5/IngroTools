@@ -1,8 +1,7 @@
 """Punto de entrada de la interfaz de escritorio nueva (PySide6).
 
-Fase 1 de la migración desde Tkinter (`fundar/ui/`, que sigue funcionando
-sin cambios) — ver ESTADO_MIGRACION_PYSIDE6.md. Por ahora solo la pestaña
-"Cargas" está migrada; el resto son placeholders.
+Abre la pantalla de proyectos. Reemplazó a la interfaz Tkinter anterior (retirada) — ver
+ESTADO_MIGRACION_PYSIDE6.md.
 
 Ejecutar con:
     python -m fundar.ui_pyside.app
@@ -29,13 +28,14 @@ from PySide6.QtWidgets import QApplication
 
 from ingro_brand import apply_theme
 
-from .main_window import MainWindow
+from .inicio import PantallaInicio
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     apply_theme(app)
-    window = MainWindow()
+    app.setQuitOnLastWindowClosed(True)
+    window = PantallaInicio()
     window.show()
     return app.exec()
 

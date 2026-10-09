@@ -8,7 +8,7 @@ from typing import Callable
 
 from PySide6.QtWidgets import QMessageBox, QWidget
 
-from ..ui import controlador as ctrl
+from .. import controlador as ctrl
 
 
 def exportar_docx_con_autoinstall(
