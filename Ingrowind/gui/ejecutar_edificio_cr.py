@@ -188,13 +188,17 @@ def _evaluar_parte_1(area: float, a: argparse.Namespace, qh: float, gcpi: GCpi, 
 
 
 def _evaluar_parte_2(area: float, a: argparse.Namespace, ctx: dict) -> list[FilaCR]:
-    """Ec. 5.4-1 con la combinación envolvente: positivo = GCp(+) con GCpi(−) y qi = qh; negativo = GCp(−) con GCpi(+) y
-    qi = qz de la abertura (o qh). OJO: `parte2_h_mayor_20m.calcular_presion_h_mayor_20` empareja al revés
-    (GCp(+) con GCpi(+)), que es la combinación que alivia; por eso no se usa acá."""
+    """Ec. 5.4-1 (`p2.calcular_presion_h_mayor_20`) con la combinación envolvente: positivo = GCp(+) con GCpi(−) y
+    qi = qh; negativo = GCp(−) con GCpi(+) y qi = qz de la abertura (o qh)."""
     qh, qz_pared, qi_pos, gcpi = ctx["qh"], ctx["qz_pared"], ctx["qi_positivo"], ctx["gcpi"]
 
     def p(q_pos, q_neg, gcp):
-        return q_pos * gcp.positivo - qh * gcpi.negativo, q_neg * gcp.negativo - qi_pos * gcpi.positivo
+        # Nota 4: GCp(+) con qz (pared a barlovento), GCp(−) con qh
+        pp = p2.calcular_presion_h_mayor_20(p2.PresionesDinamicasH20(q=q_pos, qi_negativo=qh, qi_positivo=qi_pos),
+                                            gcp, gcpi.positivo, gcpi.negativo).positivo
+        pn = p2.calcular_presion_h_mayor_20(p2.PresionesDinamicasH20(q=q_neg, qi_negativo=qh, qi_positivo=qi_pos),
+                                            gcp, gcpi.positivo, gcpi.negativo).negativo
+        return pp, pn
 
     filas = []
     for z in (ZonaPared.ZONA_4, ZonaPared.ZONA_5):

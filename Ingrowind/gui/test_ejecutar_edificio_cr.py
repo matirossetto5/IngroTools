@@ -206,16 +206,15 @@ def test_parte_2_ec_5_4_1_con_qz_en_pared_y_qh_en_el_resto():
     assert r.a == pytest.approx(2.0) and len(r.tabla_areas) == 35
 
 
-def test_parte_2_combina_gcpi_en_la_envolvente_no_en_la_combinacion_que_alivia():
-    """La función del núcleo `calcular_presion_h_mayor_20` empareja GCp(+) con +GCpi y GCp(−) con −GCpi (lo que alivia).
-    El runner usa la envolvente: GCp(+) con −GCpi y GCp(−) con +GCpi."""
+def test_parte_2_runner_y_nucleo_usan_la_misma_combinacion_envolvente():
+    """GCp(+) con −GCpi y GCp(−) con +GCpi (la que desfavorece), igual en el núcleo y en el runner."""
     r = calcular_resultados_cr(_alto(z_punto=40.0))
     z = next(f for f in r.filas if f.elemento == "Pared" and f.zona == "Zona 5")
     nucleo = p2.calcular_presion_h_mayor_20(p2.PresionesDinamicasH20(q=r.qh, qi_negativo=r.qh, qi_positivo=r.qh),
                                             c5.CasosCpCR(z.gcp_positivo, z.gcp_negativo), 0.18, -0.18)
-    assert z.p_positiva > nucleo.positivo and z.p_negativa < nucleo.negativo            # el runner es más desfavorable
-    assert z.p_positiva - nucleo.positivo == pytest.approx(2 * r.qh * 0.18)
-    assert nucleo.negativo - z.p_negativa == pytest.approx(2 * r.qh * 0.18)
+    assert z.p_negativa == pytest.approx(nucleo.negativo) and nucleo.negativo == pytest.approx(r.qh * z.gcp_negativo - r.qh * 0.18)
+    assert nucleo.positivo == pytest.approx(r.qh * z.gcp_positivo + r.qh * 0.18)
+    assert z.p_positiva >= nucleo.positivo - 1e-9   # el runner usa qz en barlovento (≥ qh)
 
 
 def test_parte_2_qi_positivo_con_la_abertura_en_parcialmente_cerrado():

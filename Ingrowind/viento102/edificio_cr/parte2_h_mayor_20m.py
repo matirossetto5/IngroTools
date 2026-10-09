@@ -158,13 +158,14 @@ def calcular_presion_h_mayor_20(
     Fuente: CIRSOC 102-25, Art. 5.4.2, Ec. (5.4-1):
     p = q*(GCp) - qi*(GCpi)
 
-    Se evalúan ambos casos de combinación de signos por separado (Nota
-    5 de la Fig. 5.4-1 / Nota 4 de las figs. de Parte 1: cada elemento
-    se diseña para las presiones máximas positivas y negativas):
-    - positivo: usa ``gcp.positivo`` con ``dinamicas.qi_positivo`` y
-      ``gcpi_positivo``.
-    - negativo: usa ``gcp.negativo`` con ``dinamicas.qi_negativo`` y
-      ``gcpi_negativo``.
+    Se evalúan los dos casos de la envolvente (Nota 5 de la Fig. 5.4-1 /
+    Nota 4 de las figs. de Parte 1: cada elemento se diseña para las
+    presiones máximas positivas y negativas), combinando GCp con el
+    GCpi que MÁS desfavorece (no el que alivia):
+    - positivo: ``gcp.positivo`` con presión interna negativa
+      (``gcpi_negativo`` y ``dinamicas.qi_negativo``).
+    - negativo: ``gcp.negativo`` con presión interna positiva
+      (``gcpi_positivo`` y ``dinamicas.qi_positivo``).
 
     ``dinamicas.q`` es el mismo para ambos casos (Nota 4 de la Fig.
     5.4-1 selecciona q según el signo de GCp, no de GCpi; ``dinamicas``
@@ -172,6 +173,6 @@ def calcular_presion_h_mayor_20(
     docstring de ``PresionesDinamicasH20``).
     """
 
-    p_positivo = dinamicas.q * gcp.positivo - dinamicas.qi_positivo * gcpi_positivo
-    p_negativo = dinamicas.q * gcp.negativo - dinamicas.qi_negativo * gcpi_negativo
+    p_positivo = dinamicas.q * gcp.positivo - dinamicas.qi_negativo * gcpi_negativo
+    p_negativo = dinamicas.q * gcp.negativo - dinamicas.qi_positivo * gcpi_positivo
     return CasosCpCR(positivo=p_positivo, negativo=p_negativo)

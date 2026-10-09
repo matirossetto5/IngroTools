@@ -128,8 +128,8 @@ def test_calcular_presion_h_mayor_20_edificio_cerrado():
     gcp = gcp_cubierta_pared_h_mayor_20(ZonaCubierta.ZONA_3, 1.0)  # positivo=0, negativo=-3.2
     gcpi_positivo, gcpi_negativo = 0.18, -0.18  # cerrado, Tabla 1.11-1
     resultado = calcular_presion_h_mayor_20(dinamicas, gcp, gcpi_positivo, gcpi_negativo)
-    assert resultado.negativo == pytest.approx(qh * (-3.2) - qh * (-0.18))
-    assert resultado.positivo == pytest.approx(qh * 0.0 - qh * 0.18)
+    assert resultado.negativo == pytest.approx(qh * (-3.2) - qh * 0.18)   # GCp(-) con +GCpi
+    assert resultado.positivo == pytest.approx(qh * 0.0 + qh * 0.18)      # GCp(+) con -GCpi
 
 
 def test_calcular_presion_h_mayor_20_pared_barlovento_usa_qz_distinto_de_qh():
@@ -138,5 +138,5 @@ def test_calcular_presion_h_mayor_20_pared_barlovento_usa_qz_distinto_de_qh():
     dinamicas = PresionesDinamicasH20(q=qz, qi_negativo=qh, qi_positivo=qh)
     gcp = gcp_pared_h_mayor_20(ZonaPared.ZONA_4, 1.0)
     resultado = calcular_presion_h_mayor_20(dinamicas, gcp, gcpi_positivo=0.18, gcpi_negativo=-0.18)
-    assert resultado.positivo == pytest.approx(qz * gcp.positivo - qh * 0.18)
-    assert resultado.negativo == pytest.approx(qz * gcp.negativo - qh * (-0.18))
+    assert resultado.positivo == pytest.approx(qz * gcp.positivo + qh * 0.18)
+    assert resultado.negativo == pytest.approx(qz * gcp.negativo - qh * 0.18)

@@ -135,9 +135,9 @@ terminadas: 2a-1, 2a-2, 2a-3, 2a-3b y 2a-4.
   qz de la abertura más alta para GCpi positivo (parcialmente cerrado/abierto; sin abertura se usa qh y se avisa).
 - Pestaña «Edificio — C&R» (`ui/pages/edificio_cr_page.py`): selector de forma, grupos de datos que aparecen según la forma y la
   altura, presiones por zona, sensibilidad al área, reporte.
-- **Hallazgo en el núcleo (no tocado)**: `parte2_h_mayor_20m.calcular_presion_h_mayor_20` empareja GCp(+) con GCpi(+) y GCp(−)
-  con GCpi(−), que son las combinaciones que ALIVIAN (por ejemplo, edificio cerrado: p(−) = q·GCp(−) + 0,18·qh). La envolvente
-  es GCp(+) con GCpi(−) y GCp(−) con GCpi(+), como en la Parte 1. El runner usa la envolvente y no esa función; su test
-  (`test_bloque_2b.py`) fija el emparejamiento actual. Pendiente de decidir si se corrige el núcleo.
+- **Corregido en el núcleo (2026-10-09)**: `parte2_h_mayor_20m.calcular_presion_h_mayor_20` emparejaba GCp(+) con GCpi(+) y GCp(−)
+  con GCpi(−), que son las combinaciones que ALIVIAN (edificio cerrado: p(−) = q·GCp(−) + 0,18·qh). Ahora usa la envolvente, como la
+  Parte 1: GCp(+) con GCpi(−) (y `qi_negativo`) y GCp(−) con GCpi(+) (y `qi_positivo`). `test_bloque_2b.py` fija el nuevo
+  emparejamiento y el runner de C&R llama a esta función.
 - Sin cubrir: formas distintas de 2 y 4 aguas con h > 20 m (el Art. 5.4.2 remite a las figuras de la Parte 1), la presión mínima
   del Art. 5.2.2 en la Parte 2 (el núcleo no la define allí), y el dibujo de zonas sobre la planta.
