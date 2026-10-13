@@ -234,6 +234,86 @@ class ProjectRepository:
         return diff_snapshots(snapshot_a.design_snapshot, snapshot_b.design_snapshot)
 
 
+    # --- copia de seguridad --------------------------------------------
+
+    def dump_all(self) -> dict[str, list[dict[str, Any]]]:
+        """Todas las filas de clientes, proyectos y versiones, tal como
+        están en la base (estados, fechas e ids incluidos)."""
+        return {
+            table: [dict(row) for row in self._conn.execute(f"SELECT * FROM {table}").fetchall()]
+            for table in ("clients", "projects", "project_versions")
+        }
+
+    def restore_all(self, data: dict[str, list[dict[str, Any]]], overwrite: bool = False) -> dict[str, int]:
+        """Incorpora filas exportadas con `dump_all`. Por defecto fusiona: lo
+        que ya existe (mismo id) se conserva y lo nuevo se agrega; con
+        `overwrite=True` lo importado reemplaza lo existente. Los proyectos
+        y versiones inválidos se omiten y se cuentan en `invalid`."""
+        counts = {"clients": 0, "projects": 0, "versions": 0, "skipped": 0, "invalid": 0}
+        verb = "INSERT OR REPLACE" if overwrite else "INSERT OR IGNORE"
+
+        def put(sql: str, params: tuple, key: str) -> None:
+            cursor = self._conn.execute(sql, params)
+            counts[key if cursor.rowcount > 0 else "skipped"] += 1
+
+        known_clients = {r["id"] for r in self._conn.execute("SELECT id FROM clients").fetchall()}
+        for row in data.get("clients", []):
+            try:
+                put(
+                    f"{verb} INTO clients (id, name, email, phone, address, notes) VALUES (?,?,?,?,?,?)",
+                    (str(UUID(row["id"])), row["name"], row.get("email", ""), row.get("phone", ""),
+                     row.get("address", ""), row.get("notes", "")),
+                    "clients",
+                )
+                known_clients.add(str(UUID(row["id"])))
+            except (KeyError, ValueError, TypeError):
+                counts["invalid"] += 1
+
+        valid_projects: set[str] = {r["id"] for r in self._conn.execute("SELECT id FROM projects").fetchall()}
+        for row in data.get("projects", []):
+            try:
+                project = Project.model_validate_json(row["data"])
+                client_id = row.get("client_id")
+                put(
+                    f"{verb} INTO projects (id, client_id, status, data, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+                    (str(project.id), client_id if client_id in known_clients else None,
+                     ProjectStatus(row.get("status", "draft")).value, project.model_dump_json(),
+                     datetime.fromisoformat(row["created_at"]).isoformat(),
+                     datetime.fromisoformat(row["updated_at"]).isoformat()),
+                    "projects",
+                )
+                valid_projects.add(str(project.id))
+            except (KeyError, ValueError, TypeError):
+                counts["invalid"] += 1
+
+        for row in data.get("project_versions", []):
+            try:
+                if str(row["project_id"]) not in valid_projects:
+                    raise ValueError("proyecto inexistente")
+                json.loads(row["design_snapshot"])
+                taken = self._conn.execute(
+                    "SELECT id FROM project_versions WHERE project_id = ? AND version_number = ?",
+                    (str(row["project_id"]), int(row["version_number"])),
+                ).fetchone()
+                if taken is not None and taken["id"] != str(row["id"]) and not overwrite:
+                    counts["skipped"] += 1
+                    continue
+                if taken is not None and taken["id"] != str(row["id"]):
+                    self._conn.execute("DELETE FROM project_versions WHERE id = ?", (taken["id"],))
+                put(
+                    f"{verb} INTO project_versions (id, project_id, version_number, label, design_snapshot, created_at)"
+                    " VALUES (?,?,?,?,?,?)",
+                    (str(UUID(row["id"])), str(row["project_id"]), int(row["version_number"]),
+                     row.get("label", ""), row["design_snapshot"],
+                     datetime.fromisoformat(row["created_at"]).isoformat()),
+                    "versions",
+                )
+            except (KeyError, ValueError, TypeError):
+                counts["invalid"] += 1
+        self._conn.commit()
+        return counts
+
+
 def _row_to_client(row: sqlite3.Row) -> Client:
     return Client(
         id=UUID(row["id"]), name=row["name"], email=row["email"], phone=row["phone"],

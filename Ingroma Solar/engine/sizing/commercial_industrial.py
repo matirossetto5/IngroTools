@@ -27,6 +27,8 @@ DEFAULT_MAX_DC_AC_RATIO = 1.25
 class InverterGroup:
     string_configuration: StringConfiguration
     array_kwp: float
+    count: int = 1
+    """Cantidad de inversores iguales con esta configuración."""
 
 
 @dataclass

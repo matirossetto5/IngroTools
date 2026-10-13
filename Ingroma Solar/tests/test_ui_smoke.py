@@ -252,6 +252,103 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
     assert versions[0].design_snapshot["n_panels"] == state.design.sizing_result.n_panels
 
 
+def test_design_page_uses_bills_for_balance_economics_and_persistence(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    import ui.pages.design_page as design_page_module
+    from engine.storage.status import ProjectStatus
+
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _FakeWeatherWorker)
+    monkeypatch.setattr(design_page_module, "load_pvgis_tmy", lambda *_a, **_k: (_ for _ in ()).throw(ConnectionError("x")))
+
+    state.repository.save_project(rosario_project, status=ProjectStatus.IN_PROGRESS)
+    state.select_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+
+    page = DesignPage(state)
+    page.load_project()
+    page.panel_combo.addItem("Advance_Power_API_M310")
+    page.inverter_combo.addItem(ui_test_inverter.name)
+
+    editor = page.consumption_editor
+    csv_text = (
+        "desde;hasta;kwh;importe\n"
+        "01/01/2025;28/02/2025;700;105000\n01/03/2025;30/04/2025;500;75000\n"
+        "01/05/2025;30/06/2025;600;90000\n01/07/2025;31/08/2025;800;120000\n"
+        "01/09/2025;31/10/2025;450;67500\n01/11/2025;31/12/2025;550;82500\n"
+    )
+    assert editor.import_csv_text(csv_text) == 6
+    assert editor.analysis().complete_year
+    editor._apply_bills()
+    assert page.consumption_spin.value() == pytest.approx(3600, rel=0.01)
+
+    # Se persistió en el proyecto, sin pisar el estado del proyecto.
+    record = state.repository.get_project(rosario_project.id)
+    assert len(record.project.consumption_bills) == 6
+    assert record.project.annual_consumption_kwh == pytest.approx(3600, rel=0.01)
+    assert record.status == ProjectStatus.IN_PROGRESS
+
+    page._use_bill_price()
+    assert page.tariff_spin.value() == pytest.approx(150, rel=0.01)
+
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    balance = state.design.energy_balance
+    assert balance is not None
+    assert balance.consumption_kwh == pytest.approx(page.consumption_spin.value(), rel=0.001)
+    assert 0 < balance.self_consumption_ratio <= 1
+    assert len(page.balance_chart.series()) == 2
+
+    page._run_economics()
+    assert state.design.economic_result is not None
+    html = page._build_report_html()
+    assert "Consumo y balance energético" in html
+    assert state.design.to_snapshot()["self_consumption_ratio"] == pytest.approx(
+        balance.self_consumption_ratio, abs=1e-4
+    )
+
+    # Al abrir otro proyecto no se arrastran las facturas anteriores.
+    other = rosario_project.model_copy(update={"id": __import__("uuid").uuid4(), "name": "Otro", "consumption_bills": []})
+    state.select_project(other)
+    page.load_project()
+    assert editor.bills() == []
+
+
+def test_consumption_editor_bill_form_and_cleanup(qapp, state):
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    editor = ConsumptionEditor(state.catalog.appliances)
+    editor.bill_period_combo.setCurrentText("Bimestral")
+    editor.bill_start_edit.setDate(editor.bill_start_edit.date().addYears(0))
+    assert editor.bill_start_edit.date().daysTo(editor.bill_end_edit.date()) in (58, 59, 60, 61)
+
+    editor.bill_kwh_spin.setValue(0)
+    editor._add_bill()  # sin kWh: no agrega
+    assert editor.bills() == []
+
+    editor.bill_kwh_spin.setValue(480)
+    editor.bill_amount_spin.setValue(72000)
+    first_end = editor.bill_end_edit.date()
+    editor._add_bill()
+    assert len(editor.bills()) == 1
+    assert editor.bill_start_edit.date() == first_end.addDays(1)  # encadena la próxima factura
+    assert editor.use_bills_button.isEnabled()
+    assert editor.average_price() == pytest.approx(150)
+
+    editor.bill_table.selectRow(0)
+    editor.bill_table.setCurrentCell(0, 0)
+    editor._remove_bill()
+    assert editor.bills() == []
+    assert not editor.use_bills_button.isEnabled()
+
+    # Editar el total a mano mantiene la forma mensual pero cambia el origen informado.
+    editor.set_annual_consumption(3650, [100.0] * 12, "Facturas")
+    editor.total_spin.setValue(2400)
+    assert sum(editor.monthly_kwh()) == pytest.approx(2400)
+    assert "a mano" in editor.source_description()
+
+
 def test_design_page_report_is_none_without_sizing(qapp, state, rosario_project):
     state.repository.save_project(rosario_project)
     state.select_project(rosario_project)
@@ -369,3 +466,212 @@ def test_catalog_editor_survives_disk_error_on_save(qapp, state):
 
     editor.table.selectRow(0)
     editor._delete_selected()  # tampoco debe lanzar
+
+
+def test_projects_page_export_and_import_database(qapp, state, rosario_project, tmp_path):
+    from engine.catalog import Battery
+    from ui.main_window import MainWindow
+
+    state.repository.save_project(rosario_project)
+    state.catalog.batteries.add(
+        Battery(name="LFP test", nominal_capacity_kwh=5, nominal_voltage_v=51.2,
+                max_charge_power_kw=2, max_discharge_power_kw=2)
+    )
+    page = ProjectsPage(state)
+    backup = tmp_path / "respaldo.zip"
+    assert page.export_database_to(backup).projects == 1
+
+    other_state = AppState(repository=ProjectRepository(":memory:"), catalog_dir=tmp_path / "otro")
+    window = MainWindow(other_state)
+    summary = window.projects_page.import_database_from(backup)
+    assert summary.projects == 1
+    assert len(window.projects_page._records) == 1
+    assert "LFP test" in other_state.catalog.batteries.list_names()
+    assert (tmp_path / "otro" / "batteries.csv").exists()  # el catálogo importado queda guardado
+
+
+# --- tipos de instalación, viento, tarifa, financiamiento, PDF ---------------
+
+
+def _prepared_page(state, project, inverter, monkeypatch, battery=True):
+    import ui.pages.design_page as design_page_module
+    from engine.catalog import Battery
+
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _FakeWeatherWorker)
+    monkeypatch.setattr(
+        design_page_module, "load_pvgis_tmy", lambda *_a, **_k: (_ for _ in ()).throw(ConnectionError("x"))
+    )
+    state.repository.save_project(project)
+    state.select_project(project)
+    state.catalog.inverters.add_custom(inverter)
+    if battery:
+        state.catalog.batteries.add(
+            Battery(name="LFP 5", nominal_capacity_kwh=5, nominal_voltage_v=51.2,
+                    max_charge_power_kw=2.5, max_discharge_power_kw=2.5)
+        )
+    page = DesignPage(state)
+    page.load_project()
+    page.panel_combo.addItem("Advance_Power_API_M310")
+    page.inverter_combo.addItem(inverter.name)
+    return page
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [InstallationType.COMMERCIAL_INDUSTRIAL, InstallationType.UTILITY_SCALE, InstallationType.OFF_GRID,
+     InstallationType.HYBRID],
+)
+def test_design_page_runs_every_installation_type(qapp, state, rosario_project, ui_test_inverter, monkeypatch, kind):
+    project = rosario_project.model_copy(update={"installation_type": kind})
+    page = _prepared_page(state, project, ui_test_inverter, monkeypatch)
+    page.consumption_spin.setValue(20000 if kind != InstallationType.OFF_GRID else 3000)
+    if kind == InstallationType.UTILITY_SCALE:
+        page.target_kwp_spin.setValue(1000)
+
+    # los parámetros específicos del tipo son los únicos visibles
+    assert (not page.target_kwp_spin.isHidden()) == (
+        kind in (InstallationType.COMMERCIAL_INDUSTRIAL, InstallationType.UTILITY_SCALE)
+    )
+    assert (not page.battery_group.isHidden()) == (kind in (InstallationType.OFF_GRID, InstallationType.HYBRID))
+    assert (not page.autonomy_days_spin.isHidden()) == (kind == InstallationType.OFF_GRID)
+
+    page.battery_combo.setCurrentText("LFP 5")
+    page._run_sizing()
+    QTest.qWait(200)
+    sizing = state.design.sizing_result
+    assert sizing is not None and sizing.installation_type == kind
+    assert page.sizing_table.rowCount() >= 8
+    assert page.unifilar_chart.svg().startswith("<svg")
+
+    page._run_simulation()
+    assert state.design.simulation_summary is not None
+    assert page.loss_table.rowCount() >= 7
+    if kind == InstallationType.UTILITY_SCALE:
+        assert state.design.energy_balance is None
+    else:
+        assert state.design.energy_balance is not None
+        assert page.balance_table.rowCount() == 13
+
+    page.export_price_spin.setValue(40)
+    page._run_economics()
+    assert state.design.economic_result is not None
+    assert page.cashflow_chart.svg().startswith("<svg")
+    assert page.economics_table.rowCount() == 6
+    expects_comparison = kind not in (InstallationType.UTILITY_SCALE,)
+    assert (page.schemes_table.rowCount() == 3) == expects_comparison
+
+    html = page._build_report_html()
+    assert "Resumen del sistema" in html and "Flujo de caja" in html
+    if sizing.n_batteries:
+        assert "Baterías" in html
+    assert state.design.to_snapshot()["n_inverters"] == sizing.n_inverters
+
+
+def test_hybrid_and_off_grid_need_a_battery(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    project = rosario_project.model_copy(update={"installation_type": InstallationType.HYBRID})
+    page = _prepared_page(state, project, ui_test_inverter, monkeypatch, battery=False)
+    page._weather = None
+    page._run_sizing()
+    QTest.qWait(200)
+    assert state.design.sizing_result is None
+
+
+def test_wind_calculation_feeds_structure_check_and_report(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_wind()  # sin velocidad: avisa y no calcula
+    assert page._wind_result is None
+    page.wind_speed_ms_spin.setValue(45)
+    page._run_wind()
+    assert page._wind_result is not None and page.wind_table.rowCount() >= 8
+    assert page.design_wind_speed_spin.value() == pytest.approx(162)
+    html = page._build_report_html()
+    assert "CIRSOC 102-25" in html and "Succión de diseño" in html
+
+
+def test_tiered_tariff_and_financing_change_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(4800)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.tariff_spin.setValue(100)
+    page._run_economics()
+    flat = state.design.economic_result.npv
+
+    page.tier1_limit_spin.setValue(200)
+    page.tier2_price_spin.setValue(250)  # los kWh que desplaza el sistema son los del tramo caro
+    page._run_economics()
+    tiered = state.design.economic_result.npv
+    assert tiered > flat
+
+    page.down_payment_spin.setValue(30)
+    page.loan_rate_spin.setValue(40)
+    page._run_economics()
+    assert state.design.economic_result.cash_flows.loc[0] == pytest.approx(-0.3 * state.design.capex.total)
+    assert state.design.economic_result.npv != tiered
+
+    page.tier1_limit_spin.setValue(0)
+    page.tier2_price_spin.setValue(0)
+
+
+def test_losses_are_editable_and_change_production(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    base = state.design.simulation_summary.total_ac_energy_kwh
+    page.loss_spins["soiling"].setValue(15.0)
+    page._run_simulation()
+    assert state.design.simulation_summary.total_ac_energy_kwh < base * 0.95
+    page._reset_losses()
+    assert page.loss_spins["soiling"].value() == pytest.approx(2.0)
+
+
+def test_measured_load_curve_is_adopted_and_persisted(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    lines = ["fecha_hora;kw"]
+    for month in ("01", "02", "03"):
+        for day in range(1, 29):
+            for hour in range(24):
+                lines.append(f"{day:02d}/{month}/2025 {hour:02d}:00;{1.5 if 19 <= hour <= 22 else 0.3}".replace(".", ","))
+    editor = page.consumption_editor
+    assert editor.import_curve_text("\n".join(lines))
+    assert editor.use_curve_button.isEnabled()
+    editor._apply_curve()
+    assert editor.load_profile() is not None and not editor.load_shape_combo.isEnabled()
+    record = state.repository.get_project(rosario_project.id)
+    assert record.project.load_profile_12x24 is not None
+
+    page.load_project()  # reabrir el proyecto restaura la curva
+    assert page.consumption_editor.load_profile() is not None
+
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    # La noche concentra el consumo y no hay sol: el autoconsumo baja respecto del perfil típico.
+    assert state.design.energy_balance.self_consumption_ratio < 0.6
+    assert "Curva de carga medida" in state.design.consumption_source
+
+
+def test_pdf_export_runs_when_web_engine_is_available(qapp, state, rosario_project, ui_test_inverter, monkeypatch, tmp_path):
+    pytest.importorskip("PySide6.QtWebEngineCore")
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and "no-sandbox" not in os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""):
+        pytest.skip("Chromium no corre como root sin --no-sandbox (QTWEBENGINE_CHROMIUM_FLAGS)")
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    import webbrowser
+
+    monkeypatch.setattr(webbrowser, "open", lambda *_a, **_k: True)
+    results = []
+    page.pdf_finished.connect(lambda path, ok: results.append((path, ok)))
+    target = tmp_path / "memoria.pdf"
+    assert page.export_pdf_to(page._build_report_html(), target)
+    for _ in range(100):
+        if results:
+            break
+        QTest.qWait(100)
+    assert results and results[0][1] is True
+    assert target.read_bytes().startswith(b"%PDF")
