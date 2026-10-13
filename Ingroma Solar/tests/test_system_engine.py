@@ -9,7 +9,12 @@ from engine.consumption import (
     estimate_tariff_from_bills,
     parse_load_curve_csv,
 )
-from engine.financial import CompensationScheme, TariffStructure, make_monthly_value_fn, monthly_energy_savings
+from engine.financial import (
+    CompensationScheme,
+    TariffStructure,
+    make_monthly_value_fn,
+    monthly_energy_savings,
+)
 from engine.models import InstallationType
 from engine.simulation import LossParameters, simulate_battery_dispatch, simulate_system
 from engine.sizing import UtilityLayoutParams, size_residential_on_grid, size_system

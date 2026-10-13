@@ -23,5 +23,7 @@ class Project(BaseModel):
     """Facturas eléctricas cargadas para el sitio (base del consumo mensual/anual)."""
     annual_consumption_kwh: float | None = None
     """Consumo anual adoptado para el diseño (de facturas, artefactos o ingreso directo)."""
+    load_profile_12x24: list[list[float]] | None = None
+    """Perfil horario medido (12 meses x 24 h) si se importó una curva de medidor."""
     load_shape: str = "residential"
     """Forma diaria del consumo (ver `engine.consumption.LOAD_SHAPES`)."""

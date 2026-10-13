@@ -15,12 +15,22 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from engine.consumption.load_profile import EnergyBalance
+from engine.diagrams.charts import (
+    MONTH_LABELS,
+    bar_chart_svg,
+    cashflow_chart_svg,
+    heatmap_svg,
+    line_chart_svg,
+    stacked_bar_svg,
+)
 from engine.financial.cash_flow import EconomicResult
+from engine.financial.costs import CapexBreakdown
 from engine.models.project import Project
 from engine.regulations.base import ComplianceIssue
 from engine.reports.bom import BOMItem, total_bom_cost
 from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import data_table, esc, html_document, key_value_table, section
+from engine.reports.summaries import INSTALLATION_LABELS
 from engine.simulation.performance import AnnualProductionSummary
 
 
@@ -50,13 +60,26 @@ class TechnicalReportData:
     compliance_issues: list[ComplianceIssue] = field(default_factory=list)
     bom_items: list[BOMItem] = field(default_factory=list)
 
+    system_rows: dict[str, str] | None = None
+    """Resumen del sistema (tipo, inversores, baterías, relación DC/AC, notas)."""
+    daily_profile_kw: dict[str, list[float]] | None = None
+    """Día típico: serie -> 24 valores horarios [kW] (p. ej. consumo, producción)."""
+    production_heatmap_kwh: list[list[float]] | None = None
+    """Producción AC 12 meses x 24 horas [kWh por hora de un día típico]."""
+    capex: CapexBreakdown | None = None
+    tariff_rows: dict[str, str] | None = None
+    economic_assumptions: dict[str, str] | None = None
+    wind_rows: dict[str, str] | None = None
+    wind_warnings: list[str] = field(default_factory=list)
+    loss_rows: list[list[str]] | None = None
+
 
 def _project_summary_section(data: TechnicalReportData) -> str:
     project = data.project
     pairs = {
         "Proyecto": project.name,
         "Cliente": project.client_name or "—",
-        "Tipo de instalación": project.installation_type.value,
+        "Tipo de instalación": INSTALLATION_LABELS.get(project.installation_type, project.installation_type.value),
         "Sitio": project.site.name,
         "Ubicación": f"{project.site.latitude:.4f}, {project.site.longitude:.4f}",
         "País": project.site.country.value,
@@ -65,6 +88,17 @@ def _project_summary_section(data: TechnicalReportData) -> str:
         "Cantidad de paneles": str(data.n_panels),
     }
     return section("Datos del proyecto", key_value_table(pairs))
+
+
+def _chart(svg: str, caption: str = "") -> str:
+    cap = f'<p class="note">{esc(caption)}</p>' if caption else ""
+    return f'<div class="chart">{svg}{cap}</div>'
+
+
+def _system_section(data: TechnicalReportData) -> str:
+    if not data.system_rows:
+        return ""
+    return section("Resumen del sistema", key_value_table(data.system_rows))
 
 
 def _datasheets_section(data: TechnicalReportData) -> str:
@@ -104,9 +138,26 @@ def _production_section(data: TechnicalReportData) -> str:
         "Factor de capacidad": f"{summary.capacity_factor * 100:.1f} %",
     }
     body = key_value_table(pairs)
+    if data.energy_balance is not None:
+        monthly = data.energy_balance.monthly["production"].round(0).tolist()
+        body += "<h3>Producción mensual</h3>" + _chart(
+            bar_chart_svg(MONTH_LABELS, [("Producción solar", monthly)], unit="kWh")
+        )
+    if data.production_heatmap_kwh:
+        body += "<h3>Producción por mes y hora del día</h3>" + _chart(
+            heatmap_svg(data.production_heatmap_kwh, MONTH_LABELS, [f"{h} h" for h in range(24)], unit="kWh/h"),
+            "Energía AC producida en cada hora de un día típico de cada mes (hora local).",
+        )
+    if data.loss_rows:
+        body += "<h3>Pérdidas consideradas</h3>" + data_table(["Concepto", "Valor", "Efecto"], data.loss_rows)
     if data.multi_year_production_kwh is not None:
-        rows = [[year, f"{value:,.0f}"] for year, value in data.multi_year_production_kwh.items()]
-        body += "<h3>Producción proyectada</h3>" + data_table(["Año", "Producción (kWh)"], rows)
+        years = [int(y) for y in data.multi_year_production_kwh.index]
+        values = [float(v) for v in data.multi_year_production_kwh.to_list()]
+        body += "<h3>Producción proyectada</h3>" + _chart(
+            line_chart_svg([str(y) for y in years], [("Producción anual", values)], unit="kWh", label_every=max(1, len(years) // 12))
+        )
+        rows = [[year, f"{value:,.0f}"] for year, value in zip(years, values, strict=True)]
+        body += data_table(["Año", "Producción (kWh)"], rows)
     return section("Producción energética", body)
 
 
@@ -139,6 +190,26 @@ def _consumption_section(data: TechnicalReportData) -> str:
         for month, row in balance.monthly.iterrows()
     ]
     body = key_value_table(pairs)
+    body += "<h3>Consumo y producción por mes</h3>" + _chart(
+        bar_chart_svg(
+            MONTH_LABELS,
+            [("Consumo", balance.monthly["consumption"].round(0).tolist()),
+             ("Producción solar", balance.monthly["production"].round(0).tolist())],
+            unit="kWh",
+        )
+    )
+    body += "<h3>Destino de la energía solar y origen del consumo</h3>" + _chart(
+        stacked_bar_svg([("Autoconsumo", balance.self_consumed_kwh), ("Excedente", balance.exported_kwh)], unit="kWh"),
+    ) + _chart(
+        stacked_bar_svg([("Cubierto por solar", balance.self_consumed_kwh), ("Comprado a la red", balance.imported_kwh)], unit="kWh"),
+    )
+    if data.daily_profile_kw:
+        body += "<h3>Día típico</h3>" + _chart(
+            line_chart_svg(
+                [f"{h} h" for h in range(24)], list(data.daily_profile_kw.items()), unit="kW", label_every=3
+            ),
+            "Promedio anual por hora del día (hora local).",
+        )
     body += "<h3>Balance mensual (kWh)</h3>" + data_table(
         ["Mes", "Consumo", "Producción", "Autoconsumo", "Exportado", "Comprado"], rows
     )
@@ -162,10 +233,44 @@ def _economic_section(data: TechnicalReportData) -> str:
         "Payback descontado": f"{result.discounted_payback_years:.1f} años" if result.discounted_payback_years is not None else "No se recupera en el horizonte analizado",
         "LCOE": f"{cur} {result.lcoe_per_kwh:,.2f} / kWh",
     }
-    body = key_value_table(pairs)
-    rows = [[year, f"{cur} {value:,.0f}"] for year, value in result.cash_flows.items()]
-    body += "<h3>Flujo de caja</h3>" + data_table(["Año", "Flujo de caja"], rows)
+    body = ""
+    if data.economic_assumptions:
+        body += "<h3>Supuestos</h3>" + key_value_table(data.economic_assumptions)
+    if data.tariff_rows:
+        body += "<h3>Tarifa</h3>" + key_value_table(data.tariff_rows)
+    if data.capex is not None and data.capex.total > 0:
+        from dataclasses import fields
+
+        labels = {
+            "modules": "Módulos", "inverters": "Inversores", "batteries": "Baterías", "structure": "Estructura", "electrical_bos": "BOS eléctrico",
+            "installation_labor": "Mano de obra", "engineering": "Ingeniería", "other": "Otros",
+        }
+        parts = [(labels.get(f.name, f.name), getattr(data.capex, f.name)) for f in fields(data.capex) if getattr(data.capex, f.name) > 0]
+        body += "<h3>Inversión (CAPEX)</h3>" + _chart(stacked_bar_svg(parts, unit=cur)) + data_table(
+            ["Rubro", "Monto", "%"],
+            [[n, f"{cur} {v:,.0f}", f"{v / data.capex.total * 100:.0f} %"] for n, v in parts]
+            + [["Total", f"{cur} {data.capex.total:,.0f}", "100 %"]],
+        )
+    body += "<h3>Indicadores</h3>" + key_value_table(pairs)
+    years = [int(y) for y in result.cash_flows.index]
+    flows = [float(v) for v in result.cash_flows.to_list()]
+    cumulative, acc = [], 0.0
+    for v in flows:
+        acc += v
+        cumulative.append(acc)
+    body += "<h3>Flujo de caja</h3>" + _chart(cashflow_chart_svg(years, flows, cumulative, currency=cur))
+    rows = [[y, f"{cur} {v:,.0f}", f"{cur} {c:,.0f}"] for y, v, c in zip(years, flows, cumulative, strict=True)]
+    body += data_table(["Año", "Flujo de caja", "Acumulado"], rows)
     return section("Análisis económico-financiero", body)
+
+
+def _wind_section(data: TechnicalReportData) -> str:
+    if not data.wind_rows:
+        return ""
+    body = key_value_table(data.wind_rows)
+    if data.wind_warnings:
+        body += "<ul>" + "".join(f"<li>{esc(w)}</li>" for w in data.wind_warnings) + "</ul>"
+    return section("Cargas de viento sobre los paneles (CIRSOC 102-25)", body)
 
 
 def _compliance_section(data: TechnicalReportData) -> str:
@@ -232,11 +337,13 @@ def generate_technical_report_html(data: TechnicalReportData) -> str:
     body = (
         _header_html(data)
         + _project_summary_section(data)
+        + _system_section(data)
         + _diagrams_section(data)
         + _datasheets_section(data)
         + _production_section(data)
         + _consumption_section(data)
         + _economic_section(data)
+        + _wind_section(data)
         + _compliance_section(data)
         + _bom_section(data)
         + _footer_html(data)

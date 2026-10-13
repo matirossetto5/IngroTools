@@ -240,7 +240,7 @@ class ProjectRepository:
         """Todas las filas de clientes, proyectos y versiones, tal como
         están en la base (estados, fechas e ids incluidos)."""
         return {
-            table: [dict(row) for row in self._conn.execute(f"SELECT * FROM {table}").fetchall()]  # noqa: S608 - nombres fijos
+            table: [dict(row) for row in self._conn.execute(f"SELECT * FROM {table}").fetchall()]
             for table in ("clients", "projects", "project_versions")
         }
 

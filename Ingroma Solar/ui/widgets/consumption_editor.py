@@ -37,14 +37,20 @@ from engine.consumption import (
     DEFAULT_LOAD_SHAPE,
     LOAD_SHAPES,
     TEMPLATE_CSV,
+    TEMPLATE_CURVE_CSV,
     BillsAnalysis,
     ElectricBill,
+    MeasuredLoadAnalysis,
     analyze_bills,
+    analyze_load_curve,
     monthly_from_annual,
     parse_bills_csv,
+    parse_load_curve_csv,
 )
+from engine.diagrams.charts import line_chart_svg
 from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
+from ui.widgets.svg_chart import SvgChart
 
 _PERIOD_MONTHS = {"Mensual": 1, "Bimestral": 2, "Trimestral": 3}
 _MONTHS = [
@@ -81,6 +87,8 @@ class ConsumptionEditor(QWidget):
         self._bills: list[ElectricBill] = []
         self._analysis: BillsAnalysis | None = None
         self._applied_monthly: list[float] | None = None
+        self._applied_profile: list[list[float]] | None = None
+        self._curve_analysis: MeasuredLoadAnalysis | None = None
         self._applied_source = "Total anual ingresado a mano"
         self._setting_total = False
         self._appliance_annual_kwh: list[float] = []
@@ -95,6 +103,7 @@ class ConsumptionEditor(QWidget):
         self.mode_tabs.addTab(self._build_total_tab(), "Total anual")
         self.mode_tabs.addTab(self._build_bills_tab(), "Facturas")
         self.mode_tabs.addTab(self._build_appliance_tab(), "Electrodomésticos")
+        self.mode_tabs.addTab(self._build_curve_tab(), "Curva de medidor")
 
         self.load_shape_combo = QComboBox()
         for key, (label, _) in LOAD_SHAPES.items():
@@ -132,6 +141,14 @@ class ConsumptionEditor(QWidget):
         if idx >= 0:
             self.load_shape_combo.setCurrentIndex(idx)
 
+    def load_profile(self) -> list[list[float]] | None:
+        """Perfil 12x24 de la curva de carga medida adoptada (o `None`)."""
+        return [list(row) for row in self._applied_profile] if self._applied_profile else None
+
+    def set_measured_profile(self, profile: list[list[float]] | None) -> None:
+        self._applied_profile = [list(r) for r in profile] if profile else None
+        self.load_shape_combo.setEnabled(self._applied_profile is None)
+
     def source_description(self) -> str:
         return self._applied_source
 
@@ -145,10 +162,13 @@ class ConsumptionEditor(QWidget):
             return [m * factor for m in self._applied_monthly]
         return monthly_from_annual(total)
 
-    def set_annual_consumption(self, total_kwh: float, monthly: list[float] | None = None, source: str = "") -> None:
+    def set_annual_consumption(
+        self, total_kwh: float, monthly: list[float] | None = None, source: str = "",
+        profile: list[list[float]] | None = None,
+    ) -> None:
         """Fija el total (y opcionalmente el consumo mensual) sin que cuente
         como una edición manual que descarte el perfil mensual."""
-        self._set_total(max(total_kwh, self.total_spin.minimum()), monthly, source or self._applied_source)
+        self._set_total(max(total_kwh, self.total_spin.minimum()), monthly, source or self._applied_source, profile)
 
     def refresh_appliances(self) -> None:
         """Repuebla el combo con el catálogo de artefactos actual."""
@@ -164,10 +184,14 @@ class ConsumptionEditor(QWidget):
         self._appliance_annual_kwh.clear()
         self.appliance_table.setRowCount(0)
         self._update_appliance_total()
+        self._curve_analysis = None
+        self._refresh_curve_summary()
         self._set_total(4500, None, "Total anual ingresado a mano")
         self.load_shape_combo.setCurrentIndex(0)
 
-    def _set_total(self, total: float, monthly: list[float] | None, source: str) -> None:
+    def _set_total(
+        self, total: float, monthly: list[float] | None, source: str, profile: list[list[float]] | None = None
+    ) -> None:
         self._setting_total = True
         try:
             self.total_spin.setValue(total)
@@ -175,6 +199,7 @@ class ConsumptionEditor(QWidget):
             self._setting_total = False
         self._applied_monthly = list(monthly) if monthly else None
         self._applied_source = source
+        self.set_measured_profile(profile)
 
     def _on_total_edited(self) -> None:
         # Si el usuario toca el total a mano, el perfil mensual de las
@@ -410,6 +435,109 @@ class ConsumptionEditor(QWidget):
             max(analysis.annual_kwh, self.total_spin.minimum()), analysis.monthly_kwh, f"Facturas eléctricas: {kind}"
         )
         self.consumption_applied.emit()
+
+    # --- modo 4: curva de carga de un medidor -----------------------------
+
+    def _build_curve_tab(self) -> QWidget:
+        container = QWidget()
+        intro = QLabel(
+            "Importá la curva de carga de un medidor inteligente o registrador (CSV con fecha y hora y "
+            "potencia en kW, o energía en kWh por intervalo; cualquier resolución de 1 hora o menos). "
+            "Con la curva medida, el autoconsumo se calcula con el perfil real en vez de uno típico."
+        )
+        intro.setWordWrap(True)
+        intro.setObjectName("stepIntro")
+        import_button = QPushButton("Importar curva (CSV)…")
+        import_button.clicked.connect(self._import_curve)
+        template_button = QPushButton("Guardar plantilla CSV…")
+        template_button.clicked.connect(self._save_curve_template)
+        buttons = QHBoxLayout()
+        buttons.addWidget(import_button)
+        buttons.addWidget(template_button)
+        buttons.addStretch()
+        self.curve_summary_label = QLabel("Todavía no se importó ninguna curva.")
+        self.curve_summary_label.setWordWrap(True)
+        self.curve_warning_label = QLabel("")
+        self.curve_warning_label.setWordWrap(True)
+        self.curve_warning_label.setStyleSheet("color: #b45309;")
+        self.curve_chart = SvgChart()
+        self.use_curve_button = QPushButton("Usar esta curva como perfil de consumo")
+        self.use_curve_button.setObjectName("primaryButton")
+        self.use_curve_button.setEnabled(False)
+        self.use_curve_button.clicked.connect(self._apply_curve)
+        layout = QVBoxLayout(container)
+        layout.addWidget(intro)
+        layout.addLayout(buttons)
+        layout.addWidget(self.curve_summary_label)
+        layout.addWidget(self.curve_chart)
+        layout.addWidget(self.curve_warning_label)
+        layout.addWidget(self.use_curve_button)
+        layout.addStretch()
+        return container
+
+    def _import_curve(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(self, "Importar curva de carga", "", "CSV (*.csv *.txt)")
+        if path_str:
+            self.import_curve_text(_read_text(Path(path_str)))
+
+    def import_curve_text(self, text: str) -> bool:
+        energy, errors = parse_load_curve_csv(text)
+        if energy.empty:
+            QMessageBox.warning(self, "No se pudo leer la curva", "\n".join(errors[:10]) or "Sin datos")
+            return False
+        try:
+            self._curve_analysis = analyze_load_curve(energy)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Curva inválida", str(exc))
+            return False
+        if errors:
+            QMessageBox.warning(
+                self, "Importación con observaciones",
+                f"Se leyeron {len(energy)} registros.\n\n" + "\n".join(errors[:10])
+                + (f"\n… y {len(errors) - 10} más" if len(errors) > 10 else ""),
+            )
+        self._refresh_curve_summary()
+        return True
+
+    def _refresh_curve_summary(self) -> None:
+        analysis = self._curve_analysis
+        if analysis is None:
+            self.curve_summary_label.setText("Todavía no se importó ninguna curva.")
+            self.curve_warning_label.setText("")
+            self.curve_chart.set_svg(None)
+            self.use_curve_button.setEnabled(False)
+            return
+        self.curve_summary_label.setText(
+            f"Consumo anual estimado: {analysis.annual_kwh:,.0f} kWh  ·  {analysis.annual_kwh / 365:,.1f} kWh/día  ·  "
+            f"potencia máxima {analysis.peak_kw:,.2f} kW  ·  {analysis.covered_days} días con datos "
+            f"({len(analysis.measured_months)} meses)"
+        )
+        mean_day = [sum(analysis.profile_12x24[m][h] for m in range(12)) / 12 for h in range(24)]
+        self.curve_chart.set_svg(
+            line_chart_svg([f"{h} h" for h in range(24)], [("Día típico promedio [kWh por hora]", mean_day)],
+                           unit="kWh", label_every=3, height=240)
+        )
+        self.curve_warning_label.setText("\n".join(analysis.warnings))
+        self.use_curve_button.setEnabled(True)
+
+    def _apply_curve(self) -> None:
+        if self._curve_analysis is None:
+            return
+        analysis = self._curve_analysis
+        self._set_total(
+            max(analysis.annual_kwh, self.total_spin.minimum()), analysis.monthly_kwh,
+            f"Curva de carga medida ({analysis.covered_days} días)", analysis.profile_12x24,
+        )
+        self.consumption_applied.emit()
+
+    def _save_curve_template(self) -> None:
+        path_str, _ = QFileDialog.getSaveFileName(self, "Guardar plantilla", "plantilla_curva_carga.csv", "CSV (*.csv)")
+        if not path_str:
+            return
+        try:
+            Path(path_str).write_text(TEMPLATE_CURVE_CSV, encoding="utf-8-sig")
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo guardar la plantilla", str(exc))
 
     # --- modo 3: carga de electrodomésticos -------------------------------
 

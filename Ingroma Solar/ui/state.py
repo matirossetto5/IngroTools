@@ -28,6 +28,11 @@ class DesignSession:
     capex: Any = None
     compliance_issues: list[Any] = field(default_factory=list)
     energy_balance: Any = None
+    battery_name: str | None = None
+    daily_profile: Any = None
+    heatmap: Any = None
+    tariff_structure: Any = None
+    economic_scheme: Any = None
     consumption_source: str = ""
 
     def to_snapshot(self) -> dict[str, Any]:
@@ -41,8 +46,12 @@ class DesignSession:
         if self.sizing_result is not None:
             snapshot["array_kwp"] = round(self.sizing_result.array_kwp, 3)
             snapshot["n_panels"] = self.sizing_result.n_panels
+            snapshot["n_inverters"] = getattr(self.sizing_result, "n_inverters", 1)
             snapshot["tilt_deg"] = round(self.sizing_result.tilt_deg, 1)
             snapshot["azimuth_deg"] = round(self.sizing_result.azimuth_deg, 1)
+        if self.battery_name:
+            snapshot["battery_name"] = self.battery_name
+            snapshot["n_batteries"] = self.sizing_result.n_batteries
         if self.simulation_summary is not None:
             snapshot["specific_yield_kwh_per_kwp"] = round(
                 self.simulation_summary.specific_yield_kwh_per_kwp, 1

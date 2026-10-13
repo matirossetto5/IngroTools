@@ -8,8 +8,6 @@ from engine.storage.status import ProjectStatus
 __all__ = [
     "BackupError",
     "BackupSummary",
-    "export_backup",
-    "import_backup",
     "Client",
     "ProjectRecord",
     "ProjectRepository",
@@ -17,4 +15,6 @@ __all__ = [
     "ProjectVersion",
     "SnapshotDiff",
     "diff_snapshots",
+    "export_backup",
+    "import_backup",
 ]

@@ -1,0 +1,100 @@
+"""Resúmenes de un diseño listos para mostrar o imprimir (tablas clave/valor,
+perfiles horarios, mapas de calor), calculados a partir de los resultados
+del motor. Sin dependencias de interfaz."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+from engine.catalog.battery import Battery
+from engine.catalog.inverter import Inverter
+from engine.catalog.panel import PVModule
+from engine.models.enums import InstallationType
+from engine.simulation.losses import LossParameters
+from engine.simulation.performance import AnnualProductionSummary
+from engine.sizing.system import SystemSizing
+
+INSTALLATION_LABELS = {
+    InstallationType.RESIDENTIAL: "Residencial on-grid",
+    InstallationType.COMMERCIAL_INDUSTRIAL: "Comercial / industrial",
+    InstallationType.UTILITY_SCALE: "Utility-scale (parque solar)",
+    InstallationType.OFF_GRID: "Aislado (off-grid)",
+    InstallationType.HYBRID: "Híbrido (con baterías)",
+}
+
+
+def system_summary_rows(
+    sizing: SystemSizing, panel: PVModule, inverter: Inverter, battery: Battery | None = None
+) -> dict[str, str]:
+    cfg_lines = [
+        f"{g.count} × inversor con {g.string_configuration.strings_per_mppt} strings × "
+        f"{g.string_configuration.panels_per_string} paneles"
+        for g in sizing.inverter_groups
+    ]
+    ac_kw = sizing.n_inverters * inverter.pac_max_w / 1000
+    rows = {
+        "Tipo de instalación": INSTALLATION_LABELS.get(sizing.installation_type, sizing.installation_type.value),
+        "Paneles": f"{sizing.n_panels} × {panel.name} ({panel.stc_power_w:.0f} Wp)",
+        "Potencia instalada (DC)": f"{sizing.array_kwp:,.2f} kWp",
+        "Inversores": f"{sizing.n_inverters} × {inverter.name} ({inverter.pac_max_w / 1000:.1f} kW)",
+        "Potencia AC total": f"{ac_kw:,.2f} kW",
+        "Relación DC/AC": f"{sizing.array_kwp / ac_kw:.2f}" if ac_kw else "—",
+        "Configuración de strings": "; ".join(cfg_lines),
+        "Inclinación / azimut": f"{sizing.tilt_deg:.0f}° / {sizing.azimuth_deg:.0f}°",
+        "Producción específica estimada": f"{sizing.specific_yield_kwh_per_kwp:,.0f} kWh/kWp/año",
+        "Producción anual estimada": f"{sizing.estimated_annual_production_kwh:,.0f} kWh",
+    }
+    if sizing.installation_type != InstallationType.UTILITY_SCALE:
+        rows["Cobertura estimada del consumo"] = f"{sizing.estimated_coverage_ratio * 100:.0f} %"
+    if sizing.n_batteries and battery is not None:
+        rows["Baterías"] = (
+            f"{sizing.n_batteries} × {battery.name} ({sizing.battery_bank_usable_kwh:,.1f} kWh útiles en total)"
+        )
+    for i, note in enumerate(sizing.notes, start=1):
+        rows[f"Nota {i}" if len(sizing.notes) > 1 else "Nota"] = note
+    return rows
+
+
+def _local_index(index: pd.DatetimeIndex, timezone: str) -> pd.DatetimeIndex:
+    local = index.tz_localize("UTC") if index.tz is None else index
+    return local.tz_convert(timezone)
+
+
+def _interval_hours(index: pd.DatetimeIndex) -> float:
+    return (index[1] - index[0]).total_seconds() / 3600.0 if len(index) > 1 else 1.0
+
+
+def daily_profile_kw(series_kwh: dict[str, pd.Series], timezone: str) -> dict[str, list[float]]:
+    """Potencia media [kW] por hora local del día (promedio anual) de cada serie de energía por intervalo."""
+    out: dict[str, list[float]] = {}
+    for name, series in series_kwh.items():
+        local = _local_index(series.index, timezone)
+        kw = series / _interval_hours(series.index)
+        by_hour = kw.groupby(local.hour).mean().reindex(range(24), fill_value=0.0)
+        out[name] = [float(v) for v in by_hour]
+    return out
+
+
+def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[float]]:
+    """Matriz 12x24 de potencia media [kW] por mes y hora local."""
+    local = _local_index(series_kwh.index, timezone)
+    kw = series_kwh / _interval_hours(series_kwh.index)
+    frame = kw.groupby([local.month, local.hour]).mean().unstack(fill_value=0.0)
+    frame = frame.reindex(index=range(1, 13), columns=range(24), fill_value=0.0)
+    return [[float(v) for v in row] for row in frame.to_numpy()]
+
+
+def loss_rows(losses: LossParameters, summary: AnnualProductionSummary) -> list[list[str]]:
+    """Tabla de pérdidas del sistema y el resultado global (Performance Ratio)."""
+    items = [
+        ("Suciedad (soiling)", losses.soiling, "Reduce la irradiancia que llega a la celda"),
+        ("Dispersión entre módulos (mismatch)", losses.mismatch, "Reduce la potencia DC"),
+        ("Cableado DC", losses.dc_wiring, "Reduce la potencia DC"),
+        ("Degradación inicial (LID)", losses.light_induced_degradation, "Reduce la potencia DC el primer año"),
+        ("Cableado AC", losses.ac_wiring, "Reduce la potencia AC"),
+        ("Indisponibilidad", losses.availability, "Reduce la potencia AC"),
+    ]
+    rows = [[name, f"{value * 100:.1f} %", effect] for name, value, effect in items]
+    rows.append(["Degradación anual (desde el año 2)", f"{losses.annual_degradation * 100:.2f} %", "Reduce la producción cada año"])
+    rows.append(["Performance Ratio resultante", f"{summary.performance_ratio * 100:.1f} %", "Incluye además temperatura, reflexión e inversor"])
+    return rows

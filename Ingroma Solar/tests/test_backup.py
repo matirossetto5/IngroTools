@@ -6,7 +6,14 @@ import pytest
 from engine.catalog import Battery, ComponentCatalog
 from engine.consumption import ElectricBill
 from engine.models import CountryCode, InstallationType, Project, Site
-from engine.storage import BackupError, Client, ProjectRepository, ProjectStatus, export_backup, import_backup
+from engine.storage import (
+    BackupError,
+    Client,
+    ProjectRepository,
+    ProjectStatus,
+    export_backup,
+    import_backup,
+)
 
 
 def _project(name="P1"):

@@ -12,6 +12,7 @@ class CapexBreakdown:
 
     modules: float = 0.0
     inverters: float = 0.0
+    batteries: float = 0.0
     structure: float = 0.0
     electrical_bos: float = 0.0
     """Balance of system eléctrico: cableado, protecciones, tablero, medidor."""

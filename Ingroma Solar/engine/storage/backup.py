@@ -97,7 +97,7 @@ def import_backup(
         )
 
         if catalog is not None:
-            allowed = {_CATALOG_DIR + name: key for key, name in catalog._CUSTOM_FILES.items()}  # noqa: SLF001
+            allowed = {_CATALOG_DIR + name: key for key, name in catalog._CUSTOM_FILES.items()}
             for member in archive.infolist():
                 key = allowed.get(member.filename)
                 if key is None or member.file_size > _MAX_CSV_BYTES or member.file_size == 0:
@@ -105,8 +105,8 @@ def import_backup(
                 with tempfile.TemporaryDirectory() as tmp:
                     csv_path = Path(tmp) / "items.csv"
                     csv_path.write_bytes(archive.read(member))
-                    target = catalog._custom_catalog(key)  # noqa: SLF001
-                    incoming = type(target)(target._model)  # noqa: SLF001
+                    target = catalog._custom_catalog(key)
+                    incoming = type(target)(target._model)
                     try:
                         incoming.load_csv(csv_path)
                     except (ValueError, KeyError):

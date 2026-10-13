@@ -42,6 +42,13 @@ table.kv th { text-align: left; width: 40%; background: #f3f4f6; }
 table th, table td { border: 1px solid #d1d5db; padding: 0.4rem 0.6rem; text-align: left; font-size: 0.92rem; }
 table.data thead { background: #1f2937; color: white; }
 .diagram { text-align: center; margin: 1rem 0; }
+.chart { margin: 0.8rem 0 1.2rem; page-break-inside: avoid; }
+.chart svg { max-width: 100%; height: auto; }
+.note { color: #6b7280; font-size: 0.85rem; }
+h3 { font-size: 1rem; margin-bottom: 0.2rem; }
+h2, h3 { page-break-after: avoid; break-after: avoid; }
+table, tr, .diagram { page-break-inside: avoid; }
+@page { size: A4; margin: 15mm; }
 .severity-error { color: #b91c1c; font-weight: bold; }
 .severity-warning { color: #b45309; font-weight: bold; }
 footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #d1d5db; font-size: 0.8rem; color: #6b7280; }

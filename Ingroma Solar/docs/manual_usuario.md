@@ -107,3 +107,62 @@ distribución (fase de comercialización, etapa 13 del roadmap).
 - **La ventana no abre / se cierra sola**: revisá que Windows no esté
   bloqueando el ejecutable (SmartScreen). Click derecho → Propiedades →
   Desbloquear, si aparece esa opción.
+
+
+## Tipos de instalación
+
+El tipo se elige al crear el proyecto y cambia qué pide el paso **Dimensionamiento**:
+
+| Tipo | Qué dimensiona | Parámetros propios |
+|---|---|---|
+| Residencial | Paneles por cobertura del consumo; suma inversores si hace falta | Relación DC/AC máxima |
+| C&I | Igual, o una potencia objetivo (kWp), repartida en varios inversores | Potencia objetivo |
+| Utility-scale | Planta por potencia objetivo con mesas, filas, GCR y seguidores | Montaje, paneles por mesa, medidas, GCR |
+| Aislado | Arreglo por el mes más desfavorable y banco de baterías por autonomía | Batería, días de autonomía |
+| Híbrido | Como residencial más banco de baterías | Batería, horas de autonomía |
+
+La simulación despacha la batería hora a hora (híbrido y aislado) y el
+balance muestra autoconsumo, excedente y consumo sin abastecer.
+
+## Economía con tarifa real
+
+- **Tarifa**: precio del kWh, cargo fijo mensual, un segundo tramo de precio
+  por consumo mensual e impuestos. "Estimar de las facturas" separa el cargo
+  fijo del precio variable por mínimos cuadrados (3 o más facturas).
+- El ahorro se calcula mes a mes (factura sin solar menos factura con solar):
+  el cargo fijo no se ahorra y los kWh del tramo caro se desplazan primero.
+- **Net metering** arrastra créditos de un mes al siguiente; **net billing**
+  paga el excedente al precio de inyección.
+- **Financiamiento**: pago inicial, tasa y plazo del crédito; también el
+  crecimiento anual del consumo, la vida útil y las pérdidas (tildar
+  "Pérdidas del sistema" en Simulación).
+- Con balance horario, el cuadro "Comparación de esquemas de excedentes"
+  muestra VAN, TIR, payback y LCOE de los tres esquemas.
+
+## Curva de carga de un medidor
+
+En Consumo → "Curva de medidor" se importa un CSV de fecha y hora con kW o
+kWh (cualquier resolución de 1 hora o menos; hay plantilla). Se calcula un
+perfil típico 12 meses × 24 horas que reemplaza al perfil genérico.
+
+## Viento sobre los paneles (CIRSOC 102-25)
+
+En Normativa, cargá la velocidad básica V del mapa del reglamento, el tipo
+de montaje, la exposición y la geometría. Se calcula la presión de succión
+con el núcleo de Ingrowind (la velocidad se pasa también a la verificación
+de la estructura). Es una estimación: no incluye la parte dinámica del
+Art. 4.5.5 y debe validarla un ingeniero matriculado.
+
+## Gráficos, tablas y reportes
+
+Cada paso muestra sus resultados en tablas y gráficos (unifilar, layout,
+consumo vs. producción, día típico, mapa de calor mes × hora, destino de la
+energía, CAPEX, flujo de caja acumulado). La memoria técnica los incluye y
+se exporta a **HTML** o **PDF** directamente desde el paso Reporte.
+
+## Respaldo de la base de datos
+
+En Proyectos: **Exportar base…** guarda clientes, proyectos (con sus
+facturas y curvas), versiones de diseño y catálogo propio en un `.zip`.
+**Importar base…** agrega lo que no existe y, si lo elegís, reemplaza lo que
+ya existe con la versión del respaldo.
