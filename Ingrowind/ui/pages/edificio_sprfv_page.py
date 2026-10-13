@@ -153,7 +153,7 @@ class EdificioSprfvPage(FormularioBase):
         vista = QWidget()
         lv = QVBoxLayout(vista)
         ayuda = QLabel("Se actualiza sola a medida que cambiás cumbrera, normal a cumbrera, altura "
-                       "o θ. Arrastrá el 3D para rotar, rueda del mouse para zoom.")
+                       "o θ. En el 3D: botón izquierdo rota, derecho desplaza, rueda hace zoom y doble clic restablece; también hay vistas predefinidas abajo.")
         ayuda.setStyleSheet("color: #6b7280;")
         ayuda.setWordWrap(True)
         lv.addWidget(ayuda)

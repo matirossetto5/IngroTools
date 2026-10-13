@@ -105,9 +105,11 @@ def dibujar(fig: Figure, geo: GeometriaValida | None) -> None:
         )
         return
 
-    eje_planta = fig.add_subplot(1, 3, 1)
-    eje_gablete = fig.add_subplot(1, 3, 2)
-    eje_3d = fig.add_subplot(1, 3, 3, projection="3d")
+    # El 3D es lo que se explora con el mouse: se le da más ancho que a las vistas planas.
+    grilla = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.8])
+    eje_planta = fig.add_subplot(grilla[0, 0])
+    eje_gablete = fig.add_subplot(grilla[0, 1])
+    eje_3d = fig.add_subplot(grilla[0, 2], projection="3d")
 
     _dibujar_planta(eje_planta, geo)
     _dibujar_gablete(eje_gablete, geo)
@@ -364,8 +366,9 @@ def dibujar_esquema_presiones(
         fontsize=9,
     )
 
-    eje_planta = fig.add_subplot(1, 2, 1)
-    eje_3d = fig.add_subplot(1, 2, 2, projection="3d")
+    grilla = fig.add_gridspec(1, 2, width_ratios=[1, 1.4])
+    eje_planta = fig.add_subplot(grilla[0, 0])
+    eje_3d = fig.add_subplot(grilla[0, 1], projection="3d")
     _dibujar_presiones_planta(eje_planta, geo, datos)
     _dibujar_presiones_3d(eje_3d, geo, datos, vista_3d)
     fig.tight_layout(rect=(0, 0, 1, 0.94))
