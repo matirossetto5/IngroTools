@@ -95,6 +95,19 @@ def main() -> int:
         "window.__INGRO_ENV__ = %s;" % json.dumps(_leer_env_local()))
     view.page().scripts().insert(script)
 
+    # La rueda del mouse no debe cambiar valores de campos numéricos (el
+    # bundle compilado en www/ puede no incluir aún el mismo arreglo).
+    wheel = QWebEngineScript()
+    wheel.setName("ingro-no-wheel-number")
+    wheel.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+    wheel.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+    wheel.setSourceCode(
+        "document.addEventListener('wheel', function () {"
+        "var e = document.activeElement;"
+        "if (e && e.tagName === 'INPUT' && e.type === 'number') e.blur();"
+        "}, {passive: true});")
+    view.page().scripts().insert(wheel)
+
     # window.print() (informe de cálculo): QtWebEngine no lo resuelve solo;
     # se ofrece guardar el informe como PDF.
     def guardar_pdf():
