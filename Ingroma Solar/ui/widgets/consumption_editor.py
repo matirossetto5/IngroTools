@@ -150,6 +150,13 @@ class ConsumptionEditor(QWidget):
         como una edición manual que descarte el perfil mensual."""
         self._set_total(max(total_kwh, self.total_spin.minimum()), monthly, source or self._applied_source)
 
+    def refresh_appliances(self) -> None:
+        """Repuebla el combo con el catálogo de artefactos actual."""
+        current = self.appliance_combo.currentText()
+        self.appliance_combo.clear()
+        self.appliance_combo.addItems(self._appliances.list_names())
+        self.appliance_combo.setEditText(current)
+
     def reset(self) -> None:
         """Deja el editor como al abrirlo, para no arrastrar datos del proyecto anterior."""
         self._bills = []

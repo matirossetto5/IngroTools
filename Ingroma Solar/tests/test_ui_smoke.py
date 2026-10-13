@@ -466,3 +466,25 @@ def test_catalog_editor_survives_disk_error_on_save(qapp, state):
 
     editor.table.selectRow(0)
     editor._delete_selected()  # tampoco debe lanzar
+
+
+def test_projects_page_export_and_import_database(qapp, state, rosario_project, tmp_path):
+    from engine.catalog import Battery
+    from ui.main_window import MainWindow
+
+    state.repository.save_project(rosario_project)
+    state.catalog.batteries.add(
+        Battery(name="LFP test", nominal_capacity_kwh=5, nominal_voltage_v=51.2,
+                max_charge_power_kw=2, max_discharge_power_kw=2)
+    )
+    page = ProjectsPage(state)
+    backup = tmp_path / "respaldo.zip"
+    assert page.export_database_to(backup).projects == 1
+
+    other_state = AppState(repository=ProjectRepository(":memory:"), catalog_dir=tmp_path / "otro")
+    window = MainWindow(other_state)
+    summary = window.projects_page.import_database_from(backup)
+    assert summary.projects == 1
+    assert len(window.projects_page._records) == 1
+    assert "LFP test" in other_state.catalog.batteries.list_names()
+    assert (tmp_path / "otro" / "batteries.csv").exists()  # el catálogo importado queda guardado

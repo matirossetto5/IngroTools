@@ -475,6 +475,11 @@ class DesignPage(QWidget):
             )
             return
         self.tariff_spin.setValue(price)
+    def refresh_catalog(self) -> None:
+        """Actualiza los combos que dependen del catálogo propio."""
+        self._refresh_structure_combo()
+        self.consumption_editor.refresh_appliances()
+
     def _refresh_structure_combo(self) -> None:
         """Repuebla el combo de estructuras con lo que haya en el catálogo
         en este momento (puede haber cambiado desde la pestaña Catálogo),

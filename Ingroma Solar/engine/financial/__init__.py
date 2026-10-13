@@ -16,6 +16,11 @@ from engine.financial.metrics import (
     compute_npv,
     compute_simple_payback_years,
 )
+from engine.financial.monthly_valuation import (
+    TariffStructure,
+    make_monthly_value_fn,
+    monthly_energy_savings,
+)
 from engine.financial.tariff import (
     CompensationScheme,
     ElectricityTariff,
@@ -28,6 +33,7 @@ __all__ = [
     "EconomicResult",
     "ElectricityTariff",
     "OpexParameters",
+    "TariffStructure",
     "build_debt_service_schedule",
     "build_lease_payment_schedule",
     "build_project_cash_flows",
@@ -39,4 +45,6 @@ __all__ = [
     "compute_npv",
     "compute_simple_payback_years",
     "evaluate_project_economics",
+    "make_monthly_value_fn",
+    "monthly_energy_savings",
 ]

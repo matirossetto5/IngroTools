@@ -6,6 +6,7 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from engine.storage import BackupError, BackupSummary, export_backup, import_backup
 from engine.storage.client import Client
 from ui.dialogs.new_project_dialog import INSTALLATION_TYPE_LABELS, NewProjectDialog
 from ui.state import AppState
@@ -29,6 +31,7 @@ _ALL_STATUSES = "__all_statuses__"
 class ProjectsPage(QWidget):
     project_opened = Signal(object, object)  # (Project, client_id | None)
     project_edited = Signal(object, object)  # (Project, client_id | None)
+    database_imported = Signal()
 
     def __init__(self, state: AppState, parent=None):
         super().__init__(parent)
@@ -70,6 +73,12 @@ class ProjectsPage(QWidget):
         delete_button.clicked.connect(self._delete_selected)
         refresh_button = QPushButton("Actualizar")
         refresh_button.clicked.connect(self.refresh)
+        export_button = QPushButton("Exportar base…")
+        export_button.setToolTip("Guarda clientes, proyectos, versiones y catálogo propio en un archivo .zip")
+        export_button.clicked.connect(self._export_database)
+        import_button = QPushButton("Importar base…")
+        import_button.setToolTip("Incorpora un respaldo .zip: agrega lo nuevo y, si lo elegís, reemplaza lo existente")
+        import_button.clicked.connect(self._import_database)
 
         filters_row = QHBoxLayout()
         filters_row.addWidget(self.search_edit, stretch=2)
@@ -82,6 +91,8 @@ class ProjectsPage(QWidget):
         toolbar.addWidget(edit_button)
         toolbar.addWidget(delete_button)
         toolbar.addStretch()
+        toolbar.addWidget(export_button)
+        toolbar.addWidget(import_button)
         toolbar.addWidget(refresh_button)
 
         self.board = QWidget()
@@ -103,6 +114,60 @@ class ProjectsPage(QWidget):
         layout.addWidget(scroll, stretch=1)
 
         self.refresh()
+
+    # --- respaldo de la base ----------------------------------------------
+
+    def export_database_to(self, path) -> BackupSummary:
+        return export_backup(self._state.repository, path, self._state.catalog)
+
+    def import_database_from(self, path, overwrite: bool = False) -> BackupSummary:
+        summary = import_backup(self._state.repository, path, self._state.catalog, overwrite=overwrite)
+        self._state.save_catalog()
+        self.refresh()
+        self.database_imported.emit()
+        return summary
+
+    def _export_database(self) -> None:
+        from datetime import datetime
+
+        default = f"ingroma_solar_respaldo_{datetime.now():%Y%m%d_%H%M}.zip"  # noqa: DTZ005
+        path, _ = QFileDialog.getSaveFileName(self, "Exportar base de datos", default, "Respaldo (*.zip)")
+        if not path:
+            return
+        try:
+            summary = self.export_database_to(path)
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo exportar", str(exc))
+            return
+        QMessageBox.information(
+            self, "Base exportada",
+            f"Se guardaron {summary.projects} proyectos, {summary.clients} clientes, {summary.versions} versiones "
+            f"y {summary.catalog_items} catálogos propios en:\n{path}",
+        )
+
+    def _import_database(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Importar base de datos", "", "Respaldo (*.zip)")
+        if not path:
+            return
+        answer = QMessageBox.question(
+            self, "Importar base de datos",
+            "Se van a agregar los proyectos, clientes y componentes que todavía no existan.\n\n"
+            "¿Querés además REEMPLAZAR los que ya existen con la versión del respaldo?\n"
+            "(Sí = reemplazar, No = conservar lo actual.)",
+        )
+        overwrite = answer == QMessageBox.StandardButton.Yes
+        try:
+            summary = self.import_database_from(path, overwrite)
+        except (BackupError, OSError) as exc:
+            QMessageBox.critical(self, "No se pudo importar", str(exc))
+            return
+        extra = f"\nOmitidos por ya existir: {summary.skipped}." if summary.skipped else ""
+        extra += f"\nElementos inválidos ignorados: {summary.invalid}." if summary.invalid else ""
+        QMessageBox.information(
+            self, "Base importada",
+            f"Se incorporaron {summary.projects} proyectos, {summary.clients} clientes, {summary.versions} versiones "
+            f"y {summary.catalog_items} componentes del catálogo.{extra}",
+        )
 
     def refresh(self) -> None:
         self._records = self._state.repository.list_projects()

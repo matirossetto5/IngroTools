@@ -38,10 +38,13 @@ def build_load_series(
     index: pd.DatetimeIndex,
     timezone: str,
     shape: str = DEFAULT_LOAD_SHAPE,
+    profile_12x24: Sequence[Sequence[float]] | None = None,
 ) -> pd.Series:
     """Consumo [kWh] por intervalo de `index`. Cada mes reparte su total
     entre sus intervalos con los pesos de la forma diaria elegida (hora
-    local del sitio, no UTC). La suma anual es `sum(monthly_kwh)`."""
+    local del sitio, no UTC). Si se pasa `profile_12x24` (curva medida), los
+    pesos salen de la fila del mes en vez de la forma genérica. La suma
+    anual es `sum(monthly_kwh)`."""
     if len(monthly_kwh) != 12:
         raise ValueError("monthly_kwh debe tener 12 valores")
     if shape not in LOAD_SHAPES:
@@ -50,7 +53,13 @@ def build_load_series(
     local = index.tz_localize("UTC") if index.tz is None else index
     local = local.tz_convert(timezone)
     weights_by_hour = LOAD_SHAPES[shape][1]
-    weights = pd.Series([weights_by_hour[h] for h in local.hour], index=index, dtype=float)
+    if profile_12x24 is not None:
+        if len(profile_12x24) != 12 or any(len(row) != 24 for row in profile_12x24):
+            raise ValueError("profile_12x24 debe ser de 12 filas x 24 columnas")
+        rows = [list(r) if sum(r) > 0 else list(weights_by_hour) for r in profile_12x24]
+        weights = pd.Series([rows[m - 1][h] for m, h in zip(local.month, local.hour, strict=True)], index=index, dtype=float)
+    else:
+        weights = pd.Series([weights_by_hour[h] for h in local.hour], index=index, dtype=float)
     months = pd.Series(local.month, index=index)
 
     month_weight_sum = weights.groupby(months).transform("sum")
@@ -79,8 +88,17 @@ def compute_energy_balance(production_kwh: pd.Series, load_kwh: pd.Series, timez
     consumo se compra a la red. Ambas series deben compartir índice."""
     if not production_kwh.index.equals(load_kwh.index):
         raise ValueError("production_kwh y load_kwh deben tener el mismo índice")
-
     self_consumed = pd.concat([production_kwh, load_kwh], axis=1).min(axis=1)
+    return balance_from_flows(production_kwh, load_kwh, self_consumed, timezone)
+
+
+def balance_from_flows(
+    production_kwh: pd.Series, load_kwh: pd.Series, self_consumed_kwh: pd.Series, timezone: str
+) -> EnergyBalance:
+    """Arma el `EnergyBalance` a partir de la energía consumida en sitio de
+    cada intervalo (directa o vía batería). Lo no consumido de la producción
+    se exporta (o se recorta, en un sistema aislado) y lo no cubierto del
+    consumo se compra a la red (o queda sin servir, en un sistema aislado)."""
     local = production_kwh.index.tz_localize("UTC") if production_kwh.index.tz is None else production_kwh.index
     months = local.tz_convert(timezone).month
 
@@ -88,9 +106,9 @@ def compute_energy_balance(production_kwh: pd.Series, load_kwh: pd.Series, timez
         {
             "production": production_kwh,
             "consumption": load_kwh,
-            "self_consumed": self_consumed,
-            "exported": production_kwh - self_consumed,
-            "imported": load_kwh - self_consumed,
+            "self_consumed": self_consumed_kwh,
+            "exported": production_kwh - self_consumed_kwh,
+            "imported": load_kwh - self_consumed_kwh,
         }
     )
     monthly = frame.groupby(months).sum().reindex(range(1, 13), fill_value=0.0)

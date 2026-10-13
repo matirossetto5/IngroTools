@@ -277,6 +277,12 @@ class CatalogPage(QWidget):
     def _on_change(self) -> None:
         self._state.save_catalog()
 
+    def refresh(self) -> None:
+        """Vuelve a leer los catálogos (p. ej. tras importar un respaldo)."""
+        for editor in self.findChildren(CatalogEditorWidget):
+            editor.refresh()
+        self._refresh_counts()
+
     def _build_bulk_import_tab(self) -> QWidget:
         """Opción avanzada para cargar muchos paneles/inversores propios de
         una vez desde un CSV (por ejemplo, exportado de otra instalación de

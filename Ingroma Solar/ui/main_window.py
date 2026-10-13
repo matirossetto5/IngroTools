@@ -27,6 +27,7 @@ class MainWindow(QMainWindow):
 
         self.projects_page.project_opened.connect(self._on_project_opened)
         self.projects_page.project_edited.connect(self._on_project_edited)
+        self.projects_page.database_imported.connect(self._on_database_imported)
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -63,3 +64,7 @@ class MainWindow(QMainWindow):
             self._state.current_project = project
             self._state.current_client_id = client_id
             self.design_page.refresh_project_header()
+
+    def _on_database_imported(self) -> None:
+        self.catalog_page.refresh()
+        self.design_page.refresh_catalog()

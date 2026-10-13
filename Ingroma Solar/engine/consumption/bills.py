@@ -173,3 +173,51 @@ def monthly_from_annual(annual_kwh: float) -> list[float]:
     mes (sin estacionalidad), para cuando no se cargaron facturas."""
     total_days = sum(DAYS_IN_MONTH)
     return [annual_kwh * d / total_days for d in DAYS_IN_MONTH]
+
+
+@dataclass
+class TariffEstimate:
+    fixed_charge_per_month: float
+    """Cargo fijo mensual estimado (con impuestos incluidos)."""
+    price_per_kwh: float
+    """Precio variable del kWh estimado (con impuestos incluidos)."""
+    n_bills: int
+    r_squared: float | None
+    note: str = ""
+
+
+def estimate_tariff_from_bills(bills: list[ElectricBill]) -> TariffEstimate | None:
+    """Separa, por mínimos cuadrados, el cargo fijo del precio variable:
+    `importe ≈ fijo_por_día × días + precio × kWh`. Devuelve `None` si ninguna
+    factura informa el importe. Con menos de 3 facturas con importe, o si los
+    kWh/día casi no varían (el ajuste no distingue fijo de variable), usa
+    sólo el precio medio y cargo fijo 0, y lo aclara en `note`. Los
+    importes ya incluyen impuestos, así que el resultado también."""
+    import numpy as np
+
+    priced = [b for b in bills if b.amount is not None and b.kwh > 0]
+    if not priced:
+        return None
+    avg = sum(b.amount for b in priced) / sum(b.kwh for b in priced)  # type: ignore[misc]
+    fallback = TariffEstimate(0.0, avg, len(priced), None, "Precio medio (importe/kWh); sin separar cargo fijo")
+    if len(priced) < 3:
+        return fallback
+
+    days = np.array([b.days for b in priced], dtype=float)
+    kwh = np.array([b.kwh for b in priced], dtype=float)
+    amount = np.array([b.amount for b in priced], dtype=float)
+    per_day = kwh / days
+    if per_day.max() - per_day.min() < 0.1 * per_day.mean():
+        fallback.note = "Los consumos son muy parecidos entre facturas: no se pudo separar el cargo fijo del variable"
+        return fallback
+
+    coef, *_ = np.linalg.lstsq(np.column_stack([days, kwh]), amount, rcond=None)
+    fixed_per_day, price = float(coef[0]), float(coef[1])
+    if price <= 0 or fixed_per_day < 0:
+        fallback.note = "El ajuste dio un cargo fijo o un precio negativo (facturas poco consistentes): se usa el precio medio"
+        return fallback
+    predicted = np.column_stack([days, kwh]) @ coef
+    ss_res = float(((amount - predicted) ** 2).sum())
+    ss_tot = float(((amount - amount.mean()) ** 2).sum())
+    r2 = 1 - ss_res / ss_tot if ss_tot > 0 else None
+    return TariffEstimate(fixed_per_day * 365 / 12, price, len(priced), r2, "Ajuste por mínimos cuadrados sobre las facturas")
