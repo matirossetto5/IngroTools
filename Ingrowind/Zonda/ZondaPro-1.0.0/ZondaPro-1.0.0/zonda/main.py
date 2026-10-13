@@ -9,8 +9,27 @@ from zonda import __acercade__, recursos
 from zonda.widgets.zonda import WidgetBienvenida
 
 
+class _GuardaRueda(QtCore.QObject):
+    """La rueda del mouse no cambia valores de spinboxes/combos/sliders;
+    se reenvía al padre para que la página siga scrolleando."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QtCore.QEvent.Wheel and isinstance(
+                obj, (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox,
+                      QtWidgets.QSlider, QtWidgets.QDial)):
+            padre = obj.parentWidget()
+            if padre is not None:
+                QtWidgets.QApplication.sendEvent(padre, event)
+            else:
+                event.ignore()
+            return True
+        return False
+
+
 def main():
     app = QtWidgets.QApplication(sys.argv)
+    app._guarda_rueda = _GuardaRueda(app)
+    app.installEventFilter(app._guarda_rueda)
     app.setOrganizationName(__acercade__.__compania__)
     app.setOrganizationDomain(__acercade__.__web_compania__)
     app.setApplicationName(__acercade__.__nombre__)

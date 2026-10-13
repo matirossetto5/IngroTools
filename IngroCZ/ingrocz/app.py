@@ -1728,9 +1728,21 @@ class DialogoCorrea(tk.Toplevel):
 #  VENTANA DE PROYECTO — lista de correas del proyecto; Archivo opera sobre
 #  el proyecto completo (no sobre una correa suelta).
 # ===========================================================================
+
+def _bloquear_rueda_en_campos(raiz: tk.Misc) -> None:
+    """La rueda del mouse no debe cambiar el valor de combos/spinboxes: se
+    anula el binding de clase de Tk (el scroll de la página, enlazado a
+    "all", sigue funcionando)."""
+    for clase in ("TCombobox", "TSpinbox", "Spinbox"):
+        raiz.bind_class(clase, "<MouseWheel>", lambda e: None)
+        raiz.bind_class(clase, "<Button-4>", lambda e: None)
+        raiz.bind_class(clase, "<Button-5>", lambda e: None)
+
+
 class VentanaProyecto(tk.Tk):
     def __init__(self, proyecto: Proyecto, ruta_actual: str | None = None):
         super().__init__()
+        _bloquear_rueda_en_campos(self)
         self.proyecto = proyecto
         self.ruta_actual = ruta_actual
 
@@ -1963,6 +1975,7 @@ class VentanaProyecto(tk.Tk):
 class PantallaInicial(tk.Tk):
     def __init__(self):
         super().__init__()
+        _bloquear_rueda_en_campos(self)
         self.title("IngroCZ — Cálculo de correas C/Z (CIRSOC 303-2009)")
         self.geometry("460x260")
         self.resizable(False, False)

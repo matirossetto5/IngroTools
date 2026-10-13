@@ -12,9 +12,16 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
+    QDial,
+    QSlider,
+    QWidget,
+)
 
 _ASSETS_DIR = Path(__file__).parent / "assets"
 _STYLE_PATH = Path(__file__).parent / "style.qss"
@@ -58,9 +65,40 @@ def logo_data_uri(variant: str = "black") -> str | None:
     return f"data:image/webp;base64,{encoded}"
 
 
+_WHEEL_GUARDED = (QAbstractSpinBox, QComboBox, QSlider, QDial)
+
+
+class _WheelGuard(QObject):
+    """Evita que la rueda del mouse cambie valores (spinboxes, combos,
+    sliders) al scrollear la página con el cursor encima de un campo. El
+    evento se reenvía al widget padre para que el scroll de la página siga
+    funcionando con normalidad."""
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 -- API de Qt
+        if event.type() == QEvent.Wheel and isinstance(obj, _WHEEL_GUARDED):
+            parent = obj.parentWidget()
+            if isinstance(parent, QWidget):
+                QApplication.sendEvent(parent, event)
+            else:
+                event.ignore()
+            return True
+        return False
+
+
+def install_wheel_guard(app: QApplication) -> None:
+    """Instala el filtro global que bloquea la rueda sobre campos editables.
+    Idempotente. Los módulos con su propio QApplication fuera de
+    apply_theme pueden llamarlo directamente."""
+    if getattr(app, "_ingro_wheel_guard", None) is None:
+        guard = _WheelGuard(app)
+        app.installEventFilter(guard)
+        app._ingro_wheel_guard = guard
+
+
 def apply_theme(app: QApplication) -> None:
     """Aplica el estilo visual de la plataforma (Fusion + QSS + ícono) a una
     QApplication recién creada. Llamar una sola vez, al arrancar."""
+    install_wheel_guard(app)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())
     if _STYLE_PATH.exists():
