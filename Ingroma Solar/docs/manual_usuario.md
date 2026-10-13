@@ -44,7 +44,24 @@ flujo tiene 5 pasos, de arriba hacia abajo:
    La búsqueda recorre miles de modelos reales (bases CEC/Sandia).
 2. **Consumo y cobertura**: cargá el consumo anual estimado del cliente
    (kWh/año) y qué fracción de ese consumo debe cubrir la instalación
-   (por ejemplo, 0.8 = 80%).
+   (por ejemplo, 0.8 = 80%). El consumo se puede cargar de tres formas:
+   - **Total anual**: un número directo.
+   - **Facturas**: cargá cada factura con su período (mensual, bimestral o
+     personalizado), kWh e importe, o importá un CSV (hay una plantilla en
+     el botón "Guardar plantilla CSV"; acepta `desde;hasta;kwh;importe;
+     kwh_inyectados`, o una columna `mes` como `2025-03`). Las facturas
+     bimestrales se reparten entre los meses por días. Con un año completo
+     se obtiene el consumo mensual real (estacionalidad) y el precio medio
+     de la energía; con menos de un año, los meses faltantes se completan
+     con el promedio diario y se avisa. Se guardan en el proyecto.
+   - **Electrodomésticos**: suma de potencia x horas de uso.
+
+   El **perfil horario** elige cómo se reparte el consumo dentro del día y
+   afecta el autoconsumo estimado. Después de simular, el paso Simulación
+   muestra el balance mensual consumo/producción, el autoconsumo, la
+   autosuficiencia y la energía comprada y exportada; la economía usa ese
+   autoconsumo. En Economía, "Tomar de las facturas" copia el precio medio
+   $/kWh (incluye cargos fijos e impuestos: ajustalo si hace falta).
 3. Botón **1. Calcular dimensionamiento**: calcula cuántos paneles hacen
    falta, cómo se arman los strings, y la orientación óptima. Si hay
    conexión a internet, descarga datos climáticos reales de PVGIS; si no,

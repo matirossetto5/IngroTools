@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
+from engine.consumption import build_load_series, compute_energy_balance
 from engine.diagrams import (
     SingleLineDiagramData,
     build_inverter_datasheet,
@@ -61,6 +62,7 @@ from engine.simulation import (
 from ui.branding import logo_data_uri
 from ui.state import AppState
 from ui.widgets.consumption_editor import ConsumptionEditor
+from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.stepper import Stepper
 
@@ -95,6 +97,8 @@ class DesignPage(QWidget):
     def __init__(self, state: AppState, parent=None):
         super().__init__(parent)
         self._state = state
+        self._loading_consumption = False
+        self._losses = LossParameters()
 
         header = QLabel("Diseño del proyecto")
         header.setObjectName("pageHeader")
@@ -204,6 +208,11 @@ class DesignPage(QWidget):
         self.simulate_button.setObjectName("primaryButton")
         self.simulate_button.clicked.connect(self._run_simulation)
         layout.addWidget(self.simulate_button)
+        self.balance_chart = MonthlyBarChart()
+        self.balance_label = QLabel("")
+        self.balance_label.setWordWrap(True)
+        layout.addWidget(self.balance_chart)
+        layout.addWidget(self.balance_label)
         layout.addStretch()
         return _wrap_scroll(container)
 
@@ -320,6 +329,9 @@ class DesignPage(QWidget):
             self._state.catalog.appliances, on_appliance_added=self._state.save_catalog
         )
         self.consumption_spin = self.consumption_editor.total_spin
+        self.consumption_editor.bills_changed.connect(self._persist_consumption)
+        self.consumption_editor.consumption_applied.connect(self._on_consumption_applied)
+        self.consumption_editor.load_shape_combo.currentIndexChanged.connect(self._persist_consumption)
         layout.addWidget(self.consumption_editor)
 
         self.coverage_spin = NoScrollDoubleSpinBox()
@@ -351,23 +363,38 @@ class DesignPage(QWidget):
         form.addRow("O&M anual", self.opex_spin)
 
         self.tariff_spin = _money_spin(120)
-        form.addRow("Precio de la energía", self.tariff_spin)
+        self.use_bill_price_button = QPushButton("Tomar de las facturas")
+        self.use_bill_price_button.setToolTip(
+            "Precio medio = importe total / kWh de las facturas cargadas. Incluye cargos fijos e impuestos, "
+            "así que sobrestima el ahorro por kWh evitado: ajustalo si querés usar sólo el cargo variable."
+        )
+        self.use_bill_price_button.clicked.connect(self._use_bill_price)
+        tariff_row_widget = QWidget()
+        tariff_row = QHBoxLayout(tariff_row_widget)
+        tariff_row.setContentsMargins(0, 0, 0, 0)
+        tariff_row.addWidget(self.tariff_spin)
+        tariff_row.addWidget(self.use_bill_price_button)
+        form.addRow("Precio de la energía ($/kWh)", tariff_row_widget)
 
-        self.escalation_spin = NoScrollDoubleSpinBox()
-        self.escalation_spin.setRange(0, 0.5)
-        self.escalation_spin.setSingleStep(0.01)
-        self.escalation_spin.setValue(0.03)
+        self.export_price_spin = _money_spin(60)
+        form.addRow("Precio de inyección ($/kWh, sólo net billing)", self.export_price_spin)
+
+        self.escalation_spin = _percent_spin(3.0)
         form.addRow("Escalación anual de tarifa", self.escalation_spin)
+
+        self.lifetime_spin = NoScrollDoubleSpinBox()
+        self.lifetime_spin.setDecimals(0)
+        self.lifetime_spin.setRange(5, 40)
+        self.lifetime_spin.setValue(25)
+        self.lifetime_spin.setSuffix(" años")
+        form.addRow("Vida útil analizada", self.lifetime_spin)
 
         self.compensation_combo = QComboBox()
         for scheme, label in _COMPENSATION_LABELS.items():
             self.compensation_combo.addItem(label, scheme)
         form.addRow("Esquema de excedentes", self.compensation_combo)
 
-        self.discount_rate_spin = NoScrollDoubleSpinBox()
-        self.discount_rate_spin.setRange(0.01, 0.5)
-        self.discount_rate_spin.setSingleStep(0.01)
-        self.discount_rate_spin.setValue(0.10)
+        self.discount_rate_spin = _percent_spin(10.0, minimum=1.0)
         form.addRow("Tasa de descuento", self.discount_rate_spin)
 
         return group
@@ -387,9 +414,67 @@ class DesignPage(QWidget):
         self._weather = None
         self.results_text.clear()
         self.compliance_list.clear()
+        self.balance_chart.set_series([])
+        self.balance_label.setText("")
         self._refresh_structure_combo()
+        self._load_consumption(project)
         self.stepper.go_to(0)
 
+    def _load_consumption(self, project) -> None:
+        """Carga en el editor el consumo guardado del proyecto (o lo deja en
+        blanco si es nuevo), para no arrastrar datos del proyecto anterior."""
+        self._loading_consumption = True
+        try:
+            self.consumption_editor.reset()
+            if project is not None:
+                self.consumption_editor.set_bills(project.consumption_bills)
+                self.consumption_editor.set_load_shape(project.load_shape)
+                if project.annual_consumption_kwh:
+                    analysis = self.consumption_editor.analysis()
+                    monthly = analysis.monthly_kwh if analysis and project.consumption_bills else None
+                    source = "Facturas eléctricas" if monthly else "Total anual guardado en el proyecto"
+                    self.consumption_editor.set_annual_consumption(project.annual_consumption_kwh, monthly, source)
+                    self.prelim_consumption_spin.setValue(project.annual_consumption_kwh)
+        finally:
+            self._loading_consumption = False
+
+    def _persist_consumption(self) -> None:
+        """Guarda en el proyecto las facturas, el perfil y el consumo adoptado,
+        conservando su cliente y estado en la base."""
+        project = self._state.current_project
+        if project is None or self._loading_consumption:
+            return
+        project.consumption_bills = self.consumption_editor.bills()
+        project.load_shape = self.consumption_editor.load_shape()
+        project.annual_consumption_kwh = self.consumption_spin.value()
+        try:
+            try:
+                record = self._state.repository.get_project(project.id)
+                client_id, status = record.client_id, record.status
+            except KeyError:
+                client_id, status = self._state.current_client_id, None
+            if status is None:
+                self._state.repository.save_project(project, client_id)
+            else:
+                self._state.repository.save_project(project, client_id, status)
+        except Exception as exc:  # noqa: BLE001 - guardar no debe tirar abajo la UI
+            self._append_result(f"No se pudo guardar el consumo en el proyecto: {exc}")
+
+    def _on_consumption_applied(self) -> None:
+        self.prelim_consumption_spin.setValue(self.consumption_spin.value())
+        self._persist_consumption()
+        self._append_result(
+            f"Consumo adoptado: {self.consumption_spin.value():,.0f} kWh/año ({self.consumption_editor.source_description()})"
+        )
+
+    def _use_bill_price(self) -> None:
+        price = self.consumption_editor.average_price()
+        if price is None:
+            QMessageBox.information(
+                self, "Sin importes", "Ninguna factura cargada informa el importe: cargalo en la pestaña Consumo."
+            )
+            return
+        self.tariff_spin.setValue(price)
     def _refresh_structure_combo(self) -> None:
         """Repuebla el combo de estructuras con lo que haya en el catálogo
         en este momento (puede haber cambiado desde la pestaña Catálogo),
@@ -612,6 +697,17 @@ class DesignPage(QWidget):
             f"Producción específica estimada: {result.specific_yield_kwh_per_kwp:.0f} kWh/kWp/año\n"
             f"Cobertura estimada: {result.estimated_coverage_ratio * 100:.0f} %"
         )
+        dc_ac_ratio = result.array_kwp * 1000 / inverter.pac_max_w if inverter.pac_max_w else 0.0
+        if dc_ac_ratio > 1.4:
+            self._append_result(
+                f"ATENCIÓN: relación DC/AC de {dc_ac_ratio:.2f} (arreglo {result.array_kwp:.2f} kWp sobre un inversor de "
+                f"{inverter.pac_max_w / 1000:.2f} kW). Habrá recorte de potencia en las horas pico y la cobertura "
+                "real será menor a la estimada; elegí un inversor mayor o sumá inversores."
+            )
+        elif 0 < dc_ac_ratio < 0.8:
+            self._append_result(
+                f"Aviso: relación DC/AC de {dc_ac_ratio:.2f}, el inversor trabaja subutilizado."
+            )
 
     def _run_simulation(self) -> None:
         design = self._state.design
@@ -621,6 +717,14 @@ class DesignPage(QWidget):
             return
 
         weather = self._get_weather(project)
+        if weather is None:
+            QMessageBox.warning(
+                self,
+                "Falta el clima del sitio",
+                "Se cambió la ubicación del proyecto desde el dimensionamiento. Volvé a calcular el "
+                "dimensionamiento para descargar el clima del nuevo sitio.",
+            )
+            return
         panel = self._state.catalog.panels.get(design.panel_name)
         inverter = self._state.catalog.inverters.get(design.inverter_name)
 
@@ -628,7 +732,7 @@ class DesignPage(QWidget):
             simulation = run_hourly_simulation(
                 weather=weather, tilt_deg=design.sizing_result.tilt_deg,
                 azimuth_deg=design.sizing_result.azimuth_deg, panel=panel, inverter=inverter,
-                string_configuration=design.sizing_result.string_configuration, losses=LossParameters(),
+                string_configuration=design.sizing_result.string_configuration, losses=self._losses,
             )
             summary = summarize_annual_production(simulation)
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
@@ -643,6 +747,43 @@ class DesignPage(QWidget):
             f"Performance Ratio: {summary.performance_ratio * 100:.1f} %\n"
             f"Factor de capacidad: {summary.capacity_factor * 100:.1f} %"
         )
+        self._update_energy_balance(project, simulation)
+
+    def _update_energy_balance(self, project, simulation) -> None:
+        """Cruza la producción horaria con el consumo (mensual de las
+        facturas, o parejo si sólo hay un total) para estimar autoconsumo,
+        excedente y energía comprada, mes a mes."""
+        design = self._state.design
+        timeseries = simulation.timeseries
+        index = timeseries.index
+        freq_hours = (index[1] - index[0]).total_seconds() / 3600.0 if len(index) > 1 else 1.0
+        production_kwh = timeseries["ac_power_w"] * freq_hours / 1000.0
+        try:
+            load_kwh = build_load_series(
+                self.consumption_editor.monthly_kwh(), index, project.site.timezone, self.consumption_editor.load_shape()
+            )
+            balance = compute_energy_balance(production_kwh, load_kwh, project.site.timezone)
+        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
+            self._append_result(f"No se pudo calcular el balance de consumo y producción: {exc}")
+            design.energy_balance = None
+            return
+        design.energy_balance = balance
+        design.consumption_source = self.consumption_editor.source_description()
+
+        self.balance_chart.set_series(
+            [
+                ("Consumo [kWh]", balance.monthly["consumption"].round(1).tolist()),
+                ("Producción solar [kWh]", balance.monthly["production"].round(1).tolist()),
+            ]
+        )
+        text = (
+            f"Autoconsumo: {balance.self_consumption_ratio * 100:.0f} % de lo producido  ·  "
+            f"Autosuficiencia: {balance.self_sufficiency_ratio * 100:.0f} % del consumo\n"
+            f"Excedente exportado: {balance.exported_kwh:,.0f} kWh/año  ·  "
+            f"Energía comprada a la red: {balance.imported_kwh:,.0f} kWh/año"
+        )
+        self.balance_label.setText(text)
+        self._append_result("\n--- Balance consumo / producción ---\n" + text)
 
     def _run_economics(self) -> None:
         design = self._state.design
@@ -660,18 +801,23 @@ class DesignPage(QWidget):
         opex = OpexParameters(annual_om_cost=self.opex_spin.value())
         tariff = ElectricityTariff(
             energy_price_per_kwh=self.tariff_spin.value(),
-            annual_escalation=self.escalation_spin.value(),
+            export_price_per_kwh=self.export_price_spin.value(),
+            annual_escalation=self.escalation_spin.value() / 100,
             compensation_scheme=self.compensation_combo.currentData(),
         )
         production = project_multi_year_production(
-            design.simulation_summary.total_ac_energy_kwh, annual_degradation=0.005, years=25
+            design.simulation_summary.total_ac_energy_kwh,
+            annual_degradation=self._losses.annual_degradation,
+            years=int(self.lifetime_spin.value()),
         )
+        balance = design.energy_balance
 
         try:
             result = evaluate_project_economics(
                 capex=capex, production_by_year_kwh=production,
                 annual_consumption_kwh=self.consumption_spin.value(), tariff=tariff, opex=opex,
-                discount_rate=self.discount_rate_spin.value(),
+                discount_rate=self.discount_rate_spin.value() / 100,
+                self_consumption_ratio=balance.self_consumption_ratio if balance is not None else None,
             )
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "No se pudo calcular la economía del proyecto", str(exc))
@@ -691,6 +837,10 @@ class DesignPage(QWidget):
             f"Payback simple: {payback_text}\n"
             f"LCOE: $ {result.lcoe_per_kwh:,.2f} / kWh"
         )
+        if balance is None:
+            self._append_result(
+                "Aviso: sin balance horario, el autoconsumo se estimó como min(producción, consumo anual)."
+            )
 
     def _run_compliance(self) -> None:
         project = self._require_project()
@@ -768,6 +918,7 @@ class DesignPage(QWidget):
             panel_datasheet=build_pv_module_datasheet(panel), inverter_datasheet=build_inverter_datasheet(inverter),
             single_line_diagram_svg=diagram_svg, panel_layout_svg=layout_svg,
             production_summary=design.simulation_summary, economic_result=design.economic_result,
+            energy_balance=design.energy_balance, consumption_source=design.consumption_source,
             compliance_issues=design.compliance_issues, bom_items=bom_items,
         )
         return generate_technical_report_html(report_data)
@@ -822,6 +973,16 @@ def _money_spin(default: float) -> NoScrollDoubleSpinBox:
     spin = NoScrollDoubleSpinBox()
     spin.setRange(0, 10_000_000)
     spin.setDecimals(2)
+    spin.setValue(default)
+    return spin
+
+
+def _percent_spin(default: float, minimum: float = 0.0, maximum: float = 50.0) -> NoScrollDoubleSpinBox:
+    spin = NoScrollDoubleSpinBox()
+    spin.setRange(minimum, maximum)
+    spin.setDecimals(1)
+    spin.setSingleStep(0.5)
+    spin.setSuffix(" %")
     spin.setValue(default)
     return spin
 

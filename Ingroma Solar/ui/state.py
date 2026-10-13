@@ -27,6 +27,8 @@ class DesignSession:
     economic_result: Any = None
     capex: Any = None
     compliance_issues: list[Any] = field(default_factory=list)
+    energy_balance: Any = None
+    consumption_source: str = ""
 
     def to_snapshot(self) -> dict[str, Any]:
         """Reduce el estado del diseño a un dict serializable a JSON, para
@@ -46,6 +48,10 @@ class DesignSession:
                 self.simulation_summary.specific_yield_kwh_per_kwp, 1
             )
             snapshot["performance_ratio"] = round(self.simulation_summary.performance_ratio, 4)
+        if self.energy_balance is not None:
+            snapshot["annual_consumption_kwh"] = round(self.energy_balance.consumption_kwh, 1)
+            snapshot["self_consumption_ratio"] = round(self.energy_balance.self_consumption_ratio, 4)
+            snapshot["self_sufficiency_ratio"] = round(self.energy_balance.self_sufficiency_ratio, 4)
         if self.economic_result is not None:
             snapshot["npv"] = round(self.economic_result.npv, 2)
             snapshot["irr"] = (

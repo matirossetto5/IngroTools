@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
+from engine.consumption.bills import ElectricBill
 from engine.models.enums import InstallationType
 from engine.models.site import Site
 
@@ -18,3 +19,9 @@ class Project(BaseModel):
     site: Site
     created_at: datetime = Field(default_factory=datetime.now)
     notes: str = ""
+    consumption_bills: list[ElectricBill] = Field(default_factory=list)
+    """Facturas eléctricas cargadas para el sitio (base del consumo mensual/anual)."""
+    annual_consumption_kwh: float | None = None
+    """Consumo anual adoptado para el diseño (de facturas, artefactos o ingreso directo)."""
+    load_shape: str = "residential"
+    """Forma diaria del consumo (ver `engine.consumption.LOAD_SHAPES`)."""

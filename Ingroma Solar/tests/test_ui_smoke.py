@@ -252,6 +252,103 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
     assert versions[0].design_snapshot["n_panels"] == state.design.sizing_result.n_panels
 
 
+def test_design_page_uses_bills_for_balance_economics_and_persistence(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    import ui.pages.design_page as design_page_module
+    from engine.storage.status import ProjectStatus
+
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _FakeWeatherWorker)
+    monkeypatch.setattr(design_page_module, "load_pvgis_tmy", lambda *_a, **_k: (_ for _ in ()).throw(ConnectionError("x")))
+
+    state.repository.save_project(rosario_project, status=ProjectStatus.IN_PROGRESS)
+    state.select_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+
+    page = DesignPage(state)
+    page.load_project()
+    page.panel_combo.addItem("Advance_Power_API_M310")
+    page.inverter_combo.addItem(ui_test_inverter.name)
+
+    editor = page.consumption_editor
+    csv_text = (
+        "desde;hasta;kwh;importe\n"
+        "01/01/2025;28/02/2025;700;105000\n01/03/2025;30/04/2025;500;75000\n"
+        "01/05/2025;30/06/2025;600;90000\n01/07/2025;31/08/2025;800;120000\n"
+        "01/09/2025;31/10/2025;450;67500\n01/11/2025;31/12/2025;550;82500\n"
+    )
+    assert editor.import_csv_text(csv_text) == 6
+    assert editor.analysis().complete_year
+    editor._apply_bills()
+    assert page.consumption_spin.value() == pytest.approx(3600, rel=0.01)
+
+    # Se persistió en el proyecto, sin pisar el estado del proyecto.
+    record = state.repository.get_project(rosario_project.id)
+    assert len(record.project.consumption_bills) == 6
+    assert record.project.annual_consumption_kwh == pytest.approx(3600, rel=0.01)
+    assert record.status == ProjectStatus.IN_PROGRESS
+
+    page._use_bill_price()
+    assert page.tariff_spin.value() == pytest.approx(150, rel=0.01)
+
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    balance = state.design.energy_balance
+    assert balance is not None
+    assert balance.consumption_kwh == pytest.approx(page.consumption_spin.value(), rel=0.001)
+    assert 0 < balance.self_consumption_ratio <= 1
+    assert len(page.balance_chart.series()) == 2
+
+    page._run_economics()
+    assert state.design.economic_result is not None
+    html = page._build_report_html()
+    assert "Consumo y balance energético" in html
+    assert state.design.to_snapshot()["self_consumption_ratio"] == pytest.approx(
+        balance.self_consumption_ratio, abs=1e-4
+    )
+
+    # Al abrir otro proyecto no se arrastran las facturas anteriores.
+    other = rosario_project.model_copy(update={"id": __import__("uuid").uuid4(), "name": "Otro", "consumption_bills": []})
+    state.select_project(other)
+    page.load_project()
+    assert editor.bills() == []
+
+
+def test_consumption_editor_bill_form_and_cleanup(qapp, state):
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    editor = ConsumptionEditor(state.catalog.appliances)
+    editor.bill_period_combo.setCurrentText("Bimestral")
+    editor.bill_start_edit.setDate(editor.bill_start_edit.date().addYears(0))
+    assert editor.bill_start_edit.date().daysTo(editor.bill_end_edit.date()) in (58, 59, 60, 61)
+
+    editor.bill_kwh_spin.setValue(0)
+    editor._add_bill()  # sin kWh: no agrega
+    assert editor.bills() == []
+
+    editor.bill_kwh_spin.setValue(480)
+    editor.bill_amount_spin.setValue(72000)
+    first_end = editor.bill_end_edit.date()
+    editor._add_bill()
+    assert len(editor.bills()) == 1
+    assert editor.bill_start_edit.date() == first_end.addDays(1)  # encadena la próxima factura
+    assert editor.use_bills_button.isEnabled()
+    assert editor.average_price() == pytest.approx(150)
+
+    editor.bill_table.selectRow(0)
+    editor.bill_table.setCurrentCell(0, 0)
+    editor._remove_bill()
+    assert editor.bills() == []
+    assert not editor.use_bills_button.isEnabled()
+
+    # Editar el total a mano mantiene la forma mensual pero cambia el origen informado.
+    editor.set_annual_consumption(3650, [100.0] * 12, "Facturas")
+    editor.total_spin.setValue(2400)
+    assert sum(editor.monthly_kwh()) == pytest.approx(2400)
+    assert "a mano" in editor.source_description()
+
+
 def test_design_page_report_is_none_without_sizing(qapp, state, rosario_project):
     state.repository.save_project(rosario_project)
     state.select_project(rosario_project)

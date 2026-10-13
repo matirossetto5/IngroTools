@@ -1,16 +1,24 @@
 """Editor de consumo anual con tres formas de cargarlo: un total directo,
-la suma de 12 facturas mensuales, o la carga de electrodomésticos (a partir
-de un catálogo genérico editable y persistente). Cualquiera de los tres
-modos termina escribiendo el mismo total en `total_spin`, que es lo que
-usa el resto del pipeline de diseño."""
+las facturas eléctricas (mensuales, bimestrales o de cualquier período, a
+mano o importadas de un CSV) o la carga de electrodomésticos (a partir de un
+catálogo genérico editable y persistente). Cualquiera de los tres modos
+termina escribiendo el mismo total en `total_spin`, que es lo que usa el
+resto del pipeline de diseño. Con facturas, además, se conserva el consumo
+de cada mes (`monthly_kwh`) para estimar el autoconsumo y la estacionalidad."""
 
 from __future__ import annotations
 
+import calendar
+import datetime as dt
+from pathlib import Path
+
+from PySide6.QtCore import QDate, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDateEdit,
+    QFileDialog,
     QFormLayout,
-    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -25,33 +33,148 @@ from PySide6.QtWidgets import (
 
 from engine.catalog.appliance import Appliance
 from engine.catalog.catalog import InMemoryCatalog
+from engine.consumption import (
+    DEFAULT_LOAD_SHAPE,
+    LOAD_SHAPES,
+    TEMPLATE_CSV,
+    BillsAnalysis,
+    ElectricBill,
+    analyze_bills,
+    monthly_from_annual,
+    parse_bills_csv,
+)
+from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
-_MONTH_LABELS = [
-    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+_PERIOD_MONTHS = {"Mensual": 1, "Bimestral": 2, "Trimestral": 3}
+_MONTHS = [
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ]
+_BILL_HEADERS = ["Desde", "Hasta", "Días", "kWh", "Importe", "$/kWh", "Inyectada kWh"]
+
+
+def _add_months(day: dt.date, months: int) -> dt.date:
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    return dt.date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _to_qdate(day: dt.date) -> QDate:
+    return QDate(day.year, day.month, day.day)
+
+
+def _to_date(qdate: QDate) -> dt.date:
+    return dt.date(qdate.year(), qdate.month(), qdate.day())
 
 
 class ConsumptionEditor(QWidget):
+    bills_changed = Signal()
+    """Se emite al agregar, quitar o importar facturas."""
+    consumption_applied = Signal()
+    """Se emite cuando el usuario adopta un consumo (facturas o artefactos)."""
+
     def __init__(self, appliances: InMemoryCatalog[Appliance], on_appliance_added=None, parent=None):
         super().__init__(parent)
         self._appliances = appliances
         self._on_appliance_added = on_appliance_added
+        self._bills: list[ElectricBill] = []
+        self._analysis: BillsAnalysis | None = None
+        self._applied_monthly: list[float] | None = None
+        self._applied_source = "Total anual ingresado a mano"
+        self._setting_total = False
+        self._appliance_annual_kwh: list[float] = []
 
         self.total_spin = NoScrollDoubleSpinBox()
         self.total_spin.setRange(100, 1_000_000)
         self.total_spin.setValue(4500)
         self.total_spin.setSuffix(" kWh/año")
+        self.total_spin.valueChanged.connect(self._on_total_edited)
 
         self.mode_tabs = QTabWidget()
         self.mode_tabs.addTab(self._build_total_tab(), "Total anual")
-        self.mode_tabs.addTab(self._build_monthly_tab(), "Facturas mensuales")
+        self.mode_tabs.addTab(self._build_bills_tab(), "Facturas")
         self.mode_tabs.addTab(self._build_appliance_tab(), "Electrodomésticos")
+
+        self.load_shape_combo = QComboBox()
+        for key, (label, _) in LOAD_SHAPES.items():
+            self.load_shape_combo.addItem(label, key)
+        shape_form = QFormLayout()
+        shape_form.addRow("Perfil horario del consumo", self.load_shape_combo)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.mode_tabs)
+        layout.addLayout(shape_form)
+
+    # --- API para la página de diseño ---------------------------------------
+
+    def bills(self) -> list[ElectricBill]:
+        return list(self._bills)
+
+    def set_bills(self, bills: list[ElectricBill]) -> None:
+        self._bills = sorted(bills, key=lambda b: b.period_start)
+        self._refresh_bills_table()
+
+    def analysis(self) -> BillsAnalysis | None:
+        return self._analysis
+
+    def average_price(self) -> float | None:
+        """Precio medio $/kWh de las facturas cargadas (incluye cargos fijos
+        e impuestos), o `None` si ninguna informa el importe."""
+        return self._analysis.avg_price_per_kwh if self._analysis else None
+
+    def load_shape(self) -> str:
+        return self.load_shape_combo.currentData() or DEFAULT_LOAD_SHAPE
+
+    def set_load_shape(self, key: str) -> None:
+        idx = self.load_shape_combo.findData(key)
+        if idx >= 0:
+            self.load_shape_combo.setCurrentIndex(idx)
+
+    def source_description(self) -> str:
+        return self._applied_source
+
+    def monthly_kwh(self) -> list[float]:
+        """Consumo de cada mes (enero..diciembre) acorde al total anual
+        vigente: con facturas adoptadas conserva su estacionalidad
+        (reescalada al total actual); si no, se reparte parejo por días."""
+        total = self.total_spin.value()
+        if self._applied_monthly and sum(self._applied_monthly) > 0:
+            factor = total / sum(self._applied_monthly)
+            return [m * factor for m in self._applied_monthly]
+        return monthly_from_annual(total)
+
+    def set_annual_consumption(self, total_kwh: float, monthly: list[float] | None = None, source: str = "") -> None:
+        """Fija el total (y opcionalmente el consumo mensual) sin que cuente
+        como una edición manual que descarte el perfil mensual."""
+        self._set_total(max(total_kwh, self.total_spin.minimum()), monthly, source or self._applied_source)
+
+    def reset(self) -> None:
+        """Deja el editor como al abrirlo, para no arrastrar datos del proyecto anterior."""
+        self._bills = []
+        self._refresh_bills_table()
+        self._appliance_annual_kwh.clear()
+        self.appliance_table.setRowCount(0)
+        self._update_appliance_total()
+        self._set_total(4500, None, "Total anual ingresado a mano")
+        self.load_shape_combo.setCurrentIndex(0)
+
+    def _set_total(self, total: float, monthly: list[float] | None, source: str) -> None:
+        self._setting_total = True
+        try:
+            self.total_spin.setValue(total)
+        finally:
+            self._setting_total = False
+        self._applied_monthly = list(monthly) if monthly else None
+        self._applied_source = source
+
+    def _on_total_edited(self) -> None:
+        # Si el usuario toca el total a mano, el perfil mensual de las
+        # facturas deja de ser el origen del número (se conserva su forma,
+        # reescalada, pero se informa como ingreso manual).
+        if not self._setting_total and self._applied_monthly is not None:
+            self._applied_source = "Total anual ajustado a mano (estacionalidad de las facturas)"
 
     # --- modo 1: total directo ------------------------------------------
 
@@ -61,44 +184,225 @@ class ConsumptionEditor(QWidget):
         form.addRow("Consumo anual", self.total_spin)
         return container
 
-    # --- modo 2: facturas mensuales --------------------------------------
+    # --- modo 2: facturas -----------------------------------------------
 
-    def _build_monthly_tab(self) -> QWidget:
+    def _build_bills_tab(self) -> QWidget:
         container = QWidget()
-        grid = QGridLayout()
-        self._month_spins: list[NoScrollDoubleSpinBox] = []
-        for i, label in enumerate(_MONTH_LABELS):
-            spin = NoScrollDoubleSpinBox()
-            spin.setRange(0, 100_000)
-            spin.setSuffix(" kWh")
-            spin.valueChanged.connect(self._update_monthly_total)
-            self._month_spins.append(spin)
-            grid.addWidget(QLabel(label), i // 2, (i % 2) * 2)
-            grid.addWidget(spin, i // 2, (i % 2) * 2 + 1)
 
-        self.monthly_total_label = QLabel("Total anual: 0 kWh")
+        self.bill_period_combo = QComboBox()
+        self.bill_period_combo.addItems(list(_PERIOD_MONTHS))
+        self.bill_period_combo.addItem("Personalizado")
+        self.bill_period_combo.currentTextChanged.connect(self._sync_bill_end)
+
+        today = dt.date.today()  # noqa: DTZ011 - fecha local para precargar el formulario
+        self.bill_start_edit = QDateEdit(_to_qdate(dt.date(today.year - 1, 1, 1)))
+        self.bill_end_edit = QDateEdit()
+        for edit in (self.bill_start_edit, self.bill_end_edit):
+            edit.setCalendarPopup(True)
+            edit.setDisplayFormat("dd/MM/yyyy")
+        self.bill_start_edit.dateChanged.connect(self._sync_bill_end)
+        self._sync_bill_end()
+
+        self.bill_kwh_spin = NoScrollDoubleSpinBox()
+        self.bill_kwh_spin.setRange(0, 1_000_000)
+        self.bill_kwh_spin.setDecimals(1)
+        self.bill_kwh_spin.setSuffix(" kWh")
+        self.bill_amount_spin = NoScrollDoubleSpinBox()
+        self.bill_amount_spin.setRange(0, 1_000_000_000)
+        self.bill_amount_spin.setDecimals(2)
+        self.bill_amount_spin.setPrefix("$ ")
+        self.bill_amount_spin.setSpecialValueText("(sin importe)")
+        self.bill_injected_spin = NoScrollDoubleSpinBox()
+        self.bill_injected_spin.setRange(0, 1_000_000)
+        self.bill_injected_spin.setDecimals(1)
+        self.bill_injected_spin.setSuffix(" kWh")
+
+        form = QFormLayout()
+        form.addRow("Período de facturación", self.bill_period_combo)
+        form.addRow("Desde", self.bill_start_edit)
+        form.addRow("Hasta (inclusive)", self.bill_end_edit)
+        form.addRow("Consumo facturado", self.bill_kwh_spin)
+        form.addRow("Importe total", self.bill_amount_spin)
+        form.addRow("Energía inyectada (si ya tiene generación)", self.bill_injected_spin)
+
+        add_button = QPushButton("Agregar factura")
+        add_button.clicked.connect(self._add_bill)
+        import_button = QPushButton("Importar CSV…")
+        import_button.clicked.connect(self._import_csv)
+        template_button = QPushButton("Guardar plantilla CSV…")
+        template_button.clicked.connect(self._save_csv_template)
+        buttons = QHBoxLayout()
+        buttons.addWidget(add_button)
+        buttons.addWidget(import_button)
+        buttons.addWidget(template_button)
+        buttons.addStretch()
+
+        self.bill_table = QTableWidget(0, len(_BILL_HEADERS))
+        self.bill_table.setHorizontalHeaderLabels(_BILL_HEADERS)
+        self.bill_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.bill_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.bill_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.bill_table.setMinimumHeight(140)
+
+        remove_button = QPushButton("Quitar seleccionada")
+        remove_button.setObjectName("dangerButton")
+        remove_button.clicked.connect(self._remove_bill)
+        clear_button = QPushButton("Quitar todas")
+        clear_button.setObjectName("dangerButton")
+        clear_button.clicked.connect(self._clear_bills)
+        table_toolbar = QHBoxLayout()
+        table_toolbar.addStretch()
+        table_toolbar.addWidget(remove_button)
+        table_toolbar.addWidget(clear_button)
+
+        self.bills_chart = MonthlyBarChart()
+        self.monthly_total_label = QLabel("Cargá al menos una factura.")
         self.monthly_total_label.setObjectName("stepIntro")
-        use_button = QPushButton("Usar este total como consumo anual")
-        use_button.setObjectName("primaryButton")
-        use_button.clicked.connect(self._apply_monthly_total)
+        self.monthly_total_label.setWordWrap(True)
+        self.bills_warning_label = QLabel("")
+        self.bills_warning_label.setWordWrap(True)
+        self.bills_warning_label.setStyleSheet("color: #b45309;")
+        self.use_bills_button = QPushButton("Usar este consumo como consumo anual")
+        self.use_bills_button.setObjectName("primaryButton")
+        self.use_bills_button.clicked.connect(self._apply_bills)
 
         layout = QVBoxLayout(container)
-        layout.addLayout(grid)
+        layout.addLayout(form)
+        layout.addLayout(buttons)
+        layout.addWidget(self.bill_table)
+        layout.addLayout(table_toolbar)
+        layout.addWidget(self.bills_chart)
         layout.addWidget(self.monthly_total_label)
-        layout.addWidget(use_button)
+        layout.addWidget(self.bills_warning_label)
+        layout.addWidget(self.use_bills_button)
         layout.addStretch()
         return container
 
-    def _update_monthly_total(self) -> None:
-        total = sum(spin.value() for spin in self._month_spins)
-        self.monthly_total_label.setText(f"Total anual: {total:,.0f} kWh")
-
-    def _apply_monthly_total(self) -> None:
-        total = sum(spin.value() for spin in self._month_spins)
-        if total <= 0:
-            QMessageBox.information(self, "Sin datos", "Cargá al menos una factura mensual primero.")
+    def _sync_bill_end(self, *_args) -> None:
+        months = _PERIOD_MONTHS.get(self.bill_period_combo.currentText())
+        if months is None:
             return
-        self.total_spin.setValue(max(total, self.total_spin.minimum()))
+        end = _add_months(_to_date(self.bill_start_edit.date()), months) - dt.timedelta(days=1)
+        self.bill_end_edit.setDate(_to_qdate(end))
+
+    def _add_bill(self) -> None:
+        try:
+            bill = ElectricBill(
+                period_start=_to_date(self.bill_start_edit.date()),
+                period_end=_to_date(self.bill_end_edit.date()),
+                kwh=self.bill_kwh_spin.value(),
+                amount=self.bill_amount_spin.value() or None,
+                injected_kwh=self.bill_injected_spin.value(),
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Factura inválida", _first_error(exc))
+            return
+        if bill.kwh <= 0:
+            QMessageBox.information(self, "Falta el consumo", "Ingresá los kWh facturados.")
+            return
+        self._bills.append(bill)
+        self._bills.sort(key=lambda b: b.period_start)
+        self._refresh_bills_table()
+        # La próxima factura arranca al día siguiente de la que se acaba de cargar.
+        self.bill_start_edit.setDate(_to_qdate(bill.period_end + dt.timedelta(days=1)))
+        self.bill_kwh_spin.setValue(0)
+        self.bill_amount_spin.setValue(0)
+        self.bill_injected_spin.setValue(0)
+
+    def _remove_bill(self) -> None:
+        row = self.bill_table.currentRow()
+        if row < 0:
+            return
+        del self._bills[row]
+        self._refresh_bills_table()
+
+    def _clear_bills(self) -> None:
+        if not self._bills:
+            return
+        answer = QMessageBox.question(self, "Quitar facturas", "¿Quitar todas las facturas cargadas?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._bills.clear()
+        self._refresh_bills_table()
+
+    def _import_csv(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(self, "Importar facturas", "", "CSV (*.csv *.txt)")
+        if path_str:
+            self.import_csv_text(_read_text(Path(path_str)))
+
+    def import_csv_text(self, text: str) -> int:
+        """Agrega las facturas válidas de un CSV; informa las filas con error.
+        Devuelve la cantidad de facturas incorporadas."""
+        bills, errors = parse_bills_csv(text)
+        if bills:
+            self._bills = sorted(self._bills + bills, key=lambda b: b.period_start)
+            self._refresh_bills_table()
+        if errors:
+            shown = "\n".join(errors[:10]) + (f"\n… y {len(errors) - 10} más" if len(errors) > 10 else "")
+            QMessageBox.warning(
+                self, "Importación con observaciones", f"Se importaron {len(bills)} facturas.\n\n{shown}"
+            )
+        return len(bills)
+
+    def _save_csv_template(self) -> None:
+        path_str, _ = QFileDialog.getSaveFileName(self, "Guardar plantilla", "plantilla_facturas.csv", "CSV (*.csv)")
+        if not path_str:
+            return
+        try:
+            Path(path_str).write_text(TEMPLATE_CSV, encoding="utf-8-sig")
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo guardar la plantilla", str(exc))
+
+    def _refresh_bills_table(self) -> None:
+        self.bill_table.setRowCount(0)
+        for bill in self._bills:
+            row = self.bill_table.rowCount()
+            self.bill_table.insertRow(row)
+            price = bill.price_per_kwh
+            values = [
+                f"{bill.period_start:%d/%m/%Y}",
+                f"{bill.period_end:%d/%m/%Y}",
+                str(bill.days),
+                f"{bill.kwh:,.1f}",
+                f"$ {bill.amount:,.2f}" if bill.amount is not None else "—",
+                f"{price:,.2f}" if price is not None else "—",
+                f"{bill.injected_kwh:,.1f}" if bill.injected_kwh else "—",
+            ]
+            for col, text in enumerate(values):
+                self.bill_table.setItem(row, col, QTableWidgetItem(text))
+
+        if not self._bills:
+            self._analysis = None
+            self.bills_chart.set_series([])
+            self.monthly_total_label.setText("Cargá al menos una factura.")
+            self.bills_warning_label.setText("")
+            self.use_bills_button.setEnabled(False)
+        else:
+            self._analysis = analysis = analyze_bills(self._bills)
+            self.bills_chart.set_series([("Consumo mensual [kWh]", analysis.monthly_kwh)])
+            price = f"  ·  Precio medio: $ {analysis.avg_price_per_kwh:,.2f}/kWh" if analysis.avg_price_per_kwh else ""
+            peak = max(range(12), key=lambda i: analysis.monthly_kwh[i])
+            self.monthly_total_label.setText(
+                f"Consumo anual estimado: {analysis.annual_kwh:,.0f} kWh  ·  "
+                f"{analysis.avg_daily_kwh:,.1f} kWh/día  ·  {analysis.n_bills} facturas "
+                f"({analysis.covered_days} días){price}\n"
+                f"Mes de mayor consumo: {_MONTHS[peak]} "
+                f"({analysis.monthly_kwh[peak]:,.0f} kWh, {analysis.seasonality_ratio:.2f}× el promedio)"
+            )
+            self.bills_warning_label.setText("\n".join(analysis.warnings))
+            self.use_bills_button.setEnabled(True)
+        self.bills_changed.emit()
+
+    def _apply_bills(self) -> None:
+        if self._analysis is None:
+            QMessageBox.information(self, "Sin datos", "Cargá al menos una factura primero.")
+            return
+        analysis = self._analysis
+        kind = "un año completo de facturas" if analysis.complete_year else f"{analysis.n_bills} facturas (anualizado)"
+        self._set_total(
+            max(analysis.annual_kwh, self.total_spin.minimum()), analysis.monthly_kwh, f"Facturas eléctricas: {kind}"
+        )
+        self.consumption_applied.emit()
 
     # --- modo 3: carga de electrodomésticos -------------------------------
 
@@ -191,6 +495,7 @@ class ConsumptionEditor(QWidget):
                 self._on_appliance_added()
 
         annual_kwh = power_w * hours * quantity * 365 / 1000.0
+        self._appliance_annual_kwh.append(annual_kwh)
         row = self.appliance_table.rowCount()
         self.appliance_table.insertRow(row)
         self.appliance_table.setItem(row, 0, QTableWidgetItem(name))
@@ -204,19 +509,34 @@ class ConsumptionEditor(QWidget):
         if row < 0:
             return
         self.appliance_table.removeRow(row)
+        del self._appliance_annual_kwh[row]
         self._update_appliance_total()
 
     def _update_appliance_total(self) -> None:
-        total = 0.0
-        for row in range(self.appliance_table.rowCount()):
-            total += float(self.appliance_table.item(row, 3).text().replace(",", ""))
+        total = sum(self._appliance_annual_kwh)
         self.appliance_total_label.setText(f"Total anual: {total:,.0f} kWh")
 
     def _apply_appliance_total(self) -> None:
-        total = 0.0
-        for row in range(self.appliance_table.rowCount()):
-            total += float(self.appliance_table.item(row, 3).text().replace(",", ""))
+        total = sum(self._appliance_annual_kwh)
         if total <= 0:
             QMessageBox.information(self, "Sin datos", "Agregá al menos un artefacto a la lista primero.")
             return
-        self.total_spin.setValue(max(total, self.total_spin.minimum()))
+        self._set_total(max(total, self.total_spin.minimum()), None, "Suma de electrodomésticos")
+        self.consumption_applied.emit()
+
+
+def _first_error(exc: Exception) -> str:
+    errors = getattr(exc, "errors", None)
+    if callable(errors):
+        return "; ".join(str(e.get("ctx", {}).get("error") or e["msg"]).removeprefix("Value error, ") for e in errors())
+    return str(exc)
+
+
+def _read_text(path: Path) -> str:
+    raw = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")

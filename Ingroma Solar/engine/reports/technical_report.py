@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from engine.consumption.load_profile import EnergyBalance
 from engine.financial.cash_flow import EconomicResult
 from engine.models.project import Project
 from engine.regulations.base import ComplianceIssue
@@ -41,6 +42,8 @@ class TechnicalReportData:
     production_summary: AnnualProductionSummary | None = None
     multi_year_production_kwh: pd.Series | None = None
 
+    energy_balance: EnergyBalance | None = None
+    consumption_source: str = ""
     economic_result: EconomicResult | None = None
     currency_symbol: str = "$"
 
@@ -105,6 +108,46 @@ def _production_section(data: TechnicalReportData) -> str:
         rows = [[year, f"{value:,.0f}"] for year, value in data.multi_year_production_kwh.items()]
         body += "<h3>Producción proyectada</h3>" + data_table(["Año", "Producción (kWh)"], rows)
     return section("Producción energética", body)
+
+
+_MONTHS_ES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+
+def _consumption_section(data: TechnicalReportData) -> str:
+    balance = data.energy_balance
+    if balance is None:
+        return ""
+    pairs = {
+        "Consumo anual": f"{balance.consumption_kwh:,.0f} kWh",
+        "Producción solar anual": f"{balance.production_kwh:,.0f} kWh",
+        "Autoconsumo": f"{balance.self_consumed_kwh:,.0f} kWh ({balance.self_consumption_ratio * 100:.0f} % de lo producido)",
+        "Autosuficiencia": f"{balance.self_sufficiency_ratio * 100:.0f} % del consumo cubierto por el sistema",
+        "Excedente exportado": f"{balance.exported_kwh:,.0f} kWh",
+        "Energía comprada a la red": f"{balance.imported_kwh:,.0f} kWh",
+    }
+    if data.consumption_source:
+        pairs = {"Origen del consumo": data.consumption_source, **pairs}
+    rows = [
+        [
+            _MONTHS_ES[month - 1],
+            f"{row.consumption:,.0f}",
+            f"{row.production:,.0f}",
+            f"{row.self_consumed:,.0f}",
+            f"{row.exported:,.0f}",
+            f"{row.imported:,.0f}",
+        ]
+        for month, row in balance.monthly.iterrows()
+    ]
+    body = key_value_table(pairs)
+    body += "<h3>Balance mensual (kWh)</h3>" + data_table(
+        ["Mes", "Consumo", "Producción", "Autoconsumo", "Exportado", "Comprado"], rows
+    )
+    body += (
+        "<p><em>El autoconsumo se estima cruzando la producción horaria simulada con una curva de "
+        "carga típica construida a partir del consumo mensual; con una curva medida el resultado puede "
+        "variar.</em></p>"
+    )
+    return section("Consumo y balance energético", body)
 
 
 def _economic_section(data: TechnicalReportData) -> str:
@@ -192,6 +235,7 @@ def generate_technical_report_html(data: TechnicalReportData) -> str:
         + _diagrams_section(data)
         + _datasheets_section(data)
         + _production_section(data)
+        + _consumption_section(data)
         + _economic_section(data)
         + _compliance_section(data)
         + _bom_section(data)
