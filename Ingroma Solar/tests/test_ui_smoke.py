@@ -1073,3 +1073,29 @@ def test_sizing_warns_about_inverters_with_implausible_efficiency(qapp, state, r
     page._run_sizing()
     QTest.qWait(200)
     assert "eficiencia nominal de 67 %" in page.sizing_warning_label.text()
+
+
+def test_design_page_flags_stale_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    from ui.widgets.status_banner import FRESH, PENDING, STALE
+
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch)
+    assert all(b.state == PENDING for b in page._banners.values())
+
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.export_price_spin.setValue(40)
+    page._run_economics()
+    assert [page._banners[k].state for k in ("sizing", "simulation", "economics")] == [FRESH] * 3
+    assert not page.economics_kpis.isHidden() or page.economics_kpis.isVisibleTo(page)
+
+    # cambiar un dato del dimensionamiento avisa en éste y en los siguientes
+    page.coverage_spin.setValue(page.coverage_spin.value() / 2)
+    assert [page._banners[k].state for k in ("sizing", "simulation", "economics")] == [STALE] * 3
+
+    # recalcular el dimensionamiento vacía la simulación y la economía previas
+    page._run_sizing()
+    QTest.qWait(200)
+    assert page._banners["sizing"].state == FRESH
+    assert page._banners["simulation"].state == STALE and page._banners["economics"].state == STALE
+    assert page.simulation_table.rowCount() == 0 and page.economics_table.rowCount() == 0

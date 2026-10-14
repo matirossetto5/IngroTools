@@ -14,7 +14,7 @@ import webbrowser
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -98,8 +98,15 @@ from ui.widgets.consumption_editor import ConsumptionEditor
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
+from ui.widgets.status_banner import FRESH, PENDING, STALE, KpiRow, StatusBanner
 from ui.widgets.stepper import Stepper
 from ui.widgets.svg_chart import SvgChart
+
+# Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
+_CALC_ORDER = ("sizing", "simulation", "economics")
+_CALC_STEP_INDEX = {"sizing": 3, "simulation": 4, "economics": 5}
+_CALC_NAMES = {"sizing": "el dimensionamiento", "simulation": "la simulación", "economics": "la economía"}
+_CALC_BUTTONS = {"sizing": "Calcular dimensionamiento", "simulation": "Simular producción", "economics": "Calcular economía"}
 
 _COMPENSATION_LABELS = {
     CompensationScheme.SELF_CONSUMPTION_ONLY: "Solo autoconsumo",
@@ -145,6 +152,12 @@ class DesignPage(QWidget):
         self.project_label.setObjectName("pageSubheader")
         self.project_label.setWordWrap(True)
 
+        self._banners = {
+            key: StatusBanner(f"Sin calcular. Presioná «{_CALC_BUTTONS[key]}» para ver los resultados.")
+            for key in _CALC_ORDER
+        }
+        self.sizing_kpis, self.simulation_kpis, self.economics_kpis = KpiRow(), KpiRow(), KpiRow()
+
         self.stepper = Stepper()
         self.stepper.add_step("Predimensionado", self._build_preliminary_step())
         self.stepper.add_step("Catálogo", self._build_catalog_step())
@@ -155,6 +168,7 @@ class DesignPage(QWidget):
         self.stepper.add_step("Normativa", self._build_compliance_step())
         self.stepper.add_step("Reporte", self._build_report_step())
         self._update_mode_visibility()
+        self._watch_calc_inputs()
         self.stepper.go_to(0)
 
         self.results_text = QPlainTextEdit()
@@ -215,6 +229,7 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Elegí el panel solar y el inversor del catálogo para este proyecto."))
+        layout.addWidget(self._build_selection_guide())
         layout.addWidget(self._build_catalog_group())
         layout.addWidget(self._build_battery_group())
         layout.addStretch()
@@ -242,6 +257,8 @@ class DesignPage(QWidget):
         self.size_button.setObjectName("primaryButton")
         self.size_button.clicked.connect(self._run_sizing)
         layout.addWidget(self.size_button)
+        layout.addWidget(self._banners["sizing"])
+        layout.addWidget(self.sizing_kpis)
         self.sizing_table = ResultsTable()
         self.sizing_warning_label = QLabel("")
         self.sizing_warning_label.setWordWrap(True)
@@ -260,6 +277,7 @@ class DesignPage(QWidget):
 
     def _build_sizing_params_group(self) -> QGroupBox:
         group = QGroupBox("Parámetros de dimensionamiento")
+        self.sizing_params_group = group
         form = QFormLayout(group)
         self._mode_rows: dict[str, list[QWidget]] = {}
 
@@ -383,6 +401,8 @@ class DesignPage(QWidget):
         self.simulate_button.setObjectName("primaryButton")
         self.simulate_button.clicked.connect(self._run_simulation)
         layout.addWidget(self.simulate_button)
+        layout.addWidget(self._banners["simulation"])
+        layout.addWidget(self.simulation_kpis)
         self.simulation_table = ResultsTable()
         self.balance_chart = MonthlyBarChart()
         self.balance_label = QLabel("")
@@ -461,6 +481,8 @@ class DesignPage(QWidget):
         self.economics_button.setObjectName("primaryButton")
         self.economics_button.clicked.connect(self._run_economics)
         layout.addWidget(self.economics_button)
+        layout.addWidget(self._banners["economics"])
+        layout.addWidget(self.economics_kpis)
         self.economics_table = ResultsTable()
         self.capex_chart = SvgChart()
         self.capex_table = ResultsTable()
@@ -600,6 +622,36 @@ class DesignPage(QWidget):
 
     # --- construcción de widgets -------------------------------------
 
+    def _build_selection_guide(self) -> QGroupBox:
+        group = QGroupBox("Cómo elegir panel e inversor")
+        group.setCheckable(True)
+        group.setChecked(True)
+        layout = QVBoxLayout(group)
+        text = QLabel(
+            "<b>1. Panel</b> — Empezá por la potencia (W) y el tamaño: más potencia por panel significa menos "
+            "paneles, menos estructura y menos cableado, pero paneles más grandes y pesados de manejar en un techo. "
+            "Una eficiencia mayor rinde más en el mismo espacio. Si el sitio es muy caluroso, mirá también el "
+            "coeficiente de temperatura (cuanto menos negativo, mejor).<br><br>"
+            "<b>2. Inversor</b> — Elegí su potencia AC cerca de la potencia del arreglo: lo ideal es que la potencia "
+            "de los paneles (DC) sea entre 1,0 y 1,3 veces la del inversor (AC). Menos de 0,8 deja al inversor "
+            "subutilizado; más de 1,4 recorta producción en las horas pico. Verificá que la tensión de la red "
+            "coincida (monofásico 220 V o trifásico 380 V). Si el sistema lleva batería (híbrido o aislado), "
+            "necesitás un inversor que la soporte.<br><br>"
+            "<b>3. Que se lleven bien</b> — Los paneles se conectan en serie (strings): la tensión del string "
+            "tiene que caer dentro del rango MPPT del inversor, tanto en frío (sube la tensión) como en calor "
+            "(baja), sin pasar su Vdc máx. Y la corriente de los paneles no debe superar la entrada del inversor. "
+            "No hace falta calcularlo a mano: al dimensionar, el programa lo verifica y, si no son compatibles, "
+            "te explica por qué y te propone equipos que sí funcionan.<br><br>"
+            "<b>4. Tip práctico</b> — Para una primera vuelta, usá el predimensionado para saber qué potencia "
+            "necesitás, elegí un inversor de esa potencia y probá un par de paneles: comparás resultados "
+            "recalculando el dimensionamiento. La pestaña Catálogo del programa permite comparar equipos lado a lado."
+        )
+        text.setWordWrap(True)
+        text.setTextFormat(Qt.RichText)
+        layout.addWidget(text)
+        group.toggled.connect(text.setVisible)
+        return group
+
     def _build_battery_group(self) -> QGroupBox:
         group = QGroupBox("Batería")
         form = QFormLayout(group)
@@ -660,6 +712,7 @@ class DesignPage(QWidget):
 
     def _build_economic_group(self) -> QGroupBox:
         group = QGroupBox("Parámetros económicos")
+        self.economic_group = group
         form = QFormLayout(group)
 
         self.cost_per_panel_spin = _money_spin(180)
@@ -777,6 +830,113 @@ class DesignPage(QWidget):
             self.wind_exposure_combo.setCurrentIndex(1)
         self.stepper.go_to(0)
 
+    # --- estado de los cálculos (sin calcular / vigente / desactualizado) ---
+
+    def _set_calc_state(self, key: str, state: str, text: str | None = None) -> None:
+        self._banners[key].set_state(state, text)
+        self.stepper.set_step_badge(_CALC_STEP_INDEX[key], {FRESH: "✓", STALE: "⚠"}.get(state, ""))
+
+    def _mark_calculated(self, key: str) -> None:
+        """Marca el paso como vigente. Todo lo posterior depende de él: se
+        vacía y queda pendiente de recalcular (antes seguía mostrando cifras
+        del diseño anterior, sin avisar)."""
+        stamp = dt.datetime.now().strftime("%H:%M")
+        self._set_calc_state(
+            key, FRESH, f"Calculado a las {stamp} con los datos actuales. Si cambiás algo de este paso o de los anteriores, vas a ver acá un aviso."
+        )
+        downstream = _CALC_ORDER[_CALC_ORDER.index(key) + 1:]
+        for later in downstream:
+            had_results = self._banners[later].state != PENDING
+            self._clear_calc_results(later)
+            if had_results:
+                self._set_calc_state(
+                    later, STALE,
+                    f"Hay que recalcular: se volvió a calcular {_CALC_NAMES[key]} y estos resultados ya no corresponden. "
+                    f"Presioná «{_CALC_BUTTONS[later]}».",
+                )
+            else:
+                self._set_calc_state(later, PENDING)
+
+    def _clear_calc_results(self, key: str) -> None:
+        if key == "simulation":
+            self.simulation_kpis.set_cards([])
+            self.balance_chart.set_series([])
+            self.balance_chart.setVisible(False)
+            self.balance_label.setText("")
+            for table in (self.simulation_table, self.balance_table, self.loss_table):
+                table.setRowCount(0)
+                table.setVisible(False)
+            for chart in (self.destination_chart, self.coverage_chart, self.daily_chart, self.heatmap_chart):
+                chart.set_svg(None)
+            for title in self._sim_titles.values():
+                title.setVisible(False)
+        elif key == "economics":
+            self.economics_kpis.set_cards([])
+            for table in (self.economics_table, self.capex_table, self.schemes_table):
+                table.setRowCount(0)
+                table.setVisible(False)
+            for chart in (self.capex_chart, self.cashflow_chart):
+                chart.set_svg(None)
+            for title in self._eco_titles.values():
+                title.setVisible(False)
+
+    def _mark_inputs_changed(self, key: str) -> None:
+        """Un dato de entrada de `key` cambió después de calcular: los
+        resultados que se ven son de los valores anteriores."""
+        if self._banners[key].state != FRESH:
+            return
+        self._set_calc_state(
+            key, STALE,
+            f"Cambiaste datos de este paso: los resultados de abajo son de los valores anteriores. "
+            f"Presioná «{_CALC_BUTTONS[key]}» para actualizarlos.",
+        )
+        for later in _CALC_ORDER[_CALC_ORDER.index(key) + 1:]:
+            if self._banners[later].state == FRESH:
+                self._set_calc_state(
+                    later, STALE,
+                    f"Desactualizado: depende de {_CALC_NAMES[key]}, que tiene cambios sin recalcular.",
+                )
+
+    def _watch_calc_inputs(self) -> None:
+        """Conecta los campos de entrada de cada cálculo para avisar cuando
+        cambian después de haberlo calculado."""
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        def watch(widget: QWidget, key: str) -> None:
+            if isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(lambda *_: self._mark_inputs_changed(key))
+            elif isinstance(widget, QCheckBox):
+                widget.toggled.connect(lambda *_: self._mark_inputs_changed(key))
+            elif isinstance(widget, QAbstractSpinBox):
+                widget.valueChanged.connect(lambda *_: self._mark_inputs_changed(key))
+
+        for widget in (self.consumption_spin, self.coverage_spin):
+            watch(widget, "sizing")
+        for widget in self.sizing_params_group.findChildren(QWidget):
+            watch(widget, "sizing")
+        for combo in (self.panel_combo, self.inverter_combo, self.battery_combo):
+            combo.currentTextChanged.connect(lambda *_: self._catalog_selection_changed())
+        for widget in self.losses_group.findChildren(QWidget):
+            watch(widget, "simulation")
+        self.losses_group.toggled.connect(lambda *_: self._mark_inputs_changed("simulation"))
+        for widget in self.economic_group.findChildren(QWidget):
+            watch(widget, "economics")
+
+    def _catalog_selection_changed(self) -> None:
+        """Sólo cuenta si la selección difiere de la que se dimensionó (el
+        filtro del buscador también cambia el combo mientras se escribe)."""
+        design = self._state.design
+        if design.sizing_result is None:
+            return
+        battery = self.battery_combo.currentText().strip() or None
+        sizing_battery = design.battery_name
+        if (
+            self.panel_combo.currentText() != design.panel_name
+            or self.inverter_combo.currentText() != design.inverter_name
+            or (design.sizing_result.n_batteries and battery != sizing_battery)
+        ):
+            self._mark_inputs_changed("sizing")
+
     def _clear_results(self) -> None:
         """Vacía tablas y gráficos del proyecto anterior."""
         self.balance_chart.set_series([])
@@ -794,6 +954,10 @@ class DesignPage(QWidget):
         self.sizing_warning_label.setText("")
         self.wind_warning_label.setText("")
         self._wind_result = None
+        for kpis in (self.sizing_kpis, self.simulation_kpis, self.economics_kpis):
+            kpis.set_cards([])
+        for key in _CALC_ORDER:
+            self._set_calc_state(key, PENDING)
 
     def _load_consumption(self, project) -> None:
         """Carga en el editor el consumo guardado del proyecto (o lo deja en
@@ -1160,6 +1324,18 @@ class DesignPage(QWidget):
         for warning in warnings:
             self._append_result("ATENCIÓN: " + warning)
 
+        dcac_tone = "good" if 0.8 <= dc_ac <= 1.4 else "warn"
+        cards = [
+            ("Potencia del arreglo", f"{result.array_kwp:,.2f} kWp", None),
+            ("Paneles", f"{result.n_panels:,} × {panel.stc_power_w:.0f} W", None),
+            ("Inversores", f"{result.n_inverters} × {inverter.pac_max_w / 1000:.1f} kW", None),
+        ]
+        if result.n_batteries:
+            cards.append(("Baterías", f"{result.n_batteries} × {battery.nominal_capacity_kwh:.1f} kWh", None))
+        cards.append(("Relación DC/AC", f"{dc_ac:.2f}", dcac_tone))
+        self.sizing_kpis.set_cards(cards)
+        self._mark_calculated("sizing")
+
     def _orientation_override(self) -> dict[str, float]:
         if self.optimal_orientation_check.isChecked():
             return {}
@@ -1228,6 +1404,14 @@ class DesignPage(QWidget):
         design.simulation_summary = summary
         design.economic_result = design.capex = None
 
+        pr = summary.performance_ratio
+        self.simulation_kpis.set_cards([
+            ("Producción año 1", f"{summary.total_ac_energy_kwh:,.0f} kWh", None),
+            ("Producción específica", f"{summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp", None),
+            ("Performance Ratio", f"{pr * 100:.1f} %", "good" if pr >= 0.75 else "warn" if pr >= 0.65 else "bad"),
+            ("Factor de capacidad", f"{summary.capacity_factor * 100:.1f} %", None),
+        ])
+        self._mark_calculated("simulation")
         self.simulation_table.set_pairs([
             ("Producción año 1", f"{summary.total_ac_energy_kwh:,.0f} kWh"),
             ("Producción específica", f"{summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp"),
@@ -1424,6 +1608,14 @@ class DesignPage(QWidget):
         disc_text = (
             f"{result.discounted_payback_years:.1f} años" if result.discounted_payback_years is not None else "no se recupera"
         )
+        self.economics_kpis.set_cards([
+            ("Inversión (CAPEX)", f"$ {capex.total:,.0f}", None),
+            ("VAN", f"$ {result.npv:,.0f}", "good" if result.npv > 0 else "bad"),
+            ("TIR", irr_text, None),
+            ("Recupero simple", payback_text, "good" if result.simple_payback_years is not None else "bad"),
+            ("LCOE", f"$ {result.lcoe_per_kwh:,.2f}/kWh", None),
+        ])
+        self._mark_calculated("economics")
         self.economics_table.set_pairs([
             ("CAPEX total", f"$ {capex.total:,.0f}"), ("VAN", f"$ {result.npv:,.0f}"), ("TIR", irr_text),
             ("Payback simple", payback_text), ("Payback descontado", disc_text),
