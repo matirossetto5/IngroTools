@@ -9,11 +9,45 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 
 DEFAULT_MIN_CELL_TEMP_C = -10.0
 DEFAULT_MAX_CELL_TEMP_C = 70.0
+
+
+class PanelInverterMismatchError(ValueError):
+    """El panel y el inversor no admiten ningún largo de string: ninguna
+    cantidad de paneles en serie entra a la vez en el rango MPPT en caliente
+    y bajo los techos de tensión en frío. Lleva los datos del caso para que
+    quien lo atrape pueda recomendar alternativas (ver
+    `engine.sizing.compatibility`)."""
+
+    def __init__(
+        self, message: str, panel: PVModule, inverter: Inverter, min_panels: int, max_panels: int,
+        min_cell_temp_c: float, max_cell_temp_c: float,
+    ):
+        super().__init__(message)
+        self.panel = panel
+        self.inverter = inverter
+        self.min_panels = min_panels
+        self.max_panels = max_panels
+        self.min_cell_temp_c = min_cell_temp_c
+        self.max_cell_temp_c = max_cell_temp_c
+
+
+def string_length_window(voc_cold, vmp_hot, vmp_cold, vdc_max_v, mppt_low_v, mppt_high_v):
+    """Mínimo y máximo de paneles por string (escalares o arrays numpy).
+
+    - mínimo: la Vmp en caliente del string debe alcanzar el piso MPPT;
+    - máximo: la Voc en frío no debe superar la tensión DC máxima ni la Vmp
+      en frío el techo MPPT.
+    Vectorizado para poder evaluar miles de equipos del catálogo de una vez."""
+    min_panels = np.maximum(1, np.ceil(np.asarray(mppt_low_v) / vmp_hot))
+    max_panels = np.minimum(np.floor(np.asarray(vdc_max_v) / voc_cold), np.floor(np.asarray(mppt_high_v) / vmp_cold))
+    return min_panels, max_panels
 
 
 @dataclass
@@ -58,24 +92,26 @@ def compute_string_limits(
             "en las temperaturas de diseño: revisá sus datos."
         )
 
-    max_panels_vdc = math.floor(inverter.vdc_max_v / voc_at_min_temp)
-    min_panels = max(1, math.ceil(inverter.mppt_low_v / vmp_at_max_temp))
-    # El string tampoco debe superar el techo MPPT en el instante más frío.
-    max_panels_mppt = math.floor(inverter.mppt_high_v / vmp_at_min_temp)
-    max_panels = min(max_panels_vdc, max_panels_mppt)
+    min_panels, max_panels = string_length_window(
+        voc_at_min_temp, vmp_at_max_temp, vmp_at_min_temp,
+        inverter.vdc_max_v, inverter.mppt_low_v, inverter.mppt_high_v,
+    )
+    min_panels, max_panels = int(min_panels), int(max_panels)
     if max_panels < 1:
-        raise ValueError(
+        raise PanelInverterMismatchError(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': un solo panel en frío "
             f"({min_cell_temp_c:.0f} °C) da {voc_at_min_temp:.0f} V de Voc / {vmp_at_min_temp:.0f} V de Vmp, por "
-            f"encima de la tensión máxima ({inverter.vdc_max_v:.0f} V) o del rango MPPT ({inverter.mppt_high_v:.0f} V)."
+            f"encima de la tensión máxima ({inverter.vdc_max_v:.0f} V) o del rango MPPT ({inverter.mppt_high_v:.0f} V).",
+            panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
     if min_panels > max_panels:
-        raise ValueError(
+        raise PanelInverterMismatchError(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': para entrar al rango MPPT "
             f"en caliente ({max_cell_temp_c:.0f} °C, desde {inverter.mppt_low_v:.0f} V) el string necesita al menos "
             f"{min_panels} paneles, pero con más de {max_panels} superaría en frío ({min_cell_temp_c:.0f} °C) la "
             f"tensión máxima ({inverter.vdc_max_v:.0f} V) o el techo MPPT ({inverter.mppt_high_v:.0f} V). "
-            "Elegí otro inversor o panel."
+            "Elegí otro inversor o panel.",
+            panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
 
     max_strings = max(1, math.floor(inverter.idc_max_a / panel.i_sc_ref))

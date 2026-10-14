@@ -257,6 +257,44 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
     assert versions[0].design_snapshot["n_panels"] == state.design.sizing_result.n_panels
 
 
+def test_design_page_offers_compatible_equipment_on_mismatch(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    import ui.pages.design_page as design_page_module
+    from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
+
+    monkeypatch.setattr(design_page_module, "load_pvgis_tmy", lambda *_a, **_k: (_ for _ in ()).throw(ConnectionError("x")))
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _FakeWeatherWorker)
+    shown = []
+
+    def _pick_first_inverter(dialog):
+        shown.append(dialog)
+        dialog.inverter_list.setCurrentRow(0)
+        dialog._use_inverter()
+        return 1
+
+    monkeypatch.setattr(PanelInverterMismatchDialog, "exec", _pick_first_inverter)
+
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    narrow = ui_test_inverter.model_copy(update={"name": "Inversor angosto", "mppt_low_v": 520, "mppt_high_v": 540})
+    state.catalog.inverters.add_custom(narrow)
+
+    page = DesignPage(state)
+    page.load_project()
+    assert page.panel_picker.set_selected("Advance_Power_API_M310")
+    assert page.inverter_picker.set_selected(narrow.name)
+    page._run_sizing()
+    QTest.qWait(200)
+
+    assert len(shown) == 1
+    chosen = shown[0].chosen_inverter
+    assert chosen and chosen != narrow.name
+    assert page.inverter_combo.currentText() == chosen
+    assert "Qué buscar" in page.results_text.toPlainText()
+    # Con el inversor sugerido el dimensionamiento se rehízo y salió bien.
+    assert state.design.sizing_result is not None
+    assert state.design.inverter_name == chosen
+
+
 def test_design_page_uses_bills_for_balance_economics_and_persistence(
     qapp, state, rosario_project, ui_test_inverter, monkeypatch
 ):

@@ -1,8 +1,11 @@
 import pytest
 
+from engine.catalog.catalog import ComponentCatalog
 from engine.catalog.structure import MountingType
 from engine.sizing import (
+    PanelInverterMismatchError,
     StringLimits,
+    advise_panel_inverter_mismatch,
     compute_string_limits,
     compute_tracker_row_spacing,
     estimate_monthly_specific_yield_kwh_per_kwp_day,
@@ -84,6 +87,39 @@ def test_incompatible_panel_and_inverter_raise_clear_error(sample_panel, sample_
     tiny = sample_inverter.model_copy(update={"vdc_max_v": 30, "mppt_low_v": 10, "mppt_high_v": 30})
     with pytest.raises(ValueError, match="no es compatible"):
         compute_string_limits(sample_panel, tiny)
+
+
+def test_mismatch_advice_suggests_only_compatible_equipment(sample_panel, sample_inverter):
+    # Ventana 480-750 V, como algunos inversores centrales de la base CEC: demasiado angosta para el panel.
+    narrow = sample_inverter.model_copy(update={"mppt_low_v": 480, "mppt_high_v": 750, "vdc_max_v": 750})
+    with pytest.raises(PanelInverterMismatchError) as info:
+        compute_string_limits(sample_panel, narrow)
+    error = info.value
+    assert (error.panel, error.inverter) == (sample_panel, narrow)
+
+    catalog = ComponentCatalog()
+    advice = advise_panel_inverter_mismatch(error, catalog, limit=4)
+    assert "480 V" in advice.diagnosis
+    assert advice.tips
+    assert len(advice.inverters) == 4 and len(advice.panels) == 4
+    # Cada sugerencia arma strings de verdad con el otro equipo, y ninguna es el equipo actual.
+    for suggestion in advice.inverters:
+        assert suggestion.name != narrow.name
+        limits = compute_string_limits(sample_panel, catalog.inverters.get(suggestion.name))
+        assert limits.min_panels_per_string <= limits.max_panels_per_string
+    for suggestion in advice.panels:
+        assert suggestion.name != sample_panel.name
+        compute_string_limits(catalog.panels.get(suggestion.name), narrow)
+    assert "Inversores compatibles" in advice.as_text()
+
+
+def test_mismatch_advice_when_a_single_panel_exceeds_the_inverter(sample_panel, sample_inverter):
+    tiny = sample_inverter.model_copy(update={"vdc_max_v": 30, "mppt_low_v": 10, "mppt_high_v": 30})
+    with pytest.raises(PanelInverterMismatchError) as info:
+        compute_string_limits(sample_panel, tiny)
+    advice = advise_panel_inverter_mismatch(info.value)  # sin catálogo: solo diagnóstico y pautas
+    assert "baja tensión" in advice.diagnosis
+    assert advice.tips and not advice.inverters and not advice.panels
 
 
 def test_tracker_row_spacing_matches_gcr_definition():

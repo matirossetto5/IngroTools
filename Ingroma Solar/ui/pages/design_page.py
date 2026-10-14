@@ -87,8 +87,11 @@ from engine.simulation import (
     simulate_system,
     summarize_annual_production,
 )
+from engine.sizing.compatibility import advise_panel_inverter_mismatch
+from engine.sizing.string_config import PanelInverterMismatchError
 from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
+from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
 from ui.state import AppState, climate_key
 from ui.widgets.component_picker import ComponentPicker
 from ui.widgets.consumption_editor import ConsumptionEditor
@@ -1062,6 +1065,22 @@ class DesignPage(QWidget):
             self._append_result("Clima: TMY descargado de PVGIS.")
         self._perform_sizing(panel_name, inverter_name, weather)
 
+    def _offer_compatible_alternatives(self, error: PanelInverterMismatchError) -> None:
+        """Panel e inversor incompatibles: en vez de solo avisar, explica por
+        qué y ofrece equipos del catálogo que sí funcionan; si el usuario
+        elige uno, lo selecciona y vuelve a dimensionar."""
+        advice = advise_panel_inverter_mismatch(error, self._state.catalog)
+        self._append_result("\n--- No se pudo dimensionar ---\n" + str(error) + "\n\n" + advice.as_text())
+        dialog = PanelInverterMismatchDialog(str(error), advice, self)
+        dialog.exec()
+        if dialog.chosen_inverter:
+            self.inverter_picker.set_selected(dialog.chosen_inverter)
+        elif dialog.chosen_panel:
+            self.panel_picker.set_selected(dialog.chosen_panel)
+        else:
+            return
+        self._run_sizing()
+
     def _perform_sizing(self, panel_name: str, inverter_name: str, weather: WeatherSeries) -> None:
         from engine.sizing import UtilityLayoutParams, size_system
 
@@ -1092,6 +1111,9 @@ class DesignPage(QWidget):
                 max_dc_ac_ratio=self.max_dcac_spin.value(),
                 **self._orientation_override(),
             )
+        except PanelInverterMismatchError as exc:
+            self._offer_compatible_alternatives(exc)
+            return
         except ValueError as exc:
             QMessageBox.critical(self, "No se pudo dimensionar", str(exc))
             return

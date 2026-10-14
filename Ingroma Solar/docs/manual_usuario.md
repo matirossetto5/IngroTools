@@ -69,7 +69,13 @@ Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
    memoria; reintentá la descarga desde la pestaña Clima → «Actualizar
    datos» y volvé a dimensionar. Si el panel y el inversor no son
    compatibles (ningún largo de string entra en el rango de tensiones), se
-   avisa en lugar de armar strings inválidos.
+   avisa en lugar de armar strings inválidos: el aviso explica por qué
+   (cómo varía la tensión del panel entre frío y calor frente a la ventana
+   del inversor), dice qué tensiones tendría que tener otro equipo y
+   propone inversores del catálogo compatibles con el panel y paneles
+   compatibles con el inversor, de potencia parecida. Elegí uno y tocá
+   «Usar … y recalcular» (o hacé doble clic) para reemplazarlo y volver a
+   dimensionar. El mismo detalle queda en el registro de resultados.
 5. **Simulación**: hora a hora (modelo de un diodo, temperatura de celda,
    reflexión, inversor y pérdidas editables). Muestra producción, Performance
    Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
