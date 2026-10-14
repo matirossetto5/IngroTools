@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from engine.climate.weather import WeatherSeries
+from engine.climate.weather import WeatherSeries, infer_step_hours
 
 MONTH_NAMES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -67,19 +67,13 @@ def _local(weather: WeatherSeries) -> pd.DataFrame:
     return data.set_axis(index)
 
 
-def _step_hours(index: pd.DatetimeIndex) -> float:
-    if len(index) < 2:
-        return 1.0
-    return float(pd.Series(index).diff().dropna().median().total_seconds() / 3600.0)
-
-
 def monthly_climate(weather: WeatherSeries) -> MonthlyClimate:
     """Agrega la serie a valores mensuales. La irradiación se integra con el
     paso de tiempo real de la serie (horario en PVGIS) y se escala a los días
     reales del mes, así un TMY con meses de distinta cantidad de datos no
     distorsiona los totales."""
     data = _local(weather)
-    step = _step_hours(data.index)
+    step = infer_step_hours(data.index)
     month = data.index.month
     out: dict[str, list[float]] = {k: [0.0] * 12 for k in (
         "ghi", "dni", "dhi", "ghi_day", "t_avg", "t_min", "t_max", "wind")}

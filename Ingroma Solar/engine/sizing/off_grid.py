@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from engine.catalog.battery import Battery
 from engine.catalog.panel import PVModule
-from engine.climate.optimal_angle import find_optimal_tilt_azimuth
+from engine.climate.optimal_angle import OBJECTIVE_WORST_MONTH, find_optimal_tilt_azimuth
 from engine.climate.weather import WeatherSeries
 from engine.sizing.energy_yield import (
     DEFAULT_PERFORMANCE_RATIO,
@@ -44,7 +44,8 @@ def size_off_grid(
     híbrido) a partir del consumo diario y los días de autonomía deseados.
 
     El arreglo FV se dimensiona para cubrir el consumo diario en el mes de
-    peor producción específica (worst-month design), con un margen de
+    peor producción específica (worst-month design), orientado por defecto
+    para maximizar la producción de ese mes, con un margen de
     diseño (`design_margin`) sobre ese requerimiento. El banco de baterías
     se dimensiona para cubrir `autonomy_days` de consumo a capacidad útil."""
     if daily_consumption_kwh <= 0:
@@ -53,7 +54,9 @@ def size_off_grid(
         raise ValueError("autonomy_days debe ser positivo")
 
     if tilt_deg is None or azimuth_deg is None:
-        optimal = find_optimal_tilt_azimuth(weather)
+        # El mes más desfavorable manda: se busca la orientación que lo maximiza
+        # (más inclinada que la óptima anual), así el arreglo necesario es menor.
+        optimal = find_optimal_tilt_azimuth(weather, objective=OBJECTIVE_WORST_MONTH)
         tilt_deg = optimal.tilt_deg if tilt_deg is None else tilt_deg
         azimuth_deg = optimal.azimuth_deg if azimuth_deg is None else azimuth_deg
 

@@ -1,18 +1,24 @@
 """Simulación energética horaria completa: irradiancia POA con pérdidas por
 reflexión (IAM), temperatura de celda, potencia DC (modelo de un diodo) y
 potencia AC (modelo Sandia), con las pérdidas de sistema de la Etapa 6
-aplicadas en cada etapa correspondiente."""
+aplicadas en cada etapa correspondiente.
+
+Para seguidores solares la orientación del plano cambia hora a hora (ver
+`engine.climate.plane_of_array`), así el recorte del inversor y el
+Performance Ratio salen de la geometría real del seguidor."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
-from pvlib import iam, irradiance
+from pvlib import iam
 
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
-from engine.climate.solar_position import compute_solar_position
+from engine.catalog.structure import MountingType
+from engine.climate.plane_of_array import DEFAULT_TRACKER_GCR, plane_of_array_irradiance
 from engine.climate.weather import WeatherSeries
 from engine.simulation.cell_temperature import compute_cell_temperature
 from engine.simulation.losses import LossParameters
@@ -32,6 +38,19 @@ class HourlySimulationResult:
     n_inverters: int
 
 
+@dataclass
+class ModuleOperatingPoint:
+    """Lo que vive cada módulo del arreglo hora a hora; no depende de cómo se
+    agrupen los módulos en strings e inversores, así que se calcula una sola
+    vez aunque el sistema tenga varios grupos de inversores."""
+
+    poa_global_w_m2: pd.Series
+    effective_irradiance_w_m2: pd.Series
+    cell_temperature_c: pd.Series
+    p_mp_w: pd.Series
+    v_mp_v: pd.Series
+
+
 def _effective_irradiance_w_m2(
     weather: WeatherSeries,
     tilt_deg: float,
@@ -39,23 +58,11 @@ def _effective_irradiance_w_m2(
     losses: LossParameters,
     albedo: float,
     iam_b: float,
+    mounting_type: MountingType | None = None,
+    gcr: float = DEFAULT_TRACKER_GCR,
 ) -> tuple[pd.Series, pd.Series]:
-    solar_pos = compute_solar_position(weather.site, weather.data.index)
-    poa = irradiance.get_total_irradiance(
-        surface_tilt=tilt_deg,
-        surface_azimuth=azimuth_deg,
-        solar_zenith=solar_pos["apparent_zenith"],
-        solar_azimuth=solar_pos["azimuth"],
-        dni=weather.data["dni"],
-        ghi=weather.data["ghi"],
-        dhi=weather.data["dhi"],
-        albedo=albedo,
-        model="isotropic",
-    )
-    aoi = irradiance.aoi(
-        tilt_deg, azimuth_deg, solar_pos["apparent_zenith"], solar_pos["azimuth"]
-    )
-    iam_factor = iam.ashrae(aoi, b=iam_b).clip(lower=0.0, upper=1.0)
+    poa = plane_of_array_irradiance(weather, tilt_deg, azimuth_deg, mounting_type, gcr, albedo=albedo)
+    iam_factor = iam.ashrae(poa["aoi"], b=iam_b).clip(lower=0.0, upper=1.0)
 
     # Pérdida de reflexión (IAM) sobre la componente directa; la difusa se
     # aproxima sin corrección adicional (simplificación estándar).
@@ -63,6 +70,68 @@ def _effective_irradiance_w_m2(
     effective_irradiance = poa_after_iam * losses.irradiance_derate
 
     return poa["poa_global"], effective_irradiance.clip(lower=0.0)
+
+
+def module_operating_point(
+    weather: WeatherSeries,
+    tilt_deg: float,
+    azimuth_deg: float,
+    panel: PVModule,
+    losses: LossParameters,
+    albedo: float = DEFAULT_ALBEDO,
+    iam_b: float = DEFAULT_IAM_B,
+    mounting_type: MountingType | None = None,
+    gcr: float = DEFAULT_TRACKER_GCR,
+) -> ModuleOperatingPoint:
+    poa_global, effective_irradiance = _effective_irradiance_w_m2(
+        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr
+    )
+    cell_temperature = compute_cell_temperature(
+        poa_global, weather.data["temp_air"], weather.data["wind_speed"]
+    )
+    # Sin irradiancia el módulo no entrega potencia: la curva I-V (lo más
+    # costoso de la simulación) sólo se resuelve en las horas con sol.
+    index = weather.data.index
+    lit = (effective_irradiance > 0).to_numpy() & cell_temperature.notna().to_numpy()
+    p_mp = np.zeros(len(index))
+    v_mp = np.zeros(len(index))
+    if lit.any():
+        module_result = panel.iv_curve(effective_irradiance[lit], cell_temperature[lit])
+        p_mp[lit] = np.asarray(module_result["p_mp"], dtype=float)
+        v_mp[lit] = np.asarray(module_result["v_mp"], dtype=float)
+    return ModuleOperatingPoint(
+        poa_global_w_m2=poa_global,
+        effective_irradiance_w_m2=effective_irradiance,
+        cell_temperature_c=cell_temperature,
+        p_mp_w=pd.Series(np.nan_to_num(p_mp), index=index),
+        v_mp_v=pd.Series(np.nan_to_num(v_mp), index=index),
+    )
+
+
+def simulate_inverter_group(
+    operating_point: ModuleOperatingPoint,
+    inverter: Inverter,
+    string_configuration: StringConfiguration,
+    n_inverters: int,
+    losses: LossParameters,
+) -> tuple[pd.Series, pd.Series]:
+    """Potencia DC y AC [W] de `n_inverters` inversores iguales, cada uno con
+    `string_configuration`. El inversor recorta su salida en su potencia AC
+    nominal (modelo Sandia)."""
+    if n_inverters <= 0:
+        raise ValueError("n_inverters debe ser positivo")
+    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_mppt
+    dc_power_per_inverter_w = operating_point.p_mp_w * panels_per_inverter * losses.dc_power_derate
+    v_dc_per_inverter = operating_point.v_mp_v * string_configuration.panels_per_string
+
+    ac_power_per_inverter_w = pd.Series(
+        inverter.ac_power(v_dc_per_inverter.to_numpy(), dc_power_per_inverter_w.to_numpy()),
+        index=dc_power_per_inverter_w.index,
+    ).clip(lower=0.0)
+
+    ac_power_w = ac_power_per_inverter_w * n_inverters * losses.ac_power_derate
+    dc_power_w = dc_power_per_inverter_w * n_inverters
+    return dc_power_w, ac_power_w
 
 
 def run_hourly_simulation(
@@ -76,51 +145,37 @@ def run_hourly_simulation(
     losses: LossParameters | None = None,
     albedo: float = DEFAULT_ALBEDO,
     iam_b: float = DEFAULT_IAM_B,
+    mounting_type: MountingType | None = None,
+    gcr: float = DEFAULT_TRACKER_GCR,
 ) -> HourlySimulationResult:
     """Simula, hora a hora, la producción de un arreglo compuesto por
     `n_inverters` inversores, cada uno con la `string_configuration` dada
-    (paneles por string x strings por MPPT)."""
+    (paneles por string x strings por MPPT). Con `mounting_type` de seguidor,
+    `tilt_deg`/`azimuth_deg` se ignoran y el plano sigue al sol."""
     if n_inverters <= 0:
         raise ValueError("n_inverters debe ser positivo")
 
     losses = losses or LossParameters()
-
-    poa_global, effective_irradiance = _effective_irradiance_w_m2(
-        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b
+    point = module_operating_point(
+        weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr
     )
-    cell_temperature = compute_cell_temperature(
-        poa_global, weather.data["temp_air"], weather.data["wind_speed"]
-    )
-
-    module_result = panel.iv_curve(effective_irradiance, cell_temperature)
-
-    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_mppt
-    n_panels = panels_per_inverter * n_inverters
-
-    dc_power_per_inverter_w = module_result["p_mp"] * panels_per_inverter * losses.dc_power_derate
-    v_dc_per_inverter = module_result["v_mp"] * string_configuration.panels_per_string
-
-    ac_power_per_inverter_w = pd.Series(
-        inverter.ac_power(v_dc_per_inverter.to_numpy(), dc_power_per_inverter_w.to_numpy()),
-        index=weather.data.index,
-    ).clip(lower=0.0)
-
-    ac_power_w = ac_power_per_inverter_w * n_inverters * losses.ac_power_derate
-    dc_power_w = dc_power_per_inverter_w * n_inverters
-
-    timeseries = pd.DataFrame(
-        {
-            "poa_global_w_m2": poa_global,
-            "effective_irradiance_w_m2": effective_irradiance,
-            "cell_temperature_c": cell_temperature,
-            "dc_power_w": dc_power_w,
-            "ac_power_w": ac_power_w,
-        }
-    )
-
+    dc_power_w, ac_power_w = simulate_inverter_group(point, inverter, string_configuration, n_inverters, losses)
+    n_panels = string_configuration.panels_per_string * string_configuration.strings_per_mppt * n_inverters
     return HourlySimulationResult(
-        timeseries=timeseries,
+        timeseries=build_timeseries(point, dc_power_w, ac_power_w),
         array_kwp=n_panels * panel.stc_power_w / 1000,
         n_panels=n_panels,
         n_inverters=n_inverters,
+    )
+
+
+def build_timeseries(point: ModuleOperatingPoint, dc_power_w: pd.Series, ac_power_w: pd.Series) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "poa_global_w_m2": point.poa_global_w_m2,
+            "effective_irradiance_w_m2": point.effective_irradiance_w_m2,
+            "cell_temperature_c": point.cell_temperature_c,
+            "dc_power_w": dc_power_w,
+            "ac_power_w": ac_power_w,
+        }
     )

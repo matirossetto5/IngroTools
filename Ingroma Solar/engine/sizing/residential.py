@@ -18,6 +18,7 @@ from engine.sizing.energy_yield import (
 from engine.sizing.string_config import (
     StringConfiguration,
     compute_string_limits,
+    max_panels_per_inverter,
     pick_string_configuration,
 )
 
@@ -85,28 +86,10 @@ def size_residential_on_grid(
     # Si el arreglo supera lo que un inversor admite (relación DC/AC máxima y
     # strings por MPPT), se reparte entre varios inversores iguales en vez de
     # dejar un solo inversor recortando potencia.
-    max_panels_by_power = max(1, math.floor(inverter.pac_max_w * max_dc_ac_ratio / panel.stc_power_w))
-    max_panels_by_strings = limits.max_panels_per_string * limits.max_strings_per_mppt
-    max_panels_per_inverter = min(max_panels_by_power, max_panels_by_strings)
-    n_inverters = max(1, math.ceil(n_panels_target / max_panels_per_inverter))
-    string_configuration = None
-    last_error: ValueError | None = None
-    # Un reparto que no arma strings válidos (p. ej. 19 paneles = primo) se
-    # corrige probando con un panel más por inversor y, si no, con más inversores.
-    for candidate_inverters in range(n_inverters, n_inverters + 3):
-        base = max(limits.min_panels_per_string, math.ceil(n_panels_target / candidate_inverters))
-        for panels_per_inverter in range(base, min(max_panels_per_inverter, base + limits.max_panels_per_string) + 1):
-            try:
-                string_configuration = pick_string_configuration(panels_per_inverter, limits)
-            except ValueError as exc:
-                last_error = exc
-                continue
-            n_inverters = candidate_inverters
-            break
-        if string_configuration is not None:
-            break
-    if string_configuration is None:
-        raise last_error or ValueError("No se pudo armar una configuración de strings válida")
+    per_inverter_max = max_panels_per_inverter(panel, inverter, limits, max_dc_ac_ratio)
+    n_inverters = max(1, math.ceil(n_panels_target / per_inverter_max))
+    panels_per_inverter = max(limits.min_panels_per_string, math.ceil(n_panels_target / n_inverters))
+    string_configuration = pick_string_configuration(panels_per_inverter, limits)
     # La cantidad real cableada puede diferir del objetivo cuando no divide
     # exacto en strings (ver `pick_string_configuration`); se usa la real
     # para que potencia instalada, BOM y diagramas queden consistentes.

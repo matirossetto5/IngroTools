@@ -11,6 +11,7 @@ from engine.climate import (
     find_optimal_tilt_azimuth,
     horizon_from_obstacles,
     load_custom_tmy,
+    summarize_climate,
 )
 from engine.models import CountryCode, Site
 
@@ -122,3 +123,57 @@ def test_find_optimal_tilt_azimuth_returns_plausible_result():
     # Rosario está en el hemisferio sur: la orientación óptima mira al norte (azimut ~0/360).
     assert result.azimuth_deg <= 20.0 or result.azimuth_deg >= 340.0
     assert result.annual_poa_kwh_m2 > 0
+
+
+def test_vectorized_poa_matches_pvlib_isotropic(representative_year_weather):
+    """La búsqueda vectorizada debe dar exactamente la irradiancia de pvlib."""
+    import numpy as np
+    from pvlib import irradiance
+
+    from engine.climate.optimal_angle import _PoaGrid
+
+    weather = representative_year_weather
+    grid = _PoaGrid(weather)
+    solar = weather.solar_position()
+    for tilt, azimuth in ((0, 0), (25, 0), (40, 30), (75, 330), (90, 180)):
+        expected = irradiance.get_total_irradiance(
+            tilt, azimuth, solar["apparent_zenith"], solar["azimuth"],
+            weather.data["dni"], weather.data["ghi"], weather.data["dhi"], model="isotropic",
+        )["poa_global"].sum()
+        ours = grid.poa_wh_m2(np.array([tilt]), azimuth).sum()
+        assert ours == pytest.approx(expected, rel=1e-9)
+
+
+def test_optimal_angle_is_cached_per_weather_series(representative_year_weather):
+    first = find_optimal_tilt_azimuth(representative_year_weather)
+    assert find_optimal_tilt_azimuth(representative_year_weather) is first
+
+
+def test_worst_month_objective_favors_winter(representative_year_weather):
+    annual = find_optimal_tilt_azimuth(representative_year_weather)
+    winter = find_optimal_tilt_azimuth(representative_year_weather, objective="worst_month")
+    assert winter.tilt_deg > annual.tilt_deg
+    assert winter.worst_month_poa_kwh_m2_day is not None
+    assert winter.annual_poa_kwh_m2 <= annual.annual_poa_kwh_m2
+    with pytest.raises(ValueError):
+        find_optimal_tilt_azimuth(representative_year_weather, objective="otro")
+
+
+def test_summarize_climate_integrates_with_the_real_time_step(representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+
+    coarse = summarize_climate(representative_year_weather)  # serie de 3 h
+    hourly_data = representative_year_weather.data.resample("1h").interpolate()
+    hourly = summarize_climate(WeatherSeries(hourly_data, "x", representative_year_weather.site))
+    assert coarse.annual_ghi_kwh_m2 == pytest.approx(hourly.annual_ghi_kwh_m2, rel=0.05)
+
+
+def test_pvgis_loader_accepts_old_and_new_pvlib_return_shapes(monkeypatch, representative_year_weather):
+    from engine.climate import weather as weather_module
+
+    data = representative_year_weather.data
+    site = representative_year_weather.site
+    monkeypatch.setattr(weather_module.iotools, "get_pvgis_tmy", lambda **_k: (data, {"meta": 1}))
+    assert weather_module.load_pvgis_tmy(site).metadata == {"meta": 1}
+    monkeypatch.setattr(weather_module.iotools, "get_pvgis_tmy", lambda **_k: (data, [1], {"inputs": 1}, {"meta": 2}))
+    assert weather_module.load_pvgis_tmy(site).metadata == {"meta": 2}

@@ -40,14 +40,50 @@ def test_pick_string_configuration_raises_below_minimum(sample_panel, sample_inv
 
 def test_pick_string_configuration_uneven_division_reports_real_panel_count():
     # 13 paneles no es múltiplo exacto de ningún tamaño de string entre 4 y 6:
-    # el resultado debe reflejar los paneles realmente cableados (6 x 3 = 18),
-    # no el objetivo original, para que BOM/cableado no subestimen el array.
+    # el resultado debe reflejar los paneles realmente cableados, no el
+    # objetivo original, para que BOM/cableado no subestimen el array. Y debe
+    # ser el que menos se pasa: 3 x 5 = 15 (antes daba 3 x 6 = 18).
     limits = StringLimits(min_panels_per_string=4, max_panels_per_string=6, max_strings_per_mppt=10)
     config = pick_string_configuration(13, limits)
-    assert config.panels_per_string == 6
+    assert config.panels_per_string == 5
     assert config.strings_per_mppt == 3
     assert config.n_panels == config.panels_per_string * config.strings_per_mppt
     assert config.n_panels >= 13
+
+
+def test_pick_string_configuration_never_doubles_the_array():
+    # Caso que antes casi duplicaba el arreglo: 16 paneles con strings de 9 a 15
+    # daban 2 x 15 = 30; lo mínimo admisible es 2 x 9 = 18.
+    limits = StringLimits(min_panels_per_string=9, max_panels_per_string=15, max_strings_per_mppt=4)
+    config = pick_string_configuration(16, limits)
+    assert (config.panels_per_string, config.strings_per_mppt) == (9, 2)
+
+
+def test_pick_string_configuration_matches_exhaustive_search():
+    """La elección es la de menos paneles cableados (>= pedidos) y, a igualdad, la de menos strings."""
+    for lo in range(1, 9):
+        for hi in range(lo, 16):
+            for max_strings in (1, 2, 3, 7):
+                limits = StringLimits(lo, hi, max_strings)
+                for n in range(lo, hi * max_strings + 1):
+                    options = [
+                        (p * s, s, p) for s in range(1, max_strings + 1) for p in range(lo, hi + 1) if p * s >= n
+                    ]
+                    total, strings, _ = min(options)
+                    config = pick_string_configuration(n, limits)
+                    assert (config.n_panels, config.strings_per_mppt) == (total, strings), (lo, hi, max_strings, n)
+                    assert lo <= config.panels_per_string <= hi
+
+
+def test_incompatible_panel_and_inverter_raise_clear_error(sample_panel, sample_inverter):
+    # Rango MPPT que arranca más arriba de lo que el string más largo admite en frío.
+    narrow = sample_inverter.model_copy(update={"mppt_low_v": 520, "mppt_high_v": 540, "vdc_max_v": 550})
+    with pytest.raises(ValueError, match="no es compatible"):
+        compute_string_limits(sample_panel, narrow)
+    # Un solo panel ya supera la tensión máxima del inversor.
+    tiny = sample_inverter.model_copy(update={"vdc_max_v": 30, "mppt_low_v": 10, "mppt_high_v": 30})
+    with pytest.raises(ValueError, match="no es compatible"):
+        compute_string_limits(sample_panel, tiny)
 
 
 def test_tracker_row_spacing_matches_gcr_definition():

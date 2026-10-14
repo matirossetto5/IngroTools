@@ -5,8 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pandas as pd
-
+from engine.climate.weather import infer_step_hours
 from engine.simulation.hourly_simulation import HourlySimulationResult
 
 REFERENCE_IRRADIANCE_W_M2 = 1000.0
@@ -21,16 +20,10 @@ class AnnualProductionSummary:
     capacity_factor: float
 
 
-def _infer_freq_hours(index: pd.DatetimeIndex) -> float:
-    if len(index) < 2:
-        return 1.0
-    return (index[1] - index[0]).total_seconds() / 3600.0
-
-
 def summarize_annual_production(result: HourlySimulationResult) -> AnnualProductionSummary:
     """Resume el resultado de `run_hourly_simulation` en las métricas
     estándar de desempeño de una planta FV."""
-    freq_hours = _infer_freq_hours(result.timeseries.index)
+    freq_hours = infer_step_hours(result.timeseries.index)
     ts = result.timeseries
 
     total_ac_energy_kwh = float((ts["ac_power_w"] * freq_hours / 1000.0).sum())

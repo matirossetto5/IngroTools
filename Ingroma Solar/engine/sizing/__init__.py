@@ -14,7 +14,9 @@ from engine.sizing.string_config import (
     StringConfiguration,
     StringLimits,
     compute_string_limits,
+    max_panels_per_inverter,
     pick_string_configuration,
+    split_panels_across_inverters,
 )
 from engine.sizing.system import (
     SystemSizing,
@@ -44,6 +46,7 @@ __all__ = [
     "estimate_monthly_specific_yield_kwh_per_kwp_day",
     "estimate_specific_yield_kwh_per_kwp",
     "group_panels_by_inverter",
+    "max_panels_per_inverter",
     "pick_string_configuration",
     "quick_preliminary_sizing",
     "size_commercial_industrial",
@@ -51,4 +54,5 @@ __all__ = [
     "size_residential_on_grid",
     "size_system",
     "size_utility_scale",
+    "split_panels_across_inverters",
 ]
