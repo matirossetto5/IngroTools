@@ -5,27 +5,27 @@ lista de campos que expone el formulario."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import pandas as pd
 from pydantic import ValidationError
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from engine.catalog.browse import ColumnSpec, table_from_models
+from ui.widgets.component_browser import ComponentBrowser
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
@@ -42,6 +42,22 @@ class FieldSpec:
     default: Any = ""
 
 
+# Campos de texto que conviene filtrar por valor (lista desplegable) en vez de sólo buscar.
+_CATEGORICAL_TEXT_FIELDS = {"manufacturer", "category", "material"}
+
+
+def _columns_for(fields: list[FieldSpec]) -> list[ColumnSpec]:
+    columns = []
+    for spec in fields:
+        if spec.kind == "number":
+            columns.append(ColumnSpec(spec.name, spec.label, "number", spec.decimals, spec.suffix.strip()))
+        elif spec.kind == "choice" or spec.name in _CATEGORICAL_TEXT_FIELDS:
+            columns.append(ColumnSpec(spec.name, spec.label, "choice"))
+        else:
+            columns.append(ColumnSpec(spec.name, spec.label))
+    return columns
+
+
 class CatalogEditorWidget(QWidget):
     def __init__(
         self,
@@ -52,6 +68,7 @@ class CatalogEditorWidget(QWidget):
         parent=None,
         builder: Callable[[dict], Any] | None = None,
         intro: str = "",
+        detail: Callable[[Any], Mapping[str, str]] | None = None,
     ):
         super().__init__(parent)
         self._catalog = catalog
@@ -59,12 +76,16 @@ class CatalogEditorWidget(QWidget):
         self._fields = fields
         self._on_change = on_change
         self._builder = builder
+        self._detail = detail
+        self._columns = _columns_for(fields)
+        self._labels = {
+            spec.name: {value: label for value, label in spec.choices} for spec in fields if spec.kind == "choice"
+        }
 
-        self.table = QTableWidget(0, len(fields))
-        self.table.setHorizontalHeaderLabels([spec.label for spec in fields])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.browser = ComponentBrowser(
+            self._columns, self._table, detail=self._item_detail, search_placeholder="Buscar por nombre o marca…"
+        )
+        self.table = self.browser.table
 
         delete_button = QPushButton("Eliminar seleccionado")
         delete_button.setObjectName("dangerButton")
@@ -89,12 +110,27 @@ class CatalogEditorWidget(QWidget):
             intro_label = QLabel(intro)
             intro_label.setWordWrap(True)
             layout.addWidget(intro_label)
-        layout.addWidget(self.table)
+        layout.addWidget(self.browser, stretch=1)
         layout.addLayout(table_toolbar)
-        layout.addLayout(form)
-        layout.addWidget(add_button)
+        form_box = QGroupBox("Agregar un ítem nuevo")
+        form_layout = QVBoxLayout(form_box)
+        form_layout.addLayout(form)
+        form_layout.addWidget(add_button)
+        layout.addWidget(form_box)
 
-        self.refresh()
+    def _table(self) -> pd.DataFrame:
+        return table_from_models(self._catalog.all(), self._columns, self._labels)
+
+    def _item_detail(self, name: str, _row: Mapping) -> Mapping[str, str]:
+        item = self._catalog.get(name)
+        if self._detail is not None:
+            return self._detail(item)
+        pairs = {}
+        for spec, col in zip(self._fields, self._columns, strict=True):
+            value = getattr(item, spec.name, "")
+            value = self._labels.get(spec.name, {}).get(value, value)
+            pairs[spec.label] = f"{value:,.{col.decimals}f} {col.unit}".strip() if col.kind == "number" else str(value)
+        return pairs
 
     def _build_input(self, spec: FieldSpec) -> QWidget:
         if spec.kind == "number":
@@ -141,11 +177,10 @@ class CatalogEditorWidget(QWidget):
                 self._inputs[spec.name].setText(str(spec.default or ""))
 
     def _delete_selected(self) -> None:
-        row = self.table.currentRow()
-        if row < 0:
+        name = self.browser.selected_name()
+        if not name:
             QMessageBox.information(self, "Nada seleccionado", "Elegí un ítem de la tabla primero.")
             return
-        name = self.table.item(row, 0).text()
         self._catalog.remove(name)
         self._notify_change()
         self.refresh()
@@ -159,9 +194,4 @@ class CatalogEditorWidget(QWidget):
             QMessageBox.critical(self, "No se pudo guardar el catálogo en disco", str(exc))
 
     def refresh(self) -> None:
-        items = self._catalog.all()
-        self.table.setRowCount(len(items))
-        for row, item in enumerate(items):
-            for col, spec in enumerate(self._fields):
-                value = getattr(item, spec.name, "")
-                self.table.setItem(row, col, QTableWidgetItem(str(value)))
+        self.browser.refresh()

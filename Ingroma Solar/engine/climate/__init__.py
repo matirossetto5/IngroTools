@@ -6,6 +6,13 @@ from engine.climate.horizon import (
     fetch_pvgis_horizon,
     horizon_from_obstacles,
 )
+from engine.climate.monthly import (
+    MONTH_NAMES,
+    MONTHLY_HEADERS,
+    MonthlyClimate,
+    hourly_matrix,
+    monthly_climate,
+)
 from engine.climate.optimal_angle import OptimalAngleResult, find_optimal_tilt_azimuth
 from engine.climate.solar_position import compute_solar_position
 from engine.climate.weather import (
@@ -18,8 +25,11 @@ from engine.climate.weather import (
 )
 
 __all__ = [
+    "MONTHLY_HEADERS",
+    "MONTH_NAMES",
     "ClimateSummary",
     "HorizonProfile",
+    "MonthlyClimate",
     "Obstacle",
     "OptimalAngleResult",
     "WeatherSeries",
@@ -29,8 +39,10 @@ __all__ = [
     "fetch_pvgis_horizon",
     "find_optimal_tilt_azimuth",
     "horizon_from_obstacles",
+    "hourly_matrix",
     "load_custom_tmy",
     "load_nasa_power",
     "load_pvgis_tmy",
+    "monthly_climate",
     "summarize_climate",
 ]

@@ -7,6 +7,7 @@ Se saltan automáticamente si PySide6 no está instalado (extra opcional
 
 import os
 
+import pandas as pd
 import pytest
 
 pytest.importorskip("PySide6")
@@ -69,10 +70,11 @@ def ui_test_inverter() -> Inverter:
 
 def test_main_window_has_expected_tabs(qapp, state):
     window = MainWindow(state)
-    assert window.tabs.count() == 3
+    assert window.tabs.count() == 4
     assert "Proyectos" in window.tabs.tabText(0)
     assert "Diseño" in window.tabs.tabText(1)
-    assert "Catálogo" in window.tabs.tabText(2)
+    assert "Clima" in window.tabs.tabText(2)
+    assert "Catálogo" in window.tabs.tabText(3)
 
 
 # --- diálogo de nuevo proyecto ------------------------------------------
@@ -675,3 +677,160 @@ def test_pdf_export_runs_when_web_engine_is_available(qapp, state, rosario_proje
         QTest.qWait(100)
     assert results and results[0][1] is True
     assert target.read_bytes().startswith(b"%PDF")
+
+
+# --- mejoras: búsqueda interactiva, explorador de catálogo, clima y análisis de consumo ---
+
+
+def _wait_for(qapp, condition, timeout=30.0):
+    """Espera sin `QTest.qWait` (que retiene el GIL y frena a los hilos que usan numpy)."""
+    import time
+
+    deadline = time.time() + timeout
+    while not condition() and time.time() < deadline:
+        qapp.processEvents()
+        time.sleep(0.02)
+    return condition()
+
+
+def test_design_pickers_list_everything_and_filter_live(qapp, state):
+    page = DesignPage(state)
+    picker = page.panel_picker
+    picker.ensure_loaded()
+    # Sin escribir nada ya aparece la lista (acotada), no hay botón "Buscar".
+    assert picker.combo.count() > 0
+    assert picker.match_count() > 10_000
+
+    picker.search_edit.setText("canadian")
+    picker.apply_filters()
+    assert 0 < picker.match_count() < 1000
+    assert all("canadian" in picker.combo.itemText(i).lower() for i in range(picker.combo.count()))
+
+    picker.min_edit.setText("400")
+    picker.max_edit.setText("450")
+    picker.apply_filters()
+    assert "W" in picker.summary_label.text()
+    assert 0 < picker.match_count()
+
+    picker.clear_filters()
+    assert picker.set_selected("Advance_Power_API_M310")
+    assert page.panel_combo.currentText() == "Advance_Power_API_M310"
+
+    inverter_picker = page.inverter_picker
+    inverter_picker.ensure_loaded()
+    assert inverter_picker.combo.count() > 0
+    assert "kW" in inverter_picker.summary_label.text()
+
+
+def test_catalog_browser_filters_by_brand_technology_and_power(qapp, state):
+    page = CatalogPage(state)
+    browser = page.panel_browser
+    total = browser.total_count()
+    assert total > 10_000 and browser.filtered().shape[0] == total
+
+    browser.set_choice("technology", "Monocristalino")
+    browser.set_range("stc_power_w", 400, 450)
+    browser.apply_filters()
+    shown = browser.filtered()
+    assert 0 < len(shown) < total
+    assert (shown["technology"] == "Monocristalino").all() and shown["stc_power_w"].between(400, 450).all()
+
+    browser.table.selectRow(0)
+    assert browser.selected_name() == shown.iloc[0]["name"]
+    assert browser.detail_table.rowCount() > 5  # ficha con todos los datos
+
+    browser.clear_filters()
+    assert len(browser.filtered()) == total
+
+    browser.search_edit.setText("fronius")
+    browser.apply_filters()
+    inverter_browser = page.inverter_browser
+    inverter_browser.search_edit.setText("fronius")
+    inverter_browser.apply_filters()
+    assert len(inverter_browser.filtered()) > 0
+
+
+def test_catalog_editor_filters_custom_items(qapp, state):
+    from engine.catalog.battery import Battery, BatteryChemistry
+
+    for name, kwh in (("Pila chica", 5), ("Pila grande", 20)):
+        state.catalog.batteries.add(Battery(
+            name=name, chemistry=BatteryChemistry.LFP, nominal_capacity_kwh=kwh, nominal_voltage_v=48,
+            max_charge_power_kw=5, max_discharge_power_kw=5,
+        ))
+    page = CatalogPage(state)
+    browser = page._battery_editor.browser
+    assert len(browser.filtered()) == 2
+    browser.set_range("nominal_capacity_kwh", 10, None)
+    browser.apply_filters()
+    assert list(browser.filtered()["name"]) == ["Pila grande"]
+
+
+def test_climate_page_renders_charts_and_tables(qapp, state, rosario_project):
+    from pvlib.location import Location
+
+    from engine.climate import WeatherSeries
+    from engine.climate.optimal_angle import OptimalAngleResult
+    from ui.pages.climate_page import ClimatePage
+
+    def loader(site):
+        times = pd.date_range("2024-01-01", "2025-01-01", freq="1h", tz="UTC", inclusive="left")
+        data = Location(site.latitude, site.longitude).get_clearsky(times)
+        data["temp_air"], data["wind_speed"] = 18.0, 3.0
+        return WeatherSeries(data=data, source="pvgis_tmy", site=site), OptimalAngleResult(30, 0, 1900)
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=loader)
+    assert not page.export_button.isEnabled()
+    page.load()
+    assert _wait_for(qapp, lambda: page.export_button.isEnabled())
+    assert page.monthly_table.rowCount() == 12
+    assert page.summary_table.rowCount() >= 8
+    for chart in (page.irradiation_chart, page.temperature_chart, page.wind_chart, page.typical_day_chart,
+                  page.ghi_heatmap, page.temp_heatmap):
+        assert chart.svg().startswith("<svg")
+    assert state.climate_cache  # segunda apertura no vuelve a descargar
+
+    page.set_project(None)
+    assert page.monthly_table.rowCount() == 0 and not page.export_button.isEnabled()
+
+
+def test_climate_page_reports_download_failure(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    def broken(_site):
+        raise ConnectionError("sin red (test)")
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=broken)
+    page.load()
+    assert _wait_for(qapp, lambda: "No se pudieron descargar" in page.status_label.text())
+    assert page.reload_button.isEnabled()
+
+
+def test_consumption_editor_shows_charts_and_tables(qapp, state):
+    import datetime as dt
+
+    from engine.consumption import ElectricBill
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    editor = ConsumptionEditor(state.catalog.appliances)
+    assert editor.monthly_table.rowCount() == 12  # ya con el total por defecto
+    assert editor.monthly_chart.svg().startswith("<svg") and editor.heatmap_chart.svg()
+    assert editor.hourly_table.rowCount() == 24
+    assert not editor.appliance_chart.isVisibleTo(editor)
+
+    bills = [
+        ElectricBill(period_start=dt.date(2025, m, 1), period_end=dt.date(2025, m + 1, 1) - dt.timedelta(days=1),
+                     kwh=100 + 20 * m, amount=(100 + 20 * m) * (90 + 5 * m))
+        for m in (1, 3, 5, 7)
+    ]
+    editor.set_bills(bills)
+    assert editor.price_chart.svg().startswith("<svg")
+
+    editor.appliance_combo.setCurrentText("Heladera con freezer")
+    editor._add_appliance_row()
+    assert editor.appliance_chart.svg().startswith("<svg")
+    assert editor.appliance_share_table.rowCount() == 1
+    editor.total_spin.setValue(9000)
+    assert "9,000" in editor.overview_label.text()

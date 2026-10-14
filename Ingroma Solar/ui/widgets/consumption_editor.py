@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QDateEdit,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -47,7 +48,24 @@ from engine.consumption import (
     parse_bills_csv,
     parse_load_curve_csv,
 )
-from engine.diagrams.charts import line_chart_svg
+from engine.consumption.analysis import (
+    HOURLY_HEADERS,
+    MONTHLY_HEADERS,
+    appliance_shares,
+    consumption_overview,
+    hourly_rows,
+    mean_day_kw,
+    monthly_rows,
+    typical_day_kw,
+)
+from engine.diagrams.charts import (
+    MONTH_LABELS,
+    bar_chart_svg,
+    heatmap_svg,
+    line_chart_svg,
+    stacked_bar_svg,
+)
+from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
@@ -115,6 +133,94 @@ class ConsumptionEditor(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.mode_tabs)
         layout.addLayout(shape_form)
+        layout.addWidget(self._build_analysis_section())
+
+        self.total_spin.valueChanged.connect(self._refresh_analysis)
+        self.load_shape_combo.currentIndexChanged.connect(self._refresh_analysis)
+        self._refresh_analysis()
+
+    # --- análisis gráfico y tabular del consumo vigente -------------------
+
+    def _build_analysis_section(self) -> QWidget:
+        box = QGroupBox("Análisis del consumo")
+        layout = QVBoxLayout(box)
+        self.overview_label = QLabel("")
+        self.overview_label.setWordWrap(True)
+        self.monthly_chart = SvgChart()
+        self.monthly_table = ResultsTable()
+        self.price_chart = SvgChart()
+        self.day_chart = SvgChart()
+        self.heatmap_chart = SvgChart()
+        self.hourly_table = ResultsTable()
+        self.appliance_chart = SvgChart()
+        self.appliance_share_table = ResultsTable()
+        self._analysis_titles: dict[str, QLabel] = {}
+        layout.addWidget(self.overview_label)
+        for key, title, widgets in (
+            ("monthly", "Consumo por mes", [self.monthly_chart, self.monthly_table]),
+            ("price", "Precio medio pagado por factura", [self.price_chart]),
+            ("day", "Día típico (potencia media por hora)", [self.day_chart, self.heatmap_chart]),
+            ("hourly", "Tabla horaria del día típico", [self.hourly_table]),
+            ("appliances", "Consumo por artefacto", [self.appliance_chart, self.appliance_share_table]),
+        ):
+            label = QLabel(title)
+            label.setStyleSheet("font-weight: bold; margin-top: 8px;")
+            self._analysis_titles[key] = label
+            layout.addWidget(label)
+            for widget in widgets:
+                layout.addWidget(widget)
+        return box
+
+    def _current_profile(self) -> list[list[float]]:
+        return typical_day_kw(self.monthly_kwh(), self.load_shape(), self.load_profile())
+
+    def _refresh_analysis(self, *_args) -> None:
+        monthly = self.monthly_kwh()
+        day = self._current_profile()
+        ov = consumption_overview(monthly, day)
+        self.overview_label.setText(
+            f"Consumo anual: {ov.annual_kwh:,.0f} kWh  ·  {ov.avg_daily_kwh:,.1f} kWh/día  ·  "
+            f"potencia media {ov.avg_power_kw:,.2f} kW  ·  pico horario típico {ov.peak_hour_power_kw:,.2f} kW\n"
+            f"Mes de mayor consumo: {_MONTHS[ov.peak_month]} ({monthly[ov.peak_month]:,.0f} kWh, {ov.seasonality_ratio:.2f}× el promedio)  ·  "
+            f"menor: {_MONTHS[ov.low_month]} ({monthly[ov.low_month]:,.0f} kWh)  ·  origen: {self._applied_source}"
+        )
+        self.monthly_chart.set_svg(bar_chart_svg(
+            MONTH_LABELS, [("Consumo mensual", monthly)], title="Consumo mensual", unit="kWh", height=240))
+        self.monthly_table.set_rows(MONTHLY_HEADERS, monthly_rows(monthly))
+
+        priced = [b for b in self._bills if b.price_per_kwh is not None]
+        has_price = len(priced) >= 2
+        self._analysis_titles["price"].setVisible(has_price)
+        self.price_chart.set_svg(
+            line_chart_svg([f"{b.period_end:%m/%y}" for b in priced], [("$/kWh", [b.price_per_kwh for b in priced])],
+                           title="Precio medio por factura", unit="$/kWh", height=220) if has_price else None
+        )
+
+        self.day_chart.set_svg(line_chart_svg(
+            [f"{h} h" for h in range(24)],
+            [("Promedio anual", mean_day_kw(day)), (_MONTHS[ov.peak_month].capitalize() + " (mes pico)", day[ov.peak_month]),
+             (_MONTHS[ov.low_month].capitalize() + " (mes bajo)", day[ov.low_month])],
+            title="Día típico", unit="kW", label_every=3, height=260))
+        self.heatmap_chart.set_svg(heatmap_svg(day, MONTH_LABELS, [f"{h} h" for h in range(24)],
+                                               title="Potencia por mes y hora", unit="kW", height=300))
+        self.hourly_table.set_rows(HOURLY_HEADERS, hourly_rows(day))
+
+        shares = appliance_shares(self._appliance_rows())
+        has_appliances = bool(shares)
+        self._analysis_titles["appliances"].setVisible(has_appliances)
+        self.appliance_chart.set_svg(stacked_bar_svg(shares, title="Consumo por artefacto", unit="kWh/año") if has_appliances else None)
+        total = sum(v for _, v in shares) or 1.0
+        self.appliance_share_table.set_rows(
+            ["Artefacto", "kWh/año", "% del total"], [[n, f"{v:,.0f}", f"{v / total * 100:.1f} %"] for n, v in shares]
+        )
+        self._analysis_titles["monthly"].setVisible(True)
+
+    def _appliance_rows(self) -> list[tuple[str, float]]:
+        return [
+            (self.appliance_table.item(r, 0).text(), kwh)
+            for r, kwh in enumerate(self._appliance_annual_kwh)
+            if self.appliance_table.item(r, 0) is not None
+        ]
 
     # --- API para la página de diseño ---------------------------------------
 
@@ -200,6 +306,7 @@ class ConsumptionEditor(QWidget):
         self._applied_monthly = list(monthly) if monthly else None
         self._applied_source = source
         self.set_measured_profile(profile)
+        self._refresh_analysis()
 
     def _on_total_edited(self) -> None:
         # Si el usuario toca el total a mano, el perfil mensual de las
@@ -423,6 +530,7 @@ class ConsumptionEditor(QWidget):
             )
             self.bills_warning_label.setText("\n".join(analysis.warnings))
             self.use_bills_button.setEnabled(True)
+        self._refresh_analysis()
         self.bills_changed.emit()
 
     def _apply_bills(self) -> None:
@@ -650,6 +758,7 @@ class ConsumptionEditor(QWidget):
     def _update_appliance_total(self) -> None:
         total = sum(self._appliance_annual_kwh)
         self.appliance_total_label.setText(f"Total anual: {total:,.0f} kWh")
+        self._refresh_analysis()
 
     def _apply_appliance_total(self) -> None:
         total = sum(self._appliance_annual_kwh)

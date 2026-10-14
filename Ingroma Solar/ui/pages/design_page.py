@@ -13,6 +13,7 @@ import datetime as dt
 import webbrowser
 from pathlib import Path
 
+import pandas as pd
 from PySide6.QtCore import QThread, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -24,7 +25,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from engine.catalog.browse import inverter_table, panel_table
 from engine.catalog.structure import MountingType
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
 from engine.consumption import (
@@ -89,6 +90,7 @@ from engine.simulation import (
 from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
 from ui.state import AppState
+from ui.widgets.component_picker import ComponentPicker
 from ui.widgets.consumption_editor import ConsumptionEditor
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
@@ -571,31 +573,23 @@ class DesignPage(QWidget):
     def _build_catalog_group(self) -> QGroupBox:
         group = QGroupBox("Catálogo")
         form = QFormLayout(group)
+        catalog = self._state.catalog
 
-        self.panel_search_edit = QLineEdit()
-        panel_search_button = QPushButton("Buscar")
-        panel_search_button.clicked.connect(self._search_panels)
-        self.panel_combo = QComboBox()
-        panel_row_widget = QWidget()
-        panel_row = QHBoxLayout(panel_row_widget)
-        panel_row.setContentsMargins(0, 0, 0, 0)
-        panel_row.addWidget(self.panel_search_edit)
-        panel_row.addWidget(panel_search_button)
-        form.addRow("Buscar panel", panel_row_widget)
-        form.addRow("Panel elegido", self.panel_combo)
+        self.panel_picker = ComponentPicker(
+            lambda: panel_table(catalog.panels), "stc_power_w", "W", _describe_panel, noun="panel"
+        )
+        self.panel_combo = self.panel_picker.combo
+        form.addRow("Panel", self.panel_picker)
 
-        self.inverter_search_edit = QLineEdit()
-        inverter_search_button = QPushButton("Buscar")
-        inverter_search_button.clicked.connect(self._search_inverters)
-        self.inverter_combo = QComboBox()
-        inverter_row_widget = QWidget()
-        inverter_row = QHBoxLayout(inverter_row_widget)
-        inverter_row.setContentsMargins(0, 0, 0, 0)
-        inverter_row.addWidget(self.inverter_search_edit)
-        inverter_row.addWidget(inverter_search_button)
-        form.addRow("Buscar inversor", inverter_row_widget)
-        form.addRow("Inversor elegido", self.inverter_combo)
-
+        self.inverter_picker = ComponentPicker(
+            lambda: inverter_table(catalog.inverters), "pac_w", "W", _describe_inverter, noun="inversor"
+        )
+        self.inverter_combo = self.inverter_picker.combo
+        form.addRow("Inversor", self.inverter_picker)
+        form.addRow(QLabel(
+            "La lista se acota sola mientras escribís o filtrás. Para ver todas las características "
+            "y comparar equipos, usá la pestaña Catálogo del programa."
+        ))
         return group
 
     def _build_consumption_group(self) -> QGroupBox:
@@ -828,6 +822,9 @@ class DesignPage(QWidget):
         """Actualiza los combos que dependen del catálogo propio."""
         self._refresh_structure_combo()
         self.consumption_editor.refresh_appliances()
+        for picker in (self.panel_picker, self.inverter_picker):
+            if picker.isVisible() or picker.match_count():
+                picker.refresh()
         previous = self.battery_combo.currentText()
         self.battery_combo.clear()
         self.battery_combo.addItems(self._state.catalog.batteries.list_names())
@@ -867,26 +864,6 @@ class DesignPage(QWidget):
             self._weather = None
 
     # --- catálogo ------------------------------------------------------
-
-    def _search_panels(self) -> None:
-        query = self.panel_search_edit.text().strip()
-        if not query:
-            return
-        matches = self._state.catalog.panels.search(query, limit=30)
-        self.panel_combo.clear()
-        self.panel_combo.addItems(matches)
-        if not matches:
-            QMessageBox.information(self, "Sin resultados", "No se encontraron paneles con ese texto.")
-
-    def _search_inverters(self) -> None:
-        query = self.inverter_search_edit.text().strip()
-        if not query:
-            return
-        matches = self._state.catalog.inverters.search(query, limit=30)
-        self.inverter_combo.clear()
-        self.inverter_combo.addItems(matches)
-        if not matches:
-            QMessageBox.information(self, "Sin resultados", "No se encontraron inversores con ese texto.")
 
     # --- pipeline de cálculo --------------------------------------------
 
@@ -1695,6 +1672,28 @@ def _step_intro(text: str) -> QLabel:
     label.setObjectName("stepIntro")
     label.setWordWrap(True)
     return label
+
+
+def _describe_panel(row: dict) -> str:
+    area = row.get("area_m2")
+    efficiency = row.get("efficiency_pct")
+    parts = [
+        f"{row['stc_power_w']:.0f} W", str(row.get("technology", "")),
+        f"Voc {row['v_oc']:.1f} V · Isc {row['i_sc']:.2f} A · Vmp {row['v_mp']:.1f} V · Imp {row['i_mp']:.2f} A",
+    ]
+    if pd.notna(efficiency):
+        parts.append(f"eficiencia {efficiency:.1f} %")
+    if pd.notna(area):
+        parts.append(f"{area:.2f} m²")
+    return "  ·  ".join(p for p in parts if p) + f"   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
+
+
+def _describe_inverter(row: dict) -> str:
+    return (
+        f"{row['pac_w'] / 1000:.2f} kW AC · {row.get('inverter_type', '')} · MPPT {row['mppt_low_v']:.0f}–"
+        f"{row['mppt_high_v']:.0f} V · Vdc máx {row['vdc_max_v']:.0f} V · Idc máx {row['idc_max_a']:.1f} A · "
+        f"AC {row['vac_v']:.0f} V   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
+    )
 
 
 def _wrap_scroll(widget: QWidget) -> QScrollArea:
