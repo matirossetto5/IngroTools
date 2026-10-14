@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import sys
 
+from ingro_brand import apply_theme
 from PySide6.QtWidgets import QApplication
 
-from ingro_brand import apply_theme
 from ui.main_window import MainWindow
 from ui.state import AppState
 

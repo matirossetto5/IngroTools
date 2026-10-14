@@ -3,6 +3,7 @@ filtros, más creación y apertura de proyectos (CRM básico de la Etapa 11)."""
 
 from __future__ import annotations
 
+from ingro_brand.flow_layout import FlowLayout
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -21,7 +22,6 @@ from engine.storage import BackupError, BackupSummary, export_backup, import_bac
 from engine.storage.client import Client
 from ui.dialogs.new_project_dialog import INSTALLATION_TYPE_LABELS, NewProjectDialog
 from ui.state import AppState
-from ingro_brand.flow_layout import FlowLayout
 from ui.widgets.project_card import STATUS_LABELS, ProjectCard
 
 _ALL_TYPES = "__all_types__"
@@ -31,6 +31,7 @@ _ALL_STATUSES = "__all_statuses__"
 class ProjectsPage(QWidget):
     project_opened = Signal(object, object)  # (Project, client_id | None)
     project_edited = Signal(object, object)  # (Project, client_id | None)
+    project_deleted = Signal(object)  # id del proyecto borrado
     database_imported = Signal()
 
     def __init__(self, state: AppState, parent=None):
@@ -38,6 +39,7 @@ class ProjectsPage(QWidget):
         self._state = state
         self._records = []
         self._cards: dict = {}
+        self._client_names: dict = {}
         self._selected_id = None
 
         header = QLabel("Tablero de proyectos")
@@ -171,6 +173,8 @@ class ProjectsPage(QWidget):
 
     def refresh(self) -> None:
         self._records = self._state.repository.list_projects()
+        # Una sola consulta de clientes por refresco (antes, una por tarjeta y por tecla del buscador).
+        self._client_names = {client.id: client.name for client in self._state.repository.list_clients()}
         self._selected_id = None
         self._rebuild_board()
 
@@ -226,14 +230,13 @@ class ProjectsPage(QWidget):
     def _client_name(self, client_id) -> str:
         if client_id is None:
             return "—"
-        try:
-            return self._state.repository.get_client(client_id).name
-        except KeyError:
-            return "—"
+        return self._client_names.get(client_id, "—")
 
     def _create_project(self) -> None:
-        dialog = NewProjectDialog(self)
-        if dialog.exec() != NewProjectDialog.Accepted or dialog.project is None:
+        dialog = NewProjectDialog(self, state=self._state)
+        accepted = dialog.exec() == NewProjectDialog.Accepted and dialog.project is not None
+        dialog.deleteLater()  # libera su mapa (QWebEngineView): si no, queda vivo como hijo de esta página
+        if not accepted:
             return
 
         client_id = None
@@ -244,17 +247,29 @@ class ProjectsPage(QWidget):
         self._state.repository.save_project(dialog.project, client_id=client_id)
         self.refresh()
 
+    def _fresh(self, record):
+        """El registro tal como está ahora en la base: Diseño guarda el consumo
+        (facturas, curva) sin refrescar este tablero, así que la copia de la
+        tarjeta puede estar vieja y reabrirla o editarla perdería esos datos."""
+        try:
+            return self._state.repository.get_project(record.project.id)
+        except KeyError:
+            return record
+
     def _edit_selected(self) -> None:
         record = self._selected_record()
         if record is None:
             QMessageBox.information(self, "Nada seleccionado", "Elegí un proyecto del tablero primero.")
             return
+        record = self._fresh(record)
 
         client_name = self._client_name(record.client_id)
         if client_name == "—":
             client_name = ""
-        dialog = NewProjectDialog(self, project=record.project, client_name=client_name)
-        if dialog.exec() != NewProjectDialog.Accepted or dialog.project is None:
+        dialog = NewProjectDialog(self, project=record.project, client_name=client_name, state=self._state)
+        accepted = dialog.exec() == NewProjectDialog.Accepted and dialog.project is not None
+        dialog.deleteLater()
+        if not accepted:
             return
 
         client_id = record.client_id
@@ -282,6 +297,7 @@ class ProjectsPage(QWidget):
 
     def _open(self, record) -> None:
         self._select(record)
+        record = self._fresh(record)
         self.project_opened.emit(record.project, record.client_id)
 
     def _selected_record(self):
@@ -294,6 +310,7 @@ class ProjectsPage(QWidget):
         if record is None:
             QMessageBox.information(self, "Nada seleccionado", "Elegí un proyecto del tablero primero.")
             return
+        record = self._fresh(record)
         self.project_opened.emit(record.project, record.client_id)
 
     def _delete_selected(self) -> None:
@@ -308,3 +325,4 @@ class ProjectsPage(QWidget):
         if confirm == QMessageBox.Yes:
             self._state.repository.delete_project(record.project.id)
             self.refresh()
+            self.project_deleted.emit(record.project.id)

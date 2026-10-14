@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
 
 from engine.catalog.browse import inverter_table, panel_table
 from engine.catalog.structure import MountingType
-from engine.climate.weather import WeatherSeries, load_pvgis_tmy
+from engine.climate.weather import WeatherSeries, infer_step_hours, load_pvgis_tmy
 from engine.consumption import (
     build_load_series,
     compute_energy_balance,
@@ -184,7 +184,7 @@ class DesignPage(QWidget):
 
         form = QFormLayout()
         self.prelim_consumption_spin = NoScrollDoubleSpinBox()
-        self.prelim_consumption_spin.setRange(1, 100_000_000)
+        self.prelim_consumption_spin.setRange(1, 10_000_000_000)
         self.prelim_consumption_spin.setDecimals(0)
         self.prelim_consumption_spin.setSuffix(" kWh/año")
         self.prelim_consumption_spin.setValue(6000)
@@ -275,6 +275,29 @@ class DesignPage(QWidget):
         self.max_dcac_spin.setToolTip("Relación máxima potencia DC / potencia AC por inversor; si el arreglo la supera se suman inversores.")
         add("dcac", "Relación DC/AC máxima por inversor", self.max_dcac_spin, everyone)
 
+        self.optimal_orientation_check = QCheckBox("Usar la orientación óptima del sitio")
+        self.optimal_orientation_check.setChecked(True)
+        self.optimal_orientation_check.setToolTip(
+            "Destildalo para fijar la inclinación y el azimut reales (p. ej. los del techo). En sistemas aislados "
+            "la óptima es la que maximiza el mes de menor sol; con seguidores no aplica."
+        )
+        add("orient", "Orientación", self.optimal_orientation_check, everyone)
+        self.tilt_spin = NoScrollDoubleSpinBox()
+        self.tilt_spin.setRange(0, 90)
+        self.tilt_spin.setDecimals(0)
+        self.tilt_spin.setValue(30)
+        self.tilt_spin.setSuffix(" °")
+        add("tilt", "Inclinación de los paneles", self.tilt_spin, everyone)
+        self.azimuth_spin = NoScrollDoubleSpinBox()
+        self.azimuth_spin.setRange(0, 359)
+        self.azimuth_spin.setDecimals(0)
+        self.azimuth_spin.setValue(0)
+        self.azimuth_spin.setSuffix(" °")
+        self.azimuth_spin.setToolTip("0° = norte, 90° = este, 180° = sur, 270° = oeste.")
+        add("azimuth", "Azimut (0° = norte, 90° = este)", self.azimuth_spin, everyone)
+        self.optimal_orientation_check.toggled.connect(self._sync_orientation_inputs)
+        self._sync_orientation_inputs()
+
         self.target_kwp_spin = NoScrollDoubleSpinBox()
         self.target_kwp_spin.setRange(0, 1_000_000)
         self.target_kwp_spin.setDecimals(1)
@@ -316,6 +339,11 @@ class DesignPage(QWidget):
         self.gcr_spin.setValue(0.35)
         add("gcr", "Ground Coverage Ratio (GCR)", self.gcr_spin, utility)
         return group
+
+    def _sync_orientation_inputs(self, *_args) -> None:
+        manual = not self.optimal_orientation_check.isChecked()
+        self.tilt_spin.setEnabled(manual)
+        self.azimuth_spin.setEnabled(manual)
 
     def _update_mode_visibility(self) -> None:
         project = self._state.current_project
@@ -604,6 +632,8 @@ class DesignPage(QWidget):
         self.consumption_editor.bills_changed.connect(self._persist_consumption)
         self.consumption_editor.consumption_applied.connect(self._on_consumption_applied)
         self.consumption_editor.load_shape_combo.currentIndexChanged.connect(self._persist_consumption)
+        # Un total tipeado a mano también se guarda en el proyecto (antes se perdía al reabrirlo).
+        self.consumption_spin.editingFinished.connect(self._persist_consumption)
         layout.addWidget(self.consumption_editor)
 
         self.coverage_spin = NoScrollDoubleSpinBox()
@@ -636,6 +666,14 @@ class DesignPage(QWidget):
 
         self.opex_spin = _money_spin(80)
         form.addRow("O&M anual", self.opex_spin)
+        self.inverter_replacement_spin = _int_spin(0, 0, 40)
+        self.inverter_replacement_spin.setSpecialValueText("(sin reemplazo)")
+        self.inverter_replacement_spin.setPrefix("año ")
+        self.inverter_replacement_spin.setToolTip(
+            "Los inversores suelen durar 10 a 15 años, menos que los paneles: indicá en qué año se reemplazan "
+            "(al costo por inversor de arriba, escalado como el O&M)."
+        )
+        form.addRow("Reemplazo de inversores", self.inverter_replacement_spin)
 
         self.tariff_spin = _money_spin(120)
         self.use_bill_price_button = QPushButton("Estimar de las facturas")
@@ -855,13 +893,11 @@ class DesignPage(QWidget):
         self.project_label.setText(
             f"Proyecto: {project.name}  |  Sitio: {project.site.name} "
             f"({project.site.latitude:.4f}, {project.site.longitude:.4f})  |  "
-            f"Tipo: {project.installation_type.value}"
+            f"Tipo: {INSTALLATION_LABELS.get(project.installation_type, project.installation_type.value)}"
         )
-        if self._weather is not None and (
-            self._weather.site.latitude != project.site.latitude
-            or self._weather.site.longitude != project.site.longitude
-        ):
+        if self._weather is not None and not _same_location(self._weather.site, project.site):
             self._weather = None
+        self._update_mode_visibility()
 
     # --- catálogo ------------------------------------------------------
 
@@ -874,11 +910,20 @@ class DesignPage(QWidget):
         return project
 
     def _get_weather(self, project) -> WeatherSeries | None:
-        """Devuelve el clima ya cacheado, si lo hay. No descarga: la descarga
-        se dispara en segundo plano desde `_run_sizing` (ver `_WeatherFetchWorker`)
-        para no congelar la UI; los pasos posteriores del wizard sólo se
-        habilitan una vez que el dimensionamiento ya cacheó el clima."""
-        return self._weather
+        """Clima del sitio sin descargar: el de esta página o el que ya bajó
+        otra pantalla (diálogo del proyecto, pestaña Clima) para la misma
+        ubicación. Un clima real reemplaza a una estimación de respaldo. La
+        descarga se dispara en segundo plano desde `_run_sizing` (ver
+        `_WeatherFetchWorker`) para no congelar la UI."""
+        weather = self._weather
+        if weather is not None and not _same_location(weather.site, project.site):
+            weather = None
+        if weather is None or weather.is_fallback:
+            shared = self._state.cached_weather(project.site)
+            if shared is not None:
+                weather = shared
+        self._weather = weather
+        return weather
 
     def _run_preliminary_sizing(self) -> None:
         project = self._require_project()
@@ -887,8 +932,9 @@ class DesignPage(QWidget):
         consumption = self.prelim_consumption_spin.value()
         coverage = self.prelim_coverage_spin.value()
 
-        if self._weather is not None:
-            self._perform_preliminary_sizing(consumption, coverage, self._weather)
+        weather = self._get_weather(project)
+        if weather is not None:
+            self._perform_preliminary_sizing(consumption, coverage, weather)
             return
 
         self.prelim_button.setEnabled(False)
@@ -917,6 +963,7 @@ class DesignPage(QWidget):
         if current_project is None or current_project.id != request_project_id:
             return
         self._weather = weather
+        self._state.remember_weather(weather)
         self._perform_preliminary_sizing(consumption, coverage, weather, weather_error=error)
 
     def _perform_preliminary_sizing(
@@ -930,11 +977,12 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "No se pudo predimensionar", str(exc))
             return
 
-        note = (
-            f"(No se pudo descargar clima de PVGIS: {weather_error}; usando estimación de cielo despejado.)\n"
-            if weather_error
-            else ""
-        )
+        if weather_error:
+            note = f"(No se pudo descargar clima de PVGIS: {weather_error}; usando estimación de cielo despejado.)\n"
+        elif weather.is_fallback:
+            note = "(Sin datos de PVGIS: usando estimación de cielo despejado.)\n"
+        else:
+            note = ""
         self.prelim_result_label.setText(
             f"{note}"
             f"Potencia estimada: {result.array_kwp_estimate:.2f} kWp "
@@ -957,8 +1005,9 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta elegir componentes", "Buscá y elegí un panel y un inversor primero.")
             return
 
-        if self._weather is not None:
-            self._perform_sizing(panel_name, inverter_name, self._weather)
+        weather = self._get_weather(project)
+        if weather is not None:
+            self._perform_sizing(panel_name, inverter_name, weather)
             return
 
         self.size_button.setEnabled(False)
@@ -994,9 +1043,11 @@ class DesignPage(QWidget):
             # se descarta la respuesta para no mezclar datos de dos sitios.
             return
         self._weather = weather
+        self._state.remember_weather(weather)
         if error:
             self._append_result(
-                f"No se pudo descargar clima de PVGIS ({error}); usando estimación de cielo despejado."
+                f"No se pudo descargar clima de PVGIS ({error}); usando estimación de cielo despejado. "
+                "Podés reintentar la descarga desde la pestaña Clima → «Actualizar datos»."
             )
         else:
             self._append_result("Clima: TMY descargado de PVGIS.")
@@ -1030,6 +1081,7 @@ class DesignPage(QWidget):
                     mounting_type=MountingType(self.mounting_combo.currentData()), gcr=self.gcr_spin.value(),
                 ),
                 max_dc_ac_ratio=self.max_dcac_spin.value(),
+                **self._orientation_override(),
             )
         except ValueError as exc:
             QMessageBox.critical(self, "No se pudo dimensionar", str(exc))
@@ -1043,16 +1095,21 @@ class DesignPage(QWidget):
         design.inverter_name = inverter_name
         design.battery_name = battery.name if battery is not None and result.n_batteries else None
         design.sizing_result = result
+        design.weather = weather
         # Un dimensionamiento nuevo invalida lo calculado después con el anterior.
         design.simulation_summary = design.economic_result = design.capex = design.energy_balance = None
+        design.compliance_issues = []
 
         rows = system_summary_rows(result, panel, inverter, battery)
+        rows["Datos climáticos"] = weather.source_label
         self.sizing_table.set_pairs(list(rows.items()))
         self.sizing_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self._show_diagrams(result, panel, inverter)
 
         self._append_result("\n--- Dimensionamiento ---\n" + "\n".join(f"{k}: {v}" for k, v in rows.items()))
         warnings = []
+        if weather.is_fallback:
+            warnings.append(_FALLBACK_WARNING)
         dc_ac = result.array_kwp * 1000 / (result.n_inverters * inverter.pac_max_w) if inverter.pac_max_w else 0.0
         if dc_ac > 1.4:
             warnings.append(
@@ -1065,9 +1122,14 @@ class DesignPage(QWidget):
         for warning in warnings:
             self._append_result("ATENCIÓN: " + warning)
 
+    def _orientation_override(self) -> dict[str, float]:
+        if self.optimal_orientation_check.isChecked():
+            return {}
+        return {"tilt_deg": self.tilt_spin.value(), "azimuth_deg": self.azimuth_spin.value()}
+
     def _selected_battery(self):
         name = self.battery_combo.currentText().strip()
-        if not name or name not in self._state.catalog.batteries.list_names():
+        if not name or name not in self._state.catalog.batteries:
             return None
         return self._state.catalog.batteries.get(name)
 
@@ -1106,8 +1168,8 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta el dimensionamiento", "Calculá el dimensionamiento primero.")
             return
 
-        weather = self._get_weather(project)
-        if weather is None:
+        weather = design.weather
+        if weather is None or not _same_location(weather.site, project.site):
             QMessageBox.warning(
                 self,
                 "Falta el clima del sitio",
@@ -1156,7 +1218,7 @@ class DesignPage(QWidget):
         timeseries = simulation.timeseries
         index = timeseries.index
         timezone = project.site.timezone
-        freq_hours = (index[1] - index[0]).total_seconds() / 3600.0 if len(index) > 1 else 1.0
+        freq_hours = infer_step_hours(index)
         production_kwh = timeseries["ac_power_w"] * freq_hours / 1000.0
         monthly_production = production_kwh.groupby(index.tz_convert(timezone).month if index.tz is not None else index.month).sum()
         monthly_production = monthly_production.reindex(range(1, 13), fill_value=0.0)
@@ -1252,7 +1314,14 @@ class DesignPage(QWidget):
             electrical_bos=self.cost_bos_spin.value(),
             installation_labor=self.cost_labor_spin.value(),
         )
-        opex = OpexParameters(annual_om_cost=self.opex_spin.value())
+        replacement_year = int(self.inverter_replacement_spin.value())
+        if replacement_year > int(self.lifetime_spin.value()):
+            replacement_year = 0
+        opex = OpexParameters(
+            annual_om_cost=self.opex_spin.value(),
+            inverter_replacement_year=replacement_year or None,
+            inverter_replacement_cost=self.cost_inverter_spin.value() * sizing.n_inverters if replacement_year else 0.0,
+        )
         utility = sizing.installation_type == InstallationType.UTILITY_SCALE
         scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
         escalation = self.escalation_spin.value() / 100
@@ -1386,12 +1455,15 @@ class DesignPage(QWidget):
             )
             return
         panel = self._state.catalog.panels.get(design.panel_name)
+        mount = self.wind_mount_combo.currentData()
+        tracker = design.sizing_result.is_tracker
+        # Un seguidor se evalúa como panel fijo en su giro máximo (60°), del lado seguro.
+        tilt = 60.0 if tracker else design.sizing_result.tilt_deg
         inputs = WindInputs(
-            mount=self.wind_mount_combo.currentData(), basic_speed_ms=speed,
+            mount=mount, basic_speed_ms=speed,
             exposure=self.wind_exposure_combo.currentData(), height_m=self.wind_height_spin.value(),
             altitude_m=project.site.altitude_m, zone=int(self.wind_zone_combo.currentData()),
-            tilt_deg=design.sizing_result.tilt_deg if self.wind_mount_combo.currentData() == "ground"
-            else min(design.sizing_result.tilt_deg, 35.0),
+            tilt_deg=min(tilt, 60.0) if mount == "ground" else min(tilt, 35.0),
             panel_length_m=panel.length_m or 1.9, panel_width_m=panel.width_m or 1.0,
             panels_in_area=int(self.wind_panels_spin.value()),
             roof_length_m=self.wind_roof_length_spin.value(), roof_width_m=self.wind_roof_width_spin.value(),
@@ -1405,6 +1477,11 @@ class DesignPage(QWidget):
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "Error inesperado al calcular el viento", str(exc))
             return
+        if tracker:
+            result.warnings.insert(0, (
+                "Seguidor solar: el CIRSOC 102-25 (Art. 4.5) no cubre seguidores; se evaluó como panel fijo en su "
+                "giro máximo. Verificar con el fabricante del seguidor (posición de defensa y cargas dinámicas)."
+            ))
         self._wind_result = result
         self.wind_table.set_pairs(list(result.rows.items()))
         self.wind_warning_label.setText("\n".join(result.warnings))
@@ -1427,7 +1504,10 @@ class DesignPage(QWidget):
         design_snow_load_kg_m2 = self.design_snow_load_spin.value() or None
         context = DesignContext(
             project=project, array_kwp=design.sizing_result.array_kwp,
+            panel=self._state.catalog.panels.get(design.panel_name),
+            inverter=self._state.catalog.inverters.get(design.inverter_name),
             string_configuration=design.sizing_result.string_configuration,
+            string_configurations=[g.string_configuration for g in design.sizing_result.inverter_groups],
             structure=structure,
             design_wind_speed_kmh=design_wind_speed_kmh,
             design_snow_load_kg_m2=design_snow_load_kg_m2,
@@ -1500,6 +1580,11 @@ class DesignPage(QWidget):
                 "Escalación anual de la tarifa": f"{self.escalation_spin.value():.1f} %",
                 "Crecimiento anual del consumo": f"{self.consumption_growth_spin.value():.1f} %",
                 "Degradación anual de los paneles": f"{self._losses.annual_degradation * 100:.2f} %",
+                "Reemplazo de inversores": (
+                    f"año {int(self.inverter_replacement_spin.value())} "
+                    f"($ {self.cost_inverter_spin.value() * sizing.n_inverters:,.0f})"
+                    if 0 < self.inverter_replacement_spin.value() <= self.lifetime_spin.value() else "Sin reemplazo"
+                ),
                 "Pago inicial": f"{self.down_payment_spin.value():.0f} %"
                 + (f" (crédito {self.loan_rate_spin.value():.1f} % a {int(self.loan_term_spin.value())} años)"
                    if self.down_payment_spin.value() < 100 else ""),
@@ -1519,6 +1604,8 @@ class DesignPage(QWidget):
             capex=design.capex, tariff_rows=tariff_rows, economic_assumptions=assumptions,
             wind_rows=wind.rows if wind is not None else None, wind_warnings=wind.warnings if wind is not None else [],
             loss_rows=losses_rows, multi_year_production_kwh=multi_year,
+            weather_source=design.weather.source_label if design.weather is not None else "",
+            weather_warning=_FALLBACK_WARNING if design.weather is not None and design.weather.is_fallback else "",
         )
 
     def _build_report_html(self):
@@ -1626,6 +1713,16 @@ class DesignPage(QWidget):
         self.results_text.appendPlainText(text)
 
 
+_FALLBACK_WARNING = (
+    "Clima estimado sin conexión a PVGIS (cielo despejado, sin nubes): la producción y la economía quedan "
+    "sobrestimadas. Reintentá la descarga (pestaña Clima → «Actualizar datos») antes de entregar el diseño."
+)
+
+
+def _same_location(a, b) -> bool:
+    return round(a.latitude, 3) == round(b.latitude, 3) and round(a.longitude, 3) == round(b.longitude, 3)
+
+
 def _money_spin(default: float) -> NoScrollDoubleSpinBox:
     spin = NoScrollDoubleSpinBox()
     spin.setRange(0, 10_000_000)
@@ -1705,13 +1802,13 @@ def _wrap_scroll(widget: QWidget) -> QScrollArea:
 
 def _synthetic_clearsky_weather(site) -> WeatherSeries:
     """Estimación rápida offline cuando no hay conexión a PVGIS: un año
-    completo en cielo despejado a resolución de 3 horas (mismo enfoque
-    usado en los tests del motor de clima)."""
-    import pandas as pd
+    completo en cielo despejado, horario (con el motor vectorizado ya no hace
+    falta bajar la resolución para que sea rápido). Sin nubes, sobrestima la
+    producción: la UI y la memoria lo advierten."""
     from pvlib.location import Location
 
     location = Location(site.latitude, site.longitude, altitude=site.altitude_m)
-    times = pd.date_range("2024-01-01", "2025-01-01", freq="3h", tz="UTC", inclusive="left")
+    times = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
     data = location.get_clearsky(times)
     data["temp_air"] = 20.0
     data["wind_speed"] = 2.0

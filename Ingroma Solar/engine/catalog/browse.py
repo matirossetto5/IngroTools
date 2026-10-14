@@ -17,6 +17,9 @@ import pandas as pd
 
 ORIGIN_CEC = "Base CEC"
 ORIGIN_CUSTOM = "Propio"
+SEARCH_COLUMN = "_search"
+"""Columna oculta con el texto de búsqueda ya normalizado (modelo + marca en
+minúsculas): armarlo para 20.000 filas en cada tecla era lo más lento del filtro."""
 
 _TECH_LABELS = {
     "mono_c_si": "Monocristalino",
@@ -140,7 +143,7 @@ def panel_table(catalog) -> pd.DataFrame:
     if not custom.empty:
         frames.append(custom)
     table = pd.concat(frames, ignore_index=True)
-    return table.sort_values(["manufacturer", "name"], key=lambda s: s.str.lower()).reset_index(drop=True)
+    return _with_search(table.sort_values(["manufacturer", "name"], key=lambda s: s.str.lower()).reset_index(drop=True))
 
 
 def inverter_table(catalog) -> pd.DataFrame:
@@ -150,7 +153,19 @@ def inverter_table(catalog) -> pd.DataFrame:
     if not custom.empty:
         frames.append(custom)
     table = pd.concat(frames, ignore_index=True)
-    return table.sort_values(["manufacturer", "name"], key=lambda s: s.str.lower()).reset_index(drop=True)
+    return _with_search(table.sort_values(["manufacturer", "name"], key=lambda s: s.str.lower()).reset_index(drop=True))
+
+
+def _search_text(table: pd.DataFrame) -> pd.Series:
+    haystack = table["name"].astype(str).str.lower().str.replace("_", " ")
+    if "manufacturer" in table:
+        haystack = haystack + " " + table["manufacturer"].astype(str).str.lower()
+    return haystack
+
+
+def _with_search(table: pd.DataFrame) -> pd.DataFrame:
+    table[SEARCH_COLUMN] = _search_text(table)
+    return table
 
 
 def _cec_panel_table(catalog) -> pd.DataFrame:
@@ -319,9 +334,7 @@ def filter_table(
     mask = pd.Series(True, index=table.index)
     words = [w for w in re.split(r"[\s_]+", text.lower()) if w]
     if words:
-        haystack = table["name"].str.lower().str.replace("_", " ")
-        if "manufacturer" in table:
-            haystack = haystack + " " + table["manufacturer"].str.lower()
+        haystack = table[SEARCH_COLUMN] if SEARCH_COLUMN in table else _search_text(table)
         for word in words:
             mask &= haystack.str.contains(word, regex=False)
     for key, value in (choices or {}).items():

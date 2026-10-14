@@ -6,6 +6,7 @@ from engine.financial import (
     CompensationScheme,
     ElectricityTariff,
     OpexParameters,
+    TariffStructure,
     build_debt_service_schedule,
     build_lease_payment_schedule,
     compute_annual_energy_value,
@@ -16,6 +17,7 @@ from engine.financial import (
     compute_npv,
     compute_simple_payback_years,
     evaluate_project_economics,
+    monthly_energy_savings,
 )
 
 # --- costos -------------------------------------------------------------
@@ -53,12 +55,45 @@ def test_energy_value_self_consumption_only_ignores_surplus():
     assert value == pytest.approx(600 * 100)
 
 
-def test_energy_value_net_metering_pays_surplus_at_full_price():
+def test_energy_value_net_metering_compensates_up_to_consumption():
     tariff = ElectricityTariff(
         energy_price_per_kwh=100, compensation_scheme=CompensationScheme.NET_METERING
     )
-    value = compute_annual_energy_value(production_kwh=1000, consumption_kwh=600, tariff=tariff, year=1)
+    # Con autoconsumo parcial, el excedente compensa al precio pleno lo que se compra a la red...
+    value = compute_annual_energy_value(
+        production_kwh=1000, consumption_kwh=1500, tariff=tariff, year=1, self_consumption_ratio=0.4
+    )
     assert value == pytest.approx(1000 * 100)
+    # ...pero no más que el consumo: los 400 kWh por encima de los 600 de consumo no se pagan
+    # (antes se valorizaban 1000 x 100, inconsistente con la valorización mensual).
+    value = compute_annual_energy_value(production_kwh=1000, consumption_kwh=600, tariff=tariff, year=1)
+    assert value == pytest.approx(600 * 100)
+
+
+def test_annual_and_monthly_net_metering_agree():
+    """Sin tramos ni cargo fijo, las dos valorizaciones del motor deben coincidir."""
+    tariff = ElectricityTariff(energy_price_per_kwh=100, compensation_scheme=CompensationScheme.NET_METERING)
+    consumption, production, self_consumed = [50.0] * 12, [80.0] * 12, [30.0] * 12
+    imported = [c - s for c, s in zip(consumption, self_consumed, strict=True)]
+    exported = [p - s for p, s in zip(production, self_consumed, strict=True)]
+    monthly = monthly_energy_savings(
+        consumption, imported, exported, TariffStructure(100), CompensationScheme.NET_METERING
+    )
+    annual = compute_annual_energy_value(
+        sum(production), sum(consumption), tariff, year=1, self_consumption_ratio=sum(self_consumed) / sum(production)
+    )
+    assert annual == pytest.approx(monthly)
+
+
+def test_inverter_replacement_is_charged_once_and_escalates():
+    opex = OpexParameters(
+        annual_om_cost=100, om_cost_escalation=0.1, inverter_replacement_year=3, inverter_replacement_cost=1000
+    )
+    assert opex.annual_cost(0, 2) == pytest.approx(110)
+    assert opex.annual_cost(0, 3) == pytest.approx(121 + 1210)
+    assert opex.annual_cost(0, 4) == pytest.approx(133.1)
+    with pytest.raises(ValueError):
+        OpexParameters(annual_om_cost=0, inverter_replacement_year=0)
 
 
 def test_energy_value_net_billing_pays_surplus_at_export_price():

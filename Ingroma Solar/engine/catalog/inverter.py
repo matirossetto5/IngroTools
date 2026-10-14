@@ -40,6 +40,11 @@ class Inverter(BaseModel):
     mppt_high_v: float = Field(gt=0)
     vac_nominal_v: float = Field(gt=0)
 
+    @property
+    def nominal_efficiency_pct(self) -> float:
+        """Eficiencia a potencia nominal (Paco / Pdco) [%]."""
+        return self.pac_max_w / self.pdc0_w * 100.0
+
     def ac_power(self, v_dc, p_dc):
         """Potencia AC de salida [W] para una tensión y potencia DC de
         entrada. Acepta tanto valores escalares como series/arrays (se

@@ -35,3 +35,15 @@ class DesignContext:
     grounding_cable: CableSpec | None = None
     protections: list[ProtectionDevice] = field(default_factory=list)
     battery: Battery | None = None
+    string_configurations: list[StringConfiguration] = field(default_factory=list)
+    """Configuración de cada grupo de inversores distinto (si hay más de uno);
+    si queda vacía se usa `string_configuration`."""
+    min_cell_temp_c: float | None = None
+    """Temperatura de celda mínima de diseño (Voc máxima); `None` = la del motor."""
+    max_cell_temp_c: float | None = None
+    """Temperatura de celda máxima de diseño (Vmp mínima); `None` = la del motor."""
+
+    def all_string_configurations(self) -> list[StringConfiguration]:
+        if self.string_configurations:
+            return list(self.string_configurations)
+        return [self.string_configuration] if self.string_configuration is not None else []

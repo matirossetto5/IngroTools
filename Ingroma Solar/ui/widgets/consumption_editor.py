@@ -112,7 +112,10 @@ class ConsumptionEditor(QWidget):
         self._appliance_annual_kwh: list[float] = []
 
         self.total_spin = NoScrollDoubleSpinBox()
-        self.total_spin.setRange(100, 1_000_000)
+        # Hasta 10 TWh/año: grandes consumidores C&I superan holgadamente 1 GWh/año.
+        self.total_spin.setRange(100, 10_000_000_000)
+        self.total_spin.setDecimals(0)
+        self.total_spin.setGroupSeparatorShown(True)
         self.total_spin.setValue(4500)
         self.total_spin.setSuffix(" kWh/año")
         self.total_spin.valueChanged.connect(self._on_total_edited)
@@ -714,7 +717,7 @@ class ConsumptionEditor(QWidget):
         return container
 
     def _on_appliance_selected(self, name: str) -> None:
-        if name in self._appliances.list_names():
+        if name in self._appliances:
             appliance = self._appliances.get(name)
             self.appliance_power_spin.setValue(appliance.typical_power_w)
             self.appliance_hours_spin.setValue(appliance.default_hours_per_day)
@@ -729,7 +732,7 @@ class ConsumptionEditor(QWidget):
         hours = self.appliance_hours_spin.value()
         quantity = self.appliance_qty_spin.value()
 
-        if name not in self._appliances.list_names():
+        if name not in self._appliances:
             self._appliances.add(
                 Appliance(name=name, typical_power_w=power_w, default_hours_per_day=hours)
             )

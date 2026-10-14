@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from datetime import date
 
 import pandas as pd
 
@@ -72,6 +73,12 @@ class TechnicalReportData:
     wind_rows: dict[str, str] | None = None
     wind_warnings: list[str] = field(default_factory=list)
     loss_rows: list[list[str]] | None = None
+    weather_source: str = ""
+    """Origen de los datos climáticos de la simulación (p. ej. PVGIS TMY)."""
+    weather_warning: str = ""
+    """Advertencia si el clima es una estimación de respaldo (sin conexión)."""
+    report_date: date | None = None
+    """Fecha de emisión de la memoria (por defecto, hoy)."""
 
 
 def _project_summary_section(data: TechnicalReportData) -> str:
@@ -83,7 +90,8 @@ def _project_summary_section(data: TechnicalReportData) -> str:
         "Sitio": project.site.name,
         "Ubicación": f"{project.site.latitude:.4f}, {project.site.longitude:.4f}",
         "País": project.site.country.value,
-        "Fecha": project.created_at.strftime("%Y-%m-%d"),
+        "Fecha de emisión": (data.report_date or date.today()).strftime("%d/%m/%Y"),  # noqa: DTZ011
+        "Proyecto creado el": project.created_at.strftime("%d/%m/%Y"),
         "Potencia instalada": f"{data.array_kwp:.2f} kWp",
         "Cantidad de paneles": str(data.n_panels),
     }
@@ -132,12 +140,15 @@ def _production_section(data: TechnicalReportData) -> str:
         return ""
     summary = data.production_summary
     pairs = {
+        "Datos climáticos": data.weather_source or "—",
         "Producción anual estimada (año 1)": f"{summary.total_ac_energy_kwh:,.0f} kWh",
         "Producción específica": f"{summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp",
         "Performance Ratio": f"{summary.performance_ratio * 100:.1f} %",
         "Factor de capacidad": f"{summary.capacity_factor * 100:.1f} %",
     }
     body = key_value_table(pairs)
+    if data.weather_warning:
+        body += f'<p class="severity-warning">{esc(data.weather_warning)}</p>'
     if data.energy_balance is not None:
         monthly = data.energy_balance.monthly["production"].round(0).tolist()
         body += "<h3>Producción mensual</h3>" + _chart(

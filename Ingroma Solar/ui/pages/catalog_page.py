@@ -91,7 +91,10 @@ _INVERTER_FIELDS = [
     FieldSpec("manufacturer", "Fabricante"),
     FieldSpec("inverter_type", "Tipo", kind="choice", choices=list(_INVERTER_TYPE_LABELS.items())),
     FieldSpec("pac_max_w", "Potencia AC nominal", kind="number", suffix=" W", default=5000, maximum=2_000_000),
-    FieldSpec("pdc0_w", "Potencia DC máxima de entrada", kind="number", suffix=" W", default=5200, maximum=2_000_000),
+    FieldSpec(
+        "nominal_efficiency_pct", "Eficiencia (europea / ponderada)", kind="number", suffix=" %", default=97.0,
+        minimum=80.0, maximum=99.9, decimals=1,
+    ),
     FieldSpec("vdc0_v", "Tensión DC nominal", kind="number", suffix=" V", default=360, maximum=1500),
     FieldSpec("vdc_max_v", "Tensión DC máxima admisible", kind="number", suffix=" V", default=550, maximum=1500),
     FieldSpec("idc_max_a", "Corriente DC máxima", kind="number", suffix=" A", default=20, maximum=200),
@@ -163,17 +166,33 @@ def _build_inverter(data: dict[str, Any]) -> Inverter:
     técnica. La curva de eficiencia del modelo Sandia (C0-C3) se deja
     plana (0) por no venir en las fichas comerciales; da una aproximación
     razonable para dimensionamiento, a diferencia de la base CEC (que sí
-    trae la curva medida) para los inversores estándar."""
+    trae la curva medida) para los inversores estándar.
+
+    La potencia DC de referencia del modelo (Pdco, la que entrega la potencia
+    AC nominal) sale de la eficiencia de la ficha: Pdco = Pac / eficiencia.
+    No es la "potencia FV máxima de entrada" de las fichas (típicamente 1,3 a
+    1,5 x Pac): usarla como Pdco bajaba la eficiencia simulada a ~67 %."""
     name = str(data["name"]).strip()
     if not name:
         raise ValueError("El inversor necesita un nombre.")
+    efficiency = data.get("nominal_efficiency_pct")
+    if efficiency is not None:
+        if not 50.0 <= efficiency < 100.0:
+            raise ValueError("La eficiencia del inversor debe estar entre 50 % y 100 %.")
+        pdc0_w = data["pac_max_w"] / (efficiency / 100.0)
+    else:  # CSV / llamadas viejas con la potencia DC de referencia explícita
+        pdc0_w = data["pdc0_w"]
+    if data["mppt_low_v"] >= data["mppt_high_v"]:
+        raise ValueError("La tensión mínima del rango MPPT debe ser menor que la máxima.")
+    if data["mppt_high_v"] > data["vdc_max_v"]:
+        raise ValueError("El rango MPPT no puede superar la tensión DC máxima admisible.")
 
     return Inverter(
         name=name,
         manufacturer=str(data["manufacturer"]).strip(),
         inverter_type=data["inverter_type"],
         pac_max_w=data["pac_max_w"],
-        pdc0_w=data["pdc0_w"],
+        pdc0_w=pdc0_w,
         vdc0_v=data["vdc0_v"],
         pso_w=data["pac_max_w"] * 0.001,
         c0=0.0,

@@ -30,6 +30,7 @@ class MainWindow(QMainWindow):
 
         self.projects_page.project_opened.connect(self._on_project_opened)
         self.projects_page.project_edited.connect(self._on_project_edited)
+        self.projects_page.project_deleted.connect(self._on_project_deleted)
         self.projects_page.database_imported.connect(self._on_database_imported)
 
         central = QWidget()
@@ -69,6 +70,15 @@ class MainWindow(QMainWindow):
             self._state.current_client_id = client_id
             self.design_page.refresh_project_header()
             self.climate_page.set_project(project)
+
+    def _on_project_deleted(self, project_id) -> None:
+        current = self._state.current_project
+        if current is not None and current.id == project_id:
+            # Sin esto, Diseño seguía mostrando el proyecto borrado y, al tocar el
+            # consumo, lo volvía a guardar en la base (lo "resucitaba").
+            self._state.close_project()
+            self.design_page.load_project()
+            self.climate_page.set_project(None)
 
     def _on_database_imported(self) -> None:
         self.catalog_page.refresh()

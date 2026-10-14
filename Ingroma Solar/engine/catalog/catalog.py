@@ -72,6 +72,9 @@ class InMemoryCatalog(Generic[T]):
     def __len__(self) -> int:
         return len(self._items)
 
+    def __contains__(self, name: object) -> bool:
+        return name in self._items
+
 
 class PanelCatalog:
     """Acceso a la base CEC de paneles de pvlib (offline) más un catálogo
@@ -95,7 +98,7 @@ class PanelCatalog:
         return matches[:limit]
 
     def get(self, name: str) -> PVModule:
-        if name in self.custom.list_names():
+        if name in self.custom:
             return self.custom.get(name)
         df = self._cec()
         if name not in df.columns:
@@ -128,7 +131,7 @@ class InverterCatalog:
         return matches[:limit]
 
     def get(self, name: str) -> Inverter:
-        if name in self.custom.list_names():
+        if name in self.custom:
             return self.custom.get(name)
         df = self._cec()
         if name not in df.columns:

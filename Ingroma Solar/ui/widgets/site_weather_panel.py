@@ -10,8 +10,13 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from engine.climate.optimal_angle import find_optimal_tilt_azimuth
 from engine.climate.weather import load_pvgis_tmy, summarize_climate
 from engine.models.site import Site
+from ui.state import climate_key
 
 _DEBOUNCE_MS = 900
+
+_RUNNING: set[QThread] = set()
+"""Descargas en curso: se mantienen vivas hasta terminar aunque el diálogo que
+las pidió ya se haya cerrado (destruir un QThread corriendo cierra la app)."""
 
 
 class _WeatherFetchThread(QThread):
@@ -37,8 +42,11 @@ class SiteWeatherPanel(QWidget):
     Llamar a `request(site)` cada vez que cambie la ubicación; las
     solicitudes se debounce y las respuestas fuera de orden se descartan."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, state=None):
         super().__init__(parent)
+        self._state = state
+        """`AppState` opcional: si se pasa, se reusa y se guarda el clima descargado."""
+        self._closed = False
         self._generation = 0
         self._pending_site: Site | None = None
         self._threads: list[_WeatherFetchThread] = []
@@ -62,16 +70,30 @@ class SiteWeatherPanel(QWidget):
         self._debounce_timer.timeout.connect(self._fire_request)
 
     def request(self, site: Site) -> None:
+        if self._closed:
+            return
         self._generation += 1
         self._pending_site = site
+        cached = self._state.climate_cache.get(climate_key(site)) if self._state is not None else None
+        if cached is not None:
+            self._debounce_timer.stop()
+            weather, optimal = cached
+            self._show(weather, optimal or find_optimal_tilt_azimuth(weather))
+            return
         self.status_label.setText(
             f"Descargando datos climáticos (PVGIS) para {site.latitude:.4f}, {site.longitude:.4f}…"
         )
         self.stats_label.setText("")
         self._debounce_timer.start(_DEBOUNCE_MS)
 
+    def shutdown(self) -> None:
+        """Llamar al cerrar el diálogo: se ignoran las respuestas pendientes."""
+        self._closed = True
+        self._generation += 1
+        self._debounce_timer.stop()
+
     def _fire_request(self) -> None:
-        if self._pending_site is None:
+        if self._pending_site is None or self._closed:
             return
         generation = self._generation
         thread = _WeatherFetchThread(self._pending_site)
@@ -79,18 +101,25 @@ class SiteWeatherPanel(QWidget):
         thread.failed.connect(lambda message, g=generation: self._on_failed(message, g))
         thread.finished.connect(lambda t=thread: self._cleanup(t))
         self._threads.append(thread)
+        _RUNNING.add(thread)
         thread.start()
 
     def _cleanup(self, thread: _WeatherFetchThread) -> None:
+        _RUNNING.discard(thread)
         if thread in self._threads:
             self._threads.remove(thread)
 
     def _on_succeeded(self, weather, optimal, generation: int) -> None:
-        if generation != self._generation:
+        if self._state is not None:
+            self._state.remember_weather(weather, optimal)  # vale aunque la respuesta llegue tarde
+        if generation != self._generation or self._closed:
             return
+        self._show(weather, optimal)
+
+    def _show(self, weather, optimal) -> None:
         summary = summarize_climate(weather)
         peak_sun_hours = summary.annual_ghi_kwh_m2 / 365.0
-        self.status_label.setText(f"Datos climáticos del sitio ({_source_label(summary.source)}):")
+        self.status_label.setText(f"Datos climáticos del sitio ({weather.source_label}):")
         self.stats_label.setText(
             f"Irradiación global horizontal: {summary.annual_ghi_kwh_m2:,.0f} kWh/m²/año   ·   "
             f"Directa normal: {summary.annual_dni_kwh_m2:,.0f} kWh/m²/año\n"
@@ -103,11 +132,7 @@ class SiteWeatherPanel(QWidget):
         )
 
     def _on_failed(self, message: str, generation: int) -> None:
-        if generation != self._generation:
+        if generation != self._generation or self._closed:
             return
         self.status_label.setText(f"No se pudieron descargar los datos climáticos ({message}).")
         self.stats_label.setText("")
-
-
-def _source_label(source: str) -> str:
-    return "PVGIS, año meteorológico típico" if source == "pvgis_tmy" else source

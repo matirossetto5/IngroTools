@@ -154,12 +154,15 @@ def test_projects_page_edit_updates_project_preserving_status(qapp, state, rosar
     class _FakeEditDialog:
         Accepted = NewProjectDialog.Accepted
 
-        def __init__(self, parent=None, *, project=None, client_name=""):
+        def __init__(self, parent=None, *, project=None, client_name="", state=None):
             self.project = edited_project
             self.client_name = ""
 
         def exec(self):
             return self.Accepted
+
+        def deleteLater(self):
+            pass
 
     monkeypatch.setattr(projects_page_module, "NewProjectDialog", _FakeEditDialog)
     page._edit_selected()
@@ -834,3 +837,192 @@ def test_consumption_editor_shows_charts_and_tables(qapp, state):
     assert editor.appliance_share_table.rowCount() == 1
     editor.total_spin.setValue(9000)
     assert "9,000" in editor.overview_label.text()
+
+
+# --- regresiones: datos del proyecto, clima compartido y nuevas opciones -------
+
+
+def _project_with_consumption(rosario_project):
+    import datetime as dt
+
+    from engine.consumption import ElectricBill
+
+    return rosario_project.model_copy(update={
+        "consumption_bills": [ElectricBill(period_start=dt.date(2025, 1, 1), period_end=dt.date(2025, 2, 28), kwh=600)],
+        "annual_consumption_kwh": 3600.0, "load_shape": "commercial_daytime",
+        "load_profile_12x24": [[1.0] * 24 for _ in range(12)], "notes": "nota",
+    })
+
+
+def test_editing_a_project_keeps_its_consumption_data(qapp, rosario_project):
+    project = _project_with_consumption(rosario_project)
+    dialog = NewProjectDialog(project=project, client_name="Cliente")
+    dialog.project_name_edit.setText("Renombrado")
+    dialog.installation_type_combo.setCurrentIndex(dialog.installation_type_combo.findData(InstallationType.HYBRID))
+    dialog._on_accept()
+    edited = dialog.project
+    assert edited.name == "Renombrado" and edited.installation_type == InstallationType.HYBRID
+    # Antes el diálogo armaba un Project nuevo y se perdían facturas, curva y consumo.
+    assert len(edited.consumption_bills) == 1
+    assert edited.annual_consumption_kwh == 3600.0
+    assert edited.load_shape == "commercial_daytime" and edited.load_profile_12x24 is not None
+    assert edited.notes == "nota" and edited.created_at == project.created_at and edited.id == project.id
+
+
+def test_projects_page_opens_and_edits_the_current_database_record(qapp, state, rosario_project, monkeypatch):
+    import ui.pages.projects_page as projects_page_module
+
+    state.repository.save_project(rosario_project)
+    page = ProjectsPage(state)
+    page._select(page._records[0])
+    # Diseño guarda el consumo después de armar el tablero (la tarjeta queda vieja).
+    state.repository.save_project(_project_with_consumption(rosario_project))
+
+    opened = []
+    page.project_opened.connect(lambda project, _client: opened.append(project))
+    page._open_selected()
+    assert len(opened[0].consumption_bills) == 1
+
+    seen = {}
+
+    class _CapturingDialog:
+        Accepted = NewProjectDialog.Accepted
+
+        def __init__(self, parent=None, *, project=None, client_name="", state=None):
+            seen["project"] = project
+            self.project, self.client_name = None, ""
+
+        def exec(self):
+            return 0
+
+        def deleteLater(self):
+            pass
+
+    monkeypatch.setattr(projects_page_module, "NewProjectDialog", _CapturingDialog)
+    page._edit_selected()
+    assert len(seen["project"].consumption_bills) == 1
+
+
+def test_deleting_the_open_project_closes_it_everywhere(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    window = MainWindow(state)
+    page = window.projects_page
+    page._open(page._records[0])
+    assert state.current_project is not None
+    page._select(page._records[0])
+    page._delete_selected()
+    assert state.current_project is None
+    # Tocar el consumo ya no vuelve a guardar (resucitar) el proyecto borrado.
+    window.design_page._persist_consumption()
+    assert state.repository.list_projects() == []
+    assert "Ningún proyecto" in window.design_page.project_label.text()
+
+
+def test_manual_annual_consumption_is_saved_in_the_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    page.consumption_spin.setValue(2_500_000)  # más de 1 GWh/año (antes el tope era 1.000.000)
+    page.consumption_spin.editingFinished.emit()
+    record = state.repository.get_project(rosario_project.id)
+    assert record.project.annual_consumption_kwh == pytest.approx(2_500_000)
+
+
+def test_design_page_reuses_weather_downloaded_by_another_screen(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    from pvlib.location import Location
+
+    import ui.pages.design_page as design_page_module
+    from engine.climate import WeatherSeries
+
+    class _NoDownload:
+        def __init__(self, *_a, **_k):
+            raise AssertionError("no debería volver a descargar el clima")
+
+    monkeypatch.setattr(design_page_module, "_WeatherFetchWorker", _NoDownload)
+    times = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
+    data = Location(rosario_project.site.latitude, rosario_project.site.longitude).get_clearsky(times) * 0.8
+    data["temp_air"], data["wind_speed"] = 18.0, 3.0
+    state.remember_weather(WeatherSeries(data=data, source="pvgis_tmy", site=rosario_project.site))
+
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+    page = DesignPage(state)
+    page.load_project()
+    page.panel_combo.addItem("Advance_Power_API_M310")
+    page.inverter_combo.addItem(ui_test_inverter.name)
+    page._run_sizing()
+    assert state.design.sizing_result is not None
+    assert state.design.weather.source == "pvgis_tmy"
+    assert "PVGIS" in dict(page.sizing_table.to_rows())["Datos climáticos"]
+    assert page.sizing_warning_label.text() == "" or "sin conexión" not in page.sizing_warning_label.text()
+
+
+def test_offline_fallback_is_flagged_in_sizing_and_report(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    assert state.design.weather.is_fallback
+    assert not state.climate_cache  # la estimación de respaldo no se comparte
+    assert "sin conexión" in page.sizing_warning_label.text()
+    page._run_simulation()
+    html = page._build_report_html()
+    assert "Datos climáticos" in html and "cielo despejado" in html and "sobrestimadas" in html
+
+
+def test_fixed_orientation_from_the_ui(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    optimal = state.design.sizing_result
+    page.optimal_orientation_check.setChecked(False)
+    assert page.tilt_spin.isEnabled()
+    page.tilt_spin.setValue(10)
+    page.azimuth_spin.setValue(270)
+    page._run_sizing()
+    fixed = state.design.sizing_result
+    assert (fixed.tilt_deg, fixed.azimuth_deg) == (10, 270)
+    assert fixed.specific_yield_kwh_per_kwp < optimal.specific_yield_kwh_per_kwp
+
+
+def test_inverter_replacement_lowers_npv_and_is_reported(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page._run_economics()
+    without = state.design.economic_result.npv
+    page.inverter_replacement_spin.setValue(12)
+    page._run_economics()
+    assert state.design.economic_result.npv < without
+    assert "Reemplazo de inversores" in page._build_report_html()
+
+
+def test_ui_compliance_checks_string_voltages(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_compliance()
+    codes = {issue.code for issue in state.design.compliance_issues}
+    assert "ar_string_overvoltage" not in codes  # el dimensionamiento respeta la Vdc máx.
+
+    # Un string más largo que lo admisible se detecta como error.
+    from engine.sizing.string_config import StringConfiguration
+
+    sizing = state.design.sizing_result
+    sizing.inverter_groups[0].string_configuration = StringConfiguration(20, 1, 20)
+    page._run_compliance()
+    assert "ar_string_overvoltage" in {issue.code for issue in state.design.compliance_issues}
+
+
+def test_custom_inverter_uses_datasheet_efficiency(qapp, state):
+    page = CatalogPage(state)
+    editor = page._inverter_editor
+    editor._inputs["name"].setText("Inversor 5k eficiente")
+    editor._inputs["nominal_efficiency_pct"].setValue(97.5)
+    editor._add_item()
+    inverter = state.catalog.inverters.custom.get("Inversor 5k eficiente")
+    assert inverter.nominal_efficiency_pct == pytest.approx(97.5)
+    # A media potencia la eficiencia simulada queda cerca de la de la ficha (antes podía dar ~67 %).
+    assert inverter.ac_power(inverter.vdc0_v, 2500) / 2500 == pytest.approx(0.975, abs=0.01)

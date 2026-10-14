@@ -178,3 +178,50 @@ def test_distributed_generation_threshold_exceeded():
     matches = [issue for issue in issues if issue.code == "ar_exceeds_simplified_regime"]
     assert len(matches) == 1
     assert matches[0].severity == "warning"
+
+
+# --- límites eléctricos del string ------------------------------------------
+
+
+def _codes(context) -> set[str]:
+    return {issue.code for issue in get_regulation_package(CountryCode.ARGENTINA).check_compliance(context)}
+
+
+def test_valid_string_passes_electrical_checks(sample_panel, sample_inverter):
+    from engine.sizing.string_config import compute_string_limits, pick_string_configuration
+
+    limits = compute_string_limits(sample_panel, sample_inverter)
+    cfg = pick_string_configuration(limits.max_panels_per_string, limits)
+    context = _bare_context()
+    context.panel, context.inverter, context.string_configuration = sample_panel, sample_inverter, cfg
+    codes = _codes(context)
+    assert not codes & {"ar_string_overvoltage", "ar_string_below_mppt", "ar_string_above_mppt"}
+
+
+def test_too_long_string_is_an_overvoltage_error(sample_panel, sample_inverter):
+    context = _bare_context()
+    context.panel, context.inverter = sample_panel, sample_inverter
+    n = int(sample_inverter.vdc_max_v // sample_panel.v_oc_ref) + 1  # supera Vdc máx. aun a 25 °C
+    context.string_configuration = StringConfiguration(panels_per_string=n, strings_per_mppt=1, n_panels=n)
+    assert "ar_string_overvoltage" in _codes(context)
+
+
+def test_too_short_string_is_below_mppt(sample_panel, sample_inverter):
+    context = _bare_context()
+    high_mppt = sample_inverter.model_copy(update={"mppt_low_v": 300})
+    context.panel, context.inverter = sample_panel, high_mppt
+    context.string_configuration = StringConfiguration(panels_per_string=2, strings_per_mppt=1, n_panels=2)
+    assert "ar_string_below_mppt" in _codes(context)
+
+
+def test_every_inverter_group_is_checked(sample_panel, sample_inverter):
+    context = _bare_context()
+    context.panel, context.inverter = sample_panel, sample_inverter
+    ok = StringConfiguration(panels_per_string=6, strings_per_mppt=1, n_panels=6)
+    many_parallel = StringConfiguration(panels_per_string=6, strings_per_mppt=3, n_panels=18)
+    context.string_configuration = ok
+    context.string_configurations = [ok, many_parallel]
+    codes = _codes(context)
+    assert "ar_dc_current_exceeds_inverter" in codes  # 3 x 1,25 x Isc > 20 A
+    context.protections = [ProtectionDevice(name="Seccionador", protection_type=ProtectionType.DISCONNECT_SWITCH)]
+    assert "ar_missing_string_fuse" in _codes(context)  # el segundo grupo tiene 3 strings en paralelo

@@ -32,11 +32,10 @@ from engine.climate import (
 )
 from engine.diagrams.charts import MONTH_LABELS, bar_chart_svg, heatmap_svg, line_chart_svg
 from engine.models.site import Site
-from ui.state import AppState
+from ui.state import AppState, climate_key
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.svg_chart import SvgChart
 
-_SOURCE_LABELS = {"pvgis_tmy": "PVGIS, año meteorológico típico"}
 _TYPICAL_DAY_MONTHS = (0, 3, 6, 9)  # enero, abril, julio, octubre: un mes por estación
 _HOUR_LABELS = [f"{h} h" for h in range(24)]
 
@@ -62,10 +61,6 @@ class _ClimateFetchThread(QThread):
             self.failed.emit(str(exc))
             return
         self.succeeded.emit(weather, optimal)
-
-
-def _cache_key(site: Site) -> tuple[float, float]:
-    return (round(site.latitude, 3), round(site.longitude, 3))
 
 
 class ClimatePage(QWidget):
@@ -152,7 +147,7 @@ class ClimatePage(QWidget):
             f"Sitio: {site.name}  |  Latitud {site.latitude:.4f}, longitud {site.longitude:.4f}  |  "
             f"Altitud {site.altitude_m:.0f} m"
         )
-        if self._shown_key != _cache_key(site):
+        if self._shown_key != climate_key(site):
             self._clear()
             self.status_label.setText("Los datos se descargan al abrir esta pestaña.")
         self.reload_button.setEnabled(True)
@@ -163,7 +158,7 @@ class ClimatePage(QWidget):
         if project is None:
             return
         site = project.site
-        key = _cache_key(site)
+        key = climate_key(site)
         if not force and key in self._state.climate_cache:
             weather, optimal = self._state.climate_cache[key]
             self.show_weather(weather, optimal)
@@ -181,11 +176,13 @@ class ClimatePage(QWidget):
 
     def show_weather(self, weather: WeatherSeries, optimal) -> None:
         """Dibuja todos los gráficos y tablas para una serie de clima ya cargada."""
+        if optimal is None:  # lo bajó otra pantalla sin calcular el ángulo óptimo (~50 ms)
+            optimal = find_optimal_tilt_azimuth(weather)
+            self._state.remember_weather(weather, optimal)
         summary = summarize_climate(weather)
         monthly = self._monthly = monthly_climate(weather)
-        self._shown_key = _cache_key(weather.site)
-        source = _SOURCE_LABELS.get(summary.source, summary.source)
-        self.status_label.setText(f"Datos: {source}.")
+        self._shown_key = climate_key(weather.site)
+        self.status_label.setText(f"Datos: {weather.source_label}.")
         self.reload_button.setEnabled(True)
         self.export_button.setEnabled(True)
 
@@ -245,7 +242,7 @@ class ClimatePage(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         project = self._state.current_project
-        if project is not None and self._shown_key != _cache_key(project.site) and not self._threads:
+        if project is not None and self._shown_key != climate_key(project.site) and not self._threads:
             self.load()
 
     def closeEvent(self, event) -> None:
@@ -269,7 +266,7 @@ class ClimatePage(QWidget):
                     widget.setVisible(False)
 
     def _on_fetched(self, generation: int, key: tuple[float, float], weather, optimal) -> None:
-        self._state.climate_cache[key] = (weather, optimal)
+        self._state.remember_weather(weather, optimal)
         if generation != self._generation:
             return
         self.show_weather(weather, optimal)

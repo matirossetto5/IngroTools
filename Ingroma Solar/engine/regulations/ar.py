@@ -15,10 +15,14 @@ from __future__ import annotations
 
 from engine.catalog.cabling import ProtectionType
 from engine.electrical.grounding import required_grounding_conductor_mm2
-from engine.electrical.protections import requires_string_overcurrent_protection
+from engine.electrical.protections import (
+    CONTINUOUS_DUTY_FACTOR,
+    requires_string_overcurrent_protection,
+)
 from engine.models.enums import CountryCode
 from engine.regulations.base import ComplianceIssue, RegulationPackage, register
 from engine.regulations.design_context import DesignContext
+from engine.sizing.string_config import DEFAULT_MAX_CELL_TEMP_C, DEFAULT_MIN_CELL_TEMP_C
 
 SIMPLIFIED_REGIME_MAX_KWP = 300.0
 """Techo de potencia instalada para el régimen simplificado de generación
@@ -35,6 +39,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
 
     def check_compliance(self, context: DesignContext) -> list[ComplianceIssue]:
         issues: list[ComplianceIssue] = []
+        issues += self._check_string_electrical_limits(context)
         issues += self._check_grounding(context)
         issues += self._check_dc_string_protection(context)
         issues += self._check_disconnect_switch(context)
@@ -61,10 +66,71 @@ class ArgentinaRegulationPackage(RegulationPackage):
             ]
         return []
 
-    def _check_dc_string_protection(self, context: DesignContext) -> list[ComplianceIssue]:
-        if context.string_configuration is None:
+    def _check_string_electrical_limits(self, context: DesignContext) -> list[ComplianceIssue]:
+        """AEA 90364-7-712: los equipos del lado DC deben soportar la tensión de
+        circuito abierto máxima del generador (Voc a la temperatura mínima) y la
+        corriente de cortocircuito; además el string debe operar dentro del
+        rango MPPT del inversor en todo el rango de temperaturas."""
+        panel, inverter = context.panel, context.inverter
+        if panel is None or inverter is None:
             return []
-        if not requires_string_overcurrent_protection(context.string_configuration.strings_per_mppt):
+        t_min = DEFAULT_MIN_CELL_TEMP_C if context.min_cell_temp_c is None else context.min_cell_temp_c
+        t_max = DEFAULT_MAX_CELL_TEMP_C if context.max_cell_temp_c is None else context.max_cell_temp_c
+        voc_cold = panel.v_oc_ref + panel.beta_oc * (t_min - 25.0)
+        vmp_cold = panel.v_mp_ref + panel.beta_oc * (t_min - 25.0)
+        vmp_hot = panel.v_mp_ref + panel.beta_oc * (t_max - 25.0)
+        issues: list[ComplianceIssue] = []
+        seen: set[tuple[int, int]] = set()
+        for cfg in context.all_string_configurations():
+            key = (cfg.panels_per_string, cfg.strings_per_mppt)
+            if key in seen:
+                continue
+            seen.add(key)
+            n = cfg.panels_per_string
+            label = f"{n} paneles por string" + (f" ({cfg.strings_per_mppt} en paralelo)" if cfg.strings_per_mppt > 1 else "")
+            if voc_cold * n > inverter.vdc_max_v:
+                issues.append(ComplianceIssue(
+                    code="ar_string_overvoltage",
+                    message=(
+                        f"{label}: Voc a {t_min:.0f} °C = {voc_cold * n:.0f} V supera la tensión DC máxima del "
+                        f"inversor ({inverter.vdc_max_v:.0f} V) (AEA 90364-7-712): acortá el string"
+                    ),
+                    severity="error",
+                ))
+            if vmp_hot * n < inverter.mppt_low_v:
+                issues.append(ComplianceIssue(
+                    code="ar_string_below_mppt",
+                    message=(
+                        f"{label}: Vmp a {t_max:.0f} °C = {vmp_hot * n:.0f} V queda por debajo del rango MPPT "
+                        f"({inverter.mppt_low_v:.0f} V): el inversor pierde el punto de máxima potencia en verano"
+                    ),
+                    severity="warning",
+                ))
+            if vmp_cold * n > inverter.mppt_high_v:
+                issues.append(ComplianceIssue(
+                    code="ar_string_above_mppt",
+                    message=(
+                        f"{label}: Vmp a {t_min:.0f} °C = {vmp_cold * n:.0f} V supera el rango MPPT "
+                        f"({inverter.mppt_high_v:.0f} V): el inversor recorta en días fríos"
+                    ),
+                    severity="warning",
+                ))
+            isc_max = panel.i_sc_ref * CONTINUOUS_DUTY_FACTOR * cfg.strings_per_mppt
+            if isc_max > inverter.idc_max_a:
+                issues.append(ComplianceIssue(
+                    code="ar_dc_current_exceeds_inverter",
+                    message=(
+                        f"{label}: corriente de cortocircuito de diseño {isc_max:.1f} A (1,25 × Isc × strings) "
+                        f"supera la corriente DC máxima del inversor ({inverter.idc_max_a:.1f} A): "
+                        "verificá la corriente de cortocircuito admisible en la ficha del inversor"
+                    ),
+                    severity="warning",
+                ))
+        return issues
+
+    def _check_dc_string_protection(self, context: DesignContext) -> list[ComplianceIssue]:
+        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        if not requires_string_overcurrent_protection(parallel):
             return []
         has_fuse = any(p.protection_type == ProtectionType.FUSE for p in context.protections)
         if not has_fuse:
@@ -72,7 +138,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 ComplianceIssue(
                     code="ar_missing_string_fuse",
                     message=(
-                        f"Con {context.string_configuration.strings_per_mppt} strings en paralelo por "
+                        f"Con {parallel} strings en paralelo por "
                         "MPPT se requiere fusible de protección por string y no se encontró ninguno "
                         "en la lista de protecciones"
                     ),
