@@ -128,6 +128,7 @@ class ComponentBrowser(QWidget):
         self._provider = provider
         self._detail = detail
         self._source = pd.DataFrame(columns=[c.key for c in self._columns])
+        self._loaded = False
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(search_placeholder)
@@ -236,13 +237,22 @@ class ComponentBrowser(QWidget):
         self._timer.timeout.connect(self.apply_filters)
 
         self.table.selectionModel().selectionChanged.connect(self._on_selection)
-        self.refresh()
+        # La tabla se lee recién al mostrarse (o al pedirla): armar las 20.000 filas
+        # de la base CEC al crear la ventana demoraba el arranque de la app.
 
     # --- API ------------------------------------------------------------
 
-    def refresh(self) -> None:
+    def ensure_loaded(self) -> None:
+        if not self._loaded:
+            self.refresh(force=True)
+
+    def refresh(self, force: bool = False) -> None:
         """Vuelve a leer el catálogo (p. ej. tras agregar o borrar ítems),
-        conservando los filtros activos."""
+        conservando los filtros activos. Si todavía no se mostró, la lectura
+        queda para cuando se muestre."""
+        if not (force or self._loaded or self.isVisible()):
+            return
+        self._loaded = True
         self._source = self._provider()
         for key, combo in self._choice_combos.items():
             current = combo.currentText()
@@ -275,11 +285,13 @@ class ComponentBrowser(QWidget):
         high_edit.setText("" if high is None else f"{high:g}")
 
     def set_choice(self, key: str, value: str | None) -> None:
+        self.ensure_loaded()
         combo = self._choice_combos[key]
         idx = combo.findText(value) if value else 0
         combo.setCurrentIndex(max(idx, 0))
 
     def filtered(self) -> pd.DataFrame:
+        self.ensure_loaded()
         return self.model.frame()
 
     def selected_name(self) -> str:
@@ -289,7 +301,12 @@ class ComponentBrowser(QWidget):
         return str(self.model.frame().iloc[rows[0].row()]["name"])
 
     def total_count(self) -> int:
+        self.ensure_loaded()
         return len(self._source)
+
+    def showEvent(self, event) -> None:  # noqa: N802 -- API de Qt
+        super().showEvent(event)
+        self.ensure_loaded()
 
     # --- internos -------------------------------------------------------
 
@@ -311,6 +328,7 @@ class ComponentBrowser(QWidget):
 
     def apply_filters(self) -> None:
         self._timer.stop()
+        self.ensure_loaded()
         choices = {key: combo.currentData() for key, combo in self._choice_combos.items()}
         ranges = {}
         for key, (low, high) in self._range_edits.items():
