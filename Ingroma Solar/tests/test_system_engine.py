@@ -284,3 +284,17 @@ def test_commercial_split_never_leaves_an_inverter_below_a_string(representative
             assert dc_ac <= 1.3 + 1e-9 or cfg.panels_per_string == limits.min_panels_per_string
         # No se pasa del objetivo por más de un string por inversor.
         assert sizing.array_kwp <= kwp + sizing.n_inverters * limits.max_panels_per_string * sample_panel.stc_power_w / 1000
+
+
+def test_utility_warns_when_the_table_cannot_hold_its_panels(representative_year_weather, sample_panel, sample_inverter):
+    tight = UtilityLayoutParams(panels_per_table=28, table_length_m=14.0, table_width_m=2.3)
+    sizing = size_system(
+        InstallationType.UTILITY_SCALE, representative_year_weather, sample_panel, sample_inverter, 0,
+        target_kwp=200.0, utility=tight,
+    )
+    assert any("no alcanza" in note for note in sizing.notes)
+    default = size_system(
+        InstallationType.UTILITY_SCALE, representative_year_weather, sample_panel, sample_inverter, 0,
+        target_kwp=200.0, utility=UtilityLayoutParams(),
+    )
+    assert not any("no alcanza" in note for note in default.notes)

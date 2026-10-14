@@ -17,80 +17,73 @@ hacer una copia de seguridad, alcanza con copiar ese archivo.
 
 ## 2. Flujo de trabajo
 
-La app tiene dos pestañas: **Proyectos** y **Diseño**.
+La app tiene cuatro pestañas: **Proyectos**, **Diseño**, **Clima** y **Catálogo**.
 
 ### 2.1 Crear un proyecto
 
 En la pestaña **Proyectos**:
 
-1. Click en **Nuevo proyecto**.
+1. Click en **+ Nuevo proyecto**.
 2. Completá el nombre del proyecto, el cliente (opcional) y el tipo de
    instalación.
-3. Cargá los datos del sitio: nombre, latitud, longitud, altitud y país.
-   La latitud/longitud se pueden obtener de Google Maps (click derecho
-   sobre el punto → copiar coordenadas).
-4. Aceptá. El proyecto queda guardado y aparece en la lista.
+3. Elegí la ubicación en el mapa (clic, chincheta o buscador de direcciones)
+   o tipeá latitud y longitud; completá nombre del sitio, altitud y país.
+   Debajo del mapa aparecen los datos solares del lugar (se descargan de
+   PVGIS y quedan guardados: Clima y Diseño ya no los vuelven a bajar).
+4. Aceptá. El proyecto queda guardado y aparece en el tablero.
 
-Desde la lista podés **Abrir en Diseño**, **Eliminar** o **Actualizar** la
-vista.
+Desde el tablero podés **Abrir en Diseño**, **Editar** (nombre, cliente,
+tipo y ubicación; el consumo cargado en Diseño se conserva), **Eliminar** o
+**Actualizar** la vista. Si eliminás el proyecto que está abierto, se cierra
+también en Diseño y Clima.
 
-### 2.2 Diseñar (caso residencial)
+### 2.2 Diseñar
 
-Al abrir un proyecto se pasa automáticamente a la pestaña **Diseño**. El
-flujo tiene 5 pasos, de arriba hacia abajo:
+Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
 
-1. **Catálogo**: la lista de paneles e inversores aparece completa apenas
-   abrís el paso y se acota sola mientras escribís (modelo o marca) o
-   filtrás por marca y potencia; debajo se ven las características del
-   equipo elegido. Recorre miles de modelos reales (bases CEC/Sandia) más
-   los propios.
-2. **Consumo y cobertura**: cargá el consumo anual estimado del cliente
-   (kWh/año) y qué fracción de ese consumo debe cubrir la instalación
-   (por ejemplo, 0.8 = 80%). El consumo se puede cargar de tres formas:
-   - **Total anual**: un número directo.
-   - **Facturas**: cargá cada factura con su período (mensual, bimestral o
-     personalizado), kWh e importe, o importá un CSV (hay una plantilla en
-     el botón "Guardar plantilla CSV"; acepta `desde;hasta;kwh;importe;
-     kwh_inyectados`, o una columna `mes` como `2025-03`). Las facturas
-     bimestrales se reparten entre los meses por días. Con un año completo
-     se obtiene el consumo mensual real (estacionalidad) y el precio medio
-     de la energía; con menos de un año, los meses faltantes se completan
-     con el promedio diario y se avisa. Se guardan en el proyecto.
-   - **Electrodomésticos**: suma de potencia x horas de uso.
+1. **Predimensionado**: una idea rápida de potencia, paneles, superficie y
+   costo con un panel genérico.
+2. **Catálogo**: panel e inversor (y batería en híbridos/aislados). La lista
+   aparece completa y se acota mientras escribís (modelo o marca) o filtrás
+   por marca y potencia; debajo se ven las características del equipo.
+3. **Consumo**: el consumo anual y qué fracción cubrir (0,8 = 80 %), de
+   cuatro formas:
+   - **Total anual**: un número directo (se guarda en el proyecto al salir del campo).
+   - **Facturas**: cada factura con su período (mensual, bimestral o
+     personalizado), kWh e importe, o un CSV (botón "Guardar plantilla CSV";
+     acepta `desde;hasta;kwh;importe;kwh_inyectados` o una columna `mes` como
+     `2025-03`). Las bimestrales se reparten entre los meses por días; con un
+     año completo se obtiene la estacionalidad real.
+   - **Electrodomésticos**: potencia × horas de uso.
+   - **Curva de medidor**: ver más abajo.
 
-   El **perfil horario** elige cómo se reparte el consumo dentro del día y
-   afecta el autoconsumo estimado. Después de simular, el paso Simulación
-   muestra el balance mensual consumo/producción, el autoconsumo, la
-   autosuficiencia y la energía comprada y exportada; la economía usa ese
-   autoconsumo. En Economía, "Tomar de las facturas" copia el precio medio
-   $/kWh (incluye cargos fijos e impuestos: ajustalo si hace falta).
-3. Botón **1. Calcular dimensionamiento**: calcula cuántos paneles hacen
-   falta, cómo se arman los strings, y la orientación óptima. Si hay
-   conexión a internet, descarga datos climáticos reales de PVGIS; si no,
-   usa una estimación de cielo despejado (se indica en los resultados).
-4. Botón **2. Simular producción**: corre la simulación hora a hora
-   (modelo de un diodo + pérdidas del sistema) y muestra la producción
-   anual esperada y el Performance Ratio.
-5. Completá los **parámetros económicos** (costos, tarifa, tasa de
-   descuento) y usá el botón **3. Calcular economía** para ver VAN, TIR,
-   payback y LCOE.
-6. Botón **4. Chequear normativa**: corre el checklist de cumplimiento
-   normativo (Argentina, por ahora) sobre el diseño actual.
-7. Botón **5. Generar reporte HTML**: arma la memoria técnica completa
-   (diagramas, fichas técnicas, producción, economía, normativa, cómputo y
-   presupuesto) y la abre en el navegador. Desde ahí, **Imprimir → Guardar
-   como PDF** genera el PDF final.
-8. **Guardar versión**: guarda una foto del diseño actual (potencia,
-   producción, VAN, TIR, etc.) asociada al proyecto, para poder comparar
-   con diseños posteriores.
-
-### 2.3 Alcance actual
-
-Esta primera versión de la interfaz cubre de punta a punta el caso
-**residencial on-grid**. Comercial/industrial, utility-scale y
-aislado/off-grid ya están completamente calculados en el motor (podés
-usarlos por Python directamente, ver `README.md`), pero todavía no tienen
-su propia pantalla — se van a agregar siguiendo el mismo patrón.
+   El **perfil horario** reparte el consumo dentro del día y define el
+   autoconsumo estimado.
+4. **Dimensionamiento**: paneles, inversores, strings y orientación. Por
+   defecto se usa la **orientación óptima** del sitio; destildala para fijar
+   la inclinación y el azimut reales (por ejemplo los del techo: 0° = norte,
+   90° = este) y el resultado informa cuánto se pierde respecto de la óptima.
+   La tabla indica la **fuente de los datos climáticos**. Si no hubo
+   conexión con PVGIS se usa una estimación de cielo despejado, que
+   **sobrestima** la producción: aparece un aviso en naranja y también en la
+   memoria; reintentá la descarga desde la pestaña Clima → «Actualizar
+   datos» y volvé a dimensionar. Si el panel y el inversor no son
+   compatibles (ningún largo de string entra en el rango de tensiones), se
+   avisa en lugar de armar strings inválidos.
+5. **Simulación**: hora a hora (modelo de un diodo, temperatura de celda,
+   reflexión, inversor y pérdidas editables). Muestra producción, Performance
+   Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
+   de calor; con batería, la despacha hora a hora.
+6. **Economía**: costos, tarifa, financiamiento y, opcionalmente, el año de
+   **reemplazo de los inversores** (duran 10 a 15 años, menos que los
+   paneles; se cobra al costo por inversor, escalado como el O&M). Da VAN,
+   TIR, payback, LCOE y el flujo de caja.
+7. **Normativa**: viento CIRSOC 102-25 y el checklist de Argentina, que
+   ahora incluye los límites eléctricos de cada string: Voc en frío contra la
+   tensión máxima del inversor (error) y Vmp contra el rango MPPT y la
+   corriente de cortocircuito contra la del inversor (advertencias).
+8. **Reporte**: memoria técnica en HTML o PDF y **Guardar versión** del
+   diseño para compararlo con otros.
 
 ## 3. Actualizaciones
 
@@ -104,8 +97,10 @@ distribución (fase de comercialización, etapa 13 del roadmap).
 
 - **"No se pudo descargar clima de PVGIS"**: no hay conexión a internet o
   PVGIS no está disponible en ese momento. La app sigue funcionando con una
-  estimación de cielo despejado (menos precisa, pero utilizable para un
-  presupuesto preliminar).
+  estimación de cielo despejado: sirve para una idea preliminar, pero
+  sobrestima la producción (no hay nubes) y queda advertida en la memoria.
+  Cuando vuelva la conexión, usá «Actualizar datos» en la pestaña Clima y
+  volvé a dimensionar.
 - **La ventana no abre / se cierra sola**: revisá que Windows no esté
   bloqueando el ejecutable (SmartScreen). Click derecho → Propiedades →
   Desbloquear, si aparece esa opción.
@@ -117,7 +112,9 @@ Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,
 DHI), las horas sol pico, la temperatura y el viento: resumen anual,
 gráficos mensuales, día típico por estación, mapas por mes y hora, y una
 tabla mensual exportable a CSV. Los datos se descargan de PVGIS al abrir la
-pestaña (hace falta conexión); "Actualizar datos" los vuelve a bajar.
+pestaña (hace falta conexión) salvo que ya los haya bajado el diálogo del
+proyecto o Diseño; "Actualizar datos" los vuelve a bajar y Diseño usa los
+nuevos en el próximo dimensionamiento.
 
 ## Pestaña Catálogo
 
@@ -130,17 +127,37 @@ cargan en las pestañas "Mis paneles" / "Mis inversores". La base CEC que
 trae pvlib no incluye paneles de más de ~510 W: para los modelos actuales
 cargá el panel propio con los datos de su ficha técnica.
 
+Al cargar un **inversor propio** se pide la **eficiencia** de la ficha
+(europea o ponderada, p. ej. 97 %), no la "potencia FV máxima de entrada":
+el modelo necesita la potencia DC con la que el inversor entrega su
+potencia AC nominal, y se calcula como potencia AC / eficiencia.
+
 ## Tipos de instalación
 
 El tipo se elige al crear el proyecto y cambia qué pide el paso **Dimensionamiento**:
 
 | Tipo | Qué dimensiona | Parámetros propios |
 |---|---|---|
-| Residencial | Paneles por cobertura del consumo; suma inversores si hace falta | Relación DC/AC máxima |
-| C&I | Igual, o una potencia objetivo (kWp), repartida en varios inversores | Potencia objetivo |
+| Residencial | Paneles por cobertura del consumo; suma inversores si hace falta | Relación DC/AC máxima, orientación |
+| C&I | Igual, o una potencia objetivo (kWp), repartida en varios inversores | Potencia objetivo, orientación |
 | Utility-scale | Planta por potencia objetivo con mesas, filas, GCR y seguidores | Montaje, paneles por mesa, medidas, GCR |
-| Aislado | Arreglo por el mes más desfavorable y banco de baterías por autonomía | Batería, días de autonomía |
-| Híbrido | Como residencial más banco de baterías | Batería, horas de autonomía |
+| Aislado | Arreglo por el mes más desfavorable y banco de baterías por autonomía | Batería, días de autonomía, orientación |
+| Híbrido | Como residencial más banco de baterías | Batería, horas de autonomía, orientación |
+
+En todos los tipos, los strings se arman con la configuración que menos
+paneles agrega por encima del objetivo (todos los strings del mismo largo)
+y la relación DC/AC se mide contra la potencia AC nominal del inversor.
+
+- **Seguidores** (utility-scale): se simulan con su geometría real, el de
+  1 eje horizontal norte-sur con ±60° y retroceso (backtracking) según el GCR
+  y el de 2 ejes apuntando al sol; la ganancia sobre la estructura fija
+  depende del sitio y figura en las notas. El inversor recorta en su
+  potencia nominal igual que con estructura fija. Si las medidas de la mesa
+  no alcanzan para sus paneles, se avisa (la superficie de terreno quedaría
+  subestimada).
+- **Aislados**: la orientación óptima es la que maximiza el **mes de menor
+  sol** (el que dimensiona el arreglo): queda más inclinada que la óptima
+  anual y el arreglo necesario es menor.
 
 La simulación despacha la batería hora a hora (híbrido y aislado) y el
 balance muestra autoconsumo, excedente y consumo sin abastecer.
@@ -152,8 +169,11 @@ balance muestra autoconsumo, excedente y consumo sin abastecer.
   fijo del precio variable por mínimos cuadrados (3 o más facturas).
 - El ahorro se calcula mes a mes (factura sin solar menos factura con solar):
   el cargo fijo no se ahorra y los kWh del tramo caro se desplazan primero.
-- **Net metering** arrastra créditos de un mes al siguiente; **net billing**
-  paga el excedente al precio de inyección.
+- **Net metering** arrastra créditos de un mes al siguiente y compensa como
+  máximo el consumo (los créditos que sobran al final del año no se pagan);
+  **net billing** paga el excedente al precio de inyección.
+- **Reemplazo de inversores**: año opcional en que se reponen; entra en el
+  flujo de caja y en el LCOE y se informa en los supuestos de la memoria.
 - **Financiamiento**: pago inicial, tasa y plazo del crédito; también el
   crecimiento anual del consumo, la vida útil y las pérdidas (tildar
   "Pérdidas del sistema" en Simulación).
@@ -172,14 +192,17 @@ En Normativa, cargá la velocidad básica V del mapa del reglamento, el tipo
 de montaje, la exposición y la geometría. Se calcula la presión de succión
 con el núcleo de Ingrowind (la velocidad se pasa también a la verificación
 de la estructura). Es una estimación: no incluye la parte dinámica del
-Art. 4.5.5 y debe validarla un ingeniero matriculado.
+Art. 4.5.5 y debe validarla un ingeniero matriculado. El reglamento no cubre
+seguidores: con seguidor se evalúa como panel fijo en su giro máximo (60°) y
+se avisa que hay que verificarlo con el fabricante.
 
 ## Gráficos, tablas y reportes
 
 Cada paso muestra sus resultados en tablas y gráficos (unifilar, layout,
 consumo vs. producción, día típico, mapa de calor mes × hora, destino de la
-energía, CAPEX, flujo de caja acumulado). La memoria técnica los incluye y
-se exporta a **HTML** o **PDF** directamente desde el paso Reporte.
+energía, CAPEX, flujo de caja acumulado). La memoria técnica los incluye,
+indica la fuente de los datos climáticos y la fecha de emisión, y se exporta
+a **HTML** o **PDF** directamente desde el paso Reporte.
 
 ## Respaldo de la base de datos
 

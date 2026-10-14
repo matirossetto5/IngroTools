@@ -89,7 +89,7 @@ from engine.simulation import (
 )
 from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
-from ui.state import AppState
+from ui.state import AppState, climate_key
 from ui.widgets.component_picker import ComponentPicker
 from ui.widgets.consumption_editor import ConsumptionEditor
 from ui.widgets.data_table import ResultsTable
@@ -296,7 +296,6 @@ class DesignPage(QWidget):
         self.azimuth_spin.setToolTip("0° = norte, 90° = este, 180° = sur, 270° = oeste.")
         add("azimuth", "Azimut (0° = norte, 90° = este)", self.azimuth_spin, everyone)
         self.optimal_orientation_check.toggled.connect(self._sync_orientation_inputs)
-        self._sync_orientation_inputs()
 
         self.target_kwp_spin = NoScrollDoubleSpinBox()
         self.target_kwp_spin.setRange(0, 1_000_000)
@@ -327,7 +326,7 @@ class DesignPage(QWidget):
         add("mount", "Tipo de montaje", self.mounting_combo, utility)
         self.panels_per_table_spin = _int_spin(28, 1, 200)
         add("ppt", "Paneles por mesa", self.panels_per_table_spin, utility)
-        self.table_length_spin = _metric_spin(14.0, " m")
+        self.table_length_spin = _metric_spin(32.0, " m")
         add("tl", "Largo de la mesa", self.table_length_spin, utility)
         self.table_width_spin = _metric_spin(2.3, " m")
         add("tw", "Ancho (cuerda) de la mesa", self.table_width_spin, utility)
@@ -338,10 +337,19 @@ class DesignPage(QWidget):
         self.gcr_spin.setSingleStep(0.05)
         self.gcr_spin.setValue(0.35)
         add("gcr", "Ground Coverage Ratio (GCR)", self.gcr_spin, utility)
+        self.mounting_combo.currentIndexChanged.connect(self._sync_orientation_inputs)
+        self._sync_orientation_inputs()
         return group
 
     def _sync_orientation_inputs(self, *_args) -> None:
-        manual = not self.optimal_orientation_check.isChecked()
+        project = self._state.current_project
+        tracker = (
+            project is not None and project.installation_type == InstallationType.UTILITY_SCALE
+            and MountingType(self.mounting_combo.currentData()).is_tracker
+        )
+        # Con seguidor la orientación la da el propio seguidor.
+        self.optimal_orientation_check.setEnabled(not tracker)
+        manual = not tracker and not self.optimal_orientation_check.isChecked()
         self.tilt_spin.setEnabled(manual)
         self.azimuth_spin.setEnabled(manual)
 
@@ -361,6 +369,7 @@ class DesignPage(QWidget):
         )
         self.coverage_spin.setEnabled(mode in (
             InstallationType.RESIDENTIAL.value, InstallationType.HYBRID.value, InstallationType.COMMERCIAL_INDUSTRIAL.value))
+        self._sync_orientation_inputs()
 
     def _build_simulation_step(self) -> QWidget:
         container = QWidget()
@@ -1720,7 +1729,7 @@ _FALLBACK_WARNING = (
 
 
 def _same_location(a, b) -> bool:
-    return round(a.latitude, 3) == round(b.latitude, 3) and round(a.longitude, 3) == round(b.longitude, 3)
+    return climate_key(a) == climate_key(b)
 
 
 def _money_spin(default: float) -> NoScrollDoubleSpinBox:

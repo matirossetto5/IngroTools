@@ -41,7 +41,8 @@ MOUNTING_LABELS = {
 @dataclass
 class UtilityLayoutParams:
     panels_per_table: int = 28
-    table_length_m: float = 14.0
+    table_length_m: float = 32.0
+    """Mesa 1P típica: 28 paneles de ~1,13 m de ancho en una fila vertical (~32 m x 2,3 m)."""
     table_width_m: float = 2.3
     tables_per_row: int = 20
     mounting_type: MountingType = MountingType.TRACKER_1AXIS
@@ -237,6 +238,15 @@ def size_system(
             f"Superficie de terreno estimada: {layout.land_area_m2 / 10_000:,.1f} ha; "
             f"{layout.n_tables} mesas en {layout.n_rows} filas (pitch {layout.row_pitch_m:.1f} m)"
         )
+        if panel.area_m2:
+            table_area = params.table_length_m * params.table_width_m
+            panels_area = params.panels_per_table * panel.area_m2
+            if table_area < 0.95 * panels_area:
+                out.notes.append(
+                    f"La mesa de {params.table_length_m:.1f} × {params.table_width_m:.1f} m ({table_area:.0f} m²) no "
+                    f"alcanza para {params.panels_per_table} paneles de {panel.area_m2:.2f} m² ({panels_area:.0f} m²): "
+                    "revisá largo y ancho de la mesa; la superficie de terreno queda subestimada."
+                )
         if tracker is not None:
             out.notes.append(
                 f"{MOUNTING_LABELS[tracker]}: {(gain - 1) * 100:+.0f} % de producción respecto de la estructura fija "
