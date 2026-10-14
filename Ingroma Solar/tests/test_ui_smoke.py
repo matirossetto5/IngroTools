@@ -1026,3 +1026,12 @@ def test_custom_inverter_uses_datasheet_efficiency(qapp, state):
     assert inverter.nominal_efficiency_pct == pytest.approx(97.5)
     # A media potencia la eficiencia simulada queda cerca de la de la ficha (antes podía dar ~67 %).
     assert inverter.ac_power(inverter.vdc0_v, 2500) / 2500 == pytest.approx(0.975, abs=0.01)
+
+
+def test_sizing_warns_about_inverters_with_implausible_efficiency(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    # Inversor propio cargado con el formulario anterior: Pdco = potencia FV máxima (7,5 kW para 5 kW AC).
+    legacy = ui_test_inverter.model_copy(update={"name": "Propio viejo", "pdc0_w": 7500})
+    page = _prepared_page(state, rosario_project, legacy, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    assert "eficiencia nominal de 67 %" in page.sizing_warning_label.text()

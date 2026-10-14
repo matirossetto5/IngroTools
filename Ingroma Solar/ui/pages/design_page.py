@@ -1119,6 +1119,13 @@ class DesignPage(QWidget):
         warnings = []
         if weather.is_fallback:
             warnings.append(_FALLBACK_WARNING)
+        if inverter.nominal_efficiency_pct < 85:
+            warnings.append(
+                f"El inversor tiene una eficiencia nominal de {inverter.nominal_efficiency_pct:.0f} % (potencia AC / "
+                "potencia DC de referencia): si es un inversor propio cargado con una versión anterior, "
+                "seguramente se ingresó la potencia FV máxima de entrada. Volvé a cargarlo en Catálogo con la "
+                "eficiencia de la ficha, o la producción quedará subestimada."
+            )
         dc_ac = result.array_kwp * 1000 / (result.n_inverters * inverter.pac_max_w) if inverter.pac_max_w else 0.0
         if dc_ac > 1.4:
             warnings.append(
