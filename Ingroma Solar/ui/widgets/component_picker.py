@@ -69,8 +69,10 @@ class ComponentPicker(QWidget):
         self.combo.setMinimumWidth(320)
         self.count_label = QLabel("")
         self.count_label.setObjectName("pageSubheader")
+        self.count_label.setVisible(False)
         self.summary_label = QLabel("")
         self.summary_label.setWordWrap(True)
+        self.summary_label.setVisible(False)
 
         filters = QHBoxLayout()
         filters.addWidget(self.search_edit, stretch=3)
@@ -82,6 +84,7 @@ class ComponentPicker(QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
         layout.addLayout(filters)
         layout.addWidget(self.combo)
         layout.addWidget(self.count_label)
@@ -183,6 +186,7 @@ class ComponentPicker(QWidget):
         self.combo.setCurrentIndex(idx if idx >= 0 else (0 if len(shown) else -1))
         self.combo.blockSignals(False)
         total, count = len(self._table), len(self._matches)
+        self.count_label.setVisible(True)
         if count == 0:
             self.count_label.setText("Ninguna coincidencia: probá con menos filtros.")
         elif count > MAX_ITEMS:
@@ -194,7 +198,9 @@ class ComponentPicker(QWidget):
         self._on_selected(self.combo.currentText())
 
     def _on_selected(self, name: str) -> None:
-        self.summary_label.setText(self._summary_for(name))
+        summary = self._summary_for(name)
+        self.summary_label.setText(summary)
+        self.summary_label.setVisible(bool(summary))
         self.changed.emit(name)
 
     def _summary_for(self, name: str) -> str:

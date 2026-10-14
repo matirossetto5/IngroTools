@@ -671,6 +671,8 @@ class DesignPage(QWidget):
             lambda: panel_table(catalog.panels), "stc_power_w", "W", _describe_panel, noun="panel"
         )
         self.panel_combo = self.panel_picker.combo
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignTop)
+        form.setVerticalSpacing(14)
         form.addRow("Panel", self.panel_picker)
 
         self.inverter_picker = ComponentPicker(
