@@ -304,7 +304,7 @@ class ComponentBrowser(QWidget):
         self.ensure_loaded()
         return len(self._source)
 
-    def showEvent(self, event) -> None:  # noqa: N802 -- API de Qt
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         self.ensure_loaded()
 
