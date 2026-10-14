@@ -21,6 +21,7 @@ class Stepper(QWidget):
         super().__init__(parent)
         self._dots: list[QLabel] = []
         self._labels: list[QLabel] = []
+        self._titles: list[str] = []
 
         self._indicator_row = QHBoxLayout()
         self._indicator_row.setSpacing(0)
@@ -64,6 +65,7 @@ class Stepper(QWidget):
         dot.setFixedSize(28, 28)
         dot.setAlignment(Qt.AlignCenter)
 
+        self._titles.append(title)
         label = QLabel(title)
         label.setObjectName("stepLabel")
         label.setAlignment(Qt.AlignCenter)
@@ -77,6 +79,11 @@ class Stepper(QWidget):
         self._update_indicator()
         self._update_nav_buttons()
         return index
+
+    def set_step_badge(self, index: int, badge: str = "") -> None:
+        """Agrega una marca junto al nombre del paso (p. ej. «✓» o «⚠»)."""
+        if 0 <= index < len(self._labels):
+            self._labels[index].setText(f"{self._titles[index]} {badge}".strip())
 
     def go_to(self, index: int) -> None:
         if 0 <= index < self.stack.count():
