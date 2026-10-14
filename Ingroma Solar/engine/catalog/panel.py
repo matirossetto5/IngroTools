@@ -5,6 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from pvlib.pvsystem import calcparams_cec, singlediode
 from pydantic import BaseModel, Field
@@ -70,7 +71,10 @@ class PVModule(BaseModel):
             self.r_s,
             self.adjust,
         )
-        return singlediode(*params)
+        # Con irradiancia muy baja el buscador de raíces de scipy divide 0/0
+        # en pasos intermedios (el resultado final es correcto): sin avisos.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return singlediode(*params)
 
     @classmethod
     def from_cec_series(cls, name: str, row: pd.Series) -> PVModule:

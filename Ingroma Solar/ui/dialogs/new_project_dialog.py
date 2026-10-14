@@ -37,7 +37,7 @@ INSTALLATION_TYPE_LABELS = {
 
 
 class NewProjectDialog(QDialog):
-    def __init__(self, parent=None, *, project: Project | None = None, client_name: str = ""):
+    def __init__(self, parent=None, *, project: Project | None = None, client_name: str = "", state=None):
         super().__init__(parent)
         self._editing_project = project
         self.setWindowTitle("Editar proyecto" if project else "Nuevo proyecto")
@@ -83,7 +83,7 @@ class NewProjectDialog(QDialog):
         coords_row.addWidget(self.longitude_spin)
         map_layout.addLayout(coords_row)
 
-        self.weather_panel = SiteWeatherPanel()
+        self.weather_panel = SiteWeatherPanel(state=state)
         map_layout.addWidget(self.weather_panel)
 
         self.latitude_spin.valueChanged.connect(self._on_spin_changed)
@@ -153,15 +153,20 @@ class NewProjectDialog(QDialog):
                 altitude_m=self.altitude_spin.value(),
                 country=self.country_combo.currentData(),
             )
-            self.project = Project(
-                id=self._editing_project.id if self._editing_project else uuid4(),
-                name=self.project_name_edit.text().strip(),
-                client_name=self.client_name_edit.text().strip() or None,
-                installation_type=self.installation_type_combo.currentData(),
-                site=site,
-                created_at=self._editing_project.created_at if self._editing_project else datetime.now(),  # noqa: DTZ005
-                notes=self._editing_project.notes if self._editing_project else "",
-            )
+            edited = {
+                "name": self.project_name_edit.text().strip(),
+                "client_name": self.client_name_edit.text().strip() or None,
+                "installation_type": self.installation_type_combo.currentData(),
+                "site": site,
+            }
+            if self._editing_project is not None:
+                # Se parte del proyecto existente para no perder lo que este
+                # diálogo no edita (facturas, curva de carga, consumo, notas...).
+                self.project = Project.model_validate(
+                    {**self._editing_project.model_dump(), **edited, "site": site.model_dump()}
+                )
+            else:
+                self.project = Project(id=uuid4(), created_at=datetime.now(), **edited)  # noqa: DTZ005
         except ValidationError as exc:
             QMessageBox.critical(self, "Datos inválidos", str(exc))
             return
@@ -173,6 +178,11 @@ class NewProjectDialog(QDialog):
 
         self.client_name = self.client_name_edit.text().strip()
         self.accept()
+
+    def done(self, result: int) -> None:
+        # Las descargas de clima en curso no deben escribir en un diálogo cerrado.
+        self.weather_panel.shutdown()
+        super().done(result)
 
 
 def _degree_spin(min_value: float, max_value: float) -> NoScrollDoubleSpinBox:

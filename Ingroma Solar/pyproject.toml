@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Software de diseño y cálculo de instalaciones fotovoltaicas"
 requires-python = ">=3.11"
 dependencies = [
-    "pvlib>=0.11",
+    "pvlib>=0.13",  # get_pvgis_tmy devuelve (data, meta) y año 1990 desde 0.13
     "numpy>=1.26",
     "pandas>=2.2",
     "scipy>=1.13",

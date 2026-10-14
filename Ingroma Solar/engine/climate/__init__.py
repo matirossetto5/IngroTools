@@ -14,6 +14,7 @@ from engine.climate.monthly import (
     monthly_climate,
 )
 from engine.climate.optimal_angle import OptimalAngleResult, find_optimal_tilt_azimuth
+from engine.climate.plane_of_array import plane_of_array_irradiance, surface_orientation
 from engine.climate.solar_position import compute_solar_position
 from engine.climate.weather import (
     ClimateSummary,
@@ -44,5 +45,7 @@ __all__ = [
     "load_nasa_power",
     "load_pvgis_tmy",
     "monthly_climate",
+    "plane_of_array_irradiance",
     "summarize_climate",
+    "surface_orientation",
 ]

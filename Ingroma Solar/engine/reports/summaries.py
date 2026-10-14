@@ -9,6 +9,7 @@ import pandas as pd
 from engine.catalog.battery import Battery
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
+from engine.climate.weather import infer_step_hours
 from engine.models.enums import InstallationType
 from engine.simulation.losses import LossParameters
 from engine.simulation.performance import AnnualProductionSummary
@@ -40,7 +41,7 @@ def system_summary_rows(
         "Potencia AC total": f"{ac_kw:,.2f} kW",
         "Relación DC/AC": f"{sizing.array_kwp / ac_kw:.2f}" if ac_kw else "—",
         "Configuración de strings": "; ".join(cfg_lines),
-        "Inclinación / azimut": f"{sizing.tilt_deg:.0f}° / {sizing.azimuth_deg:.0f}°",
+        "Orientación (inclinación / azimut)": sizing.orientation_label,
         "Producción específica estimada": f"{sizing.specific_yield_kwh_per_kwp:,.0f} kWh/kWp/año",
         "Producción anual estimada": f"{sizing.estimated_annual_production_kwh:,.0f} kWh",
     }
@@ -60,16 +61,12 @@ def _local_index(index: pd.DatetimeIndex, timezone: str) -> pd.DatetimeIndex:
     return local.tz_convert(timezone)
 
 
-def _interval_hours(index: pd.DatetimeIndex) -> float:
-    return (index[1] - index[0]).total_seconds() / 3600.0 if len(index) > 1 else 1.0
-
-
 def daily_profile_kw(series_kwh: dict[str, pd.Series], timezone: str) -> dict[str, list[float]]:
     """Potencia media [kW] por hora local del día (promedio anual) de cada serie de energía por intervalo."""
     out: dict[str, list[float]] = {}
     for name, series in series_kwh.items():
         local = _local_index(series.index, timezone)
-        kw = series / _interval_hours(series.index)
+        kw = series / infer_step_hours(series.index)
         by_hour = kw.groupby(local.hour).mean().reindex(range(24), fill_value=0.0)
         out[name] = [float(v) for v in by_hour]
     return out
@@ -78,7 +75,7 @@ def daily_profile_kw(series_kwh: dict[str, pd.Series], timezone: str) -> dict[st
 def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[float]]:
     """Matriz 12x24 de potencia media [kW] por mes y hora local."""
     local = _local_index(series_kwh.index, timezone)
-    kw = series_kwh / _interval_hours(series_kwh.index)
+    kw = series_kwh / infer_step_hours(series_kwh.index)
     frame = kw.groupby([local.month, local.hour]).mean().unstack(fill_value=0.0)
     frame = frame.reindex(index=range(1, 13), columns=range(24), fill_value=0.0)
     return [[float(v) for v in row] for row in frame.to_numpy()]

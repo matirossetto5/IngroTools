@@ -195,3 +195,106 @@ def test_load_series_uses_measured_profile(representative_year_weather):
     assert load.sum() == pytest.approx(3720)
     with pytest.raises(ValueError):
         build_load_series([1.0] * 12, index, TZ, profile_12x24=[[1.0] * 24])
+
+
+# --- seguidores y orientación -------------------------------------------------
+
+
+def _utility(kind, weather, panel, inverter):
+    from engine.catalog.structure import MountingType
+
+    mounting = {"fixed": MountingType.GROUND_FIXED, "1axis": MountingType.TRACKER_1AXIS,
+                "2axis": MountingType.TRACKER_2AXIS}[kind]
+    sizing = size_system(
+        InstallationType.UTILITY_SCALE, weather, panel, inverter, annual_consumption_kwh=0, target_kwp=100.0,
+        utility=UtilityLayoutParams(mounting_type=mounting),
+    )
+    return sizing, simulate_system(weather, sizing, panel, inverter, LossParameters())
+
+
+def test_trackers_are_simulated_with_their_geometry(representative_year_weather, sample_panel, sample_inverter):
+    from engine.simulation import summarize_annual_production
+
+    results = {k: _utility(k, representative_year_weather, sample_panel, sample_inverter) for k in ("fixed", "1axis", "2axis")}
+    energy = {k: summarize_annual_production(sim).total_ac_energy_kwh for k, (_, sim) in results.items()}
+    assert energy["fixed"] < energy["1axis"] < energy["2axis"]
+    for kind, (sizing, sim) in results.items():
+        summary = summarize_annual_production(sim)
+        # Antes la ganancia del seguidor se multiplicaba después del inversor: el PR
+        # quedaba inflado (~0,95) y la potencia AC superaba la nominal del inversor.
+        assert 0.6 < summary.performance_ratio < 0.9, kind
+        peak_per_inverter = sim.timeseries["ac_power_w"].max() / sizing.n_inverters
+        assert peak_per_inverter <= sample_inverter.pac_max_w + 1e-6, kind
+    assert results["fixed"][0].tracker_gain == 1.0
+    assert results["2axis"][0].tracker_gain > results["1axis"][0].tracker_gain > 1.0
+    assert "Seguidor" in results["1axis"][0].orientation_label
+
+
+def test_two_axis_tracker_points_at_the_sun(representative_year_weather):
+    from engine.catalog.structure import MountingType
+    from engine.climate.plane_of_array import plane_of_array_irradiance
+
+    poa = plane_of_array_irradiance(representative_year_weather, 0, 0, MountingType.TRACKER_2AXIS)
+    sunny = representative_year_weather.data["dni"] > 50
+    assert poa.loc[sunny, "aoi"].abs().max() < 1e-3  # grados
+
+
+def test_fixed_orientation_is_respected_and_reported(representative_year_weather, sample_panel, sample_inverter):
+    optimal = size_system(InstallationType.RESIDENTIAL, representative_year_weather, sample_panel, sample_inverter, 6000)
+    east = size_system(
+        InstallationType.RESIDENTIAL, representative_year_weather, sample_panel, sample_inverter, 6000,
+        tilt_deg=20, azimuth_deg=90,
+    )
+    assert (east.tilt_deg, east.azimuth_deg) == (20, 90)
+    assert east.specific_yield_kwh_per_kwp < optimal.specific_yield_kwh_per_kwp
+    # Peor orientación -> más paneles para la misma cobertura.
+    assert east.n_panels >= optimal.n_panels
+    assert any("Orientación fija" in note for note in east.notes)
+
+
+def test_off_grid_tilts_for_the_worst_month(representative_year_weather, sample_panel, sample_inverter, sample_battery):
+    from engine.climate.optimal_angle import find_optimal_tilt_azimuth
+    from engine.sizing import estimate_monthly_specific_yield_kwh_per_kwp_day
+
+    sizing = size_system(
+        InstallationType.OFF_GRID, representative_year_weather, sample_panel, sample_inverter, 3650,
+        battery=sample_battery, autonomy_days=1,
+    )
+    annual_opt = find_optimal_tilt_azimuth(representative_year_weather)
+    assert sizing.tilt_deg > annual_opt.tilt_deg  # hemisferio sur: invierno -> más inclinado
+    def worst_at(tilt, az):
+        return estimate_monthly_specific_yield_kwh_per_kwp_day(representative_year_weather, tilt, az).min()
+
+    assert worst_at(sizing.tilt_deg, sizing.azimuth_deg) > worst_at(annual_opt.tilt_deg, annual_opt.azimuth_deg)
+
+
+def test_commercial_split_never_leaves_an_inverter_below_a_string(representative_year_weather, sample_panel, sample_inverter):
+    from engine.sizing import compute_string_limits
+
+    limits = compute_string_limits(sample_panel, sample_inverter)
+    for kwp in (3.0, 7.5, 11.0, 23.3, 41.0):
+        sizing = size_system(
+            InstallationType.COMMERCIAL_INDUSTRIAL, representative_year_weather, sample_panel, sample_inverter,
+            annual_consumption_kwh=0, target_kwp=kwp, max_dc_ac_ratio=1.3,
+        )
+        for group in sizing.inverter_groups:
+            cfg = group.string_configuration
+            assert limits.min_panels_per_string <= cfg.panels_per_string <= limits.max_panels_per_string
+            dc_ac = cfg.n_panels * sample_panel.stc_power_w / sample_inverter.pac_max_w
+            assert dc_ac <= 1.3 + 1e-9 or cfg.panels_per_string == limits.min_panels_per_string
+        # No se pasa del objetivo por más de un string por inversor.
+        assert sizing.array_kwp <= kwp + sizing.n_inverters * limits.max_panels_per_string * sample_panel.stc_power_w / 1000
+
+
+def test_utility_warns_when_the_table_cannot_hold_its_panels(representative_year_weather, sample_panel, sample_inverter):
+    tight = UtilityLayoutParams(panels_per_table=28, table_length_m=14.0, table_width_m=2.3)
+    sizing = size_system(
+        InstallationType.UTILITY_SCALE, representative_year_weather, sample_panel, sample_inverter, 0,
+        target_kwp=200.0, utility=tight,
+    )
+    assert any("no alcanza" in note for note in sizing.notes)
+    default = size_system(
+        InstallationType.UTILITY_SCALE, representative_year_weather, sample_panel, sample_inverter, 0,
+        target_kwp=200.0, utility=UtilityLayoutParams(),
+    )
+    assert not any("no alcanza" in note for note in default.notes)

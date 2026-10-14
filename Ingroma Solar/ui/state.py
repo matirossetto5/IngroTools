@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from engine.catalog.catalog import ComponentCatalog
+from engine.climate.weather import WeatherSeries
 from engine.models.project import Project
+from engine.models.site import Site
 from engine.storage.repository import ProjectRepository
 
 DEFAULT_DB_PATH = Path.home() / ".ingroma_solar" / "ingroma_solar.db"
@@ -34,6 +36,8 @@ class DesignSession:
     tariff_structure: Any = None
     economic_scheme: Any = None
     consumption_source: str = ""
+    weather: Any = None
+    """Serie de clima con la que se dimensionó (la simulación usa la misma)."""
 
     def to_snapshot(self) -> dict[str, Any]:
         """Reduce el estado del diseño a un dict serializable a JSON, para
@@ -97,3 +101,40 @@ class AppState:
         self.current_project = project
         self.current_client_id = client_id
         self.design = DesignSession()
+
+    def close_project(self) -> None:
+        """Deja la app sin proyecto abierto (p. ej. tras borrar el que estaba abierto)."""
+        self.current_project = None
+        self.current_client_id = None
+        self.design = DesignSession()
+
+    # --- clima descargado, compartido entre pestañas ------------------------
+
+    def cached_weather(self, site: Site) -> Any:
+        """Clima ya descargado para la ubicación de `site` (o `None`), con el
+        sitio del proyecto (altitud y zona horaria) aunque lo haya bajado otra
+        pantalla para la misma ubicación."""
+        entry = self.climate_cache.get(climate_key(site))
+        if entry is None:
+            return None
+        weather = entry[0]
+        if (weather.site.altitude_m, weather.site.timezone) == (site.altitude_m, site.timezone):
+            return weather
+        return WeatherSeries(data=weather.data, source=weather.source, site=site, metadata=weather.metadata)
+
+    def remember_weather(self, weather: Any, optimal: Any = None) -> None:
+        """Guarda un clima descargado para que las otras pantallas no lo vuelvan
+        a bajar. Las estimaciones de respaldo (sin conexión) no se guardan, así
+        una descarga posterior las reemplaza."""
+        if weather is None or weather.is_fallback:
+            return
+        key = climate_key(weather.site)
+        previous = self.climate_cache.get(key)
+        if optimal is None and previous is not None and previous[0] is weather:
+            optimal = previous[1]
+        self.climate_cache[key] = (weather, optimal)
+
+
+def climate_key(site: Site) -> tuple[float, float]:
+    """Clave del clima descargado: la ubicación redondeada a ~100 m."""
+    return (round(site.latitude, 3), round(site.longitude, 3))

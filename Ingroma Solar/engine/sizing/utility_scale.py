@@ -1,9 +1,10 @@
 """Dimensionamiento utility-scale: layout de mesas/trackers en filas, con
 separación entre filas (pitch) calculada por Ground Coverage Ratio (GCR).
 
-La ganancia de producción por seguimiento solar se aproxima con un factor
-fijo sobre la producción a inclinación fija óptima; el modelado detallado
-de sombra entre filas (backtracking) se hace en la Etapa 6."""
+Con seguidores, la producción sale de la irradiancia sobre el plano que sigue
+al sol (1 eje horizontal norte-sur con backtracking según el GCR, o 2 ejes),
+no de un factor fijo: la ganancia depende del sitio (latitud, fracción de
+difusa) y del GCR."""
 
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from engine.sizing.energy_yield import (
 
 DEFAULT_GCR = 0.35
 DEFAULT_TRACKER_GAIN_FACTOR = 1.18
+"""Ganancia típica de un seguidor de 1 eje sobre la estructura fija óptima.
+Sólo se usa si se pide explícitamente (`tracker_gain_factor`): por defecto la
+ganancia se calcula con la geometría real del seguidor."""
 
 
 @dataclass
@@ -61,13 +65,20 @@ def size_utility_scale(
     mounting_type: MountingType = MountingType.TRACKER_1AXIS,
     gcr: float = DEFAULT_GCR,
     performance_ratio: float = DEFAULT_PERFORMANCE_RATIO,
-    tracker_gain_factor: float = DEFAULT_TRACKER_GAIN_FACTOR,
+    tracker_gain_factor: float | None = None,
+    tilt_deg: float | None = None,
+    azimuth_deg: float | None = None,
 ) -> UtilityScaleSizingResult:
     """Dimensiona una planta utility-scale para alcanzar `target_kwp`,
     organizada en mesas de `panels_per_table` paneles y filas de
-    `tables_per_row` mesas."""
+    `tables_per_row` mesas. Con estructura fija se usa la orientación óptima
+    del sitio salvo que se indiquen `tilt_deg`/`azimuth_deg`. Con seguidor,
+    la producción específica sale de su geometría (o de `tracker_gain_factor`
+    sobre la fija óptima, si se lo indica)."""
     if target_kwp <= 0:
         raise ValueError("target_kwp debe ser positivo")
+    if panels_per_table <= 0 or tables_per_row <= 0:
+        raise ValueError("Paneles por mesa y mesas por fila deben ser positivos")
 
     table_kwp = panels_per_table * panel.stc_power_w / 1000
     n_tables = max(1, math.ceil(target_kwp / table_kwp))
@@ -75,11 +86,15 @@ def size_utility_scale(
     array_kwp = n_panels * panel.stc_power_w / 1000
 
     optimal = find_optimal_tilt_azimuth(weather)
-    fixed_specific_yield = estimate_specific_yield_kwh_per_kwp(
-        weather, optimal.tilt_deg, optimal.azimuth_deg, performance_ratio
-    )
-    if mounting_type.is_tracker:
+    tilt = optimal.tilt_deg if tilt_deg is None else tilt_deg
+    azimuth = optimal.azimuth_deg if azimuth_deg is None else azimuth_deg
+    fixed_specific_yield = estimate_specific_yield_kwh_per_kwp(weather, tilt, azimuth, performance_ratio)
+    if mounting_type.is_tracker and tracker_gain_factor is not None:
         specific_yield = fixed_specific_yield * tracker_gain_factor
+    elif mounting_type.is_tracker:
+        specific_yield = estimate_specific_yield_kwh_per_kwp(
+            weather, tilt, azimuth, performance_ratio, mounting_type=mounting_type, gcr=gcr
+        )
     else:
         specific_yield = fixed_specific_yield
 
@@ -91,8 +106,8 @@ def size_utility_scale(
     return UtilityScaleSizingResult(
         n_panels=n_panels,
         array_kwp=array_kwp,
-        tilt_deg=optimal.tilt_deg,
-        azimuth_deg=optimal.azimuth_deg,
+        tilt_deg=tilt,
+        azimuth_deg=azimuth,
         n_tables=n_tables,
         panels_per_table=panels_per_table,
         n_rows=n_rows,

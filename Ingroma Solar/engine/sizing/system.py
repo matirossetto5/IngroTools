@@ -5,20 +5,18 @@ utility-scale, aislado o híbrido."""
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
 from engine.catalog.battery import Battery
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingType
-from engine.climate.optimal_angle import find_optimal_tilt_azimuth
+from engine.climate.optimal_angle import OBJECTIVE_WORST_MONTH, find_optimal_tilt_azimuth
 from engine.climate.weather import WeatherSeries
 from engine.models.enums import InstallationType
 from engine.sizing.commercial_industrial import (
     DEFAULT_MAX_DC_AC_RATIO,
     InverterGroup,
-    size_commercial_industrial,
 )
 from engine.sizing.energy_yield import (
     DEFAULT_PERFORMANCE_RATIO,
@@ -26,23 +24,25 @@ from engine.sizing.energy_yield import (
 )
 from engine.sizing.off_grid import size_off_grid
 from engine.sizing.residential import size_residential_on_grid
-from engine.sizing.string_config import (
-    StringConfiguration,
-    compute_string_limits,
-    pick_string_configuration,
-)
+from engine.sizing.string_config import StringConfiguration, split_panels_across_inverters
 from engine.sizing.utility_scale import (
     DEFAULT_GCR,
-    DEFAULT_TRACKER_GAIN_FACTOR,
     UtilityScaleSizingResult,
     size_utility_scale,
 )
+
+MOUNTING_LABELS = {
+    MountingType.TRACKER_1AXIS: "Seguidor de 1 eje (eje norte-sur, ±60°, con backtracking)",
+    MountingType.TRACKER_2AXIS: "Seguidor de 2 ejes",
+    MountingType.GROUND_FIXED: "Estructura fija",
+}
 
 
 @dataclass
 class UtilityLayoutParams:
     panels_per_table: int = 28
-    table_length_m: float = 14.0
+    table_length_m: float = 32.0
+    """Mesa 1P típica: 28 paneles de ~1,13 m de ancho en una fila vertical (~32 m x 2,3 m)."""
     table_width_m: float = 2.3
     tables_per_row: int = 20
     mounting_type: MountingType = MountingType.TRACKER_1AXIS
@@ -63,9 +63,14 @@ class SystemSizing:
     n_batteries: int = 0
     battery_bank_usable_kwh: float = 0.0
     tracker_gain: float = 1.0
-    """Factor sobre la producción a inclinación fija (seguidores)."""
+    """Producción con seguidor / producción con la estructura fija óptima
+    (informativo: la simulación usa la geometría real del seguidor)."""
     layout: UtilityScaleSizingResult | None = None
     notes: list[str] = field(default_factory=list)
+    mounting_type: MountingType | None = None
+    """Seguidor de 1 o 2 ejes si corresponde; `None` (o fija) = inclinación y azimut constantes."""
+    gcr: float = DEFAULT_GCR
+    """Ground Coverage Ratio de las filas (backtracking del seguidor de 1 eje)."""
 
     @property
     def n_inverters(self) -> int:
@@ -80,23 +85,24 @@ class SystemSizing:
     def n_strings_total(self) -> int:
         return sum(g.count * g.string_configuration.strings_per_mppt for g in self.inverter_groups)
 
+    @property
+    def is_tracker(self) -> bool:
+        return self.mounting_type is not None and self.mounting_type.is_tracker
+
+    @property
+    def orientation_label(self) -> str:
+        if self.is_tracker:
+            return MOUNTING_LABELS[self.mounting_type]
+        return f"{self.tilt_deg:.0f}° / {self.azimuth_deg:.0f}°"
+
 
 def group_panels_by_inverter(
     n_panels: int, panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO
 ) -> list[InverterGroup]:
     """Reparte `n_panels` entre inversores iguales respetando strings/MPPT y
     la relación DC/AC máxima; agrupa los inversores con igual configuración."""
-    limits = compute_string_limits(panel, inverter)
-    by_strings = limits.max_panels_per_string * limits.max_strings_per_mppt
-    by_power = max(1, math.floor(inverter.pac_max_w * max_dc_ac_ratio / panel.stc_power_w))
-    per_inverter_max = min(by_strings, by_power)
-    n_inverters = max(1, math.ceil(n_panels / per_inverter_max))
-    base, remainder = divmod(n_panels, n_inverters)
     merged: dict[tuple[int, int], InverterGroup] = {}
-    for panels in [base + 1] * remainder + [base] * (n_inverters - remainder):
-        if panels <= 0:
-            continue
-        cfg = pick_string_configuration(max(panels, limits.min_panels_per_string), limits)
+    for cfg in split_panels_across_inverters(n_panels, panel, inverter, max_dc_ac_ratio):
         key = (cfg.panels_per_string, cfg.strings_per_mppt)
         if key in merged:
             merged[key].count += 1
@@ -105,19 +111,32 @@ def group_panels_by_inverter(
     return list(merged.values())
 
 
+def _dc_ac_note(groups: list[InverterGroup], panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float) -> list[str]:
+    worst = max(g.string_configuration.n_panels * panel.stc_power_w / inverter.pac_max_w for g in groups)
+    if worst > max_dc_ac_ratio + 0.05:
+        return [(
+            f"Relación DC/AC de {worst:.2f} por inversor (máximo pedido {max_dc_ac_ratio:.2f}): el string mínimo "
+            "del panel no entra en la potencia del inversor; habrá recorte en las horas pico."
+        )]
+    return []
+
+
 def _finish(
-    installation_type, groups, panel, tilt, azimuth, weather, pr, annual_kwh, gain=1.0, **kwargs
+    installation_type, groups, panel, tilt, azimuth, weather, pr, annual_kwh, gain=1.0,
+    mounting_type=None, gcr=DEFAULT_GCR, specific_yield=None, **kwargs,
 ) -> SystemSizing:
     n_panels = sum(g.count * g.string_configuration.n_panels for g in groups)
     array_kwp = n_panels * panel.stc_power_w / 1000
-    yield_ = estimate_specific_yield_kwh_per_kwp(weather, tilt, azimuth, pr) * gain
+    yield_ = specific_yield if specific_yield is not None else estimate_specific_yield_kwh_per_kwp(
+        weather, tilt, azimuth, pr
+    )
     production = array_kwp * yield_
     coverage = min(1.0, production / annual_kwh) if annual_kwh and annual_kwh > 0 else 0.0
     return SystemSizing(
         installation_type=installation_type, n_panels=n_panels, array_kwp=array_kwp, tilt_deg=tilt,
         azimuth_deg=azimuth, inverter_groups=groups, specific_yield_kwh_per_kwp=yield_,
         estimated_annual_production_kwh=production, estimated_coverage_ratio=coverage,
-        tracker_gain=gain, **kwargs,
+        tracker_gain=gain, mounting_type=mounting_type, gcr=gcr, **kwargs,
     )
 
 
@@ -135,21 +154,31 @@ def size_system(
     utility: UtilityLayoutParams | None = None,
     performance_ratio: float = DEFAULT_PERFORMANCE_RATIO,
     max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
+    tilt_deg: float | None = None,
+    azimuth_deg: float | None = None,
 ) -> SystemSizing:
     """Dimensiona según `installation_type`:
 
     - residencial / híbrido: potencia por cobertura del consumo anual (el
       híbrido suma banco de baterías por `autonomy_hours`);
     - C&I: igual, o `target_kwp` explícito, repartido entre varios inversores;
-    - utility-scale: `target_kwp` + layout de mesas/filas y ganancia de seguidor;
+    - utility-scale: `target_kwp` + layout de mesas/filas; con seguidor, la
+      producción sale de su geometría real;
     - aislado: arreglo por mes más desfavorable y banco por `autonomy_days`.
+
+    `tilt_deg`/`azimuth_deg` fijan la orientación (p. ej. la del techo); si se
+    omiten se usa la óptima del sitio: la de máxima irradiación anual o, en
+    los sistemas aislados, la que maximiza el mes más desfavorable.
     """
+    fixed_orientation = tilt_deg is not None and azimuth_deg is not None
+
     if installation_type in (InstallationType.RESIDENTIAL, InstallationType.HYBRID):
         use_battery = installation_type == InstallationType.HYBRID
         if use_battery and (battery is None or not autonomy_hours):
             raise ValueError("El sistema híbrido necesita una batería y las horas de autonomía")
         res = size_residential_on_grid(
             annual_consumption_kwh, weather, panel, inverter, target_coverage,
+            tilt_deg=tilt_deg, azimuth_deg=azimuth_deg,
             performance_ratio=performance_ratio, max_dc_ac_ratio=max_dc_ac_ratio,
             battery=battery if use_battery else None, autonomy_hours=autonomy_hours if use_battery else None,
         )
@@ -157,32 +186,37 @@ def size_system(
         notes = []
         if res.dc_ac_ratio > max_dc_ac_ratio + 0.05:
             notes.append(f"Relación DC/AC de {res.dc_ac_ratio:.2f}")
+        if fixed_orientation:
+            notes.append(_fixed_orientation_note(weather, tilt_deg, azimuth_deg, performance_ratio, res.specific_yield_kwh_per_kwp))
         return SystemSizing(
             installation_type, res.n_panels, res.array_kwp, res.tilt_deg, res.azimuth_deg, [group],
             res.specific_yield_kwh_per_kwp, res.estimated_annual_production_kwh, res.estimated_coverage_ratio,
             res.n_batteries, res.battery_bank_usable_kwh, notes=notes,
         )
 
-    optimal = find_optimal_tilt_azimuth(weather)
-    tilt, azimuth = optimal.tilt_deg, optimal.azimuth_deg
+    objective = OBJECTIVE_WORST_MONTH if installation_type == InstallationType.OFF_GRID else "annual"
+    if fixed_orientation:
+        tilt, azimuth = float(tilt_deg), float(azimuth_deg)
+    else:
+        optimal = find_optimal_tilt_azimuth(weather, objective=objective)
+        tilt, azimuth = optimal.tilt_deg, optimal.azimuth_deg
 
     if installation_type == InstallationType.COMMERCIAL_INDUSTRIAL:
         if target_kwp is None:
             fixed_yield = estimate_specific_yield_kwh_per_kwp(weather, tilt, azimuth, performance_ratio)
+            if fixed_yield <= 0:
+                raise ValueError("La producción específica estimada es cero o negativa para este sitio")
+            if annual_consumption_kwh <= 0:
+                raise ValueError("Indicá el consumo anual o la potencia objetivo (kWp)")
             target_kwp = annual_consumption_kwh * target_coverage / fixed_yield
-        ci = size_commercial_industrial(
-            target_kwp, weather, panel, inverter, tilt, azimuth, performance_ratio, max_dc_ac_ratio
-        )
-        groups: dict[tuple[int, int], InverterGroup] = {}
-        for g in ci.inverter_groups:
-            c = g.string_configuration
-            key = (c.panels_per_string, c.strings_per_mppt)
-            if key in groups:
-                groups[key].count += 1
-            else:
-                groups[key] = InverterGroup(c, g.array_kwp, 1)
-        return _finish(installation_type, list(groups.values()), panel, tilt, azimuth, weather, performance_ratio,
-                       annual_consumption_kwh)
+        n_target = max(1, round(target_kwp * 1000 / panel.stc_power_w))
+        groups = group_panels_by_inverter(n_target, panel, inverter, max_dc_ac_ratio)
+        out = _finish(installation_type, groups, panel, tilt, azimuth, weather, performance_ratio,
+                      annual_consumption_kwh)
+        out.notes += _dc_ac_note(groups, panel, inverter, max_dc_ac_ratio)
+        if fixed_orientation:
+            out.notes.append(_fixed_orientation_note(weather, tilt, azimuth, performance_ratio, out.specific_yield_kwh_per_kwp))
+        return out
 
     if installation_type == InstallationType.UTILITY_SCALE:
         if not target_kwp:
@@ -191,29 +225,66 @@ def size_system(
         layout = size_utility_scale(
             target_kwp, weather, panel, params.panels_per_table, params.table_length_m,
             params.table_width_m, params.tables_per_row, params.mounting_type, params.gcr, performance_ratio,
+            tilt_deg=tilt, azimuth_deg=azimuth,
         )
         groups_list = group_panels_by_inverter(layout.n_panels, panel, inverter, max_dc_ac_ratio)
-        gain = DEFAULT_TRACKER_GAIN_FACTOR if params.mounting_type.is_tracker else 1.0
+        tracker = params.mounting_type if params.mounting_type.is_tracker else None
+        fixed_yield = estimate_specific_yield_kwh_per_kwp(weather, layout.tilt_deg, layout.azimuth_deg, performance_ratio)
+        gain = layout.specific_yield_kwh_per_kwp / fixed_yield if tracker is not None and fixed_yield > 0 else 1.0
         out = _finish(installation_type, groups_list, panel, layout.tilt_deg, layout.azimuth_deg, weather,
-                      performance_ratio, annual_consumption_kwh, gain, layout=layout)
+                      performance_ratio, annual_consumption_kwh, gain, mounting_type=tracker, gcr=params.gcr,
+                      specific_yield=layout.specific_yield_kwh_per_kwp, layout=layout)
         out.notes.append(
             f"Superficie de terreno estimada: {layout.land_area_m2 / 10_000:,.1f} ha; "
             f"{layout.n_tables} mesas en {layout.n_rows} filas (pitch {layout.row_pitch_m:.1f} m)"
         )
+        if panel.area_m2:
+            table_area = params.table_length_m * params.table_width_m
+            panels_area = params.panels_per_table * panel.area_m2
+            if table_area < 0.95 * panels_area:
+                out.notes.append(
+                    f"La mesa de {params.table_length_m:.1f} × {params.table_width_m:.1f} m ({table_area:.0f} m²) no "
+                    f"alcanza para {params.panels_per_table} paneles de {panel.area_m2:.2f} m² ({panels_area:.0f} m²): "
+                    "revisá largo y ancho de la mesa; la superficie de terreno queda subestimada."
+                )
+        if tracker is not None:
+            out.notes.append(
+                f"{MOUNTING_LABELS[tracker]}: {(gain - 1) * 100:+.0f} % de producción respecto de la estructura fija "
+                f"óptima ({layout.tilt_deg:.0f}° / {layout.azimuth_deg:.0f}°) en este sitio"
+            )
+        out.notes += _dc_ac_note(groups_list, panel, inverter, max_dc_ac_ratio)
         return out
 
     if installation_type == InstallationType.OFF_GRID:
         if battery is None or not autonomy_days:
             raise ValueError("El sistema aislado necesita una batería y los días de autonomía")
+        if annual_consumption_kwh <= 0:
+            raise ValueError("El sistema aislado necesita el consumo anual")
         og = size_off_grid(annual_consumption_kwh / 365, autonomy_days, weather, panel, battery,
                            tilt, azimuth, performance_ratio)
         groups_list = group_panels_by_inverter(og.n_panels, panel, inverter, max_dc_ac_ratio)
         out = _finish(installation_type, groups_list, panel, og.tilt_deg, og.azimuth_deg, weather,
                       performance_ratio, annual_consumption_kwh,
                       n_batteries=og.n_batteries, battery_bank_usable_kwh=og.battery_bank_usable_kwh)
-        out.notes.append(
-            f"Arreglo dimensionado por el mes más desfavorable ({og.worst_month_specific_yield_kwh_per_kwp_day:.2f} kWh/kWp/día)"
+        orientation = (
+            "orientación indicada" if fixed_orientation
+            else "inclinación elegida para maximizar la producción de ese mes"
         )
+        out.notes.append(
+            f"Arreglo dimensionado por el mes más desfavorable ({og.worst_month_specific_yield_kwh_per_kwp_day:.2f} "
+            f"kWh/kWp/día; {orientation})"
+        )
+        out.notes += _dc_ac_note(groups_list, panel, inverter, max_dc_ac_ratio)
         return out
 
     raise ValueError(f"Tipo de instalación no soportado: {installation_type}")
+
+
+def _fixed_orientation_note(weather, tilt, azimuth, performance_ratio, specific_yield) -> str:
+    optimal = find_optimal_tilt_azimuth(weather)
+    best = estimate_specific_yield_kwh_per_kwp(weather, optimal.tilt_deg, optimal.azimuth_deg, performance_ratio)
+    loss = (1 - specific_yield / best) * 100 if best > 0 else 0.0
+    return (
+        f"Orientación fija {tilt:.0f}° / {azimuth:.0f}°: {loss:.1f} % menos producción que la óptima del sitio "
+        f"({optimal.tilt_deg:.0f}° / {optimal.azimuth_deg:.0f}°)"
+    )

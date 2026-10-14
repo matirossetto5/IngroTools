@@ -10,7 +10,8 @@ from enum import StrEnum
 
 class CompensationScheme(StrEnum):
     NET_METERING = "net_metering"
-    """El excedente exportado compensa consumo futuro al mismo precio de compra (1:1)."""
+    """El excedente exportado compensa consumo futuro al mismo precio de compra (1:1),
+    hasta el consumo comprado a la red: el excedente por encima del consumo no se paga."""
     NET_BILLING = "net_billing"
     """El excedente exportado se remunera a un precio de inyección propio (`export_price_per_kwh`)."""
     SELF_CONSUMPTION_ONLY = "self_consumption_only"
@@ -71,7 +72,11 @@ def compute_annual_energy_value(
     savings = self_consumed * energy_price
 
     if tariff.compensation_scheme == CompensationScheme.NET_METERING:
-        export_value = surplus_kwh * energy_price
+        # El excedente sólo compensa consumo comprado a la red: lo que supera
+        # el consumo anual no se paga (igual que la valorización mensual, donde
+        # los créditos que sobran al final del año se pierden).
+        compensable_kwh = min(surplus_kwh, max(0.0, consumption_kwh - self_consumed))
+        export_value = compensable_kwh * energy_price
     elif tariff.compensation_scheme == CompensationScheme.NET_BILLING:
         export_value = surplus_kwh * export_price
     else:
