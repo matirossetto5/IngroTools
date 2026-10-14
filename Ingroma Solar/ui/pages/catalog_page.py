@@ -1,5 +1,7 @@
-"""Pestaña de catálogo: consultar, agregar y eliminar baterías,
-estructuras de montaje, electrodomésticos, paneles e inversores propios.
+"""Pestaña de catálogo: explorar (con buscador y filtros por marca,
+tecnología y rangos de potencia, tensiones, etc.) y administrar paneles,
+inversores, baterías, estructuras de montaje y electrodomésticos. Paneles e
+inversores muestran la base estándar CEC completa junto con los propios.
 
 Paneles e inversores propios se cargan con un formulario simple, con los
 mismos datos que trae cualquier ficha técnica (potencia, tensiones,
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
 from pvlib.ivtools.sdm import fit_desoto_batzelis
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -27,11 +30,19 @@ from PySide6.QtWidgets import (
 
 from engine.catalog.appliance import Appliance
 from engine.catalog.battery import Battery, BatteryChemistry
+from engine.catalog.browse import INVERTER_COLUMNS, PANEL_COLUMNS, inverter_table, panel_table
 from engine.catalog.inverter import Inverter, InverterType
 from engine.catalog.panel import CellTechnology, PVModule
 from engine.catalog.structure import MountingStructure, MountingType
+from engine.diagrams.datasheet import (
+    build_battery_datasheet,
+    build_inverter_datasheet,
+    build_pv_module_datasheet,
+    build_structure_datasheet,
+)
 from ui.state import AppState
 from ui.widgets.catalog_editor import CatalogEditorWidget, FieldSpec
+from ui.widgets.component_browser import ComponentBrowser
 
 _CHEMISTRY_LABELS = {
     BatteryChemistry.LFP: "Litio LFP",
@@ -219,6 +230,30 @@ _APPLIANCE_FIELDS = [
 ]
 
 
+def _readable_sheet(sheet: dict[str, str], row) -> dict[str, str]:
+    """Completa la ficha de un ítem de la base CEC (que no trae marca) con la
+    marca deducida del nombre, y usa la etiqueta legible de tipo/tecnología."""
+    sheet = dict(sheet)
+    if "Fabricante" in sheet and sheet["Fabricante"] == "—":
+        sheet["Fabricante"] = str(row.get("manufacturer", "—"))
+    if "Tecnología" in sheet and row.get("technology"):
+        sheet["Tecnología"] = str(row["technology"])
+    if "Tipo" in sheet and row.get("inverter_type"):
+        sheet["Tipo"] = str(row["inverter_type"])
+    if pd.notna(row.get("efficiency_pct")):
+        label = "Eficiencia (STC)" if "technology" in row else "Pac/Pdc nominal"
+        sheet[label] = f"{row['efficiency_pct']:.1f} %"
+    sheet["Origen"] = str(row.get("origin", ""))
+    return sheet
+
+
+def _with_subtabs(*pages: tuple[QWidget, str]) -> QTabWidget:
+    tabs = QTabWidget()
+    for widget, title in pages:
+        tabs.addTab(widget, title)
+    return tabs
+
+
 class CatalogPage(QWidget):
     """Catálogo de componentes propios: consultar, agregar y eliminar
     baterías, estructuras, electrodomésticos, paneles e inversores, todo
@@ -231,42 +266,60 @@ class CatalogPage(QWidget):
         header = QLabel("Catálogo de componentes")
         header.setObjectName("pageHeader")
         subheader = QLabel(
-            "Componentes propios de Ingroma Solar (además de la base estándar de miles de paneles e "
-            "inversores CEC, que se busca directamente desde el paso Catálogo del asistente de Diseño). "
-            "Los cambios se guardan automáticamente y quedan disponibles para todos los proyectos."
+            "Explorá todos los componentes disponibles —la base estándar CEC de miles de paneles e inversores "
+            "más los propios— con buscador y filtros por marca, tecnología y rangos de potencia, tensiones y "
+            "demás características; tocá el título de una columna para ordenar. Los componentes propios se "
+            "cargan en las pestañas “Mis …”; los cambios se guardan solos y quedan disponibles en todos los proyectos."
         )
         subheader.setObjectName("pageSubheader")
         subheader.setWordWrap(True)
 
         tabs = QTabWidget()
-        tabs.addTab(
-            CatalogEditorWidget(state.catalog.batteries, Battery, _BATTERY_FIELDS, self._on_change),
-            "Baterías",
-        )
-        tabs.addTab(
-            CatalogEditorWidget(state.catalog.structures, MountingStructure, _STRUCTURE_FIELDS, self._on_change),
-            "Estructuras",
-        )
-        tabs.addTab(
-            CatalogEditorWidget(state.catalog.appliances, Appliance, _APPLIANCE_FIELDS, self._on_change),
-            "Electrodomésticos",
-        )
+        catalog = state.catalog
         self._panel_editor = CatalogEditorWidget(
-            state.catalog.panels.custom, PVModule, _PANEL_FIELDS, self._on_change,
+            catalog.panels.custom, PVModule, _PANEL_FIELDS, self._on_change,
             builder=_build_panel,
             intro=(
                 "Cargá un panel con los mismos datos de la ficha técnica del fabricante (potencia, "
                 "tensiones, corrientes y coeficientes de temperatura). El modelo eléctrico que usa el "
                 "motor de simulación se calcula automáticamente a partir de estos datos."
             ),
+            detail=build_pv_module_datasheet,
         )
         self._inverter_editor = CatalogEditorWidget(
-            state.catalog.inverters.custom, Inverter, _INVERTER_FIELDS, self._on_change,
+            catalog.inverters.custom, Inverter, _INVERTER_FIELDS, self._on_change,
             builder=_build_inverter,
             intro="Cargá un inversor con los datos de su ficha técnica (potencias, tensiones y corrientes).",
+            detail=build_inverter_datasheet,
         )
-        tabs.addTab(self._panel_editor, "Paneles")
-        tabs.addTab(self._inverter_editor, "Inversores")
+        self._battery_editor = CatalogEditorWidget(
+            catalog.batteries, Battery, _BATTERY_FIELDS, self._on_change, detail=build_battery_datasheet
+        )
+        self._structure_editor = CatalogEditorWidget(
+            catalog.structures, MountingStructure, _STRUCTURE_FIELDS, self._on_change,
+            detail=build_structure_datasheet,
+        )
+        self._appliance_editor = CatalogEditorWidget(catalog.appliances, Appliance, _APPLIANCE_FIELDS, self._on_change)
+
+        self.panel_browser = ComponentBrowser(
+            PANEL_COLUMNS, lambda: panel_table(catalog.panels),
+            detail=lambda name, row: _readable_sheet(build_pv_module_datasheet(catalog.panels.get(name)), row),
+            search_placeholder="Buscar panel por modelo o marca (p. ej. “jinko 550”)…",
+        )
+        self.inverter_browser = ComponentBrowser(
+            INVERTER_COLUMNS, lambda: inverter_table(catalog.inverters),
+            detail=lambda name, row: _readable_sheet(build_inverter_datasheet(catalog.inverters.get(name)), row),
+            search_placeholder="Buscar inversor por modelo o marca (p. ej. “fronius 5000”)…",
+        )
+        tabs.addTab(_with_subtabs(
+            (self.panel_browser, "Explorar todos (base CEC + propios)"), (self._panel_editor, "Mis paneles (alta y baja)")
+        ), "Paneles")
+        tabs.addTab(_with_subtabs(
+            (self.inverter_browser, "Explorar todos (base CEC + propios)"), (self._inverter_editor, "Mis inversores (alta y baja)")
+        ), "Inversores")
+        tabs.addTab(self._battery_editor, "Baterías")
+        tabs.addTab(self._structure_editor, "Estructuras")
+        tabs.addTab(self._appliance_editor, "Electrodomésticos")
         tabs.addTab(self._build_bulk_import_tab(), "Importación masiva (CSV)")
 
         layout = QVBoxLayout(self)
@@ -276,11 +329,15 @@ class CatalogPage(QWidget):
 
     def _on_change(self) -> None:
         self._state.save_catalog()
+        self.panel_browser.refresh()
+        self.inverter_browser.refresh()
 
     def refresh(self) -> None:
         """Vuelve a leer los catálogos (p. ej. tras importar un respaldo)."""
         for editor in self.findChildren(CatalogEditorWidget):
             editor.refresh()
+        self.panel_browser.refresh()
+        self.inverter_browser.refresh()
         self._refresh_counts()
 
     def _build_bulk_import_tab(self) -> QWidget:
@@ -341,6 +398,8 @@ class CatalogPage(QWidget):
             return
         self._state.save_catalog()
         editor.refresh()
+        self.panel_browser.refresh()
+        self.inverter_browser.refresh()
         self._refresh_counts()
         QMessageBox.information(self, "Importación completa", f"Se cargaron {len(items)} ítems.")
 

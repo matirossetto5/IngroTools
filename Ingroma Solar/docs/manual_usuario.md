@@ -39,9 +39,11 @@ vista.
 Al abrir un proyecto se pasa automáticamente a la pestaña **Diseño**. El
 flujo tiene 5 pasos, de arriba hacia abajo:
 
-1. **Catálogo**: buscá un panel (por ejemplo, escribí el nombre de un
-   fabricante) y elegilo de la lista; hacé lo mismo con el inversor.
-   La búsqueda recorre miles de modelos reales (bases CEC/Sandia).
+1. **Catálogo**: la lista de paneles e inversores aparece completa apenas
+   abrís el paso y se acota sola mientras escribís (modelo o marca) o
+   filtrás por marca y potencia; debajo se ven las características del
+   equipo elegido. Recorre miles de modelos reales (bases CEC/Sandia) más
+   los propios.
 2. **Consumo y cobertura**: cargá el consumo anual estimado del cliente
    (kWh/año) y qué fracción de ese consumo debe cubrir la instalación
    (por ejemplo, 0.8 = 80%). El consumo se puede cargar de tres formas:
@@ -108,6 +110,25 @@ distribución (fase de comercialización, etapa 13 del roadmap).
   bloqueando el ejecutable (SmartScreen). Click derecho → Propiedades →
   Desbloquear, si aparece esa opción.
 
+
+## Pestaña Clima
+
+Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,
+DHI), las horas sol pico, la temperatura y el viento: resumen anual,
+gráficos mensuales, día típico por estación, mapas por mes y hora, y una
+tabla mensual exportable a CSV. Los datos se descargan de PVGIS al abrir la
+pestaña (hace falta conexión); "Actualizar datos" los vuelve a bajar.
+
+## Pestaña Catálogo
+
+Explorá todos los paneles e inversores (base CEC + propios) con buscador,
+filtros por marca, tecnología y rangos de potencia, tensiones, corrientes,
+eficiencia y dimensiones; tocá el título de una columna para ordenar y
+elegí una fila para ver su ficha completa. Baterías, estructuras y
+electrodomésticos tienen los mismos filtros. Los componentes propios se
+cargan en las pestañas "Mis paneles" / "Mis inversores". La base CEC que
+trae pvlib no incluye paneles de más de ~510 W: para los modelos actuales
+cargá el panel propio con los datos de su ficha técnica.
 
 ## Tipos de instalación
 

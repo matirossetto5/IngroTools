@@ -78,6 +78,8 @@ class AppState:
     current_client_id: Any = None
     design: DesignSession = field(default_factory=DesignSession)
     catalog_dir: Path = DEFAULT_CATALOG_DIR
+    climate_cache: dict[tuple[float, float], Any] = field(default_factory=dict)
+    """Clima ya descargado por ubicación (lat, lon redondeadas): (WeatherSeries, ángulo óptimo)."""
 
     @classmethod
     def create(cls, db_path: Path = DEFAULT_DB_PATH, catalog_dir: Path = DEFAULT_CATALOG_DIR) -> AppState:

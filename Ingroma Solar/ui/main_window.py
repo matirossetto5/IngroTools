@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBo
 
 from ui.branding import app_icon, wordmark_pixmap
 from ui.pages.catalog_page import CatalogPage
+from ui.pages.climate_page import ClimatePage
 from ui.pages.design_page import DesignPage
 from ui.pages.projects_page import ProjectsPage
 from ui.state import AppState
@@ -20,9 +21,11 @@ class MainWindow(QMainWindow):
         self.tabs = QTabWidget()
         self.projects_page = ProjectsPage(state)
         self.design_page = DesignPage(state)
+        self.climate_page = ClimatePage(state)
         self.catalog_page = CatalogPage(state)
         self.tabs.addTab(self.projects_page, "Proyectos")
         self.tabs.addTab(self.design_page, "Diseño")
+        self.tabs.addTab(self.climate_page, "Clima")
         self.tabs.addTab(self.catalog_page, "Catálogo")
 
         self.projects_page.project_opened.connect(self._on_project_opened)
@@ -53,6 +56,7 @@ class MainWindow(QMainWindow):
     def _on_project_opened(self, project, client_id) -> None:
         self._state.select_project(project, client_id)
         self.design_page.load_project()
+        self.climate_page.set_project(project)
         self.tabs.setCurrentWidget(self.design_page)
 
     def _on_project_edited(self, project, client_id) -> None:
@@ -64,6 +68,7 @@ class MainWindow(QMainWindow):
             self._state.current_project = project
             self._state.current_client_id = client_id
             self.design_page.refresh_project_header()
+            self.climate_page.set_project(project)
 
     def _on_database_imported(self) -> None:
         self.catalog_page.refresh()
