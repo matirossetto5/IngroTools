@@ -8,7 +8,8 @@ cálculo lo hace `main.py::calcular_correa()`, nunca una celda de Excel.
 Un solo libro por caso de correa: `crear_plantilla()` genera un .xlsx en
 blanco con las hojas de entrada (con etiquetas y valores de ejemplo);
 el usuario lo completa a mano; `leer_entrada()` lo parsea a los objetos de
-`dominio.py`/`main.py`; `escribir_resultado()` corre `calcular_correa()` y
+`dominio.py`/`main.py`; `calcular_desde_excel()` corre `calcular_correa()`
+(o, con empalme, `calcular_correa_verificacion_empalmes()`) y `escribir_resultado()`
 agrega/actualiza la hoja "Resultado" en ESE MISMO libro (no toca las hojas
 de entrada).
 
@@ -40,6 +41,7 @@ from .catalogo import buscar_c, buscar_z
 from .main import (
     ConfigApoyo, ConfiguracionCorrea,
     ReporteCorrea, calcular_correa,
+    ReporteCorreaVerificacionEmpalmes, calcular_correa_verificacion_empalmes,
 )
 from .unidades import ton_a_kN
 from .entrada import (
@@ -407,14 +409,10 @@ def _escribir_tabla_verificaciones(ws: Worksheet, fila: int, verifs: list[Result
     return fila
 
 
-def _escribir_hoja_resultado(wb: openpyxl.Workbook, reporte: ReporteCorrea) -> None:
-    if "Resultado" in wb.sheetnames:
-        del wb["Resultado"]
-    ws = wb.create_sheet("Resultado")
-    _titulo(ws, "RESULTADO — IngroCZ (CIRSOC 303-2009)")
-
-    f = 3
-    ws.cell(row=f, column=1, value="RESUMEN").font = ETIQUETA_FONT
+def _escribir_bloque_reporte(ws: Worksheet, f: int, reporte: ReporteCorrea, titulo: str) -> int:
+    """Resumen + tabla de verificaciones normativas de UN `ReporteCorrea`,
+    a partir de la fila `f`. Devuelve la siguiente fila libre."""
+    ws.cell(row=f, column=1, value=titulo).font = ETIQUETA_FONT
     f += 1
     f = _etiqueta_valor(ws, f, "Perfil", f"{reporte.perfil.tipo} — acero Fy={reporte.perfil.acero.Fy} kN/cm²")
     f = _etiqueta_valor(ws, f, "Verificación gobernante", reporte.gobernante.nombre)
@@ -428,13 +426,37 @@ def _escribir_hoja_resultado(wb: openpyxl.Workbook, reporte: ReporteCorrea) -> N
     f += 2
     ws.cell(row=f, column=1, value="VERIFICACIONES NORMATIVAS (CIRSOC 303, vinculantes)").font = ETIQUETA_FONT
     f += 1
-    f = _escribir_tabla_verificaciones(ws, f, reporte.verificaciones_normativas)
+    return _escribir_tabla_verificaciones(ws, f, reporte.verificaciones_normativas)
+
+
+def _escribir_hoja_resultado(
+    wb: openpyxl.Workbook, reporte: ReporteCorrea | ReporteCorreaVerificacionEmpalmes,
+) -> None:
+    if "Resultado" in wb.sheetnames:
+        del wb["Resultado"]
+    ws = wb.create_sheet("Resultado")
+    _titulo(ws, "RESULTADO — IngroCZ (CIRSOC 303-2009)")
+
+    f = 3
+    if isinstance(reporte, ReporteCorreaVerificacionEmpalmes):
+        # Correa con empalme: se verifican SIEMPRE los dos tramos (mismo
+        # criterio que la interfaz, ver `entrada.construir_entrada`).
+        ok = reporte.verifica_global
+        f = _etiqueta_valor(ws, f, "Verifica (ambos tramos)", "SI" if ok else "NO")
+        ws.cell(row=f - 1, column=2).font = Font(bold=True, color="1E7B1E" if ok else "B00020")
+        f += 1
+        f = _escribir_bloque_reporte(
+            ws, f, reporte.con_empalme, "TRAMO CON EMPALME (zona de solape, perfil a doble espesor)")
+        f += 2
+        _escribir_bloque_reporte(ws, f, reporte.sin_empalme, "TRAMO SIN EMPALME (perfil simple)")
+    else:
+        _escribir_bloque_reporte(ws, f, reporte, "RESUMEN")
 
     for col, w in zip("ABCDEFGH", (45, 20, 10, 12, 12, 10, 12, 45)):
         ws.column_dimensions[col].width = w
 
 
-def escribir_resultado(ruta: str, reporte: ReporteCorrea) -> None:
+def escribir_resultado(ruta: str, reporte: ReporteCorrea | ReporteCorreaVerificacionEmpalmes) -> None:
     """Agrega/reemplaza la hoja "Resultado" en el libro `ruta` (que ya debe
     tener las hojas de entrada) sin tocar las demás hojas."""
     wb = openpyxl.load_workbook(ruta)
@@ -442,10 +464,15 @@ def escribir_resultado(ruta: str, reporte: ReporteCorrea) -> None:
     wb.save(ruta)
 
 
-def calcular_desde_excel(ruta: str) -> ReporteCorrea:
-    """Lee la entrada de `ruta`, corre `calcular_correa()` y escribe el
-    resultado de vuelta en el mismo libro. Devuelve el `ReporteCorrea`."""
+def calcular_desde_excel(ruta: str) -> ReporteCorrea | ReporteCorreaVerificacionEmpalmes:
+    """Lee la entrada de `ruta`, calcula y escribe el resultado de vuelta en
+    el mismo libro. Con solapes (siempre en correas Z) verifica los DOS
+    tramos — con y sin empalme, `calcular_correa_verificacion_empalmes` —
+    igual que la interfaz; si no, `calcular_correa()`."""
     perfil, geo, hipotesis, opciones, config = leer_entrada(ruta)
-    reporte = calcular_correa(perfil, geo, hipotesis, opciones, config)
+    if geo.solapes:
+        reporte = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
+    else:
+        reporte = calcular_correa(perfil, geo, hipotesis, opciones, config)
     escribir_resultado(ruta, reporte)
     return reporte

@@ -212,3 +212,24 @@ def test_z_siempre_continua_con_empalme_20_por_ciento(tmp_path):
     assert geo.condicion_apoyo == "continua"
     assert [s.apoyo_id for s in geo.solapes] == [1, 2]
     assert all(s.longitud == pytest.approx(0.2 * geo.separacion_porticos) for s in geo.solapes)
+
+
+def test_z_con_empalme_verifica_los_dos_tramos(tmp_path):
+    from ingrocz.main import ReporteCorreaVerificacionEmpalmes
+    ruta = str(tmp_path / "correa_z_calc.xlsx")
+    _llenar_libro_caso_demo(ruta)
+    wb = openpyxl.load_workbook(ruta)
+    _set(wb["Perfil"], "modo", "catalogo")
+    from ingrocz.catalogo import CATALOGO_Z
+    _set(wb["Perfil"], "nombre_catalogo", CATALOGO_Z[len(CATALOGO_Z) // 2].nombre)
+    _set(wb["Geometria"], "n_luces", 3)
+    wb.save(ruta)
+
+    reporte = io_excel.calcular_desde_excel(ruta)
+    assert isinstance(reporte, ReporteCorreaVerificacionEmpalmes)
+
+    ws = openpyxl.load_workbook(ruta)["Resultado"]
+    col_a = [c[0].value for c in ws.iter_rows(min_col=1, max_col=1)]
+    assert any(v and str(v).startswith("TRAMO CON EMPALME") for v in col_a)
+    assert any(v and str(v).startswith("TRAMO SIN EMPALME") for v in col_a)
+    assert col_a.count("Ratio máximo") == 2
