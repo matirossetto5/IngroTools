@@ -11,16 +11,18 @@ a partir de los 4 datos geométricos que ya pide el formulario:
 dimensión paralela a la cumbrera, dimensión normal a la cumbrera,
 altura y ángulo de cubierta theta.
 
-Simplificación documentada: el núcleo de cálculo usa ``h`` tal como lo
-define el Art. 1.3 (altura media de cubierta), sin fijar si es la
-altura de alero o la altura media geométrica real -- ver
-ESTADO_PROYECTO.md sección 8 ("Directores geométricos" no
-implementados). Para poder dibujar *algo* concreto, acá se interpreta
-``h`` como la altura de alero y se calcula la altura de cumbrera como
-``h + (normal_cumbrera / 2) * tan(theta)``. Es una interpretación
-razonable para visualizar, pero **no** es la definición normativa
-exacta -- si en algún momento se implementan los directores
-geométricos reales, este módulo queda obsoleto y se reemplaza.
+``h`` es la altura media de cubierta del Art. 1.3, la misma que usa el
+núcleo de cálculo (Fig. 2.4-1, Simbología: para theta <= 10° se toma la
+altura de alero). Para dibujar la nave a dos aguas se derivan de ella
+el alero y la cumbrera:
+
+- theta <= 10°: alero = h, cumbrera = h + (normal_cumbrera / 2)·tan(theta).
+- theta > 10°: h es el promedio de alero y cumbrera, así que
+  alero = h - (normal_cumbrera / 4)·tan(theta) y
+  cumbrera = h + (normal_cumbrera / 4)·tan(theta).
+
+Si con esos datos el alero queda a cota <= 0, la geometría no es
+dibujable (h demasiado chica para esa pendiente y ese ancho).
 """
 
 from __future__ import annotations
@@ -49,10 +51,13 @@ class GeometriaValida:
     altura: float
     theta: float
     altura_cumbrera: float
+    altura_alero: float
 
 
 def geometria_valida(cumbrera: float, normal_cumbrera: float, altura: float, theta: float) -> GeometriaValida | None:
-    """Valida los 4 datos geométricos y calcula la altura de cumbrera.
+    """Valida los 4 datos geométricos y calcula las alturas de alero y
+    cumbrera a partir de la altura media ``altura`` (ver docstring del
+    módulo).
 
     Devuelve ``None`` (en vez de levantar excepción) si algún dato no
     tiene sentido para dibujar -- pensado para llamarse en cada
@@ -63,8 +68,16 @@ def geometria_valida(cumbrera: float, normal_cumbrera: float, altura: float, the
         return None
     if not (0 <= theta < 90):
         return None
-    altura_cumbrera = altura + (normal_cumbrera / 2.0) * math.tan(math.radians(theta))
-    return GeometriaValida(cumbrera, normal_cumbrera, altura, theta, altura_cumbrera)
+    tangente = math.tan(math.radians(theta))
+    if theta <= 10:
+        altura_alero = altura
+        altura_cumbrera = altura + (normal_cumbrera / 2.0) * tangente
+    else:
+        altura_alero = altura - (normal_cumbrera / 4.0) * tangente
+        altura_cumbrera = altura + (normal_cumbrera / 4.0) * tangente
+    if altura_alero <= 0:
+        return None
+    return GeometriaValida(cumbrera, normal_cumbrera, altura, theta, altura_cumbrera, altura_alero)
 
 
 _VISTA_3D_DEFECTO = (22.0, -60.0)  # (elev, azim)
@@ -97,7 +110,8 @@ def dibujar(fig: Figure, geo: GeometriaValida | None) -> None:
         eje.text(
             0.5,
             0.5,
-            "Completá cumbrera, normal a cumbrera, altura y theta\ncon valores positivos para ver el esquema.",
+            "Completá cumbrera, normal a cumbrera, altura y theta con valores\npositivos (y una altura media "
+            "compatible con la pendiente) para ver el esquema.",
             ha="center",
             va="center",
             fontsize=10,
@@ -145,7 +159,7 @@ def _dibujar_planta(eje, geo: GeometriaValida) -> None:
 
 
 def _dibujar_gablete(eje, geo: GeometriaValida) -> None:
-    W, h, hc = geo.normal_cumbrera, geo.altura, geo.altura_cumbrera
+    W, h, hc = geo.normal_cumbrera, geo.altura_alero, geo.altura_cumbrera
     eje.set_title("Vista de gablete (frente)", fontsize=9)
     x = [0, W, W, W / 2, 0, 0]
     y = [0, 0, h, hc, h, 0]
@@ -153,7 +167,10 @@ def _dibujar_gablete(eje, geo: GeometriaValida) -> None:
     eje.fill([0, W / 2, W], [h, hc, h], facecolor=_COLOR_TECHO, edgecolor=_COLOR_BORDE, linewidth=1.2, zorder=3)
     eje.plot([W / 2, W / 2], [0, hc], linestyle=":", color=_COLOR_CUMBRERA, linewidth=1)
     eje.text(W / 2, hc * 1.03, f"hc≈{hc:.2f} m", fontsize=7, color=_COLOR_CUMBRERA, ha="center")
-    eje.text(-W * 0.06, h, f"h={h:.2f} m", fontsize=7, color="#555555", ha="right", va="center")
+    eje.text(-W * 0.06, h, f"alero={h:.2f} m", fontsize=7, color="#555555", ha="right", va="center")
+    if geo.altura != h:
+        eje.plot([0, W], [geo.altura, geo.altura], linestyle="--", color="#555555", linewidth=0.8)
+        eje.text(W * 1.02, geo.altura, f"h={geo.altura:.2f} m", fontsize=7, color="#555555", ha="left", va="center")
     eje.set_xlim(-W * 0.25, W * 1.15)
     eje.set_ylim(-hc * 0.1, hc * 1.25)
     eje.set_aspect("equal")
@@ -164,7 +181,7 @@ def _dibujar_gablete(eje, geo: GeometriaValida) -> None:
 
 
 def _dibujar_3d(eje, geo: GeometriaValida, vista_3d: tuple[float, float] = _VISTA_3D_DEFECTO) -> None:
-    L, W, h, hc = geo.cumbrera, geo.normal_cumbrera, geo.altura, geo.altura_cumbrera
+    L, W, h, hc = geo.cumbrera, geo.normal_cumbrera, geo.altura_alero, geo.altura_cumbrera
     eje.set_title("Vista 3D", fontsize=9)
 
     # Vértices: base (z=0), aleros (z=h) y cumbrera (z=hc, en x=0 y x=L).
@@ -508,18 +525,21 @@ def _etiqueta_3d(eje, poligono: list[tuple[float, float, float]], nombre_corto: 
     )
 
 
-def _dibujar_techo_bandas_3d(eje, L: float, W: float, h: float, hc: float, eje_viento_y: bool, datos) -> None:
+def _dibujar_techo_bandas_3d(
+    eje, L: float, W: float, h: float, he: float, hc: float, eje_viento_y: bool, datos
+) -> None:
     """Cubierta en modo "franjas por distancia al borde" (theta<10° o
     viento paralelo a cumbrera): subdivide cada faldón en las mismas
     franjas que la vista en planta, siguiendo la pendiente real en 3D
     (cada franja pasa a ser un cuadrilátero plano, partido en la
-    cumbrera si la cruza)."""
+    cumbrera si la cruza). ``h`` (altura media) define los cortes de
+    las franjas; ``he`` es la cota del alero."""
 
     def z_faldon_izq(y: float) -> float:
-        return h + (y / (W / 2)) * (hc - h) if W > 0 else h
+        return he + (y / (W / 2)) * (hc - he) if W > 0 else he
 
     def z_faldon_der(y: float) -> float:
-        return hc - ((y - W / 2) / (W / 2)) * (hc - h) if W > 0 else h
+        return hc - ((y - W / 2) / (W / 2)) * (hc - he) if W > 0 else he
 
     recorrido = W if eje_viento_y else L
     cortes = sorted({min(max(c, 0.0), recorrido) for c in [0.0, h / 2, h, 2 * h, recorrido]})
@@ -545,10 +565,10 @@ def _dibujar_techo_bandas_3d(eje, L: float, W: float, h: float, hc: float, eje_v
             # La franja corre en x (paralela a la cumbrera): la misma
             # franja aparece en los 2 faldones (Fig. 2.4-1 no distingue
             # faldón para esta tabla, solo distancia al borde de barlovento).
-            poligonos.append([(a, 0, h), (b, 0, h), (b, W / 2, hc), (a, W / 2, hc)])
+            poligonos.append([(a, 0, he), (b, 0, he), (b, W / 2, hc), (a, W / 2, hc)])
             colores.append(color)
             etiquetas.append((nombre_corto, z))
-            poligonos.append([(a, W, h), (b, W, h), (b, W / 2, hc), (a, W / 2, hc)])
+            poligonos.append([(a, W, he), (b, W, he), (b, W / 2, hc), (a, W / 2, hc)])
             colores.append(color)
             etiquetas.append((nombre_corto, z))
 
@@ -564,11 +584,12 @@ def _dibujar_presiones_3d(
     eje, geo: GeometriaValida, datos: _DatosPresion, vista_3d: tuple[float, float] = _VISTA_3D_DEFECTO
 ) -> None:
     L, W, h, hc = geo.cumbrera, geo.normal_cumbrera, geo.altura, geo.altura_cumbrera
+    he = geo.altura_alero
     eje.set_title("Vista 3D", fontsize=9)
     eje_viento_y = datos.eje_viento_y
 
     b00, b10, b11, b01 = (0, 0, 0), (L, 0, 0), (L, W, 0), (0, W, 0)
-    e00, e10, e11, e01 = (0, 0, h), (L, 0, h), (L, W, h), (0, W, h)
+    e00, e10, e11, e01 = (0, 0, he), (L, 0, he), (L, W, he), (0, W, he)
     c0, c1 = (0, W / 2, hc), (L, W / 2, hc)
 
     pared_gablete_x0 = [b00, b01, e01, c0, e00]
@@ -616,7 +637,7 @@ def _dibujar_presiones_3d(
             if z is not None:
                 _etiqueta_3d(eje, poligono, nombre_corto, z)
     else:
-        _dibujar_techo_bandas_3d(eje, L, W, h, hc, eje_viento_y, datos)
+        _dibujar_techo_bandas_3d(eje, L, W, h, he, hc, eje_viento_y, datos)
 
     eje.plot([0, L], [W / 2, W / 2], [hc, hc], color=_COLOR_CUMBRERA, linewidth=1.2)
 

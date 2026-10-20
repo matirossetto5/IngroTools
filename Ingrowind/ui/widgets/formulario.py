@@ -101,7 +101,10 @@ class FormularioBase(QWidget):
         return self._leer_float(clave, etiqueta)
 
     # ------------------------------------------------------------ bloque de viento
-    def agregar_bloque_viento(self, form: QFormLayout, con_abertura: bool = True) -> None:
+    def agregar_bloque_viento(self, form: QFormLayout, con_abertura: bool = True,
+                              con_cerramiento: bool = True) -> None:
+        """`con_cerramiento=False` omite la clasificación de cerramiento en las tipologías que no la usan
+        (cartel, cubierta aislada —abierta por definición—, silos —con su propio GCpi— y paneles)."""
         form.addRow("Velocidad básica del viento V [m/s]", self._texto("v"))
         # Ciudad + categoría de riesgo (Fig. 1.5-1D, Art. 1.5.1): completan V con la tabla del
         # propio reglamento. Para otras localidades, «Ver mapa de viento» abre el mapa real.
@@ -121,8 +124,9 @@ class FormularioBase(QWidget):
         form.addRow(fila)
 
         form.addRow("Categoría de exposición", self._combo("exposicion", ["B", "C", "D"]))
-        form.addRow("Clasificación de cerramiento",
-                    self._combo("clasificacion", sorted(_NOMBRES_CLASIFICACION)))
+        if con_cerramiento:
+            form.addRow("Clasificación de cerramiento",
+                        self._combo("clasificacion", sorted(_NOMBRES_CLASIFICACION)))
         form.addRow("Factor topográfico Kzt (1,0 = sin efectos)", self._texto("kzt"))
         form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
         if con_abertura:

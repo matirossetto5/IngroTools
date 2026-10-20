@@ -519,3 +519,13 @@ def test_ingrowind_no_necesita_tkinter():
                        cwd=Path(__file__).resolve().parent.parent,
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "MPLBACKEND": "Agg"})
     assert r.returncode == 0 and "ok 7" in r.stdout, r.stderr[-800:]
+
+
+def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
+    ventana = MainWindow()
+    for pagina in (ventana.cartel, ventana.cubierta_aislada, ventana.silos, ventana.paneles):
+        assert "clasificacion" not in pagina._campos
+        pagina.restablecer(avisar=False)            # los defectos no deben tocar el combo ausente
+    for pagina in (ventana.edificio, ventana.edificio_cr, ventana.otras):
+        assert "clasificacion" in pagina._campos
+    ventana.close()

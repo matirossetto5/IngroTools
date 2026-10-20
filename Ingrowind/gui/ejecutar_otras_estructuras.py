@@ -19,7 +19,7 @@ import argparse
 from dataclasses import dataclass, field
 
 from gui.ejecutar_edificio_cr import _NOMBRES_CLASIFICACION
-from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.edificio_cr import parte4_accesorios as p4
 from viento102.edificio_cr import parte4_aleros as al
 from viento102.edificio_cr.coeficientes_presion_cr import ZonaCubierta, ZonaPared, gcp_pared
@@ -82,6 +82,7 @@ def calcular_resultados_oe(args: argparse.Namespace) -> ResultadoOE:
         raise ErrorEntrada(f"Elemento inválido: {a.modo!r}")
     if a.altura <= 0:
         raise ErrorEntrada("La altura del edificio h debe ser positiva.")
+    avisos = validar_datos_viento(a)
     try:
         exposicion = CategoriaExposicion(a.exposicion)
         clasificacion = _NOMBRES_CLASIFICACION[a.clasificacion]
@@ -90,7 +91,7 @@ def calcular_resultados_oe(args: argparse.Namespace) -> ResultadoOE:
         qh = calcular_qh(a.altura, a.v, a.kzt, kd, ke, exposicion)
     except (ValueError, KeyError) as exc:
         raise ErrorEntrada(f"Error: {exc}") from exc
-    r = ResultadoOE(a, qh, kd, ke, g)
+    r = ResultadoOE(a, qh, kd, ke, g, avisos=avisos)
     try:
         {"equipo": _equipo, "parapeto": _parapeto, "voladizo": _voladizo, "alero": _alero}[a.modo](
             r, exposicion, clasificacion)

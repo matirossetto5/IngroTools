@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 RETARDO_MS = 200
 DEFECTOS = {
     "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "g": "",
-    **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},
+    **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 COLORES_FRANJA = ["#f4b6b6", "#f7cfa6", "#f6e3a1", "#cfe5b0", "#b4dcd0", "#b9d0ea", "#cdc3e6"]
 
@@ -110,7 +110,7 @@ class CartelPage(FormularioBase):
         form.addRow("Altura h del borde superior sobre el terreno [m]", self._texto("altura"))
         form.addRow("Solidez ε (vacío = lleno; 0,70 a 1,00) — Nota 1", self._texto("solidez"))
         form.addRow("Espesor t, cartel de 2 caras cerradas (vacío = no) — Nota 2", self._texto("espesor"))
-        self.agregar_bloque_viento(form, con_abertura=False)
+        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
         form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
 
         restablecer = QPushButton("Restablecer valores")

@@ -42,7 +42,8 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -60,8 +61,10 @@ from viento102.edificio_sprfv.tipos import (
     CategoriaExposicion,
     ClasificacionCerramiento,
     DireccionViento,
+    CategoriaRiesgo,
     PlantaEdificio,
 )
+from viento102.edificio_sprfv.velocidad_basica import validar_velocidad_basica
 
 _NOMBRES_CLASIFICACION = {
     "abierto": ClasificacionCerramiento.ABIERTO,
@@ -125,6 +128,30 @@ class ErrorEntrada(ValueError):
         self.sugerencia = sugerencia
 
 
+def validar_datos_viento(args: argparse.Namespace) -> list[str]:
+    """Valida V y Kzt, comunes a todas las tipologías. Levanta ``ErrorEntrada`` si no tienen sentido
+    físico (V <= 0; Kzt < 1, imposible con Kzt = (1 + K1·K2·K3)² de la Ec. 1.8-1) y devuelve como avisos
+    las advertencias no bloqueantes de ``validar_velocidad_basica`` (V fuera del rango habitual del mapa,
+    típicamente km/h cargados como m/s)."""
+
+    if args.kzt < 1.0:
+        raise ErrorEntrada(
+            f"Kzt = {args.kzt:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
+            "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
+        )
+    try:
+        categoria = CategoriaRiesgo[getattr(args, "categoria_riesgo", None) or "II"]
+    except KeyError:
+        categoria = CategoriaRiesgo.II
+    with warnings.catch_warnings(record=True) as capturadas:
+        warnings.simplefilter("always")
+        try:
+            validar_velocidad_basica(args.v, categoria)
+        except ValueError as exc:
+            raise ErrorEntrada(str(exc)) from exc
+    return [str(w.message) for w in capturadas]
+
+
 @dataclass
 class ResultadoCalculo:
     """Resultado completo del pipeline, antes de convertirlo a texto.
@@ -145,6 +172,7 @@ class ResultadoCalculo:
     g: float
     qz_abertura: float | None
     resultados: dict[DireccionViento, list[ZonaPresion]]
+    avisos: list[str] = field(default_factory=list)
 
 
 def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
@@ -173,6 +201,7 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     except KeyError as exc:
         raise ErrorEntrada(f"Clasificación de cerramiento inválida: {args.clasificacion!r}") from exc
 
+    avisos = validar_datos_viento(args)
     kd = obtener_kd_edificio()
     ke = calcular_ke(args.altitud)
     g = args.g if args.g is not None else calcular_g_rigido()
@@ -217,6 +246,7 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
         g=g,
         qz_abertura=qz_abertura,
         resultados=resultados,
+        avisos=avisos,
     )
 
 
@@ -377,6 +407,9 @@ def generar_reporte(args: argparse.Namespace) -> str:
         "    Paredes : 0,75 kN/m² (proyectada sobre plano normal al viento)",
         "    Cubierta: 0,40 kN/m² (proyectada sobre plano normal al viento)",
     ]
+    if r.avisos:
+        lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 2}. ADVERTENCIAS")
+        lineas += [""] + [f"  · {aviso}" for aviso in r.avisos]
     lineas.append("")
     lineas.append("═" * _ANCHO)
     return "\n".join(lineas)

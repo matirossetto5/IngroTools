@@ -104,3 +104,17 @@ def test_generar_reporte_altura_excesiva_no_escapa_value_error_crudo():
         pass
     except ValueError:
         pytest.fail("ValueError sin envolver escapó de generar_reporte (bug no corregido)")
+
+
+@pytest.mark.parametrize("kw", [dict(v=0.0), dict(v=-45.0), dict(kzt=0.9), dict(kzt=-1.0)])
+def test_v_o_kzt_sin_sentido_fisico_levantan_error_entrada(kw):
+    # Antes, V = -45 y Kzt = -1 daban qh = -1006 N/m² e invertían el signo de todas las presiones.
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(**kw))
+
+
+def test_v_fuera_del_rango_habitual_avisa_sin_bloquear():
+    r = calcular_resultados(_args(v=162.0))         # 162 km/h cargados como m/s
+    assert r.avisos and "km/h" in r.avisos[0]
+    assert "ADVERTENCIAS" in generar_reporte(_args(v=162.0))
+    assert calcular_resultados(_args()).avisos == []

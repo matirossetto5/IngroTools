@@ -79,3 +79,18 @@ def test_reporte():
     t = generar_reporte_cartel(_args())
     for x in ("Ec. 4.4-1", "Caso A", "Caso B", "Caso C", "Art. 4.4.2", "Fig. 4.4-1"):
         assert x in t
+
+
+@pytest.mark.parametrize("ancho", [12.5, 17.5])
+def test_caso_c_cubre_todo_el_ancho_con_b_s_no_entero(ancho):
+    # B/s = 2,5 y 3,5: la última franja cae en una celda sombreada; antes se descartaba y ese tramo quedaba sin carga.
+    r = calcular_resultados_cartel(_args(ancho=ancho, alto=5, altura=10))
+    assert r.caso_c[-1].x_hasta_m == pytest.approx(ancho)
+    assert sum(f.x_hasta_m - f.x_desde_m for f in r.caso_c) == pytest.approx(ancho)
+    assert any("celda sombreada" in a for a in r.avisos)
+
+
+def test_caso_c_franja_parcial_usa_cf_de_la_columna_siguiente():
+    r = calcular_resultados_cartel(_args(ancho=12.5, alto=5, altura=10))
+    assert r.caso_c[-1].region == "2s-3s"
+    assert r.caso_c[-1].cf == pytest.approx(1.15)       # Fig. 4.4-1, B/s = 3, franja 2s-3s

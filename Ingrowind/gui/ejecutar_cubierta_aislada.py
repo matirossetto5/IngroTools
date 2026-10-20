@@ -15,9 +15,9 @@ la cubierta); el núcleo no documenta la definición exacta: ver la figura.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.cubierta_aislada import coeficientes_presion_ca as ca
 from viento102.cubierta_aislada import coeficientes_presion_sprfv_ca as sp
 from viento102.cubierta_aislada.ensamblado_ca import es_aplicable
@@ -86,6 +86,7 @@ class ResultadoCA:
     cr_bandas: list[FilaCR]       # zonas 1-3 para las tres bandas
     figura_sprfv: str
     figura_cr: str
+    avisos: list[str] = field(default_factory=list)
 
 
 def _normal(forma: str, theta: float, bloqueo: bool, qh: float, g: float) -> list[FilaNormal]:
@@ -138,6 +139,7 @@ def calcular_resultados_ca(args: argparse.Namespace) -> ResultadoCA:
     if not (0.0 <= args.theta <= 45.0):
         raise ErrorEntrada("θ debe estar entre 0° y 45° (Art. 5.5.1).")
     h_l = args.altura / args.largo
+    avisos = validar_datos_viento(args)
     if not es_aplicable(args.altura, args.largo, args.theta):
         raise ErrorEntrada(
             f"h/L = {h_l:.2f} está fuera del rango 0,25 ≤ h/L ≤ 1,0 de las figuras (Art. 5.5.1).",
@@ -156,7 +158,7 @@ def calcular_resultados_ca(args: argparse.Namespace) -> ResultadoCA:
     except ValueError as exc:
         raise ErrorEntrada(f"Error: {exc}") from exc
     return ResultadoCA(args, qh, g, kd, ke, a, h_l, ca._banda_area(args.area, a), normal, paralelo, cr, cr_bandas,
-                       _FIG_SPRFV[args.forma], _FIG_CR[args.forma])
+                       _FIG_SPRFV[args.forma], _FIG_CR[args.forma], avisos)
 
 
 # ----------------------------------------------------------------------------- reporte
@@ -196,8 +198,8 @@ def generar_reporte_ca(args: argparse.Namespace) -> str:
           f"  {'Banda':<14} {'Zona':<8} {'CN (+)':>8} {'CN (−)':>8} {'p (+) N/m²':>12} {'p (−) N/m²':>12}", "  " + "─" * 66]
     L += [f"  {f.banda_area:<14} {f.zona:<8} {f.cn_positivo:>+8.2f} {f.cn_negativo:>+8.2f} {f.p_positiva:>+12.0f} "
           f"{f.p_negativa:>+12.0f}" for f in r.cr_bandas]
-    L += ["", "6. Observaciones",
-          "  · CN es presión neta (ambas superficies de la cubierta): no se resta GCpi. Signos: + hacia la superficie superior.",
+    L += ["", "6. Observaciones"] + [f"  · {x}" for x in r.avisos]
+    L += ["  · CN es presión neta (ambas superficies de la cubierta): no se resta GCpi. Signos: + hacia la superficie superior.",
           "  · No se aplica la presión mínima de C&R del Art. 5.2.2 (0,80 kN/m²): verificar si corresponde en este caso.",
           "  · No incluye el Art. 2.4.3.1 (cenefas/parapetos, θ ≤ 5°) ni la fuerza de fricción (Tabla 2.4-1).",
           "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]

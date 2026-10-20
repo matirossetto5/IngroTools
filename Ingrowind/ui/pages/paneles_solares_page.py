@@ -50,7 +50,7 @@ DEFECTOS = {
     # sobre el terreno
     "lc": "2.5", "wg": "30", "omega_t": "25", "h_conjunto": "1.5", "s_filas": "6", "sp": "0.02", "s_l": "0.3",
     "s_t": "6", "numero_filas": "5", "frecuencia": "",
-    **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},
+    **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 
 
@@ -142,7 +142,7 @@ class PanelesSolaresPage(FormularioBase):
 
         viento = QFormLayout()
         viento.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.agregar_bloque_viento(viento, con_abertura=False)
+        self.agregar_bloque_viento(viento, con_abertura=False, con_cerramiento=False)
 
         restablecer = QPushButton("Restablecer valores")
         restablecer.clicked.connect(self.restablecer)

@@ -42,7 +42,7 @@ ETIQUETA_FORMA = list(FORMAS.values())
 DEFECTOS = {
     "forma": FORMAS["vertiente_unica"], "theta": "10", "largo": "10", "ancho": "8", "altura": "4",
     "bloqueo": "", "area": "3", "g": "",
-    **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},
+    **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 
 
@@ -91,7 +91,7 @@ class CubiertaAisladaPage(FormularioBase):
         form.addRow("h: altura media de cubierta [m] (0,25 ≤ h/L ≤ 1)", self._texto("altura"))
         form.addRow(self._check("bloqueo", "Con bloqueo del flujo bajo la cubierta (figuras)"))
         form.addRow("Área efectiva de viento del elemento (C&&R) [m²]", self._texto("area"))
-        self.agregar_bloque_viento(form, con_abertura=False)
+        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
         form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
 
         restablecer = QPushButton("Restablecer valores")

@@ -43,7 +43,7 @@ ETIQUETA_CASO = list(CASOS_AGRUPADO.values())
 DEFECTOS = {
     "diametro": "10", "altura": "15", "theta": "5", "s_d": "", "caso_agrupado": ETIQUETA_CASO[0],
     "abierto_arriba": "", "gcpi": "", "area": "20", "separacion_fondo": "", "g": "",
-    **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},
+    **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 COLUMNAS = ["Elemento", "Coef.", "Valor", "Fuente"]
 SECCIONES = (("SPRFV", "SPRFV"), ("C&R paredes", "C&&R paredes"),
@@ -101,7 +101,7 @@ class SilosPage(FormularioBase):
         form.addRow("GCpi [si es cerrado; vacío = 0, solo presión externa]", self._texto("gcpi"))
         form.addRow("Área efectiva de viento para C&&R [m²]", self._texto("area"))
         form.addRow("Separación del fondo al suelo C [m] (vacío = apoyado en el suelo)", self._texto("separacion_fondo"))
-        self.agregar_bloque_viento(form, con_abertura=False)
+        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
         form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
 
         restablecer = QPushButton("Restablecer valores")

@@ -4,7 +4,7 @@ Fuente normativa: CIRSOC 102-25, Art. 1.6 "Direccionalidad del viento" y
 Tabla 1.6-1 "Factor de direccionalidad de viento, Kd" (Cap. 1, pág. 27).
 
 Advertencia normativa (nota al pie de Tabla 1.6-1 y texto del Art. 1.6):
-Kd solo se debe incluir quando se usan las combinaciones de carga del
+Kd solo se debe incluir cuando se usan las combinaciones de carga del
 Apéndice B (factor de carga de viento = 1,0). Si el edificio se combina
 con otro criterio de combinación de cargas, Kd podría no corresponder
 aplicarlo del mismo modo; este núcleo asume el uso del Apéndice B, que es
