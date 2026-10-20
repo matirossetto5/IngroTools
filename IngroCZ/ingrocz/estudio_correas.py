@@ -103,6 +103,25 @@ def parsear_perfil(texto: str) -> PerfilStock:
     return PerfilStock("Z", h, b1, b2, c, t)
 
 
+def parsear_lista_numeros(texto: str) -> list[float]:
+    """'5 6 7,5' o '5; 6; 7.5' -> [5.0, 6.0, 7.5]: separados por espacios o
+    punto y coma, con coma o punto decimal (sin repetidos, ordenados)."""
+    valores = []
+    for parte in re.split(r"[;\s]+", texto.strip()):
+        if not parte:
+            continue
+        try:
+            v = float(parte.replace(",", "."))
+        except ValueError:
+            raise ValueError(f"{parte!r} no es un número (separá los valores con espacios o ';').") from None
+        if not v > 0:
+            raise ValueError(f"{parte!r}: tiene que ser mayor que cero.")
+        valores.append(v)
+    if not valores:
+        raise ValueError("Ingresá al menos un valor.")
+    return sorted(set(valores))
+
+
 def parsear_lista_perfiles(texto: str) -> list[PerfilStock]:
     """Una designación por línea (las vacías y las que empiezan con # se ignoran)."""
     perfiles = []

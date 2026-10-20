@@ -109,3 +109,12 @@ def test_predefinidos_guardar_listar_cargar(tmp_path, monkeypatch):
 
     predefinidos.guardar_stock_texto("C180x60x20x1,60\n")
     assert predefinidos.leer_stock_texto() == "C180x60x20x1,60\n"
+
+
+def test_parsear_lista_numeros_acepta_coma_decimal_y_punto_y_coma():
+    from ingrocz.estudio_correas import parsear_lista_numeros
+    assert parsear_lista_numeros("5 6 7,5") == [5.0, 6.0, 7.5]
+    assert parsear_lista_numeros(" 7.5; 5 ;6;6 ") == [5.0, 6.0, 7.5]
+    for malo in ("", "5 x", "0", "-1"):
+        with pytest.raises(ValueError):
+            parsear_lista_numeros(malo)

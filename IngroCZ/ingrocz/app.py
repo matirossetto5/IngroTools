@@ -22,8 +22,6 @@ from __future__ import annotations
 
 import json
 import logging
-import queue
-import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
@@ -49,6 +47,7 @@ from .proyecto import (
     proyecto_nuevo, cargar_proyecto, guardar_proyecto,
     CORREA_LATERAL_POR_TIPO, TIPO_ELEMENTO_FLECHA_POR_TIPO,
 )
+from .ui_progreso import DialogoProgreso
 from .ui_dibujos import (
     dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
     dibujar_elevacion_correa, dibujar_pendiente,
@@ -112,89 +111,6 @@ def _combo(var, values, state="readonly"):
 
 def _check(var, texto=""):
     return lambda parent: ttk.Checkbutton(parent, variable=var, text=texto)
-
-
-# ===========================================================================
-#  Cálculos largos en segundo plano (propuestas que recorren el catálogo)
-# ===========================================================================
-class _Cancelado(Exception):
-    """La tarea se canceló desde `DialogoProgreso`."""
-
-
-class DialogoProgreso(tk.Toplevel):
-    """Ventana modal con barra de avance que corre `tarea(progreso)` en un
-    hilo aparte, para no congelar la interfaz mientras recorre el catálogo.
-    `tarea` recibe `progreso(hechos, total, texto)` y debe llamarla
-    periódicamente: si el usuario presionó Cancelar, esa llamada lanza
-    `_Cancelado` y la tarea termina ahí. Al terminar, en el hilo de la
-    interfaz, se llama `al_terminar(resultado)` o `al_fallar(excepción)`
-    (o `al_cancelar()`, si se pasó, cuando se canceló). El hilo de trabajo no toca ningún
-    widget: solo deja mensajes en una cola que la ventana lee con `after`."""
-
-    def __init__(self, master, titulo: str, tarea, al_terminar, al_fallar, al_cancelar=None):
-        super().__init__(master)
-        self.title(titulo)
-        self.resizable(False, False)
-        self.transient(master)
-        self.protocol("WM_DELETE_WINDOW", self._cancelar)
-        self._al_terminar, self._al_fallar, self._al_cancelar = al_terminar, al_fallar, al_cancelar
-        self._cola: queue.Queue = queue.Queue()
-        self._cancelar_evento = threading.Event()
-
-        frm = ttk.Frame(self, padding=14)
-        frm.pack(fill="both", expand=True)
-        self.v_texto = tk.StringVar(value="Iniciando...")
-        ttk.Label(frm, textvariable=self.v_texto, width=55).pack(anchor="w")
-        self.barra = ttk.Progressbar(frm, length=380, mode="determinate")
-        self.barra.pack(fill="x", pady=8)
-        self.btn_cancelar = ttk.Button(frm, text="Cancelar", command=self._cancelar)
-        self.btn_cancelar.pack(anchor="e")
-        self.grab_set()
-
-        def progreso(hechos, total, texto=""):
-            if self._cancelar_evento.is_set():
-                raise _Cancelado()
-            self._cola.put(("progreso", hechos, total, texto))
-
-        def correr():
-            try:
-                self._cola.put(("ok", tarea(progreso)))
-            except _Cancelado:
-                self._cola.put(("cancelado",))
-            except Exception as exc:  # noqa: BLE001 -- se informa en el hilo de la interfaz
-                logger.exception("Error en tarea de segundo plano")
-                self._cola.put(("error", exc))
-
-        threading.Thread(target=correr, daemon=True).start()
-        self.after(100, self._leer_cola)
-
-    def _cancelar(self):
-        self._cancelar_evento.set()
-        self.btn_cancelar.configure(state="disabled")
-        self.v_texto.set("Cancelando...")
-
-    def _leer_cola(self):
-        try:
-            while True:
-                msg = self._cola.get_nowait()
-                if msg[0] == "progreso":
-                    _, hechos, total, texto = msg
-                    self.barra.configure(maximum=max(total, 1), value=hechos)
-                    if not self._cancelar_evento.is_set():
-                        self.v_texto.set(f"{hechos} de {total}  {texto}".rstrip())
-                    continue
-                self.grab_release()
-                self.destroy()
-                if msg[0] == "ok":
-                    self._al_terminar(msg[1])
-                elif msg[0] == "error":
-                    self._al_fallar(msg[1])
-                elif self._al_cancelar is not None:
-                    self._al_cancelar()
-                return
-        except queue.Empty:
-            pass
-        self.after(100, self._leer_cola)
 
 
 # ===========================================================================
@@ -1923,6 +1839,7 @@ class VentanaProyecto(tk.Tk):
         m = tk.Menu(self)
         archivo = tk.Menu(m, tearoff=0)
         archivo.add_command(label="Nuevo proyecto", command=self._nuevo_proyecto)
+        archivo.add_command(label="Nuevo desde proyecto predefinido...", command=self._nuevo_desde_predefinido)
         archivo.add_command(label="Abrir proyecto...", command=self._abrir_proyecto)
         archivo.add_command(label="Guardar proyecto", command=self._guardar_proyecto)
         archivo.add_command(label="Guardar proyecto como...", command=self._guardar_proyecto_como)
@@ -1931,6 +1848,15 @@ class VentanaProyecto(tk.Tk):
         archivo.add_separator()
         archivo.add_command(label="Salir", command=self._salir)
         m.add_cascade(label="Archivo", menu=archivo)
+
+        herramientas = tk.Menu(m, tearoff=0)
+        herramientas.add_command(label="Estudio de correas (más liviana por m²)...",
+                                 command=self._abrir_estudio)
+        herramientas.add_command(label="Perfiles de stock del estudio...", command=self._editar_stock)
+        herramientas.add_separator()
+        herramientas.add_command(label="Guardar como proyecto predefinido...",
+                                 command=self._guardar_como_predefinido)
+        m.add_cascade(label="Herramientas", menu=herramientas)
         self.config(menu=m)
 
     # -- cuerpo -------------------------------------------------------------
@@ -2081,6 +2007,53 @@ class VentanaProyecto(tk.Tk):
         self._refrescar_lista()
         self.status.set("Proyecto nuevo.")
 
+    def _nuevo_desde_predefinido(self):
+        if not self._confirmar_descartar():
+            return
+        proyecto = _elegir_predefinido(self)
+        if proyecto is None:
+            return
+        self.proyecto = proyecto
+        self.ruta_actual = None
+        self._marcar_modificado(True)   # todavía no tiene archivo propio
+        self._refrescar_lista()
+        self.status.set(f"Proyecto nuevo desde el predefinido «{proyecto.nombre_proyecto}».")
+
+    # -- herramientas -------------------------------------------------------
+    def _abrir_estudio(self):
+        from .ui_estudio import DialogoEstudio
+        if not self._volcar_editores_abiertos():
+            return
+        DialogoEstudio(self, self.proyecto)
+
+    def _editar_stock(self):
+        from .ui_estudio import DialogoStock
+        DialogoStock(self)
+
+    def _guardar_como_predefinido(self):
+        from .predefinidos import existe_predefinido, guardar_como_predefinido
+        if not self._volcar_editores_abiertos():
+            return
+        if not self.proyecto.correas:
+            messagebox.showinfo("Sin correas", "El proyecto no tiene correas.", parent=self)
+            return
+        nombre = simpledialog.askstring(
+            "Proyecto predefinido",
+            "Nombre del predefinido (p.ej. «Nave – Mar del Plata, exp. C, chapa»):",
+            initialvalue=self.proyecto.nombre_proyecto, parent=self)
+        if not nombre:
+            return
+        if existe_predefinido(nombre) and not messagebox.askyesno(
+                "Proyecto predefinido", f"Ya existe «{nombre}». ¿Reemplazarlo?", parent=self):
+            return
+        try:
+            ruta = guardar_como_predefinido(self.proyecto, nombre)
+        except Exception as exc:
+            logger.exception("Error en la interfaz")
+            messagebox.showerror("Error al guardar", str(exc), parent=self)
+            return
+        self.status.set(f"Predefinido guardado: {ruta}")
+
     def _abrir_proyecto(self):
         if not self._confirmar_descartar():
             return
@@ -2165,6 +2138,44 @@ class VentanaProyecto(tk.Tk):
         messagebox.showinfo("Informe exportado", f"Informe generado en:\n{ruta}", parent=self)
 
 
+def _elegir_predefinido(master) -> Proyecto | None:
+    """Pide elegir un proyecto predefinido y devuelve una COPIA (proyecto
+    nuevo, sin archivo) o `None` si se canceló o no hay ninguno."""
+    from .predefinidos import listar_predefinidos, cargar_predefinido
+    nombres = listar_predefinidos()
+    if not nombres:
+        messagebox.showinfo(
+            "Proyectos predefinidos",
+            "Todavía no hay proyectos predefinidos. Armá un proyecto con las correas de "
+            "referencia y usá Herramientas → Guardar como proyecto predefinido.", parent=master)
+        return None
+    dlg = tk.Toplevel(master)
+    dlg.title("Nuevo desde proyecto predefinido")
+    dlg.resizable(False, False)
+    dlg.transient(master)
+    dlg.grab_set()
+    frm = ttk.Frame(dlg, padding=12)
+    frm.pack(fill="both", expand=True)
+    ttk.Label(frm, text="Proyecto predefinido:").pack(anchor="w")
+    v = tk.StringVar(value=nombres[0])
+    ttk.Combobox(frm, textvariable=v, values=nombres, state="readonly", width=48).pack(pady=6)
+    elegido: list[str] = []
+
+    def aceptar():
+        elegido.append(v.get())
+        dlg.destroy()
+
+    botones = ttk.Frame(frm)
+    botones.pack(fill="x")
+    ttk.Button(botones, text="Cancelar", command=dlg.destroy).pack(side="right")
+    ttk.Button(botones, text="Aceptar", command=aceptar).pack(side="right", padx=6)
+    master.wait_window(dlg)
+    if not elegido:
+        return None
+    original = cargar_predefinido(elegido[0])
+    return Proyecto.desde_dict(original.a_dict())
+
+
 # ===========================================================================
 #  PANTALLA INICIAL — Nuevo proyecto / Abrir proyecto...
 # ===========================================================================
@@ -2173,7 +2184,7 @@ class PantallaInicial(tk.Tk):
         super().__init__()
         _bloquear_rueda_en_campos(self)
         self.title("IngroCZ — Cálculo de correas C/Z (CIRSOC 303-2009)")
-        self.geometry("460x260")
+        self.geometry("460x300")
         self.resizable(False, False)
 
         f = ttk.Frame(self, padding=30)
@@ -2182,6 +2193,8 @@ class PantallaInicial(tk.Tk):
         ttk.Label(f, text="Cálculo de correas C/Z — CIRSOC 303-2009",
                   foreground="#666").pack(pady=(0, 24))
         ttk.Button(f, text="Nuevo proyecto", command=self._nuevo_proyecto, width=28).pack(pady=4)
+        ttk.Button(f, text="Nuevo desde predefinido...", command=self._nuevo_desde_predefinido,
+                   width=28).pack(pady=4)
         ttk.Button(f, text="Abrir proyecto...", command=self._abrir_proyecto, width=28).pack(pady=4)
 
     def _nuevo_proyecto(self):
@@ -2190,6 +2203,15 @@ class PantallaInicial(tk.Tk):
         proyecto = proyecto_nuevo(nombre)
         self.destroy()
         VentanaProyecto(proyecto).mainloop()
+
+    def _nuevo_desde_predefinido(self):
+        proyecto = _elegir_predefinido(self)
+        if proyecto is None:
+            return
+        self.destroy()
+        ventana = VentanaProyecto(proyecto)
+        ventana._marcar_modificado(True)
+        ventana.mainloop()
 
     def _abrir_proyecto(self):
         ruta = filedialog.askopenfilename(filetypes=[("Proyecto IngroCZ (JSON)", "*.json")])
