@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from ingrocz.dominio import HipotesisDeCarga, TipoAccion, OpcionesCombinacion, GeometriaPortico
+from ingrocz.dominio import (
+    HipotesisDeCarga, TipoAccion, OpcionesCombinacion, GeometriaPortico, Solape,
+    ConfiguracionArmado, TipoArmado,
+)
 from ingrocz.materiales import F_24
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
 from ingrocz.main import ConfiguracionCorrea, ConfigLTBGravedad, ConfigLTBSuccion
@@ -110,3 +113,64 @@ def test_bug_interno_se_loguea_y_se_distingue_del_error_esperado(monkeypatch, ca
         r = _proponer("C")
     assert all(c.error.startswith("Error interno (TypeError)") for c in r.candidatos)
     assert len(caplog.records) == len(r.candidatos)      # cada bug queda en el log
+
+
+GEO_Z = GeometriaPortico(
+    separacion_porticos=6.0, separacion_correas=1.50, n_tillas=1,
+    condicion_apoyo="continua", n_luces=3, pendiente_grados=10.0,
+    solapes=[Solape(1, 1.2), Solape(2, 1.2)],
+)
+CONFIG_GENERAL = ConfiguracionCorrea(
+    ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+    ltb_succion=ConfigLTBSuccion(metodo="general"),
+)
+
+
+def test_con_solapes_usa_el_mismo_calculo_que_el_boton_calcular():
+    """Con empalme, cada candidato se verifica igual que en la interfaz
+    (tramo con y sin empalme) y se guarda el reporte del tramo más exigido."""
+    from ingrocz.main import calcular_correa_verificacion_empalmes
+    r = proponer_perfil_catalogo("Z", GEO_Z, HIPOTESIS, OpcionesCombinacion(), CONFIG_GENERAL, F_24)
+    for c in r.candidatos[:8]:
+        perfil = next(e for e in CATALOGO_Z if e.nombre == c.nombre).a_perfil_cz(F_24)
+        emp = calcular_correa_verificacion_empalmes(
+            perfil, GEO_Z, HIPOTESIS, OpcionesCombinacion(), CONFIG_GENERAL)
+        assert c.verifica == emp.verifica_global
+        assert c.reporte.ratio_max_global == pytest.approx(
+            max(emp.con_empalme.ratio_max_global, emp.sin_empalme.ratio_max_global))
+
+
+def test_armado_con_empalme_se_rechaza_igual_que_en_la_interfaz():
+    with pytest.raises(ValueError, match="ARMADA"):
+        proponer_perfil_catalogo("Z", GEO_Z, HIPOTESIS, OpcionesCombinacion(), CONFIG_GENERAL, F_24,
+                                 armado=ConfiguracionArmado(tipo=TipoArmado.ESPALDA_ESPALDA))
+
+
+def test_armado_espalda_espalda_cuenta_el_area_de_los_dos_perfiles():
+    from ingrocz.geometria_seccion import propiedades_brutas
+    armado = ConfiguracionArmado(tipo=TipoArmado.ESPALDA_ESPALDA)
+    r = proponer_perfil_catalogo("C", GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_GENERAL, F_24,
+                                 armado=armado)
+    c = r.candidatos[0]
+    perfil = next(e for e in CATALOGO_C if e.nombre == c.nombre).a_perfil_cz(F_24)
+    assert c.area == pytest.approx(2 * propiedades_brutas(perfil).area)
+    assert all(x.reporte is None or x.reporte.armado == armado for x in r.candidatos)
+
+
+def test_progreso_se_informa_por_cada_perfil():
+    avances = []
+    proponer_perfil_catalogo("Z", GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG, F_24,
+                             progreso=lambda h, t, n: avances.append((h, t)))
+    assert avances[0] == (0, len(CATALOGO_Z))
+    assert avances[-1] == (len(CATALOGO_Z), len(CATALOGO_Z))
+
+
+def test_peso_igual_criterio_que_el_estudio_parametrico():
+    """Propuesta y estudio paramétrico calculan el kg/m igual (desarrollo
+    exterior × t × ρ, criterio de la planilla de la empresa)."""
+    from ingrocz.estudio_correas import PerfilStock
+    r = _proponer("Z")
+    c = next(x for x in r.candidatos if x.nombre == CATALOGO_Z[5].nombre)
+    e = CATALOGO_Z[5]
+    stock = PerfilStock("Z", e.D, e.Bi, e.Bj, e.d, e.t)
+    assert c.peso_kg_m == pytest.approx(stock.peso_kg_m(7850.0))

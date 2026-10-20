@@ -5,6 +5,8 @@ import math
 import pytest
 
 from ingrocz.dominio import Acero, PerfilCZ
+from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
+from ingrocz.materiales import F_24
 from ingrocz.verif_corte import (
     altura_plana_alma, tension_nominal_corte, resistencia_nominal_corte,
     verificar_corte, KV_ALMA_NO_RIGIDIZADA, PHI_V,
@@ -117,3 +119,31 @@ class TestVerificarCorte:
         assert rv.articulo == "CIRSOC 303 C.3.2.1"
         assert rv.metodo == "NORMATIVO"
         assert rv.plano == "MAYORADA"
+
+
+class TestCorteEjeDebil:
+    """Corte paralelo a las alas: lo resisten las dos alas (C.3.2.1 aplicado
+    a cada una con su ancho plano), no el alma."""
+
+    def test_vn_es_la_suma_de_las_dos_alas(self):
+        from ingrocz.geometria_seccion import _anchos_planos
+        from ingrocz.verif_corte import resistencia_nominal_corte_debil
+        perfil = CATALOGO_C[92].a_perfil_cz(F_24)
+        b = _anchos_planos(perfil)["ala"]
+        # ala compacta (b/t chico): Fv = 0,6·Fy en cada una
+        assert b / perfil.t < (KV_ALMA_NO_RIGIDIZADA * perfil.acero.E / perfil.acero.Fy) ** 0.5
+        assert resistencia_nominal_corte_debil(perfil) == pytest.approx(2 * b * perfil.t * 0.6 * perfil.acero.Fy)
+
+    def test_z_anidable_usa_el_ancho_de_cada_ala(self):
+        from ingrocz.geometria_seccion import _anchos_planos
+        from ingrocz.verif_corte import resistencia_nominal_corte_debil
+        perfil = CATALOGO_Z[0].a_perfil_cz(F_24)
+        a = _anchos_planos(perfil)
+        assert a["ala"] != a["ala2"]
+        assert resistencia_nominal_corte_debil(perfil) == pytest.approx(
+            (a["ala"] + a["ala2"]) * perfil.t * 0.6 * perfil.acero.Fy)
+
+    def test_verificacion_debil_lleva_la_advertencia(self):
+        from ingrocz.verif_corte import verificar_corte_debil
+        rv = verificar_corte_debil(CATALOGO_C[92].a_perfil_cz(F_24), Vu=1.0)
+        assert rv.verifica and "alas" in rv.articulo and "extensión" in rv.notas

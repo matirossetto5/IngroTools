@@ -10,9 +10,14 @@ Este módulo hace DOS cosas, en dos pasos bien separados:
   usuario, igual que en Ingroma Fundar: Tipo + Nombre + valor) y la convierte
   en una `SolicitacionCorrea` (q_fuerte, q_debil) en kN/m, aplicando:
     (a) ancho tributario:  q_línea = valor × separación_entre_correas
+        `valor` es por m² de SUPERFICIE de cubierta (medida sobre el faldón,
+        igual que la separación entre correas): no se aplica ningún cos θ
+        de proyección. Para una acción dada por m² de PROYECCIÓN HORIZONTAL
+        (típicamente Lr o nieve) esto sobrestima la carga en 1/cos θ (≈1,5 %
+        a 10°), del lado seguro; para cargarla exacta, ingresar valor·cos θ.
     (b) descomposición biaxial según la pendiente de cubierta:
-          - acciones GRAVITATORIAS (D, L, Lr, S, R): se ingresan verticales
-            sobre la proyección horizontal, se descomponen
+          - acciones GRAVITATORIAS (D, L, Lr, S, R): verticales (la carga
+            de línea de (a) es vertical), se descomponen
                 q_fuerte = q_línea · cos(pendiente)
                 q_debil  = q_línea · sen(pendiente)
           - viento (W) y el resto (E, H, F, T): se ingresan YA perpendiculares
@@ -33,6 +38,7 @@ verificaciones de resistencia.
 
 from __future__ import annotations
 import math
+from dataclasses import replace
 
 from .dominio import (
     TipoAccion, SolicitacionCorrea, CERO_CORREA, HipotesisDeCarga,
@@ -233,6 +239,47 @@ def _dedupe(combos: list[Combinacion]) -> list[Combinacion]:
 
 
 # ---------------------------------------------------------------------------
+#  Sobrecarga alternada (sobrecarga de uso L en correas continuas)
+# ---------------------------------------------------------------------------
+def patrones_alternados(n_luces: int) -> list[tuple[int, ...]]:
+    """Luces cargadas (0-based) de cada patrón de sobrecarga alternada de
+    una viga continua de `n_luces` (ASCE 7 4.3.3, "partial loading"):
+      - luces impares y luces pares (máximo momento positivo en cada vano);
+      - por cada apoyo interior j, las dos luces que concurren a él y luego
+        alternadas hacia afuera (máximo momento negativo en ese apoyo).
+    Sin el patrón "todas cargadas" (es la combinación original)."""
+    patrones: list[tuple[int, ...]] = [tuple(range(0, n_luces, 2)), tuple(range(1, n_luces, 2))]
+    for j in range(1, n_luces):
+        izq = range(j - 1, -1, -2)          # j-1, j-3, ...
+        der = range(j, n_luces, 2)          # j, j+2, ...
+        patrones.append(tuple(sorted({*izq, *der})))
+    todas = tuple(range(n_luces))
+    vistos, salida = set(), []
+    for p in patrones:
+        if p and p != todas and p not in vistos:
+            vistos.add(p)
+            salida.append(p)
+    return salida
+
+
+def con_sobrecarga_alternada(combos: list[Combinacion], n_luces: int) -> list[Combinacion]:
+    """Agrega, por cada combinación que incluye la sobrecarga de uso L, una
+    variante por cada patrón de `patrones_alternados` (L solo en esas luces,
+    ver `Combinacion.luces_con_L`). Las originales (L en todas las luces)
+    se conservan. Sin cambios con una sola luz."""
+    if n_luces < 2:
+        return combos
+    salida = list(combos)
+    for c in combos:
+        if not any(t.etiqueta == "L" and (t.aporte_fuerte or t.aporte_debil) for t in c.terminos):
+            continue
+        for patron in patrones_alternados(n_luces):
+            vanos = ",".join(str(i + 1) for i in patron)
+            salida.append(replace(c, nombre=f"{c.nombre} [L en vanos {vanos}]", luces_con_L=patron))
+    return salida
+
+
+# ---------------------------------------------------------------------------
 #  PASO 2 — Combinaciones ÚLTIMAS (CIRSOC 101 art. A.4.3)
 # ---------------------------------------------------------------------------
 def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
@@ -241,6 +288,12 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
     R, listas = _agrupar(hipotesis, geo)
     U = TipoCombinacion.ULTIMA
     fw = op.factor_viento
+    # Factor de W cuando acompaña a otra acción variable principal (A.4.3-3 y
+    # A.4.3-7): la MITAD de `fw` — 0,8·W con viento de servicio (fw=1,6,
+    # CIRSOC 101-2005), 0,5·W con viento ya a nivel último (fw=1,0, criterio
+    # ASCE 7-10 en adelante). Pendiente: confirmar qué nivel de viento da
+    # CIRSOC 102-2025 y, con eso, `OpcionesCombinacion.factor_viento`.
+    fw_acomp = fw / 2.0
     f1, f2 = op.f1, op.f2
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
@@ -260,9 +313,9 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
         [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
           _Term(0.5, "R", R[TipoAccion.R])]])
 
-    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)
+    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)   [0.8 = fw/2]
     grupo_w = [_Term(f1, "L", R[TipoAccion.L])] + \
-              [_Term(0.8, f"W:{h.nombre}", s) for h, s in W_list]
+              [_Term(fw_acomp, f"W:{h.nombre}", s) for h, s in W_list]
     combos += _combinar("A.4.3-3", U,
         [_Term(1.2, "D", R[TipoAccion.D])],
         [[_Term(1.6, "Lr", R[TipoAccion.Lr]), _Term(1.6, "S", R[TipoAccion.S]),
@@ -298,16 +351,17 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
             [_Term(0.9, "D", R[TipoAccion.D]), _Term(1.0, f"E:{h.nombre}", s),
              _Term(1.6, "H", R[TipoAccion.H])], [])
 
-    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W
+    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W   [0.8 = fw/2]
     if op.incluir_industrial:
         for h, s in W_list:
             combos += _combinar("A.4.3-7", U,
                 [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.6, "L", R[TipoAccion.L]),
-                 _Term(0.8, f"W:{h.nombre}", s)],
+                 _Term(fw_acomp, f"W:{h.nombre}", s)],
                 [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
                   _Term(0.5, "R", R[TipoAccion.R])]])
 
-    return _dedupe(combos)
+    combos = _dedupe(combos)
+    return con_sobrecarga_alternada(combos, geo.n_luces) if op.sobrecarga_alternada else combos
 
 
 # ---------------------------------------------------------------------------
@@ -351,7 +405,8 @@ def generar_servicio(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
         combos += _combinar("Serv-8", SV,
             [_Term(0.6, "D", R[TipoAccion.D]), _Term(0.7, f"E:{h.nombre}", s)], [])
 
-    return _dedupe(combos)
+    combos = _dedupe(combos)
+    return con_sobrecarga_alternada(combos, geo.n_luces) if op.sobrecarga_alternada else combos
 
 
 def generar_todas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
@@ -383,6 +438,13 @@ def pasos_de_combinacion(c: Combinacion) -> list[PasoCalculo]:
             float(len(c.terminos)), "términos", origen="CIRSOC 101 A.4.3 / Serv-1..8",
         ),
     ]
+    if c.luces_con_L is not None:
+        pasos.append(PasoCalculo(
+            "L alternada", "Sobrecarga alternada: el término L actúa solo en los vanos "
+                           + ", ".join(str(i + 1) for i in c.luces_con_L)
+                           + "; en los demás la carga es la de la combinación sin L",
+            float(len(c.luces_con_L)), "vanos con L", origen="CIRSOC 101 / ASCE 7 4.3.3",
+        ))
     for t in c.terminos:
         pasos.append(PasoCalculo(
             f"{t.etiqueta} (base)",

@@ -223,7 +223,10 @@ def _hoja_parametros(wb, p: ParametrosEstudio, referencias: list[dict], titulo: 
     par("Combinaciones", f"f1={o['f1']:g}, f2={o['f2']:g}, viento ×{o['factor_viento']:g}, "
         f"industriales: {'sí' if o['incluir_industrial'] else 'no'}")
     par("LTB gravedad", f"ala superior abulonada, tornillos cada {SEPARACION_TORNILLOS_CM:g} cm, Cb={CB_FIJO:g}")
-    par("LTB succión", f"método general, Ly = Lt = separación entre tillas, Cb={CB_FIJO:g}")
+    cb_calc = any(r["caso"].get("configuracion", {}).get("ltb_Cb_calculado") for r in referencias)
+    par("LTB succión", "método general, Ly = Lt = separación entre tillas, "
+        + ("Cb calculado por segmento (en las correas de referencia que lo indican)" if cb_calc
+           else f"Cb={CB_FIJO:g}"))
     par("Correas C", "simplemente apoyadas, sin solape")
     par("Correas Z", f"continuas, empalme {FRACCION_EMPALME_Z_POR_LADO:.0%} de la luz a cada lado "
         f"del apoyo ({2 * FRACCION_EMPALME_Z_POR_LADO:.0%} total); largo de pieza = L × "

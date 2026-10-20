@@ -19,7 +19,10 @@ from .dominio import (
 )
 from .catalogo import buscar_c, buscar_z
 from .materiales import acero as acero_por_nombre
-from .main import ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea
+from .main import (
+    ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea, ReporteCorrea,
+    calcular_correa, calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes,
+)
 
 
 # ===========================================================================
@@ -29,7 +32,8 @@ from .main import ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, Configuracio
 #     cada 30 cm.
 #   - LTB succión: método general (C.3.1.2.1), Ly = Lt = separación entre
 #     tillas (`geo.longitud_no_arriostrada`, por eso `None`).
-#   - Cb = 1,0 en ambos casos (conservador).
+#   - Cb = 1,0 en ambos casos (conservador). Opcional, en succión: Cb
+#     calculado por segmento entre tillas (`configuracion.ltb_Cb_calculado`).
 #   - Opciones de combinación: las de CIRSOC 101 (defaults de
 #     `OpcionesCombinacion`).
 #  `entrada_comun` los aplica SIEMPRE, ignorando lo que traiga el caso
@@ -58,7 +62,8 @@ def tipo_perfil_de_caso(p: dict) -> str:
 
 def geometria_efectiva(caso: dict) -> dict:
     """`caso["geometria"]` con las reglas fijas de las correas Z aplicadas
-    (condición 'continua' y longitud de empalme = `longitud_empalme_z`),
+    (condición 'continua' con al menos 2 luces y longitud de empalme =
+    `longitud_empalme_z`),
     sea cual sea lo que traiga el caso. Para C devuelve la geometría tal cual."""
     g = caso["geometria"]
     if tipo_perfil_de_caso(caso["perfil"]) != "Z":
@@ -66,6 +71,9 @@ def geometria_efectiva(caso: dict) -> dict:
     g = dict(g)
     g.pop("solapes", None)
     g["condicion_apoyo"] = "continua"
+    # Continua exige al menos 2 luces (3 pórticos) — mismo mínimo que fuerza
+    # la interfaz al pasar a 'continua' (`app._on_condicion_apoyo`).
+    g["n_luces"] = max(2, int(g.get("n_luces", 1)))
     g["longitud_solape_m"] = longitud_empalme_z(float(g["separacion_porticos_m"]))
     # Con empalme siempre presente, "vanos intermedios" no aplica (son
     # mutuamente excluyentes, ver `construir_entrada`).
@@ -78,14 +86,18 @@ def config_ltb_gravedad_fija() -> ConfigLTBGravedad:
                              Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
 
 
-def config_ltb_succion_fija() -> ConfigLTBSuccion:
-    return ConfigLTBSuccion(metodo="general", Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
+def config_ltb_succion_fija(Cb_calculado: bool = False) -> ConfigLTBSuccion:
+    """`Cb_calculado` (opcional, casilla de Configuración): Cb de cada
+    segmento entre tillas a partir del diagrama de momentos, en vez de
+    `CB_FIJO` (ver `main._ltb_con_Cb_por_segmento`)."""
+    return ConfigLTBSuccion(metodo="general", Ly_cm=None, Lt_cm=None, Cb=CB_FIJO,
+                            Cb_calculado=Cb_calculado)
 
 
 def opciones_combinacion_dict() -> dict:
     d = OpcionesCombinacion()
     return {"f1": d.f1, "f2": d.f2, "factor_viento": d.factor_viento,
-            "incluir_industrial": d.incluir_industrial}
+            "incluir_industrial": d.incluir_industrial, "sobrecarga_alternada": d.sobrecarga_alternada}
 
 
 def configuracion_ltb_dict() -> dict:
@@ -130,7 +142,7 @@ def caso_por_defecto() -> dict:
         "opciones": opciones_combinacion_dict(),
         "configuracion": {
             **configuracion_ltb_dict(),
-            "tipo_elemento_flecha": "cubierta",
+            "tipo_elemento_flecha": "cubierta", "ltb_Cb_calculado": False,
             "apoyo_incluir": False, "apoyo_N_cm": 10.0, "apoyo_union_apoyo": "sin_unir",
             "apoyo_caso_carga": "un_ala", "apoyo_posicion": "interior", "apoyo_theta_grados": 90.0,
             "EI_solape_kNm2": "", "EI_debil_solape_kNm2": "",
@@ -222,7 +234,7 @@ def entrada_comun(caso: dict):
 
     c = caso["configuracion"]
     ltb_g = config_ltb_gravedad_fija()
-    ltb_s = config_ltb_succion_fija()
+    ltb_s = config_ltb_succion_fija(bool(c.get("ltb_Cb_calculado", False)))
     apoyo = None
     if c["apoyo_incluir"]:
         apoyo = ConfigApoyo(
@@ -289,3 +301,41 @@ def construir_entrada(caso: dict):
     verificar_empalme = longitud_solape_de_geometria(g) > 0
 
     return perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado
+
+
+def validar_entrada(armado: ConfiguracionArmado, verificar_empalme: bool,
+                    perfil_intermedio: PerfilCZ | None) -> None:
+    """Combinaciones de entrada que el motor todavía no soporta — misma regla
+    para la interfaz (`app.py`, botón Calcular) y para el informe PDF
+    (`informe_pdf.py`), así ninguno calcula en silencio algo distinto de lo
+    que el usuario cargó. `ValueError` con el motivo."""
+    if armado.tipo != TipoArmado.SIMPLE and (verificar_empalme or perfil_intermedio is not None):
+        raise ValueError(
+            "La sección ARMADA (espalda con espalda o tubo) todavía no está soportada "
+            "junto con \"vanos intermedios\" ni con el tramo de empalme (las correas Z "
+            "siempre llevan empalme) — volvé el armado a \"Simple\" en Perfil, o usá "
+            "un perfil C sin vanos intermedios."
+        )
+
+
+def calcular_caso(caso: dict) -> dict[str, "ReporteCorrea"]:
+    """Calcula un caso igual que el botón Calcular de la interfaz y devuelve
+    sus reportes por tramo: {"con_empalme", "sin_empalme"} si hay empalme,
+    {"extremo", "intermedio"} con espesor distinto en los vanos intermedios
+    (sin "intermedio" si no hay vanos intermedios), o {"extremo"} con una
+    sola sección. `ValueError` si la entrada no es válida."""
+    perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado = \
+        construir_entrada(caso)
+    if not hipotesis:
+        raise ValueError("El caso no tiene hipótesis de carga.")
+    validar_entrada(armado, verificar_empalme, perfil_intermedio)
+    if verificar_empalme:
+        emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
+        return {"con_empalme": emp.con_empalme, "sin_empalme": emp.sin_empalme}
+    if perfil_intermedio is None:
+        return {"extremo": calcular_correa(perfil, geo, hipotesis, opciones, config, armado=armado)}
+    dos = calcular_correa_dos_secciones(perfil, perfil_intermedio, geo, hipotesis, opciones, config)
+    reportes = {"extremo": dos.extremo}
+    if dos.intermedio is not None:
+        reportes["intermedio"] = dos.intermedio
+    return reportes

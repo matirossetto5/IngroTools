@@ -25,18 +25,20 @@ from datetime import date
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from .entrada import construir_entrada as _construir_entrada
+from .entrada import construir_entrada as _construir_entrada, validar_entrada
 from .cargas import pasos_hipotesis, pasos_de_combinacion
-from .dominio import PerfilCZ, TipoArmado
+from .dominio import PerfilCZ, TipoArmado, TipoCombinacion
 from .main import (
     calcular_correa, calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes,
     ReporteCorrea,
 )
 from .proyecto import Proyecto, CorreaProyecto, NOMBRES_TIPO_CORREA
+from .resumen_proyecto import resumir_proyecto, totales, formato_kg
 from .ui_dibujos import (
     dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
     dibujar_elevacion_correa, dibujar_pendiente,
     dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
+    dibujar_diagrama_flecha,
 )
 
 _VERDE = "#1E7B1E"
@@ -52,6 +54,47 @@ def _pagina_texto() -> tuple[Figure, "Axes"]:
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     return fig, ax
+
+
+def _pagina_resumen(pdf: PdfPages, proyecto: Proyecto) -> None:
+    """Primera página: todas las correas del proyecto (verifica, ratio y
+    cómputo de acero, ver `resumen_proyecto.py`) y los totales."""
+    filas = resumir_proyecto(proyecto)
+    fig, ax = _pagina_texto()
+    ax.text(0.5, 0.99, f"Resumen del proyecto — {proyecto.nombre_proyecto}", fontsize=14,
+            weight="bold", ha="center", va="top")
+    ax.text(0.5, 0.955, f"{len(filas)} correa(s) — {date.today().strftime('%d/%m/%Y')}",
+            fontsize=9, color="#666", ha="center", va="top")
+    cols = [(0.0, "Correa"), (0.25, "Ubicación"), (0.38, "Cant."), (0.45, "Sección"),
+            (0.77, "Verifica"), (0.87, "Ratio"), (1.0, "Total [kg]")]
+    y = 0.90
+    for x, t in cols:
+        ax.text(x, y, t, fontsize=8.5, weight="bold", ha="right" if x == 1.0 else "left", va="top")
+    y -= 0.03
+    for f in filas:
+        if y < 0.12:
+            pdf.savefig(fig)
+            fig, ax = _pagina_texto()
+            y = 0.97
+        verif = "ERROR" if f.verifica is None else ("SÍ" if f.verifica else "NO")
+        color = _VERDE if f.verifica else _ROJO
+        valores = [f.nombre[:28], f.tipo_correa, str(f.cantidad), (f.seccion or f.error)[:44], verif,
+                   "—" if f.verifica is None else f"{f.ratio:.3f}",
+                   "—" if f.verifica is None else formato_kg(f.peso_total_kg)]
+        for (x, _), v in zip(cols, valores):
+            ax.text(x, y, v, fontsize=8, ha="right" if x == 1.0 else "left", va="top",
+                    color=color if v == verif else "black", weight="bold" if v == verif else "normal")
+        y -= 0.025
+    t = totales(filas)
+    y -= 0.02
+    for etq, clave in (("Perfiles", "perfiles_kg"), ("Tillas", "tillas_kg"), ("TOTAL", "total_kg")):
+        ax.text(0.70, y, etq, fontsize=9, weight="bold", va="top")
+        ax.text(1.0, y, f"{formato_kg(t[clave])} kg", fontsize=9, weight="bold", ha="right", va="top")
+        y -= 0.025
+    ax.text(0.0, 0.02, "Peso por metro = desarrollo exterior × espesor × 7850 kg/m³; perfil por línea = "
+            "luces × luz + solapes; tillas del largo de la separación entre correas.",
+            fontsize=7, color="#666", va="bottom")
+    pdf.savefig(fig)
 
 
 def _pagina_portada(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto, r: ReporteCorrea,
@@ -174,7 +217,8 @@ def _pagina_diagramas(pdf: PdfPages, r: ReporteCorrea) -> None:
     ax2 = fig.add_subplot(3, 1, 2)
     ax3 = fig.add_subplot(3, 1, 3)
     dibujar_carga_correa(ax1, r.geo, gobernante.combinacion.q_fuerte, gobernante.resultado.reacciones,
-                          plano_label="fuerte")
+                          plano_label="fuerte",
+                          q_por_luz=gobernante.combinacion.q_por_luz("fuerte", r.geo.n_luces))
     # Solo se marca el punto de M/V de CÁLCULO cuando `gobernante` es
     # justamente la combinación que lo generó (`r.c_M_pos`/`c_M_neg`/`c_V`,
     # ver `main._extremos_momento_ultima`) — en cualquier otra combinación
@@ -186,6 +230,53 @@ def _pagina_diagramas(pdf: PdfPages, r: ReporteCorrea) -> None:
                               x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=r.rangos_x)
     dibujar_diagrama_corte(ax3, gobernante.resultado.x, gobernante.resultado.V, plano_label="fuerte",
                             x_diseno=x_v, rangos_verificados=r.rangos_x)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    pdf.savefig(fig)
+    _pagina_deformadas(pdf, r)
+    _pagina_diagramas_debil(pdf, r)
+
+
+def _pagina_deformadas(pdf: PdfPages, r: ReporteCorrea) -> None:
+    """Deformada de la combinación de SERVICIO que gobierna la flecha, en
+    cada plano, con el límite admisible."""
+    fuerte = r.envolvente.gobernante_flecha
+    debil = r.envolvente_debil.gobernante_flecha
+    if fuerte is None:
+        return
+    fig = Figure(figsize=_A4, dpi=150)
+    fig.suptitle("Deformadas — combinación de servicio que gobierna la flecha", fontsize=12, weight="bold")
+    ax1 = fig.add_subplot(2, 1, 1)
+    dibujar_diagrama_flecha(ax1, fuerte.resultado.x, fuerte.resultado.v_diag, plano_label="fuerte",
+                            flecha_admisible=r.v_flecha.capacidad, combinacion=fuerte.combinacion.nombre)
+    if debil is not None:
+        ax2 = fig.add_subplot(2, 1, 2)
+        dibujar_diagrama_flecha(ax2, debil.resultado.x, debil.resultado.v_diag, plano_label="débil",
+                                flecha_admisible=r.v_flecha_debil.capacidad,
+                                combinacion=debil.combinacion.nombre)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    pdf.savefig(fig)
+
+
+def _pagina_diagramas_debil(pdf: PdfPages, r: ReporteCorrea) -> None:
+    """Carga, M y V del plano DÉBIL para la combinación ÚLTIMA con mayor
+    |My| (tillas como apoyo). Se omite si no hay carga en ese plano."""
+    candidatos = [res for res in r.envolvente_debil._de_tipo(TipoCombinacion.ULTIMA) if res.M_max_abs > 1e-9]
+    if not candidatos:
+        return
+    gob = max(candidatos, key=lambda res: res.M_max_abs)
+    fig = Figure(figsize=_A4, dpi=150)
+    fig.suptitle(f"Solicitaciones del plano débil — combinación: {gob.combinacion.nombre}",
+                 fontsize=12, weight="bold")
+    ax1 = fig.add_subplot(3, 1, 1)
+    ax2 = fig.add_subplot(3, 1, 2)
+    ax3 = fig.add_subplot(3, 1, 3)
+    dibujar_carga_correa(ax1, r.geo, gob.combinacion.q_debil, gob.resultado.reacciones,
+                          plano_label="débil", tillas_como_apoyo=True,
+                          q_por_luz=gob.combinacion.q_por_luz("debil", r.geo.n_luces))
+    dibujar_diagrama_momento(ax2, gob.resultado.x, gob.resultado.M, plano_label="débil",
+                              rangos_verificados=r.rangos_x)
+    dibujar_diagrama_corte(ax3, gob.resultado.x, gob.resultado.V, plano_label="débil",
+                            rangos_verificados=r.rangos_x)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     pdf.savefig(fig)
 
@@ -301,6 +392,7 @@ def _pagina_verificacion(pdf: PdfPages, v, etiqueta_seccion: str | None = None) 
 def _generar_correa(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto) -> None:
     perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado = \
         _construir_entrada(correa.caso)
+    validar_entrada(armado, verificar_empalme, perfil_intermedio)
 
     if verificar_empalme:
         # Tramo con empalme (perfil a doble espesor, zona de solape) vs. sin
@@ -368,6 +460,7 @@ def generar_informe_proyecto(proyecto: Proyecto, ruta: str) -> list[tuple[str, s
     usuario que reproduzca el caso a mano."""
     saltadas: list[tuple[str, str]] = []
     with PdfPages(ruta) as pdf:
+        _pagina_resumen(pdf, proyecto)
         for correa in proyecto.correas:
             try:
                 _generar_correa(pdf, proyecto, correa)

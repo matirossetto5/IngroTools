@@ -134,8 +134,8 @@ Motivos:
 
 **Alcance del motor:** elemento viga 2D (flexión en el plano fuerte), inercia constante
 por elemento, apoyos como restricciones; los solapes se modelan subdividiendo el elemento.
-Las *tillas* NO entran en este motor (son arriostramientos laterales que definen `Lu`,
-no apoyos verticales).
+Las *tillas* definen `Lu` y son apoyo de la correa SOLO en el plano débil (el de la
+cubierta): ahí el motor las agrega como apoyos simples. En el plano fuerte no son apoyo.
 
 Alternativa descartada: coeficientes de tabla (sólo válidos para inercia constante y
 configuraciones estándar; inviables con solape de doble espesor).

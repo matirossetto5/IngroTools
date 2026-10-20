@@ -179,6 +179,43 @@ class TestMallaCorreaDosSecciones:
         assert len(elementos_solape) == 2  # mitad hacia luz0 (extremo) + mitad hacia luz1 (intermedio)
 
 
+class TestTillasComoApoyoDelPlanoDebil:
+    """Las tillas son apoyo SOLO en el plano débil (`apoyos_en_tillas=True`)."""
+
+    def test_una_tilla_en_viga_simple_equivale_a_continua_de_dos_tramos(self):
+        geo = GeometriaPortico(separacion_porticos=L, separacion_correas=1.5, n_tillas=1)
+        r = resolver_viga_continua(construir_malla_correa(
+            geo, EI_normal=EI, EI_solape=EI, q=Q, apoyos_en_tillas=True))
+        l = L / 2
+        # Pórticos primero (índices 0..n_apoyos-1), la tilla después.
+        assert r.reacciones == pytest.approx([0.375 * Q * l, 0.375 * Q * l, 1.25 * Q * l])
+        assert r.M.min() == pytest.approx(-Q * l ** 2 / 8, rel=1e-9)
+
+    def test_sin_apoyos_en_tillas_el_plano_fuerte_no_cambia(self):
+        geo = GeometriaPortico(separacion_porticos=L, separacion_correas=1.5, n_tillas=2)
+        r = resolver_viga_continua(construir_malla_correa(geo, EI_normal=EI, EI_solape=EI, q=Q))
+        assert r.reacciones == pytest.approx([Q * L / 2, Q * L / 2])
+        assert r.M.max() == pytest.approx(Q * L ** 2 / 8, rel=1e-6)
+
+    def test_mallas_fuerte_y_debil_tienen_los_mismos_puntos(self):
+        """`main._biaxial_gobernante` combina ambos diagramas por índice."""
+        geo = GeometriaPortico(separacion_porticos=L, separacion_correas=1.5, n_tillas=3,
+                                condicion_apoyo="continua", n_luces=3,
+                                solapes=[Solape(1, 1.2), Solape(2, 1.2)])
+        rf = resolver_viga_continua(construir_malla_correa(geo, EI, 2 * EI, q=Q))
+        rd = resolver_viga_continua(construir_malla_correa(geo, EI, 2 * EI, q=Q, apoyos_en_tillas=True))
+        assert np.array_equal(rf.x, rd.x)
+
+    def test_en_cada_tilla_la_flecha_es_nula(self):
+        geo = GeometriaPortico(separacion_porticos=L, separacion_correas=1.5, n_tillas=2,
+                                condicion_apoyo="continua", n_luces=2)
+        malla = construir_malla_correa(geo, EI, EI, q=Q, apoyos_en_tillas=True)
+        r = resolver_viga_continua(malla)
+        for x in (2.0, 4.0, 8.0, 10.0):
+            i = malla.x_nodos.index(x)
+            assert r.v[i] == pytest.approx(0.0, abs=1e-12)
+
+
 class TestGeometriaPorticoValidacion:
     def test_simple_exige_una_luz(self):
         with pytest.raises(ValueError):

@@ -86,6 +86,33 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 
 ---
 
+## Fase E — Segunda auditoría (2026-10-20)
+
+- [x] 🔴 **J del solape en LTB:** la corrección de A.1 solo guardaba J = 2·J(t) en el reporte; `verificar_ltb` recalculaba desde el perfil de espesor 2t (J ×8, hasta +43% de Mn). Ahora `_construir_reporte` pasa `bruta`/`torsion` a las verificaciones de LTB. Test: `test_ltb_del_tramo_con_empalme_usa_J_doble_no_ocho_veces`.
+- [x] 🟡 **Tillas como apoyo del plano débil:** antes el eje débil se resolvía apoyado solo en pórticos (las tillas no cambiaban My ni la flecha débil). Ahora son apoyos simples en el plano débil (`construir_malla_correa(apoyos_en_tillas=True)`); la flecha débil se compara contra Lu/150.
+- [x] 🔴 **C.5.2.1 con Mnx de C.3.1 completo:** la interacción biaxial usaba solo C.3.1.1 (sección arriostrada). Ahora toma la menor entre φb·Mnx (C.3.1.1) y la resistencia de diseño por LTB del ala comprimida de esa sección (`Mdx_ltb`). *Criterio tomado de AISI S100 C5.2.1 (base de CIRSOC 303) — confirmar contra el texto de CIRSOC 303 C.5.2.1 cuando esté disponible el PDF.*
+- [x] 🟠 **Misma regla de entrada en todos lados:** `entrada.validar_entrada` (armado no soportado con empalme/vanos intermedios) la usan Calcular, el PDF (antes calculaba el perfil simple en silencio) y la propuesta de catálogo. Las Z quedan continuas con al menos 2 luces.
+- [x] 🟠 **Propuesta de catálogo = Calcular:** con solapes usa `calcular_correa_verificacion_empalmes` (reporte del tramo más exigido) y respeta el armado.
+- [x] 🟢 **Interfaz:** indicador TUBO; propuestas en segundo plano con avance y Cancelar; aviso de cambios sin guardar (Salir/Nuevo/Abrir); una sola ventana por correa.
+- [x] 🟢 **Etiquetas de M−** por ala comprimida, no "succión" (en continuas suele ser gravedad sobre apoyo).
+- [x] 🟢 **Peso por metro único:** `geometria_seccion.peso_lineal_kg_m` (desarrollo exterior × t × ρ, criterio de la planilla de la empresa) en estudio y propuesta.
+- [ ] 🟡 **Factor de viento (CIRSOC 102-2025):** W acompañante de A.4.3-3/A.4.3-7 = `factor_viento`/2 (0,8 hoy). *Pendiente: confirmar si el viento de CIRSOC 102-2025 es de servicio (1,6W) o último (1,0W; en servicio 0,6W) y ajustar `OpcionesCombinacion`.*
+- [x] 🟢 **Cargas por m² de superficie de cubierta:** documentado (antes el texto decía proyección horizontal y el código no aplicaba cos θ).
+- [x] 🟡 **Corte del eje débil** por las alas (C.3.2.1 aplicado a cada ala, con advertencia de extensión).
+- [x] 🟡 **C.3.3 con M y V concurrentes** (misma combinación y sección), antes M máximo + V máximo.
+- [x] 🟡 **Factor R, condición (3)** con la altura total H/t.
+- [x] 🟡 **Aplastamiento** solo con reacciones de apoyo (compresión); el levantamiento no aplasta el alma.
+
+### Funcionalidades nuevas (2026-10-20)
+
+- [x] Diagramas del plano débil y deformadas (pestaña Diagramas con selector de plano; páginas nuevas en el PDF).
+- [x] Estudio de correas, perfiles de stock y proyectos predefinidos desde el menú Herramientas.
+- [x] Resumen y cómputo de materiales del proyecto (`resumen_proyecto.py`, cantidad por correa), en la interfaz, en Excel y como primera página del PDF.
+- [x] Sobrecarga de uso L alternada por vanos en correas continuas (activada por defecto; no afecta correas sin L).
+- [x] Cb calculado por segmento entre tillas — opcional (casilla en Configuración), el criterio fijo sigue siendo Cb = 1.
+
+---
+
 ## Orden de trabajo sugerido para mañana
 
 1. Fase A completa (A.1 y A.2, salvo la parte de A.4.3-5 que depende de que consigas CIRSOC 101-2025).

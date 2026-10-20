@@ -31,6 +31,7 @@ usuario confirmó que hacen falta).
 """
 
 from __future__ import annotations
+import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -58,8 +59,8 @@ from .seccion_efectiva_debil import (
     propiedades_efectivas_flexion_debil, ResultadoSeccionEfectivaDebil,
     propiedades_efectivas_flexion_debil_espalda_espalda, propiedades_efectivas_flexion_debil_tubo,
 )
-from .verif_flexion import resistencia_nominal_flexion_arriostrada
-from .verif_corte import verificar_corte
+from .verif_flexion import resistencia_nominal_flexion_arriostrada, PHI_B_ALA_RIGIDIZADA
+from .verif_corte import verificar_corte, verificar_corte_debil, resistencia_nominal_corte, PHI_V
 from .verif_ltb import (
     verificar_ltb, verificar_ltb_ala_comprimida_abulonada, verificar_ltb_armada, verificar_ltb_tubo,
     verificar_flexion_ala_traccionada_R, verificar_limites_R, LimitesR,
@@ -98,6 +99,7 @@ class ConfigLTBGravedad:
     ky: float = 1.0
     kt: float = 1.0
     Cb: float = 1.0
+    Cb_calculado: bool = False   # solo 'general': ver `_ltb_con_Cb_por_segmento`
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,7 @@ class ConfigLTBSuccion:
     ky: float = 1.0
     kt: float = 1.0
     Cb: float = 1.0
+    Cb_calculado: bool = False   # solo 'general': ver `_ltb_con_Cb_por_segmento`
 
 
 @dataclass(frozen=True)
@@ -167,9 +170,10 @@ class ReporteCorrea:
 
     # Envolvente de solicitaciones (plano FUERTE, ver alcance en el encabezado)
     envolvente: EnvolventeCorrea
-    M_pos_max: float                      # kN·m, ala SUP comprimida (gravedad)
+    M_pos_max: float                      # kN·m, ala SUP comprimida (típicamente gravedad en el vano)
     c_M_pos: Combinacion | None
-    M_neg_min: float                      # kN·m (negativo), ala INF comprimida (succión).
+    M_neg_min: float                      # kN·m (negativo), ala INF comprimida: succión en el vano
+                                           # o gravedad sobre un apoyo interior de una continua.
                                            # Si hay solapes (`geo.solapes`), buscado FUERA de
                                            # esas zonas (ver `_rangos_x_fuera_solapes`): dentro
                                            # del solape la sección es doble y no se modela acá.
@@ -204,8 +208,8 @@ class ReporteCorrea:
     v_gravedad: ResultadoVerificacion     # LTB gravedad (C.3.1.4 o C.3.1.2.1)
     v_succion: ResultadoVerificacion      # LTB succión (C.3.1.3 o C.3.1.2.1)
     v_corte: ResultadoVerificacion        # C.3.2.1
-    v_interaccion_grav: ResultadoVerificacion   # C.3.3, con M_pos_max
-    v_interaccion_succ: ResultadoVerificacion   # C.3.3, con M_neg_min
+    v_interaccion_grav: ResultadoVerificacion   # C.3.3, M+ y V concurrentes (misma sección)
+    v_interaccion_succ: ResultadoVerificacion   # C.3.3, M− y V concurrentes (misma sección)
     v_flecha: ResultadoVerificacion       # servicio
     v_corte_debil: ResultadoVerificacion        # C.3.2.1, eje débil (Vy)
     v_flecha_debil: ResultadoVerificacion       # servicio, eje débil
@@ -284,7 +288,7 @@ class ReporteCorrea:
         if self.limites_R is not None and not self.limites_R.todas_ok:
             avisos.append(
                 "Condiciones geométricas del factor R (Tabla C.3-1, art. C.3.1.3) "
-                "fuera de rango — ver notas de la verificación de succión."
+                "fuera de rango — ver notas de la verificación del ala inferior (M−)."
             )
         if self.limites_aplastamiento is not None and not self.limites_aplastamiento.todas_ok:
             avisos.append(
@@ -513,6 +517,8 @@ def _biaxial_gobernante(
     geo: GeometriaPortico,
     rangos_x: list[tuple[float, float]] | None = None,
     filtrar_fuera_solapes: bool = True,
+    v_ltb_sup: ResultadoVerificacion | None = None,
+    v_ltb_inf: ResultadoVerificacion | None = None,
 ) -> ResultadoVerificacion:
     """
     Interacción biaxial C.5.2.1-1 (Pu=0) gobernante entre combinaciones
@@ -552,6 +558,11 @@ def _biaxial_gobernante(
     `ef_izq`/`ef_der` en cada punto candidato y se toma el peor (mayor
     ratio), en vez de asumir una correspondencia de signo que podría
     estar invertida.
+
+    `v_ltb_sup`/`v_ltb_inf`: verificaciones de pandeo lateral-torsional del
+    ala superior (M>0) e inferior (M<0) — su `capacidad` (φ·Mn) entra como
+    `Mdx_ltb` de C.5.2.1, que exige la resistencia de C.3.1 completa (ver
+    encabezado de `verif_interacciones.py`).
     """
     rangos_fs = _combinar_rangos(rangos_x, _rangos_x_fuera_solapes(geo)) if filtrar_fuera_solapes else rangos_x
     peor: ResultadoVerificacion | None = None
@@ -567,8 +578,12 @@ def _biaxial_gobernante(
         for idx in (idx_x, idx_y):
             Mx, My = float(Mx_arr[idx]), float(My_arr[idx])
             ef_x = ef_sup if Mx >= 0 else ef_inf
+            v_ltb = v_ltb_sup if Mx >= 0 else v_ltb_inf
             for ef_y in (ef_izq, ef_der):
-                v = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=Mx, Muy=My)
+                v = verificar_interaccion_biaxial(
+                    perfil, ef_x, ef_y, Mux=Mx, Muy=My,
+                    Mdx_ltb=v_ltb.capacidad if v_ltb is not None else None,
+                    articulo_ltb=v_ltb.articulo if v_ltb is not None else "")
                 if peor is None or v.ratio > peor.ratio:
                     peor = v
     if peor is None:
@@ -578,10 +593,43 @@ def _biaxial_gobernante(
     return peor
 
 
+def _flexion_corte_gobernante(
+    envolvente: EnvolventeCorrea, perfil: PerfilCZ, ef: ResultadoSeccionEfectiva,
+    signo: int, rangos_x: list[tuple[float, float]] | None, nombre: str,
+) -> ResultadoVerificacion:
+    """
+    Interacción flexión-corte C.3.3-1 con Mu y Vu CONCURRENTES (misma
+    combinación ÚLTIMA, misma sección x — el artículo combina las
+    solicitaciones de una sección, no los máximos de toda la correa). Se
+    recorren los puntos con M del `signo` pedido (+1: M>=0, ala superior
+    comprimida, `ef`=sección efectiva de ese lado; -1: M<=0, ala inferior)
+    dentro de `rangos_x`, y se toma el de mayor (Mu/φMnxo)²+(Vu/φVn)².
+    """
+    Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(perfil, ef)
+    Vd = PHI_V * resistencia_nominal_corte(perfil)
+    mejor = (-1.0, 0.0, 0.0, None, None)   # (valor, Mu, Vu, combinación, x)
+    for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
+        x, M, V = r.resultado.x, r.resultado.M, r.resultado.V
+        mascara = _mascara_rango(x, rangos_x) & (signo * M >= 0)
+        if not mascara.any():
+            continue
+        valor = np.where(mascara, (M / Md) ** 2 + (V / Vd) ** 2, -np.inf)
+        i = int(np.argmax(valor))
+        if valor[i] > mejor[0]:
+            mejor = (float(valor[i]), float(M[i]), float(V[i]), r.combinacion, float(x[i]))
+    _, Mu, Vu, c, x_gob = mejor
+    v = verificar_interaccion_flexion_corte(perfil, ef, Mu=Mu, Vu=Vu, nombre=nombre)
+    if c is not None:
+        v = replace(v, notas=v.notas + f"; sección x={x_gob:.3f} m, combinación {c.nombre} "
+                                       f"(Mu={abs(Mu):.3f} kN·m y Vu={abs(Vu):.3f} kN concurrentes)")
+    return v
+
+
 def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
                           apoyos_permitidos: list[int] | None = None):
     """
-    Máxima |reacción| entre combinaciones ÚLTIMA, y el momento en la MISMA
+    Máxima reacción de APOYO (compresión sobre el ala, la que produce
+    aplastamiento del alma) entre combinaciones ÚLTIMA, y el momento en la MISMA
     combinación y sección (posición del apoyo) — dato que exige C.3.5
     (interacción flexión-aplastamiento, art. C.3.5 texto: "en la misma
     sección"). Las posiciones de apoyo son `i * geo.separacion_porticos`
@@ -604,7 +652,10 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
         reacciones = r.resultado.reacciones
         for ai in indices:
             x_apoyo = x_apoyos[ai]
-            Pu = float(abs(reacciones[ai]))
+            # Reacción > 0 = mismo sentido que q>0 (hacia la cubierta): el
+            # apoyo empuja el ala. Una reacción negativa (levantamiento) tira
+            # de la unión y no aplasta el alma — no entra en C.3.4.1.
+            Pu = max(float(reacciones[ai]), 0.0)
             if Pu > Pu_max:
                 idx = int(np.argmin(np.abs(r.resultado.x - x_apoyo)))
                 Pu_max = Pu
@@ -613,6 +664,81 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
                 M_en_apoyo_con_signo = float(r.resultado.M[idx])
                 M_en_apoyo = abs(M_en_apoyo_con_signo)
     return Pu_max, c_Pu, x_gob, M_en_apoyo, M_en_apoyo_con_signo
+
+
+def _verificador_ltb_general(perfil: PerfilCZ, lado: str, cfg, Lu_cm_default: float,
+                             armado: ConfiguracionArmado, bruta: PropiedadesBrutas,
+                             torsion: PropiedadesTorsion):
+    """`verificar(Mu, Cb) -> ResultadoVerificacion` del método general
+    (C.3.1.2.1) para el ala `lado`, con la variante de sección que
+    corresponda (simple, armada espalda-con-espalda o tubo)."""
+    Ly, Lt = cfg.Ly_cm or Lu_cm_default, cfg.Lt_cm or Lu_cm_default
+    if armado.tipo == TipoArmado.SIMPLE:
+        return lambda Mu, Cb: verificar_ltb(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt,
+                                            Cb=Cb, bruta=bruta, torsion=torsion)
+    if armado.tipo == TipoArmado.TUBO:
+        return lambda Mu, Cb: verificar_ltb_tubo(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt, Cb=Cb)
+    return lambda Mu, Cb: verificar_ltb_armada(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt,
+                                               armado=armado, Cb=Cb)
+
+
+def coeficiente_Cb(M_segmento: np.ndarray, x_segmento: np.ndarray) -> float:
+    """Cb = 12,5·Mmáx / (2,5·Mmáx + 3·MA + 4·MB + 3·MC) (CIRSOC 303
+    C.3.1.2.1 / AISI S100), con |M| a lo largo del segmento no arriostrado:
+    Mmáx el máximo, MA/MB/MC en los cuartos. 1,0 si el segmento no tiene
+    momento."""
+    Mabs = np.abs(M_segmento)
+    Mmax = float(Mabs.max()) if Mabs.size else 0.0
+    if Mmax <= 1e-12:
+        return 1.0
+    a, b = float(x_segmento[0]), float(x_segmento[-1])
+    MA, MB, MC = (float(np.interp(a + f * (b - a), x_segmento, Mabs)) for f in (0.25, 0.5, 0.75))
+    return 12.5 * Mmax / (2.5 * Mmax + 3.0 * MA + 4.0 * MB + 3.0 * MC)
+
+
+def _segmentos_no_arriostrados(geo: GeometriaPortico) -> list[tuple[float, float]]:
+    """Tramos [x_ini, x_fin] entre apoyos y tillas (longitud Lu cada uno)."""
+    L, n = geo.separacion_porticos, geo.n_tillas + 1
+    return [(luz * L + k * L / n, luz * L + (k + 1) * L / n)
+            for luz in range(geo.n_luces) for k in range(n)]
+
+
+def _ltb_con_Cb_por_segmento(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
+                              rangos_x: list[tuple[float, float]] | None, signo: int,
+                              verificar) -> ResultadoVerificacion | None:
+    """
+    Pandeo lateral-torsional con Cb CALCULADO (opcional, `Cb_calculado`):
+    para cada combinación ÚLTIMA y cada segmento no arriostrado (entre
+    apoyos y tillas), Mu = mayor momento del `signo` pedido (+1: ala
+    superior comprimida, -1: inferior) dentro de `rangos_x`, y Cb del
+    diagrama de ese segmento (`coeficiente_Cb`). Devuelve la verificación
+    del segmento más exigido, o `None` si en ningún segmento el ala
+    pedida queda comprimida. Cb se redondea hacia abajo a 0,01 (y así se
+    reutiliza Mn entre segmentos).
+    """
+    capacidad_por_Cb: dict[float, float] = {}
+    peor = None   # (ratio, Mu, Cb, combinación, segmento)
+    for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
+        x, M = r.resultado.x, r.resultado.M
+        en_rango = _mascara_rango(x, rangos_x)
+        for a, b in _segmentos_no_arriostrados(geo):
+            seg = (x >= a - 1e-9) & (x <= b + 1e-9)
+            demanda = seg & en_rango & (signo * M > 0)
+            if not demanda.any():
+                continue
+            Mu = float(np.max(signo * M[demanda]))
+            Cb = math.floor(coeficiente_Cb(M[seg], x[seg]) * 100.0) / 100.0
+            if Cb not in capacidad_por_Cb:
+                capacidad_por_Cb[Cb] = verificar(1.0, Cb).capacidad
+            ratio = Mu / capacidad_por_Cb[Cb] if capacidad_por_Cb[Cb] > 0 else float("inf")
+            if peor is None or ratio > peor[0]:
+                peor = (ratio, Mu, Cb, r.combinacion, (a, b))
+    if peor is None:
+        return None
+    _, Mu, Cb, c, (a, b) = peor
+    v = verificar(Mu, Cb)
+    return replace(v, notas=v.notas + f"; Cb calculado del diagrama de momentos en el segmento "
+                                      f"no arriostrado x=[{a:.2f}, {b:.2f}] m, combinación {c.nombre}")
 
 
 def _EI_normal_y_solape(perfil: PerfilCZ, bruta: PropiedadesBrutas, geo: GeometriaPortico,
@@ -742,7 +868,7 @@ def _construir_reporte(
         if not es_armada:
             v_gravedad = verificar_ltb_ala_comprimida_abulonada(
                 perfil, "superior", Mu=M_pos_max, separacion_tornillos=cfg_g.separacion_tornillos_cm,
-                ky=cfg_g.ky, kt=cfg_g.kt, Cb=cfg_g.Cb,
+                ky=cfg_g.ky, kt=cfg_g.kt, Cb=cfg_g.Cb, bruta=bruta, torsion=torsion,
             )
         elif es_tubo:
             L_abulonada = 2.0 * cfg_g.separacion_tornillos_cm
@@ -760,25 +886,10 @@ def _construir_reporte(
                 articulo="CIRSOC 303 C.3.1.4 (aprox. built-up — ver advertencia)",
             )
     elif cfg_g.metodo == "general":
-        if not es_armada:
-            v_gravedad = verificar_ltb(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
-            )
-        elif es_tubo:
-            v_gravedad = verificar_ltb_tubo(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
-            )
-        else:
-            v_gravedad = verificar_ltb_armada(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default,
-                armado=armado, Cb=cfg_g.Cb,
-            )
+        ltb_g = _verificador_ltb_general(perfil, "superior", cfg_g, Lu_cm_default, armado, bruta, torsion)
+        v_gravedad = ltb_g(M_pos_max, cfg_g.Cb)
+        if cfg_g.Cb_calculado:
+            v_gravedad = _ltb_con_Cb_por_segmento(envolvente, geo, rangos_x, +1, ltb_g) or v_gravedad
     else:
         raise ValueError(f"ConfigLTBGravedad.metodo inválido: {cfg_g.metodo!r} (usar 'abulonada'/'general')")
 
@@ -799,37 +910,22 @@ def _construir_reporte(
             luz_m=geo.separacion_porticos, geo=geo,
         )
     elif cfg_s.metodo == "general":
-        if not es_armada:
-            v_succion = verificar_ltb(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
-            )
-        elif es_tubo:
-            v_succion = verificar_ltb_tubo(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
-            )
-        else:
-            v_succion = verificar_ltb_armada(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default,
-                armado=armado, Cb=cfg_s.Cb,
-            )
+        ltb_s = _verificador_ltb_general(perfil, "inferior", cfg_s, Lu_cm_default, armado, bruta, torsion)
+        v_succion = ltb_s(M_neg_min, cfg_s.Cb)
+        if cfg_s.Cb_calculado:
+            v_succion = _ltb_con_Cb_por_segmento(envolvente, geo, rangos_x_succ, -1, ltb_s) or v_succion
     else:
         raise ValueError(f"ConfigLTBSuccion.metodo inválido: {cfg_s.metodo!r} (usar 'factor_R'/'general')")
 
     # -- Corte e interacción flexión-corte (C.3.2.1 + C.3.3) --
     v_corte = verificar_corte(perfil, Vu=V_max_abs)
-    v_interaccion_grav = verificar_interaccion_flexion_corte(
-        perfil, ef_sup, Mu=M_pos_max, Vu=V_max_abs,
-        nombre="Interacción flexión-corte (gravedad, ala SUP)",
+    v_interaccion_grav = _flexion_corte_gobernante(
+        envolvente, perfil, ef_sup, +1, rangos_x,
+        nombre="Interacción flexión-corte (M+, ala SUP comprimida)",
     )
-    v_interaccion_succ = verificar_interaccion_flexion_corte(
-        perfil, ef_inf, Mu=M_neg_min, Vu=V_max_abs,
-        nombre="Interacción flexión-corte (succión, ala INF)",
+    v_interaccion_succ = _flexion_corte_gobernante(
+        envolvente, perfil, ef_inf, -1, rangos_x_succ,
+        nombre="Interacción flexión-corte (M−, ala INF comprimida)",
     )
 
     # -- Aplastamiento del alma + interacción flexión-aplastamiento (opcional) --
@@ -879,18 +975,20 @@ def _construir_reporte(
     v_flecha = verificar_flecha(L=geo.separacion_porticos, flecha_max=flecha_max,
                                  tipo_elemento=config.tipo_elemento_flecha)
 
-    # -- Plano DÉBIL: corte (C.3.2.1, reusado), flecha de servicio (reusada)
+    # -- Plano DÉBIL: corte (C.3.2.1 aplicado a las alas), flecha de servicio (reusada)
     # e interacción biaxial C.5.2.1-1 con Pu=0 (ver `_biaxial_gobernante`) --
-    v_corte_debil = verificar_corte(
-        perfil, Vu=V_debil_max_abs, nombre="Corte — eje débil",
-    )
+    v_corte_debil = verificar_corte_debil(perfil, Vu=V_debil_max_abs)
+    # En el plano débil las tillas son apoyo (ver `construir_malla_correa`,
+    # `apoyos_en_tillas`): la luz entre apoyos de ese plano es Lu, no la
+    # separación entre pórticos.
     v_flecha_debil = verificar_flecha(
-        L=geo.separacion_porticos, flecha_max=flecha_debil_max,
+        L=geo.longitud_no_arriostrada, flecha_max=flecha_debil_max,
         tipo_elemento=config.tipo_elemento_flecha, nombre="Flecha admisible — eje débil",
     )
     v_biaxial = _biaxial_gobernante(
         envolvente, envolvente_debil, perfil, ef_sup, ef_inf, ef_izq, ef_der, geo,
-        rangos_x=rangos_x, filtrar_fuera_solapes=filtrar_succion_fuera_solapes)
+        rangos_x=rangos_x, filtrar_fuera_solapes=filtrar_succion_fuera_solapes,
+        v_ltb_sup=v_gravedad, v_ltb_inf=v_succion)
 
     return ReporteCorrea(
         perfil=perfil, geo=geo, combinaciones=combinaciones, config=config,

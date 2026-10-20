@@ -7,7 +7,7 @@ Formato de archivo `.json`:
     {
         "nombre_proyecto": "...",
         "correas": [
-            {"id": 1, "tipo_correa": "cubierta", "nombre": "...", "caso": {...}},
+            {"id": 1, "tipo_correa": "cubierta", "nombre": "...", "cantidad": 1, "caso": {...}},
             ...
         ],
     }
@@ -67,13 +67,17 @@ class CorreaProyecto:
     tipo_correa: str
     nombre: str
     caso: dict
+    cantidad: int = 1   # líneas de correa iguales en la obra (para el cómputo de materiales)
 
     def a_dict(self) -> dict:
-        return {"id": self.id, "tipo_correa": self.tipo_correa, "nombre": self.nombre, "caso": self.caso}
+        return {"id": self.id, "tipo_correa": self.tipo_correa, "nombre": self.nombre,
+                "cantidad": self.cantidad, "caso": self.caso}
 
     @staticmethod
     def desde_dict(d: dict) -> "CorreaProyecto":
-        return CorreaProyecto(id=int(d["id"]), tipo_correa=d["tipo_correa"], nombre=d["nombre"], caso=d["caso"])
+        # `cantidad` con default 1: archivos guardados antes de este campo.
+        return CorreaProyecto(id=int(d["id"]), tipo_correa=d["tipo_correa"], nombre=d["nombre"],
+                              caso=d["caso"], cantidad=int(d.get("cantidad", 1)))
 
 
 @dataclass

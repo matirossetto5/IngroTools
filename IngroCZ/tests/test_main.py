@@ -238,6 +238,37 @@ class TestCalcularCorreaVerificacionEmpalmes:
         _, bruta_solape = next(v for v in vistos if v[0] == perfil_con_espesor_doble(PERFIL_Z))
         assert bruta_solape.J == pytest.approx(2.0 * J_simple)
 
+    def test_ltb_del_tramo_con_empalme_usa_J_doble_no_ocho_veces(self):
+        """No alcanza con que el REPORTE guarde J = 2·J(t): la verificación de
+        pandeo lateral-torsional del tramo con empalme tiene que calcular Fe
+        con ese mismo J, no recalcularlo desde el perfil de espesor 2t (×8,
+        del lado no conservador). Método general en succión (el criterio fijo
+        de la interfaz), donde Lt es largo y J pesa en σt."""
+        from dataclasses import replace
+        from ingrocz.geometria_seccion import propiedades_brutas
+        from ingrocz.torsion_seccion import propiedades_torsion
+        from ingrocz.verif_ltb import resistencia_nominal_ltb, PHI_B_LTB
+
+        config = ConfiguracionCorrea(
+            ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+            ltb_succion=ConfigLTBSuccion(metodo="general"),
+        )
+        geo = GeometriaPortico(
+            separacion_porticos=6.0, separacion_correas=1.50, n_tillas=0,
+            condicion_apoyo="continua", n_luces=4, pendiente_grados=10.0,
+            solapes=[Solape(1, 1.2), Solape(2, 1.2), Solape(3, 1.2)],
+        )
+        r = calcular_correa_verificacion_empalmes(PERFIL_Z, geo, HIPOTESIS, config=config)
+
+        doble = perfil_con_espesor_doble(PERFIL_Z)
+        Lu = geo.longitud_no_arriostrada * 100.0
+        bruta_2J = replace(propiedades_brutas(doble), J=2.0 * propiedades_brutas(PERFIL_Z).J)
+        mn_2J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0,
+                                        bruta=bruta_2J, torsion=propiedades_torsion(doble)).Mn
+        mn_8J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0).Mn
+        assert mn_8J > 1.05 * mn_2J   # el caso tiene que distinguir ambos criterios
+        assert r.con_empalme.v_succion.capacidad == pytest.approx(PHI_B_LTB * mn_2J)
+
     def test_rangos_y_apoyos_de_solape_cubren_solo_las_zonas_de_solape(self):
         # GEO_CONTINUA: 4 luces de 6m, Solape(1,0.6)/Solape(2,0.6)/Solape(3,0.6) -> apoyos internos 1,2,3
         assert _apoyos_de_solape(GEO_CONTINUA, con_solape=True) == [1, 2, 3]
@@ -320,3 +351,111 @@ def test_interaccion_aplastamiento_usa_signo_real_no_maximos_globales(monkeypatc
     Mnxo_usado = next(p.valor for p in r.v_interaccion_aplastamiento.pasos if p.variable == "Mnxo")
     assert Mnxo_usado == pytest.approx(Mnxo_inf)
     assert Mnxo_usado != pytest.approx(Mnxo_sup)
+
+
+def test_tillas_reducen_el_momento_y_la_flecha_del_eje_debil():
+    """Las tillas son apoyo del plano débil: con una tilla al medio la correa
+    simple pasa a ser, en ese plano, una continua de dos tramos de L/2
+    (M+ = 9/128·q·(L/2)², contra q·L²/8 sin tillas). La flecha débil se
+    compara contra la luz entre tillas (Lu), no contra la de pórticos."""
+    from dataclasses import replace as _replace
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+    )
+    sin = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    con = calcular_correa(PERFIL, _replace(GEO, n_tillas=1), HIPOTESIS, config=config)
+    assert con.My_pos_max == pytest.approx(sin.My_pos_max * (9 / 128) / 4 / (1 / 8), rel=1e-3)
+    assert con.flecha_debil_max < sin.flecha_debil_max / 10
+    assert con.v_flecha_debil.capacidad == pytest.approx(GEO.separacion_porticos / 2 / 150)
+
+
+def test_biaxial_no_es_menos_exigente_que_el_pandeo_del_mismo_lado():
+    """Sin tillas el pandeo lateral-torsional del ala inferior gobierna la
+    flexión; la interacción biaxial (C.5.2.1, Mnx de C.3.1 completo) no
+    puede dar un ratio menor que esa verificación sola."""
+    from dataclasses import replace as _replace
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+    )
+    r = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    assert r.v_succion.ratio > 1.0
+    assert r.v_biaxial.ratio >= r.v_succion.ratio - 1e-9
+    assert "pandeo lateral-torsional" in r.v_biaxial.notas
+
+
+def test_flexion_corte_usa_M_y_V_de_la_misma_seccion():
+    """C.3.3: Mu y Vu concurrentes. El resultado queda entre el término de
+    flexión solo (el punto de M máximo está entre los candidatos) y la
+    combinación de los máximos globales (cota superior, criterio anterior)."""
+    from ingrocz.verif_flexion import PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion_arriostrada
+    from ingrocz.verif_corte import PHI_V, resistencia_nominal_corte
+    from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
+    geo = GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5, n_tillas=1,
+                           condicion_apoyo="continua", n_luces=3, pendiente_grados=10.0)
+    r = calcular_correa(PERFIL, geo, HIPOTESIS, config=ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general")))
+    Vd = PHI_V * resistencia_nominal_corte(PERFIL)
+    for v, M, lado in ((r.v_interaccion_grav, r.M_pos_max, "superior"),
+                       (r.v_interaccion_succ, r.M_neg_min, "inferior")):
+        Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(
+            PERFIL, propiedades_efectivas_flexion(PERFIL, lado))
+        assert (M / Md) ** 2 - 1e-9 <= v.ratio < (M / Md) ** 2 + (r.V_max_abs / Vd) ** 2
+        assert "concurrentes" in v.notas
+
+
+def test_reaccion_de_levantamiento_no_cuenta_para_aplastamiento():
+    """Con solo viento de succión las reacciones tiran de la unión: no hay
+    reacción de apoyo que aplaste el alma (C.3.4.1)."""
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+        apoyo=ConfigApoyo(N_cm=10.0, union_apoyo="sin_unir", caso_carga="un_ala", posicion="extrema"),
+    )
+    solo_viento = [HipotesisDeCarga.desde_ton("Viento succión", TipoAccion.W, -0.0900)]
+    r = calcular_correa(PERFIL, GEO, solo_viento, config=config)
+    assert r.reaccion_max_abs == 0.0
+    assert r.v_aplastamiento.demanda == 0.0
+    con_gravedad = calcular_correa(PERFIL, GEO, HIPOTESIS, config=config)
+    assert con_gravedad.reaccion_max_abs > 0.0
+
+
+def test_limite_R_de_esbeltez_usa_la_altura_total():
+    from ingrocz.verif_ltb import verificar_limites_R
+    from ingrocz.geometria_seccion import _anchos_planos
+    # Elegir un perfil donde H/t y h_plana/t caen a distinto lado de 60.
+    for e in CATALOGO_C:
+        p = e.a_perfil_cz(F_24)
+        if _anchos_planos(p)["alma"] / p.t < 60.0 <= p.H / p.t:
+            assert verificar_limites_R(p).esbeltez_alma_ok
+            break
+    else:
+        pytest.skip("ningún perfil del catálogo separa ambos criterios")
+
+
+class TestCbCalculado:
+    def test_coeficiente_Cb_casos_clasicos(self):
+        import numpy as np
+        from ingrocz.main import coeficiente_Cb
+        x = np.linspace(0.0, 1.0, 101)
+        assert coeficiente_Cb(np.full_like(x, 5.0), x) == pytest.approx(1.0)
+        assert coeficiente_Cb(5.0 * x, x) == pytest.approx(12.5 / 7.5)                 # triangular
+        assert coeficiente_Cb(4.0 * x * (1 - x), x) == pytest.approx(12.5 / 11.0)       # parábola
+        assert coeficiente_Cb(np.zeros_like(x), x) == 1.0
+
+    def test_opcional_y_mas_favorable_que_Cb_1(self):
+        from dataclasses import replace as _replace
+        base = ConfiguracionCorrea(
+            ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+            ltb_succion=ConfigLTBSuccion(metodo="general"))
+        con_cb = _replace(base, ltb_succion=ConfigLTBSuccion(metodo="general", Cb_calculado=True))
+        geo = _replace(GEO, n_tillas=0)
+        r1 = calcular_correa(PERFIL, geo, HIPOTESIS, config=base)
+        r2 = calcular_correa(PERFIL, geo, HIPOTESIS, config=con_cb)
+        # viga simple con succión uniforme, un solo segmento: Cb = 12,5/11 (redondeado a 0,01)
+        assert "Cb=1.13" in r2.v_succion.notas and "Cb calculado" in r2.v_succion.notas
+        assert r2.v_succion.demanda == pytest.approx(r1.v_succion.demanda)
+        assert r2.v_succion.ratio < r1.v_succion.ratio
+        assert "Cb calculado" not in r1.v_succion.notas

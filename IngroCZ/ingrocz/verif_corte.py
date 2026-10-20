@@ -44,8 +44,11 @@ def altura_plana_alma(perfil: PerfilCZ) -> float:
 
 def tension_nominal_corte(perfil: PerfilCZ, kv: float = KV_ALMA_NO_RIGIDIZADA) -> float:
     """Fv [kN/cm²], art. C.3.2.1-2/3/4 según esbeltez h/t del alma."""
-    E, Fy, t = perfil.acero.E, perfil.acero.Fy, perfil.t
-    esbeltez = altura_plana_alma(perfil) / t
+    return _Fv(altura_plana_alma(perfil) / perfil.t, perfil.acero.E, perfil.acero.Fy, kv)
+
+
+def _Fv(esbeltez: float, E: float, Fy: float, kv: float) -> float:
+    """Fv [kN/cm²], art. C.3.2.1-2/3/4 para una chapa de esbeltez b/t."""
     limite1 = math.sqrt(kv * E / Fy)
     limite2 = 1.51 * limite1
     if esbeltez <= limite1:
@@ -98,6 +101,62 @@ def verificar_corte(
             PasoCalculo("Fv", "Tensión nominal de corte", Fv, "kN/cm²", "CIRSOC 303 C.3.2.1-2/3/4",
                         simbolo_tex="F_v"),
             PasoCalculo("Vn", "Resistencia nominal a corte", Vn, "kN", "CIRSOC 303 C.3.2.1-1", simbolo_tex="V_n"),
+            PasoCalculo("phi_v", "Factor de resistencia", phi_v, "-", simbolo_tex=r"\phi_v"),
+        ],
+    )
+
+
+# ---------------------------------------------------------------------------
+#  Eje DÉBIL — el corte paralelo a las alas lo toman las ALAS, no el alma
+# ---------------------------------------------------------------------------
+NOTA_CORTE_DEBIL = (
+    "Corte del eje débil: CIRSOC 303 C.3.2.1 está escrito para el alma; acá se "
+    "aplica la misma fórmula a cada ALA (la chapa que trabaja a corte en ese "
+    "plano), con su ancho plano b y kv=5,34 — extensión de ingeniería, no "
+    "transcripción literal del reglamento."
+)
+
+
+def resistencia_nominal_corte_debil(perfil: PerfilCZ, kv: float = KV_ALMA_NO_RIGIDIZADA) -> float:
+    """Vn [kN] para corte paralelo a las alas (eje débil): suma sobre las dos
+    alas de b·t·Fv(b/t), b = ancho plano del ala (ver `NOTA_CORTE_DEBIL`)."""
+    anchos = _anchos_planos(perfil)
+    E, Fy, t = perfil.acero.E, perfil.acero.Fy, perfil.t
+    return sum(b * t * _Fv(b / t, E, Fy, kv) for b in (anchos["ala"], anchos["ala2"]))
+
+
+def verificar_corte_debil(
+    perfil: PerfilCZ,
+    Vu: float,
+    plano: str = "MAYORADA",
+    phi_v: float = PHI_V,
+    kv: float = KV_ALMA_NO_RIGIDIZADA,
+    nombre: str = "Corte — eje débil",
+) -> ResultadoVerificacion:
+    """Vu <= φv·Vn con Vn de `resistencia_nominal_corte_debil` (las dos alas)."""
+    Vn = resistencia_nominal_corte_debil(perfil, kv)
+    Vd = phi_v * Vn
+    ratio = abs(Vu) / Vd if Vd > 0 else float("inf")
+    anchos = _anchos_planos(perfil)
+    b1, b2 = anchos["ala"], anchos["ala2"]
+    return ResultadoVerificacion(
+        nombre=nombre,
+        articulo="CIRSOC 303 C.3.2.1 (aplicado a las alas)",
+        plano=plano,
+        metodo="NORMATIVO",
+        demanda=abs(Vu),
+        capacidad=Vd,
+        ratio=ratio,
+        verifica=ratio <= 1.0,
+        notas=(f"b1/t={b1 / perfil.t:.1f}; b2/t={b2 / perfil.t:.1f}; kv={kv}; Vn={Vn:.3f} kN; "
+               f"phi_v={phi_v}. {NOTA_CORTE_DEBIL}"),
+        formula="Vu ≤ φv·Vn,  Vn = Σ b·t·Fv(b/t) (dos alas)",
+        formula_tex=r"V_u \leq \phi_v V_n",
+        pasos=[
+            PasoCalculo("b1", "Ancho plano del ala 1", b1, "cm", "CIRSOC 303 B.1.1", simbolo_tex="b_1"),
+            PasoCalculo("b2", "Ancho plano del ala 2", b2, "cm", "CIRSOC 303 B.1.1", simbolo_tex="b_2"),
+            PasoCalculo("Vn", "Resistencia nominal a corte (suma de las dos alas)", Vn, "kN",
+                        "CIRSOC 303 C.3.2.1-1/2/3/4", simbolo_tex="V_n"),
             PasoCalculo("phi_v", "Factor de resistencia", phi_v, "-", simbolo_tex=r"\phi_v"),
         ],
     )

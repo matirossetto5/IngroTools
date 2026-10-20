@@ -335,9 +335,17 @@ def verificar_ltb(
     plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
     nombre: str = "Pandeo lateral-torsional — ala comprimida libre",
     articulo: str = "CIRSOC 303 C.3.1.2.1",
+    bruta: PropiedadesBrutas | None = None,
+    torsion: PropiedadesTorsion | None = None,
 ) -> ResultadoVerificacion:
     """Verifica Mu <= φb·Mn (art. C.3.1.2.1), ala comprimida SIN arriostrar
     (caso general). `Mu` en valor absoluto.
+
+    `bruta`/`torsion`: ver `tension_elastica_critica_Fe` — el llamador las
+    pasa cuando NO deben recalcularse desde `perfil` (p.ej. la zona de
+    empalme: perfil a doble espesor, pero con J = 2·J(t) de dos chapas
+    independientes, no el J de una chapa de espesor 2t, ver
+    `main.calcular_correa_verificacion_empalmes`).
 
     `articulo`: el `ResultadoVerificacion.articulo` reportado — por defecto
     C.3.1.2.1 (este artículo), pero los wrappers que reusan esta misma
@@ -346,7 +354,8 @@ def verificar_ltb(
     que realmente están verificando, para no romper la trazabilidad
     normativa del reporte.
     """
-    r = resistencia_nominal_ltb(perfil, lado_comprimido, ky, Ly, kt, Lt, Cb)
+    r = resistencia_nominal_ltb(perfil, lado_comprimido, ky, Ly, kt, Lt, Cb,
+                                 bruta=bruta, torsion=torsion)
     Md = phi_b * r.Mn
     ratio = abs(Mu) / Md if Md > 0 else float("inf")
     return ResultadoVerificacion(
@@ -504,6 +513,8 @@ def verificar_ltb_ala_comprimida_abulonada(
     ky: float = 1.0, kt: float = 1.0, Cb: float = 1.0,
     plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
     nombre: str = "Pandeo lateral-torsional — ala comprimida abulonada a cubierta",
+    bruta: PropiedadesBrutas | None = None,
+    torsion: PropiedadesTorsion | None = None,
 ) -> ResultadoVerificacion:
     """
     Art. C.3.1.4: aplica C.3.1.2.1 tomando como longitud no arriostrada
@@ -520,7 +531,7 @@ def verificar_ltb_ala_comprimida_abulonada(
     return verificar_ltb(
         perfil, lado_comprimido, Mu, ky=ky, Ly=L, kt=kt, Lt=L, Cb=Cb,
         plano=plano, phi_b=phi_b, nombre=nombre,
-        articulo="CIRSOC 303 C.3.1.4",
+        articulo="CIRSOC 303 C.3.1.4", bruta=bruta, torsion=torsion,
     )
 
 
@@ -577,7 +588,7 @@ class LimitesR:
     verificables desde la geometría de la sección).
     """
     H_menor_292mm: bool
-    esbeltez_alma_ok: bool       # 60 <= H/t <= 170
+    esbeltez_alma_ok: bool       # 60 <= H/t <= 170 (H = altura total)
     relacion_H_B_ok: bool        # 2,8 <= H/B <= 4,5
     esbeltez_ala_ok: bool        # 16 <= ancho_plano_ala/t <= 43
     luz_ok: bool | None          # <= 10 m (None si no se indicó luz)
@@ -615,7 +626,10 @@ def verificar_limites_R(
     `geo`: si se pasa, habilita la condición (6) (solape en apoyos
     interiores, solo aplica a correa continua)."""
     anchos = _anchos_planos(perfil)
-    h_t = anchos["alma"] / perfil.t
+    # Condición (3): relación altura TOTAL / espesor (d/t, d = `perfil.H`,
+    # como en AISI S100 D6.1.1) — no la altura plana del alma, que es la
+    # esbeltez de C.3.2/B.1 y daría un rango corrido.
+    h_t = perfil.H / perfil.t
     ala_t = anchos["ala"] / perfil.t
     return LimitesR(
         H_menor_292mm=perfil.H * 10.0 < 292.0,

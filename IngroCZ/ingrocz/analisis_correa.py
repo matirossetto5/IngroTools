@@ -16,7 +16,8 @@ Cubre AMBOS planos: `plano='fuerte'` (default, `q_fuerte` — la componente
 dominante, perpendicular a la cubierta) y `plano='debil'` (`q_debil`, para
 la interacción biaxial C.5.2, ver `main.py`/`verif_interacciones.py`). El
 motor (`viga_continua`) es el mismo en los dos casos, solo cambia qué
-componente de `Combinacion` se usa como `q` y con qué `EI` se resuelve
+componente de `Combinacion` se usa como `q`, si las tillas son apoyo (solo
+en el plano débil, ver `construir_malla_correa`) y con qué `EI` se resuelve
 (EI_normal/EI_solape del eje correspondiente, Ix o Iy, los pasa quien
 orquesta — este módulo no sabe de propiedades de sección).
 
@@ -75,7 +76,9 @@ def resolver_combinacion_correa(combinacion: Combinacion, geo: GeometriaPortico,
     if plano not in ("fuerte", "debil"):
         raise ValueError(f"plano inválido: {plano!r} (usar 'fuerte'/'debil')")
     q = combinacion.q_fuerte if plano == "fuerte" else combinacion.q_debil
-    malla = construir_malla_correa(geo, EI_normal, EI_solape, q=q, EI_intermedio=EI_intermedio)
+    malla = construir_malla_correa(geo, EI_normal, EI_solape, q=q, EI_intermedio=EI_intermedio,
+                                    apoyos_en_tillas=(plano == "debil"),
+                                    q_por_luz=combinacion.q_por_luz(plano, geo.n_luces))
     r = resolver_viga_continua(malla)
     return ResultadoCombinacionCorrea(
         combinacion=combinacion,
