@@ -31,6 +31,7 @@ usuario confirmó que hacen falta).
 """
 
 from __future__ import annotations
+import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -98,6 +99,7 @@ class ConfigLTBGravedad:
     ky: float = 1.0
     kt: float = 1.0
     Cb: float = 1.0
+    Cb_calculado: bool = False   # solo 'general': ver `_ltb_con_Cb_por_segmento`
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,7 @@ class ConfigLTBSuccion:
     ky: float = 1.0
     kt: float = 1.0
     Cb: float = 1.0
+    Cb_calculado: bool = False   # solo 'general': ver `_ltb_con_Cb_por_segmento`
 
 
 @dataclass(frozen=True)
@@ -663,6 +666,81 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
     return Pu_max, c_Pu, x_gob, M_en_apoyo, M_en_apoyo_con_signo
 
 
+def _verificador_ltb_general(perfil: PerfilCZ, lado: str, cfg, Lu_cm_default: float,
+                             armado: ConfiguracionArmado, bruta: PropiedadesBrutas,
+                             torsion: PropiedadesTorsion):
+    """`verificar(Mu, Cb) -> ResultadoVerificacion` del método general
+    (C.3.1.2.1) para el ala `lado`, con la variante de sección que
+    corresponda (simple, armada espalda-con-espalda o tubo)."""
+    Ly, Lt = cfg.Ly_cm or Lu_cm_default, cfg.Lt_cm or Lu_cm_default
+    if armado.tipo == TipoArmado.SIMPLE:
+        return lambda Mu, Cb: verificar_ltb(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt,
+                                            Cb=Cb, bruta=bruta, torsion=torsion)
+    if armado.tipo == TipoArmado.TUBO:
+        return lambda Mu, Cb: verificar_ltb_tubo(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt, Cb=Cb)
+    return lambda Mu, Cb: verificar_ltb_armada(perfil, lado, Mu=Mu, ky=cfg.ky, Ly=Ly, kt=cfg.kt, Lt=Lt,
+                                               armado=armado, Cb=Cb)
+
+
+def coeficiente_Cb(M_segmento: np.ndarray, x_segmento: np.ndarray) -> float:
+    """Cb = 12,5·Mmáx / (2,5·Mmáx + 3·MA + 4·MB + 3·MC) (CIRSOC 303
+    C.3.1.2.1 / AISI S100), con |M| a lo largo del segmento no arriostrado:
+    Mmáx el máximo, MA/MB/MC en los cuartos. 1,0 si el segmento no tiene
+    momento."""
+    Mabs = np.abs(M_segmento)
+    Mmax = float(Mabs.max()) if Mabs.size else 0.0
+    if Mmax <= 1e-12:
+        return 1.0
+    a, b = float(x_segmento[0]), float(x_segmento[-1])
+    MA, MB, MC = (float(np.interp(a + f * (b - a), x_segmento, Mabs)) for f in (0.25, 0.5, 0.75))
+    return 12.5 * Mmax / (2.5 * Mmax + 3.0 * MA + 4.0 * MB + 3.0 * MC)
+
+
+def _segmentos_no_arriostrados(geo: GeometriaPortico) -> list[tuple[float, float]]:
+    """Tramos [x_ini, x_fin] entre apoyos y tillas (longitud Lu cada uno)."""
+    L, n = geo.separacion_porticos, geo.n_tillas + 1
+    return [(luz * L + k * L / n, luz * L + (k + 1) * L / n)
+            for luz in range(geo.n_luces) for k in range(n)]
+
+
+def _ltb_con_Cb_por_segmento(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
+                              rangos_x: list[tuple[float, float]] | None, signo: int,
+                              verificar) -> ResultadoVerificacion | None:
+    """
+    Pandeo lateral-torsional con Cb CALCULADO (opcional, `Cb_calculado`):
+    para cada combinación ÚLTIMA y cada segmento no arriostrado (entre
+    apoyos y tillas), Mu = mayor momento del `signo` pedido (+1: ala
+    superior comprimida, -1: inferior) dentro de `rangos_x`, y Cb del
+    diagrama de ese segmento (`coeficiente_Cb`). Devuelve la verificación
+    del segmento más exigido, o `None` si en ningún segmento el ala
+    pedida queda comprimida. Cb se redondea hacia abajo a 0,01 (y así se
+    reutiliza Mn entre segmentos).
+    """
+    capacidad_por_Cb: dict[float, float] = {}
+    peor = None   # (ratio, Mu, Cb, combinación, segmento)
+    for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
+        x, M = r.resultado.x, r.resultado.M
+        en_rango = _mascara_rango(x, rangos_x)
+        for a, b in _segmentos_no_arriostrados(geo):
+            seg = (x >= a - 1e-9) & (x <= b + 1e-9)
+            demanda = seg & en_rango & (signo * M > 0)
+            if not demanda.any():
+                continue
+            Mu = float(np.max(signo * M[demanda]))
+            Cb = math.floor(coeficiente_Cb(M[seg], x[seg]) * 100.0) / 100.0
+            if Cb not in capacidad_por_Cb:
+                capacidad_por_Cb[Cb] = verificar(1.0, Cb).capacidad
+            ratio = Mu / capacidad_por_Cb[Cb] if capacidad_por_Cb[Cb] > 0 else float("inf")
+            if peor is None or ratio > peor[0]:
+                peor = (ratio, Mu, Cb, r.combinacion, (a, b))
+    if peor is None:
+        return None
+    _, Mu, Cb, c, (a, b) = peor
+    v = verificar(Mu, Cb)
+    return replace(v, notas=v.notas + f"; Cb calculado del diagrama de momentos en el segmento "
+                                      f"no arriostrado x=[{a:.2f}, {b:.2f}] m, combinación {c.nombre}")
+
+
 def _EI_normal_y_solape(perfil: PerfilCZ, bruta: PropiedadesBrutas, geo: GeometriaPortico,
                          EI_solape_cfg: float | None, EI_debil_solape_cfg: float | None):
     """
@@ -808,26 +886,10 @@ def _construir_reporte(
                 articulo="CIRSOC 303 C.3.1.4 (aprox. built-up — ver advertencia)",
             )
     elif cfg_g.metodo == "general":
-        if not es_armada:
-            v_gravedad = verificar_ltb(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
-                bruta=bruta, torsion=torsion,
-            )
-        elif es_tubo:
-            v_gravedad = verificar_ltb_tubo(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
-            )
-        else:
-            v_gravedad = verificar_ltb_armada(
-                perfil, "superior", Mu=M_pos_max,
-                ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
-                kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default,
-                armado=armado, Cb=cfg_g.Cb,
-            )
+        ltb_g = _verificador_ltb_general(perfil, "superior", cfg_g, Lu_cm_default, armado, bruta, torsion)
+        v_gravedad = ltb_g(M_pos_max, cfg_g.Cb)
+        if cfg_g.Cb_calculado:
+            v_gravedad = _ltb_con_Cb_por_segmento(envolvente, geo, rangos_x, +1, ltb_g) or v_gravedad
     else:
         raise ValueError(f"ConfigLTBGravedad.metodo inválido: {cfg_g.metodo!r} (usar 'abulonada'/'general')")
 
@@ -848,26 +910,10 @@ def _construir_reporte(
             luz_m=geo.separacion_porticos, geo=geo,
         )
     elif cfg_s.metodo == "general":
-        if not es_armada:
-            v_succion = verificar_ltb(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
-                bruta=bruta, torsion=torsion,
-            )
-        elif es_tubo:
-            v_succion = verificar_ltb_tubo(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
-            )
-        else:
-            v_succion = verificar_ltb_armada(
-                perfil, "inferior", Mu=M_neg_min,
-                ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
-                kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default,
-                armado=armado, Cb=cfg_s.Cb,
-            )
+        ltb_s = _verificador_ltb_general(perfil, "inferior", cfg_s, Lu_cm_default, armado, bruta, torsion)
+        v_succion = ltb_s(M_neg_min, cfg_s.Cb)
+        if cfg_s.Cb_calculado:
+            v_succion = _ltb_con_Cb_por_segmento(envolvente, geo, rangos_x_succ, -1, ltb_s) or v_succion
     else:
         raise ValueError(f"ConfigLTBSuccion.metodo inválido: {cfg_s.metodo!r} (usar 'factor_R'/'general')")
 

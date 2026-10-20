@@ -134,3 +134,13 @@ def test_ltb_y_opciones_fijas_ignoran_el_caso():
     g, s = config.ltb_gravedad, config.ltb_succion
     assert (g.metodo, g.separacion_tornillos_cm, g.Cb) == ("abulonada", 30.0, 1.0)
     assert (s.metodo, s.Ly_cm, s.Lt_cm, s.Cb) == ("general", None, None, 1.0)
+
+
+def test_Cb_calculado_opcional_y_compatible_con_casos_viejos():
+    from ingrocz.entrada import caso_por_defecto, entrada_comun
+    caso = caso_por_defecto()
+    assert entrada_comun(caso)[3].ltb_succion.Cb_calculado is False
+    caso["configuracion"]["ltb_Cb_calculado"] = True
+    assert entrada_comun(caso)[3].ltb_succion.Cb_calculado is True
+    del caso["configuracion"]["ltb_Cb_calculado"]          # caso guardado antes de la opción
+    assert entrada_comun(caso)[3].ltb_succion.Cb_calculado is False

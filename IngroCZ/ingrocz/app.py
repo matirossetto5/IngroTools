@@ -1156,10 +1156,15 @@ class EditorCorreaFrame(ttk.Frame):
         _ayuda(fg, 0, "Ala superior abulonada a la chapa de cubierta (art. C.3.1.4), tornillos "
                       f"cada {SEPARACION_TORNILLOS_CM:g} cm. Cb = {CB_FIJO:g}.")
 
-        fs = ttk.LabelFrame(f, text="LTB ala INFERIOR comprimida (M−: succión, o apoyo interior de una continua) — fijo", padding=8)
+        fs = ttk.LabelFrame(f, text="LTB ala INFERIOR comprimida (M−: succión, o apoyo interior de una continua)", padding=8)
         fs.grid(row=1, column=0, sticky="wen", pady=4)
         _ayuda(fs, 0, "Método general (art. C.3.1.2.1). Longitud no arriostrada Ly = Lt = "
-                      f"separación entre tillas (de Perfil y geometría). Cb = {CB_FIJO:g}.")
+                      f"separación entre tillas (de Perfil y geometría). Cb = {CB_FIJO:g} (criterio fijo).")
+        self.v_c_Cb_calculado = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fs, text="Calcular Cb del diagrama de momentos (por segmento entre tillas)",
+                        variable=self.v_c_Cb_calculado).grid(row=1, column=0, columnspan=2, sticky="w", padx=8)
+        _ayuda(fs, 2, "Opcional, menos conservador: Cb = 12,5·Mmáx/(2,5·Mmáx+3·MA+4·MB+3·MC) en cada "
+                      "segmento entre apoyos y tillas, y se verifica el segmento más exigido.")
 
         ff = ttk.LabelFrame(f, text="Servicio", padding=8)
         ff.grid(row=0, column=1, sticky="wen", pady=4, padx=(10, 0))
@@ -1584,6 +1589,7 @@ class EditorCorreaFrame(ttk.Frame):
         c["configuracion"] = {
             **configuracion_ltb_dict(),
             "tipo_elemento_flecha": self.v_c_tipo_flecha.get(),
+            "ltb_Cb_calculado": bool(self.v_c_Cb_calculado.get()),
             "apoyo_incluir": bool(self.v_c_apoyo_incluir.get()), "apoyo_N_cm": self.v_c_apoyo_N.get(),
             "apoyo_union_apoyo": self.v_c_apoyo_union.get(), "apoyo_caso_carga": self.v_c_apoyo_caso.get(),
             "apoyo_posicion": self.v_c_apoyo_pos.get(), "apoyo_theta_grados": self.v_c_apoyo_theta.get(),
@@ -1626,6 +1632,7 @@ class EditorCorreaFrame(ttk.Frame):
         # Opciones de combinación y LTB: fijas, no se leen del caso.
         cf = c["configuracion"]
         self.v_c_tipo_flecha.set(cf["tipo_elemento_flecha"])
+        self.v_c_Cb_calculado.set(bool(cf.get("ltb_Cb_calculado", False)))
         self.v_c_apoyo_incluir.set(cf["apoyo_incluir"]); self.v_c_apoyo_N.set(cf["apoyo_N_cm"])
         self.v_c_apoyo_union.set(cf["apoyo_union_apoyo"]); self.v_c_apoyo_caso.set(cf["apoyo_caso_carga"])
         self.v_c_apoyo_pos.set(cf["apoyo_posicion"]); self.v_c_apoyo_theta.set(cf["apoyo_theta_grados"])

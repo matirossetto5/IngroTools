@@ -103,6 +103,14 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 - [x] 🟡 **Factor R, condición (3)** con la altura total H/t.
 - [x] 🟡 **Aplastamiento** solo con reacciones de apoyo (compresión); el levantamiento no aplasta el alma.
 
+### Funcionalidades nuevas (2026-10-20)
+
+- [x] Diagramas del plano débil y deformadas (pestaña Diagramas con selector de plano; páginas nuevas en el PDF).
+- [x] Estudio de correas, perfiles de stock y proyectos predefinidos desde el menú Herramientas.
+- [x] Resumen y cómputo de materiales del proyecto (`resumen_proyecto.py`, cantidad por correa), en la interfaz, en Excel y como primera página del PDF.
+- [x] Sobrecarga de uso L alternada por vanos en correas continuas (activada por defecto; no afecta correas sin L).
+- [x] Cb calculado por segmento entre tillas — opcional (casilla en Configuración), el criterio fijo sigue siendo Cb = 1.
+
 ---
 
 ## Orden de trabajo sugerido para mañana

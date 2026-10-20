@@ -32,7 +32,8 @@ from .main import (
 #     cada 30 cm.
 #   - LTB succión: método general (C.3.1.2.1), Ly = Lt = separación entre
 #     tillas (`geo.longitud_no_arriostrada`, por eso `None`).
-#   - Cb = 1,0 en ambos casos (conservador).
+#   - Cb = 1,0 en ambos casos (conservador). Opcional, en succión: Cb
+#     calculado por segmento entre tillas (`configuracion.ltb_Cb_calculado`).
 #   - Opciones de combinación: las de CIRSOC 101 (defaults de
 #     `OpcionesCombinacion`).
 #  `entrada_comun` los aplica SIEMPRE, ignorando lo que traiga el caso
@@ -85,8 +86,12 @@ def config_ltb_gravedad_fija() -> ConfigLTBGravedad:
                              Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
 
 
-def config_ltb_succion_fija() -> ConfigLTBSuccion:
-    return ConfigLTBSuccion(metodo="general", Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
+def config_ltb_succion_fija(Cb_calculado: bool = False) -> ConfigLTBSuccion:
+    """`Cb_calculado` (opcional, casilla de Configuración): Cb de cada
+    segmento entre tillas a partir del diagrama de momentos, en vez de
+    `CB_FIJO` (ver `main._ltb_con_Cb_por_segmento`)."""
+    return ConfigLTBSuccion(metodo="general", Ly_cm=None, Lt_cm=None, Cb=CB_FIJO,
+                            Cb_calculado=Cb_calculado)
 
 
 def opciones_combinacion_dict() -> dict:
@@ -137,7 +142,7 @@ def caso_por_defecto() -> dict:
         "opciones": opciones_combinacion_dict(),
         "configuracion": {
             **configuracion_ltb_dict(),
-            "tipo_elemento_flecha": "cubierta",
+            "tipo_elemento_flecha": "cubierta", "ltb_Cb_calculado": False,
             "apoyo_incluir": False, "apoyo_N_cm": 10.0, "apoyo_union_apoyo": "sin_unir",
             "apoyo_caso_carga": "un_ala", "apoyo_posicion": "interior", "apoyo_theta_grados": 90.0,
             "EI_solape_kNm2": "", "EI_debil_solape_kNm2": "",
@@ -229,7 +234,7 @@ def entrada_comun(caso: dict):
 
     c = caso["configuracion"]
     ltb_g = config_ltb_gravedad_fija()
-    ltb_s = config_ltb_succion_fija()
+    ltb_s = config_ltb_succion_fija(bool(c.get("ltb_Cb_calculado", False)))
     apoyo = None
     if c["apoyo_incluir"]:
         apoyo = ConfigApoyo(

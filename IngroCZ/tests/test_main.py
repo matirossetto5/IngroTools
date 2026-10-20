@@ -433,3 +433,29 @@ def test_limite_R_de_esbeltez_usa_la_altura_total():
             break
     else:
         pytest.skip("ningún perfil del catálogo separa ambos criterios")
+
+
+class TestCbCalculado:
+    def test_coeficiente_Cb_casos_clasicos(self):
+        import numpy as np
+        from ingrocz.main import coeficiente_Cb
+        x = np.linspace(0.0, 1.0, 101)
+        assert coeficiente_Cb(np.full_like(x, 5.0), x) == pytest.approx(1.0)
+        assert coeficiente_Cb(5.0 * x, x) == pytest.approx(12.5 / 7.5)                 # triangular
+        assert coeficiente_Cb(4.0 * x * (1 - x), x) == pytest.approx(12.5 / 11.0)       # parábola
+        assert coeficiente_Cb(np.zeros_like(x), x) == 1.0
+
+    def test_opcional_y_mas_favorable_que_Cb_1(self):
+        from dataclasses import replace as _replace
+        base = ConfiguracionCorrea(
+            ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+            ltb_succion=ConfigLTBSuccion(metodo="general"))
+        con_cb = _replace(base, ltb_succion=ConfigLTBSuccion(metodo="general", Cb_calculado=True))
+        geo = _replace(GEO, n_tillas=0)
+        r1 = calcular_correa(PERFIL, geo, HIPOTESIS, config=base)
+        r2 = calcular_correa(PERFIL, geo, HIPOTESIS, config=con_cb)
+        # viga simple con succión uniforme, un solo segmento: Cb = 12,5/11 (redondeado a 0,01)
+        assert "Cb=1.13" in r2.v_succion.notas and "Cb calculado" in r2.v_succion.notas
+        assert r2.v_succion.demanda == pytest.approx(r1.v_succion.demanda)
+        assert r2.v_succion.ratio < r1.v_succion.ratio
+        assert "Cb calculado" not in r1.v_succion.notas
