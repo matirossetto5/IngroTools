@@ -886,8 +886,11 @@ def _construir_reporte(
     v_corte_debil = verificar_corte(
         perfil, Vu=V_debil_max_abs, nombre="Corte — eje débil",
     )
+    # En el plano débil las tillas son apoyo (ver `construir_malla_correa`,
+    # `apoyos_en_tillas`): la luz entre apoyos de ese plano es Lu, no la
+    # separación entre pórticos.
     v_flecha_debil = verificar_flecha(
-        L=geo.separacion_porticos, flecha_max=flecha_debil_max,
+        L=geo.longitud_no_arriostrada, flecha_max=flecha_debil_max,
         tipo_elemento=config.tipo_elemento_flecha, nombre="Flecha admisible — eje débil",
     )
     v_biaxial = _biaxial_gobernante(

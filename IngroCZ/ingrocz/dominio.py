@@ -406,9 +406,11 @@ class GeometriaPortico:
     Atributos:
         separacion_porticos : luz de cálculo de la correa (entre pórticos) [m].
         separacion_correas  : separación entre correas = ancho tributario [m].
-        n_tillas            : cantidad de tillas (arriostramientos laterales).
-                              Definen la longitud no arriostrada
-                              Lu = luz / (n_tillas + 1).
+        n_tillas            : cantidad de tillas (arriostramientos laterales)
+                              por luz, equiespaciadas. Definen la longitud
+                              no arriostrada Lu = luz / (n_tillas + 1) y son
+                              apoyo de la correa en el plano DÉBIL (ver
+                              `viga_continua.construir_malla_correa`).
         condicion_apoyo     : 'simple' (simplemente apoyada) o
                               'continua' (corrida sobre pórticos).
         n_luces             : cantidad de luces (tramos entre pórticos) que

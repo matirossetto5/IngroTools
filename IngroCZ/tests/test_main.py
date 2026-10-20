@@ -351,3 +351,20 @@ def test_interaccion_aplastamiento_usa_signo_real_no_maximos_globales(monkeypatc
     Mnxo_usado = next(p.valor for p in r.v_interaccion_aplastamiento.pasos if p.variable == "Mnxo")
     assert Mnxo_usado == pytest.approx(Mnxo_inf)
     assert Mnxo_usado != pytest.approx(Mnxo_sup)
+
+
+def test_tillas_reducen_el_momento_y_la_flecha_del_eje_debil():
+    """Las tillas son apoyo del plano débil: con una tilla al medio la correa
+    simple pasa a ser, en ese plano, una continua de dos tramos de L/2
+    (M+ = 9/128·q·(L/2)², contra q·L²/8 sin tillas). La flecha débil se
+    compara contra la luz entre tillas (Lu), no contra la de pórticos."""
+    from dataclasses import replace as _replace
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+    )
+    sin = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    con = calcular_correa(PERFIL, _replace(GEO, n_tillas=1), HIPOTESIS, config=config)
+    assert con.My_pos_max == pytest.approx(sin.My_pos_max * (9 / 128) / 4 / (1 / 8), rel=1e-3)
+    assert con.flecha_debil_max < sin.flecha_debil_max / 10
+    assert con.v_flecha_debil.capacidad == pytest.approx(GEO.separacion_porticos / 2 / 150)

@@ -8,8 +8,10 @@ no pueden representar.
 
 Alcance: elemento viga 2D, flexión en el plano fuerte, EI constante DENTRO
 de cada elemento (los tramos de solape se modelan subdividiendo la luz en
-más de un elemento). Las tillas NO entran acá (son arriostramiento lateral,
-no apoyo vertical — solo definen Lu para pandeo lateral-torsional).
+más de un elemento). Las tillas son apoyo SOLO en el plano DÉBIL (el de la
+cubierta, `apoyos_en_tillas=True` en `construir_malla_correa`): sostienen la
+correa en ese plano, pero no en el fuerte (perpendicular a la cubierta),
+donde solo definen Lu para pandeo lateral-torsional.
 
 Convención de signos (una sola vez, coherente en todo el módulo):
   - Eje x: a lo largo de la correa.
@@ -303,7 +305,8 @@ def resolver_viga_continua(malla: MallaViga) -> ResultadoVigaContinua:
 #  CAPA DE CONVENIENCIA — malla de la correa a partir de GeometriaPortico
 # ---------------------------------------------------------------------------
 def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: float,
-                            q: float, EI_intermedio: float | None = None) -> MallaViga:
+                            q: float, EI_intermedio: float | None = None,
+                            apoyos_en_tillas: bool = False) -> MallaViga:
     """
     Arma la `MallaViga` de una correa (simple o continua) a partir de la
     geometría del sistema (Fase 0 / dominio.py), con carga uniforme `q`
@@ -326,6 +329,12 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
       el resto de cada luz con la EI que le corresponda (extremo/intermedio).
       En un apoyo EXTREMO (0 o n_luces) el solape solo tiene luz vecina de
       un lado, así que toda su longitud se aplica de ese único lado.
+    - `apoyos_en_tillas=True` (plano DÉBIL): agrega un apoyo simple en
+      cada tilla — `geo.n_tillas` por luz, equiespaciadas cada
+      `geo.longitud_no_arriostrada`. Esos apoyos van DESPUÉS de los de
+      pórtico en `MallaViga.apoyos`, así que `reacciones[0..n_apoyos-1]`
+      siguen siendo las de los pórticos. En el plano FUERTE (default
+      `False`) las tillas no son apoyo.
     - `q` se asume constante en todos los tramos (todas las luces bajo la
       misma hipótesis/combinación de carga y el mismo ancho tributario —
       caso estándar; casos con `q` distinto por tramo requieren armar la
@@ -349,6 +358,7 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
     x_nodos: list[float] = []
     x_index: dict[float, int] = {}
     elementos: list[ElementoViga] = []
+    x_tillas: list[float] = []
     _nodo(0.0, x_index, x_nodos)
 
     for luz in range(n_luces):
@@ -368,8 +378,14 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
                 "solape o revisar la geometría de la correa."
             )
 
+        # Se corta en las tillas en AMBOS planos (sea o no apoyo), para que las
+        # mallas fuerte y débil tengan los mismos nodos y sus diagramas queden
+        # indexados 1 a 1 (`main._biaxial_gobernante` los combina por índice).
+        x_tillas_luz = [x_ini + k * L_tramo / (geo.n_tillas + 1)
+                        for k in range(1, geo.n_tillas + 1)]
+        x_tillas.extend(x_tillas_luz)
         cortes = sorted(set(round(c, 9) for c in
-                             [x_ini, x_ini + mitad_izq, x_fin - mitad_der, x_fin]))
+                             [x_ini, x_ini + mitad_izq, x_fin - mitad_der, x_fin, *x_tillas_luz]))
 
         es_vano_extremo = (luz == 0) or (luz == n_luces - 1)
         EI_vano = EI_normal if es_vano_extremo else EI_intermedio
@@ -386,5 +402,7 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
 
     apoyos = [Apoyo(nodo=x_index[round(a * L_tramo, 9)], restringe_giro=False)
               for a in range(geo.n_apoyos)]
+    if apoyos_en_tillas:
+        apoyos += [Apoyo(nodo=x_index[round(x, 9)], restringe_giro=False) for x in x_tillas]
 
     return MallaViga(x_nodos=x_nodos, elementos=elementos, apoyos=apoyos)
