@@ -551,3 +551,18 @@ def propiedades_brutas(perfil: PerfilCZ) -> PropiedadesBrutas:
     nodos = _linea_media(perfil)
     segmentos = list(zip(nodos[:-1], nodos[1:]))
     return propiedades_desde_segmentos(segmentos, perfil.t)
+
+
+DENSIDAD_ACERO_KG_M3 = 7850.0
+
+
+def peso_lineal_kg_m(perfil: PerfilCZ, densidad_kg_m3: float = DENSIDAD_ACERO_KG_M3) -> float:
+    """Peso por metro [kg/m] de UN perfil = desarrollo EXTERIOR (H + B + B2 +
+    2·D) × t × densidad — criterio de la planilla "Análisis de correas" de
+    la empresa, el mismo que usa el estudio paramético
+    (`estudio_correas.PerfilStock.peso_kg_m`) y la propuesta de catálogo.
+    Da entre 2 y 5 % más que el área por línea media (`propiedades_brutas`),
+    del lado del cómputo de materiales."""
+    B2 = perfil.B2 if perfil.B2 is not None else perfil.B
+    desarrollo_cm = perfil.H + perfil.B + B2 + 2.0 * perfil.D
+    return desarrollo_cm * perfil.t * densidad_kg_m3 * 1e-4

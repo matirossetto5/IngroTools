@@ -167,9 +167,10 @@ class ReporteCorrea:
 
     # Envolvente de solicitaciones (plano FUERTE, ver alcance en el encabezado)
     envolvente: EnvolventeCorrea
-    M_pos_max: float                      # kN·m, ala SUP comprimida (gravedad)
+    M_pos_max: float                      # kN·m, ala SUP comprimida (típicamente gravedad en el vano)
     c_M_pos: Combinacion | None
-    M_neg_min: float                      # kN·m (negativo), ala INF comprimida (succión).
+    M_neg_min: float                      # kN·m (negativo), ala INF comprimida: succión en el vano
+                                           # o gravedad sobre un apoyo interior de una continua.
                                            # Si hay solapes (`geo.solapes`), buscado FUERA de
                                            # esas zonas (ver `_rangos_x_fuera_solapes`): dentro
                                            # del solape la sección es doble y no se modela acá.
@@ -284,7 +285,7 @@ class ReporteCorrea:
         if self.limites_R is not None and not self.limites_R.todas_ok:
             avisos.append(
                 "Condiciones geométricas del factor R (Tabla C.3-1, art. C.3.1.3) "
-                "fuera de rango — ver notas de la verificación de succión."
+                "fuera de rango — ver notas de la verificación del ala inferior (M−)."
             )
         if self.limites_aplastamiento is not None and not self.limites_aplastamiento.todas_ok:
             avisos.append(
@@ -838,11 +839,11 @@ def _construir_reporte(
     v_corte = verificar_corte(perfil, Vu=V_max_abs)
     v_interaccion_grav = verificar_interaccion_flexion_corte(
         perfil, ef_sup, Mu=M_pos_max, Vu=V_max_abs,
-        nombre="Interacción flexión-corte (gravedad, ala SUP)",
+        nombre="Interacción flexión-corte (M+, ala SUP comprimida)",
     )
     v_interaccion_succ = verificar_interaccion_flexion_corte(
         perfil, ef_inf, Mu=M_neg_min, Vu=V_max_abs,
-        nombre="Interacción flexión-corte (succión, ala INF)",
+        nombre="Interacción flexión-corte (M−, ala INF comprimida)",
     )
 
     # -- Aplastamiento del alma + interacción flexión-aplastamiento (opcional) --

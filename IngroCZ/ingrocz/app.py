@@ -1199,8 +1199,8 @@ class EditorCorreaFrame(ttk.Frame):
         self.v_gob_V = tk.StringVar(value="—")
         self.v_gob_flecha = tk.StringVar(value="—")
         filas = [
-            ("M+ (gravedad, ala superior comprimida) — plano ÚLTIMA", self.v_gob_Mpos),
-            ("M- (succión, ala inferior comprimida) — plano ÚLTIMA", self.v_gob_Mneg),
+            ("M+ (ala superior comprimida) — plano ÚLTIMA", self.v_gob_Mpos),
+            ("M− (ala inferior comprimida: succión, o apoyo interior de una continua) — plano ÚLTIMA", self.v_gob_Mneg),
             ("V (corte) — plano ÚLTIMA", self.v_gob_V),
             ("Flecha — plano SERVICIO", self.v_gob_flecha),
         ]
@@ -1231,12 +1231,12 @@ class EditorCorreaFrame(ttk.Frame):
                                             padx=(8, 8), pady=(0, 8))
 
         # LTB: criterio fijo (no editable), ver `entrada.py` "Parámetros FIJOS".
-        fg = ttk.LabelFrame(f, text="LTB gravedad (ala SUPERIOR comprimida) — fijo", padding=8)
+        fg = ttk.LabelFrame(f, text="LTB ala SUPERIOR comprimida (M+) — fijo", padding=8)
         fg.grid(row=0, column=0, sticky="wen", pady=4)
         _ayuda(fg, 0, "Ala superior abulonada a la chapa de cubierta (art. C.3.1.4), tornillos "
                       f"cada {SEPARACION_TORNILLOS_CM:g} cm. Cb = {CB_FIJO:g}.")
 
-        fs = ttk.LabelFrame(f, text="LTB succión (ala INFERIOR comprimida) — fijo", padding=8)
+        fs = ttk.LabelFrame(f, text="LTB ala INFERIOR comprimida (M−: succión, o apoyo interior de una continua) — fijo", padding=8)
         fs.grid(row=1, column=0, sticky="wen", pady=4)
         _ayuda(fs, 0, "Método general (art. C.3.1.2.1). Longitud no arriostrada Ly = Lt = "
                       f"separación entre tillas (de Perfil y geometría). Cb = {CB_FIJO:g}.")

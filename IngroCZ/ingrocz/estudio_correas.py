@@ -34,7 +34,7 @@ from typing import Callable
 from .dominio import Acero, PerfilCZ
 from .materiales import F_24
 from .entrada import construir_entrada, FRACCION_EMPALME_Z_POR_LADO
-from .geometria_seccion import propiedades_brutas
+from .geometria_seccion import propiedades_brutas, peso_lineal_kg_m
 from .main import calcular_correa, calcular_correa_verificacion_empalmes
 
 logger = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ class PerfilStock:
         return self.h + self.b1 + self.b2 + 2 * self.c
 
     def peso_kg_m(self, densidad_kg_m3: float) -> float:
-        return self.desarrollo_mm * self.t * densidad_kg_m3 / 1e6
+        return peso_lineal_kg_m(self.a_perfil_cz(F_24), densidad_kg_m3)   # el acero no influye
 
     def a_perfil_cz(self, acero: Acero) -> PerfilCZ:
         """Mismo criterio que el catálogo (`catalogo.py`): R interior = t."""

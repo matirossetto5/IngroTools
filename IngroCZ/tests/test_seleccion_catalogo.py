@@ -163,3 +163,14 @@ def test_progreso_se_informa_por_cada_perfil():
                              progreso=lambda h, t, n: avances.append((h, t)))
     assert avances[0] == (0, len(CATALOGO_Z))
     assert avances[-1] == (len(CATALOGO_Z), len(CATALOGO_Z))
+
+
+def test_peso_igual_criterio_que_el_estudio_parametrico():
+    """Propuesta y estudio paramétrico calculan el kg/m igual (desarrollo
+    exterior × t × ρ, criterio de la planilla de la empresa)."""
+    from ingrocz.estudio_correas import PerfilStock
+    r = _proponer("Z")
+    c = next(x for x in r.candidatos if x.nombre == CATALOGO_Z[5].nombre)
+    e = CATALOGO_Z[5]
+    stock = PerfilStock("Z", e.D, e.Bi, e.Bj, e.d, e.t)
+    assert c.peso_kg_m == pytest.approx(stock.peso_kg_m(7850.0))

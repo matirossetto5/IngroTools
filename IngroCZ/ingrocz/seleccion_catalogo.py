@@ -39,7 +39,7 @@ from .dominio import (
     ConfiguracionArmado, TipoArmado,
 )
 from .catalogo import CATALOGO_C, CATALOGO_Z
-from .geometria_seccion import propiedades_brutas
+from .geometria_seccion import propiedades_brutas, peso_lineal_kg_m
 from .main import (
     calcular_correa, calcular_correa_verificacion_empalmes, ConfiguracionCorrea, ReporteCorrea,
 )
@@ -55,15 +55,11 @@ class CandidatoCatalogo:
     area: float                 # cm² — sección bruta (de TODA la sección armada), proxy de peso
     reporte: ReporteCorrea | None   # con empalme: el del tramo más exigido
     error: str | None           # str(excepción) si el cálculo falló para este perfil
+    peso_kg_m: float = 0.0      # kg/m de TODA la sección (ver `geometria_seccion.peso_lineal_kg_m`)
 
     @property
     def verifica(self) -> bool:
         return self.reporte is not None and self.reporte.verifica_global
-
-    @property
-    def peso_kg_m(self) -> float:
-        """Peso lineal [kg/m] = área bruta [cm²] x 7850 kg/m³ x 1e-4 m²/cm²."""
-        return self.area * 0.785
 
 
 @dataclass
@@ -140,6 +136,7 @@ def proponer_perfil_catalogo(
             error = f"Error interno ({type(exc).__name__}): {exc}"
         candidatos.append(CandidatoCatalogo(
             nombre=entrada.nombre, area=area, reporte=reporte, error=error,
+            peso_kg_m=factor_area * peso_lineal_kg_m(perfil),
         ))
 
     if progreso:
