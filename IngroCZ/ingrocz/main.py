@@ -742,7 +742,7 @@ def _construir_reporte(
         if not es_armada:
             v_gravedad = verificar_ltb_ala_comprimida_abulonada(
                 perfil, "superior", Mu=M_pos_max, separacion_tornillos=cfg_g.separacion_tornillos_cm,
-                ky=cfg_g.ky, kt=cfg_g.kt, Cb=cfg_g.Cb,
+                ky=cfg_g.ky, kt=cfg_g.kt, Cb=cfg_g.Cb, bruta=bruta, torsion=torsion,
             )
         elif es_tubo:
             L_abulonada = 2.0 * cfg_g.separacion_tornillos_cm
@@ -765,6 +765,7 @@ def _construir_reporte(
                 perfil, "superior", Mu=M_pos_max,
                 ky=cfg_g.ky, Ly=cfg_g.Ly_cm or Lu_cm_default,
                 kt=cfg_g.kt, Lt=cfg_g.Lt_cm or Lu_cm_default, Cb=cfg_g.Cb,
+                bruta=bruta, torsion=torsion,
             )
         elif es_tubo:
             v_gravedad = verificar_ltb_tubo(
@@ -804,6 +805,7 @@ def _construir_reporte(
                 perfil, "inferior", Mu=M_neg_min,
                 ky=cfg_s.ky, Ly=cfg_s.Ly_cm or Lu_cm_default,
                 kt=cfg_s.kt, Lt=cfg_s.Lt_cm or Lu_cm_default, Cb=cfg_s.Cb,
+                bruta=bruta, torsion=torsion,
             )
         elif es_tubo:
             v_succion = verificar_ltb_tubo(

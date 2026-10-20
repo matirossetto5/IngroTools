@@ -335,9 +335,17 @@ def verificar_ltb(
     plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
     nombre: str = "Pandeo lateral-torsional — ala comprimida libre",
     articulo: str = "CIRSOC 303 C.3.1.2.1",
+    bruta: PropiedadesBrutas | None = None,
+    torsion: PropiedadesTorsion | None = None,
 ) -> ResultadoVerificacion:
     """Verifica Mu <= φb·Mn (art. C.3.1.2.1), ala comprimida SIN arriostrar
     (caso general). `Mu` en valor absoluto.
+
+    `bruta`/`torsion`: ver `tension_elastica_critica_Fe` — el llamador las
+    pasa cuando NO deben recalcularse desde `perfil` (p.ej. la zona de
+    empalme: perfil a doble espesor, pero con J = 2·J(t) de dos chapas
+    independientes, no el J de una chapa de espesor 2t, ver
+    `main.calcular_correa_verificacion_empalmes`).
 
     `articulo`: el `ResultadoVerificacion.articulo` reportado — por defecto
     C.3.1.2.1 (este artículo), pero los wrappers que reusan esta misma
@@ -346,7 +354,8 @@ def verificar_ltb(
     que realmente están verificando, para no romper la trazabilidad
     normativa del reporte.
     """
-    r = resistencia_nominal_ltb(perfil, lado_comprimido, ky, Ly, kt, Lt, Cb)
+    r = resistencia_nominal_ltb(perfil, lado_comprimido, ky, Ly, kt, Lt, Cb,
+                                 bruta=bruta, torsion=torsion)
     Md = phi_b * r.Mn
     ratio = abs(Mu) / Md if Md > 0 else float("inf")
     return ResultadoVerificacion(
@@ -504,6 +513,8 @@ def verificar_ltb_ala_comprimida_abulonada(
     ky: float = 1.0, kt: float = 1.0, Cb: float = 1.0,
     plano: str = "MAYORADA", phi_b: float = PHI_B_LTB,
     nombre: str = "Pandeo lateral-torsional — ala comprimida abulonada a cubierta",
+    bruta: PropiedadesBrutas | None = None,
+    torsion: PropiedadesTorsion | None = None,
 ) -> ResultadoVerificacion:
     """
     Art. C.3.1.4: aplica C.3.1.2.1 tomando como longitud no arriostrada
@@ -520,7 +531,7 @@ def verificar_ltb_ala_comprimida_abulonada(
     return verificar_ltb(
         perfil, lado_comprimido, Mu, ky=ky, Ly=L, kt=kt, Lt=L, Cb=Cb,
         plano=plano, phi_b=phi_b, nombre=nombre,
-        articulo="CIRSOC 303 C.3.1.4",
+        articulo="CIRSOC 303 C.3.1.4", bruta=bruta, torsion=torsion,
     )
 
 

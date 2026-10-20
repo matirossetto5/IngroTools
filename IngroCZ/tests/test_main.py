@@ -238,6 +238,37 @@ class TestCalcularCorreaVerificacionEmpalmes:
         _, bruta_solape = next(v for v in vistos if v[0] == perfil_con_espesor_doble(PERFIL_Z))
         assert bruta_solape.J == pytest.approx(2.0 * J_simple)
 
+    def test_ltb_del_tramo_con_empalme_usa_J_doble_no_ocho_veces(self):
+        """No alcanza con que el REPORTE guarde J = 2·J(t): la verificación de
+        pandeo lateral-torsional del tramo con empalme tiene que calcular Fe
+        con ese mismo J, no recalcularlo desde el perfil de espesor 2t (×8,
+        del lado no conservador). Método general en succión (el criterio fijo
+        de la interfaz), donde Lt es largo y J pesa en σt."""
+        from dataclasses import replace
+        from ingrocz.geometria_seccion import propiedades_brutas
+        from ingrocz.torsion_seccion import propiedades_torsion
+        from ingrocz.verif_ltb import resistencia_nominal_ltb, PHI_B_LTB
+
+        config = ConfiguracionCorrea(
+            ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+            ltb_succion=ConfigLTBSuccion(metodo="general"),
+        )
+        geo = GeometriaPortico(
+            separacion_porticos=6.0, separacion_correas=1.50, n_tillas=0,
+            condicion_apoyo="continua", n_luces=4, pendiente_grados=10.0,
+            solapes=[Solape(1, 1.2), Solape(2, 1.2), Solape(3, 1.2)],
+        )
+        r = calcular_correa_verificacion_empalmes(PERFIL_Z, geo, HIPOTESIS, config=config)
+
+        doble = perfil_con_espesor_doble(PERFIL_Z)
+        Lu = geo.longitud_no_arriostrada * 100.0
+        bruta_2J = replace(propiedades_brutas(doble), J=2.0 * propiedades_brutas(PERFIL_Z).J)
+        mn_2J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0,
+                                        bruta=bruta_2J, torsion=propiedades_torsion(doble)).Mn
+        mn_8J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0).Mn
+        assert mn_8J > 1.05 * mn_2J   # el caso tiene que distinguir ambos criterios
+        assert r.con_empalme.v_succion.capacidad == pytest.approx(PHI_B_LTB * mn_2J)
+
     def test_rangos_y_apoyos_de_solape_cubren_solo_las_zonas_de_solape(self):
         # GEO_CONTINUA: 4 luces de 6m, Solape(1,0.6)/Solape(2,0.6)/Solape(3,0.6) -> apoyos internos 1,2,3
         assert _apoyos_de_solape(GEO_CONTINUA, con_solape=True) == [1, 2, 3]
