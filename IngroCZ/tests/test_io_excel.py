@@ -16,7 +16,8 @@ import pytest
 from ingrocz.dominio import GeometriaPortico, HipotesisDeCarga, TipoAccion, OpcionesCombinacion
 from ingrocz.catalogo import CATALOGO_C
 from ingrocz.materiales import F_24
-from ingrocz.main import ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea, calcular_correa
+from ingrocz.main import ConfigApoyo, ConfiguracionCorrea, calcular_correa
+from ingrocz.entrada import config_ltb_gravedad_fija, config_ltb_succion_fija
 from ingrocz.unidades import ton_a_kN
 from ingrocz import io_excel
 
@@ -32,8 +33,8 @@ HIPOTESIS = [
 ]
 OPCIONES = OpcionesCombinacion()
 CONFIG = ConfiguracionCorrea(
-    ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
-    ltb_succion=ConfigLTBSuccion(metodo="factor_R"),
+    ltb_gravedad=config_ltb_gravedad_fija(),
+    ltb_succion=config_ltb_succion_fija(),
     apoyo=ConfigApoyo(N_cm=10.0, union_apoyo="sin_unir", caso_carga="un_ala", posicion="interior"),
 )
 
@@ -84,9 +85,6 @@ def _llenar_libro_caso_demo(ruta: str) -> None:
 
     ws = wb["Configuracion"]
     valores_cfg = {
-        "ltb_gravedad_metodo": "abulonada",
-        "ltb_gravedad_separacion_tornillos_cm": 30.0,
-        "ltb_succion_metodo": "factor_R",
         "apoyo_N_cm": 10.0,
         "apoyo_union_apoyo": "sin_unir",
         "apoyo_caso_carga": "un_ala",
@@ -171,3 +169,67 @@ def test_apoyo_vacio_omite_aplastamiento_e_interaccion(tmp_path):
     reporte = io_excel.calcular_desde_excel(ruta)
     assert reporte.v_aplastamiento is None
     assert reporte.v_interaccion_aplastamiento is None
+
+
+def _set(ws, etiqueta, valor):
+    for fila in ws.iter_rows(min_col=1, max_col=2):
+        if fila[0].value == etiqueta:
+            fila[1].value = valor
+            return
+    ws.append([etiqueta, valor])   # etiqueta de libro viejo (ya no está en la plantilla)
+
+
+def test_opciones_y_ltb_fijas_ignoran_el_libro(tmp_path):
+    ruta = str(tmp_path / "correa_editada.xlsx")
+    _llenar_libro_caso_demo(ruta)
+    wb = openpyxl.load_workbook(ruta)
+    _set(wb["Opciones"], "factor_viento", 1.0)
+    _set(wb["Opciones"], "incluir_industrial", "si")
+    _set(wb["Configuracion"], "ltb_gravedad_metodo", "general")
+    _set(wb["Configuracion"], "ltb_succion_metodo", "factor_R")
+    wb.save(ruta)
+
+    _, _, _, opciones, config = io_excel.leer_entrada(ruta)
+    assert opciones == OpcionesCombinacion()
+    assert config.ltb_gravedad == config_ltb_gravedad_fija()
+    assert config.ltb_succion == config_ltb_succion_fija()
+
+
+def test_z_siempre_continua_con_empalme_20_por_ciento(tmp_path):
+    ruta = str(tmp_path / "correa_z.xlsx")
+    _llenar_libro_caso_demo(ruta)
+    wb = openpyxl.load_workbook(ruta)
+    _set(wb["Perfil"], "modo", "manual")
+    for etq, v in {"tipo": "Z", "H_mm": 200.0, "B_mm": 75.0, "D_mm": 20.0,
+                   "t_mm": 2.0, "R_mm": 3.0}.items():
+        _set(wb["Perfil"], etq, v)
+    _set(wb["Geometria"], "condicion_apoyo", "simple")
+    _set(wb["Geometria"], "n_luces", 3)
+    wb.save(ruta)
+
+    perfil, geo, *_ = io_excel.leer_entrada(ruta)
+    assert perfil.tipo == "Z"
+    assert geo.condicion_apoyo == "continua"
+    assert [s.apoyo_id for s in geo.solapes] == [1, 2]
+    assert all(s.longitud == pytest.approx(0.2 * geo.separacion_porticos) for s in geo.solapes)
+
+
+def test_z_con_empalme_verifica_los_dos_tramos(tmp_path):
+    from ingrocz.main import ReporteCorreaVerificacionEmpalmes
+    ruta = str(tmp_path / "correa_z_calc.xlsx")
+    _llenar_libro_caso_demo(ruta)
+    wb = openpyxl.load_workbook(ruta)
+    _set(wb["Perfil"], "modo", "catalogo")
+    from ingrocz.catalogo import CATALOGO_Z
+    _set(wb["Perfil"], "nombre_catalogo", CATALOGO_Z[len(CATALOGO_Z) // 2].nombre)
+    _set(wb["Geometria"], "n_luces", 3)
+    wb.save(ruta)
+
+    reporte = io_excel.calcular_desde_excel(ruta)
+    assert isinstance(reporte, ReporteCorreaVerificacionEmpalmes)
+
+    ws = openpyxl.load_workbook(ruta)["Resultado"]
+    col_a = [c[0].value for c in ws.iter_rows(min_col=1, max_col=1)]
+    assert any(v and str(v).startswith("TRAMO CON EMPALME") for v in col_a)
+    assert any(v and str(v).startswith("TRAMO SIN EMPALME") for v in col_a)
+    assert col_a.count("Ratio máximo") == 2

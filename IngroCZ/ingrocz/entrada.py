@@ -23,6 +23,85 @@ from .main import ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, Configuracio
 
 
 # ===========================================================================
+#  Parámetros FIJOS (no editables por el ingeniero) — criterio de diseño de
+#  la empresa / norma, iguales para toda correa:
+#   - LTB gravedad: ala superior abulonada a la chapa (C.3.1.4), tornillos
+#     cada 30 cm.
+#   - LTB succión: método general (C.3.1.2.1), Ly = Lt = separación entre
+#     tillas (`geo.longitud_no_arriostrada`, por eso `None`).
+#   - Cb = 1,0 en ambos casos (conservador).
+#   - Opciones de combinación: las de CIRSOC 101 (defaults de
+#     `OpcionesCombinacion`).
+#  `entrada_comun` los aplica SIEMPRE, ignorando lo que traiga el caso
+#  (casos viejos guardados con otros valores se recalculan con estos).
+# ===========================================================================
+SEPARACION_TORNILLOS_CM = 30.0
+CB_FIJO = 1.0
+
+# Correas Z: SIEMPRE continuas, con empalme en cada apoyo interno de 10% de
+# la luz entre pórticos a cada lado del apoyo (20% en total por apoyo —
+# `Solape.longitud` es la longitud TOTAL del solape). Ver `geometria_efectiva`.
+FRACCION_EMPALME_Z_POR_LADO = 0.10
+
+
+def longitud_empalme_z(separacion_porticos_m: float) -> float:
+    """Longitud TOTAL del empalme en cada apoyo de una correa Z [m]."""
+    return 2.0 * FRACCION_EMPALME_Z_POR_LADO * separacion_porticos_m
+
+
+def tipo_perfil_de_caso(p: dict) -> str:
+    """'C'/'Z' de `caso["perfil"]` (catálogo: inicial del nombre)."""
+    if p["modo"] == "catalogo":
+        return p["nombre_catalogo"].strip()[:1].upper()
+    return str(p["tipo"]).strip().upper()
+
+
+def geometria_efectiva(caso: dict) -> dict:
+    """`caso["geometria"]` con las reglas fijas de las correas Z aplicadas
+    (condición 'continua' y longitud de empalme = `longitud_empalme_z`),
+    sea cual sea lo que traiga el caso. Para C devuelve la geometría tal cual."""
+    g = caso["geometria"]
+    if tipo_perfil_de_caso(caso["perfil"]) != "Z":
+        return g
+    g = dict(g)
+    g.pop("solapes", None)
+    g["condicion_apoyo"] = "continua"
+    g["longitud_solape_m"] = longitud_empalme_z(float(g["separacion_porticos_m"]))
+    # Con empalme siempre presente, "vanos intermedios" no aplica (son
+    # mutuamente excluyentes, ver `construir_entrada`).
+    g["usar_t_intermedio"] = False
+    return g
+
+
+def config_ltb_gravedad_fija() -> ConfigLTBGravedad:
+    return ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=SEPARACION_TORNILLOS_CM,
+                             Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
+
+
+def config_ltb_succion_fija() -> ConfigLTBSuccion:
+    return ConfigLTBSuccion(metodo="general", Ly_cm=None, Lt_cm=None, Cb=CB_FIJO)
+
+
+def opciones_combinacion_dict() -> dict:
+    d = OpcionesCombinacion()
+    return {"f1": d.f1, "f2": d.f2, "factor_viento": d.factor_viento,
+            "incluir_industrial": d.incluir_industrial}
+
+
+def configuracion_ltb_dict() -> dict:
+    """Las claves `ltb_*` del caso, con los valores fijos (para que el JSON
+    guardado refleje lo que realmente se calculó)."""
+    g, s = config_ltb_gravedad_fija(), config_ltb_succion_fija()
+    return {
+        "ltb_gravedad_metodo": g.metodo, "ltb_gravedad_separacion_tornillos_cm": g.separacion_tornillos_cm,
+        "ltb_gravedad_Ly_cm": "", "ltb_gravedad_Lt_cm": "", "ltb_gravedad_Cb": g.Cb,
+        "ltb_succion_metodo": s.metodo, "ltb_succion_continua": s.continua,
+        "ltb_succion_factor_r_aislacion": s.factor_r_aislacion, "ltb_succion_Ly_cm": "",
+        "ltb_succion_Lt_cm": "", "ltb_succion_Cb": s.Cb,
+    }
+
+
+# ===========================================================================
 #  Caso de entrada — el equivalente a "las 5 hojas del Excel", en un dict
 #  plano fácil de serializar a JSON y de volcar/leer de los widgets.
 # ===========================================================================
@@ -48,13 +127,9 @@ def caso_por_defecto() -> dict:
             {"tipo": "Lr", "nombre": "Sobrecarga de cubierta", "valor_ton": 0.0400, "es_valor_lineal": False},
             {"tipo": "W", "nombre": "Viento succión", "valor_ton": -0.0900, "es_valor_lineal": False},
         ],
-        "opciones": {"f1": 0.5, "f2": 0.2, "factor_viento": 1.6, "incluir_industrial": False},
+        "opciones": opciones_combinacion_dict(),
         "configuracion": {
-            "ltb_gravedad_metodo": "abulonada", "ltb_gravedad_separacion_tornillos_cm": 30.0,
-            "ltb_gravedad_Ly_cm": "", "ltb_gravedad_Lt_cm": "", "ltb_gravedad_Cb": 1.0,
-            "ltb_succion_metodo": "factor_R", "ltb_succion_continua": False,
-            "ltb_succion_factor_r_aislacion": 1.0, "ltb_succion_Ly_cm": "", "ltb_succion_Lt_cm": "",
-            "ltb_succion_Cb": 1.0,
+            **configuracion_ltb_dict(),
             "tipo_elemento_flecha": "cubierta",
             "apoyo_incluir": False, "apoyo_N_cm": 10.0, "apoyo_union_apoyo": "sin_unir",
             "apoyo_caso_carga": "un_ala", "apoyo_posicion": "interior", "apoyo_theta_grados": 90.0,
@@ -122,7 +197,7 @@ def entrada_comun(caso: dict):
     Reusada por la propuesta de perfil de catálogo (`seleccion_catalogo.py`,
     botón "Proponer sección de catálogo..."), que necesita justamente esto
     pero todavía NO tiene perfil (lo está buscando)."""
-    g = caso["geometria"]
+    g = geometria_efectiva(caso)
     n_luces = int(g["n_luces"])
     solapes = solapes_automaticos(n_luces, longitud_solape_de_geometria(g))
     geo = GeometriaPortico(
@@ -141,25 +216,13 @@ def entrada_comun(caso: dict):
         for h in caso["hipotesis"]
     ]
 
-    o = caso["opciones"]
-    opciones = OpcionesCombinacion(
-        f1=float(o["f1"]), f2=float(o["f2"]), factor_viento=float(o["factor_viento"]),
-        incluir_industrial=bool(o["incluir_industrial"]),
-    )
+    # Opciones de combinación y LTB: valores fijos, ver "Parámetros FIJOS"
+    # arriba — `caso["opciones"]` y las claves `ltb_*` se ignoran.
+    opciones = OpcionesCombinacion()
 
     c = caso["configuracion"]
-    ltb_g = ConfigLTBGravedad(
-        metodo=c["ltb_gravedad_metodo"],
-        separacion_tornillos_cm=f_opt(c["ltb_gravedad_separacion_tornillos_cm"]),
-        Ly_cm=f_opt(c["ltb_gravedad_Ly_cm"]), Lt_cm=f_opt(c["ltb_gravedad_Lt_cm"]),
-        Cb=float(c["ltb_gravedad_Cb"]),
-    )
-    ltb_s = ConfigLTBSuccion(
-        metodo=c["ltb_succion_metodo"], continua=bool(c["ltb_succion_continua"]),
-        factor_r_aislacion=float(c["ltb_succion_factor_r_aislacion"]),
-        Ly_cm=f_opt(c["ltb_succion_Ly_cm"]), Lt_cm=f_opt(c["ltb_succion_Lt_cm"]),
-        Cb=float(c["ltb_succion_Cb"]),
-    )
+    ltb_g = config_ltb_gravedad_fija()
+    ltb_s = config_ltb_succion_fija()
     apoyo = None
     if c["apoyo_incluir"]:
         apoyo = ConfigApoyo(
@@ -218,7 +281,7 @@ def construir_entrada(caso: dict):
     armado = armado_desde_perfil_dict(p)
 
     perfil_intermedio = None
-    g = caso["geometria"]
+    g = geometria_efectiva(caso)
     if g.get("usar_t_intermedio", False):
         perfil_intermedio = perfil_con_espesor(perfil, float(g["t_intermedio_mm"]) / 10.0)
     # Siempre que hay solape configurado, se verifican los dos tramos (con y

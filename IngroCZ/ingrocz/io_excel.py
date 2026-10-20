@@ -8,7 +8,8 @@ cálculo lo hace `main.py::calcular_correa()`, nunca una celda de Excel.
 Un solo libro por caso de correa: `crear_plantilla()` genera un .xlsx en
 blanco con las hojas de entrada (con etiquetas y valores de ejemplo);
 el usuario lo completa a mano; `leer_entrada()` lo parsea a los objetos de
-`dominio.py`/`main.py`; `escribir_resultado()` corre `calcular_correa()` y
+`dominio.py`/`main.py`; `calcular_desde_excel()` corre `calcular_correa()`
+(o, con empalme, `calcular_correa_verificacion_empalmes()`) y `escribir_resultado()`
 agrega/actualiza la hoja "Resultado" en ESE MISMO libro (no toca las hojas
 de entrada).
 
@@ -38,10 +39,15 @@ from .dominio import (
 from .materiales import CATALOGO_ACEROS, acero as acero_por_nombre
 from .catalogo import buscar_c, buscar_z
 from .main import (
-    ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea,
+    ConfigApoyo, ConfiguracionCorrea,
     ReporteCorrea, calcular_correa,
+    ReporteCorreaVerificacionEmpalmes, calcular_correa_verificacion_empalmes,
 )
 from .unidades import ton_a_kN
+from .entrada import (
+    config_ltb_gravedad_fija, config_ltb_succion_fija, solapes_automaticos,
+    longitud_empalme_z, FRACCION_EMPALME_Z_POR_LADO, SEPARACION_TORNILLOS_CM, CB_FIJO,
+)
 
 TITULO_FILL = PatternFill("solid", fgColor="1F4E78")
 TITULO_FONT = Font(bold=True, color="FFFFFF")
@@ -166,15 +172,23 @@ def _escribir_hoja_geometria(wb: openpyxl.Workbook) -> None:
     f = _etiqueta_valor(ws, f, "condicion_apoyo", "simple", "'simple' o 'continua'")
     f = _etiqueta_valor(ws, f, "n_luces", 1, "1 si simple; >=2 si continua")
     f = _etiqueta_valor(ws, f, "pendiente_grados", 10.0, "pendiente del techo")
+    ws.cell(row=f, column=1,
+            value="Correas Z: SIEMPRE continuas (n_luces >= 2), con empalme automático en cada apoyo "
+                  f"interno = {FRACCION_EMPALME_Z_POR_LADO:.0%} de la luz a cada lado "
+                  f"({2 * FRACCION_EMPALME_Z_POR_LADO:.0%} total) — para Z se ignoran "
+                  "condicion_apoyo y la tabla de solapes.").font = NOTA_FONT
     f += 2
-    ws.cell(row=f, column=1, value="Solapes (solo Z continua — dejar la tabla vacía si no aplica)").font = ETIQUETA_FONT
+    ws.cell(row=f, column=1, value="Solapes (solo C continua — dejar la tabla vacía si no aplica)").font = ETIQUETA_FONT
     f += 1
     ws.cell(row=f, column=1, value="apoyo_id").font = ETIQUETA_FONT
     ws.cell(row=f, column=2, value="longitud_m").font = ETIQUETA_FONT
     _fila_solapes_inicio = f + 1
 
 
-def _leer_geometria(ws: Worksheet) -> GeometriaPortico:
+def _leer_geometria(ws: Worksheet, es_z: bool = False) -> GeometriaPortico:
+    """`es_z`: correas Z — SIEMPRE continuas, con empalme fijo en cada apoyo
+    interno (mismo criterio que `entrada.geometria_efectiva` en la
+    interfaz); se ignoran `condicion_apoyo` y la tabla de solapes."""
     solapes: list[Solape] = []
     encontrado_encabezado = False
     for fila in ws.iter_rows(min_col=1, max_col=2):
@@ -187,12 +201,21 @@ def _leer_geometria(ws: Worksheet) -> GeometriaPortico:
             continue
         solapes.append(Solape(apoyo_id=int(a), longitud=float(b)))
 
+    separacion_porticos = _leer_float(ws, "separacion_porticos_m")
+    n_luces = int(_leer_valor(ws, "n_luces"))
+    condicion_apoyo = str(_leer_valor(ws, "condicion_apoyo")).strip()
+    if es_z:
+        if n_luces < 2:
+            raise ValueError("Correas Z: siempre continuas — n_luces debe ser >= 2 (hoja 'Geometria').")
+        condicion_apoyo = "continua"
+        solapes = solapes_automaticos(n_luces, longitud_empalme_z(separacion_porticos))
+
     return GeometriaPortico(
-        separacion_porticos=_leer_float(ws, "separacion_porticos_m"),
+        separacion_porticos=separacion_porticos,
         separacion_correas=_leer_float(ws, "separacion_correas_m"),
         n_tillas=int(_leer_valor(ws, "n_tillas")),
-        condicion_apoyo=str(_leer_valor(ws, "condicion_apoyo")).strip(),
-        n_luces=int(_leer_valor(ws, "n_luces")),
+        condicion_apoyo=condicion_apoyo,
+        n_luces=n_luces,
         pendiente_grados=_leer_float(ws, "pendiente_grados"),
         solapes=solapes,
     )
@@ -254,22 +277,15 @@ def _leer_hipotesis(ws: Worksheet) -> list[HipotesisDeCarga]:
 # ===========================================================================
 def _escribir_hoja_opciones(wb: openpyxl.Workbook) -> None:
     ws = wb.create_sheet("Opciones")
-    _titulo(ws, "OPCIONES DE COMBINACIÓN (CIRSOC 101)")
+    _titulo(ws, "OPCIONES DE COMBINACIÓN (CIRSOC 101) — FIJAS, solo informativo")
+    ws.cell(row=2, column=1, value="Estos valores NO se leen: el cálculo usa siempre los de "
+                                   "CIRSOC 101 (W se ingresa en ASD).").font = NOTA_FONT
     f = 3
     d = OpcionesCombinacion()
     f = _etiqueta_valor(ws, f, "f1", d.f1, "factor de sobrecarga en combinaciones con W/E")
     f = _etiqueta_valor(ws, f, "f2", d.f2, "factor de sobrecarga de cubierta en combinaciones con W/E")
-    f = _etiqueta_valor(ws, f, "factor_viento", d.factor_viento, "factor ASD->LRFD de W si se ingresó en ASD")
+    f = _etiqueta_valor(ws, f, "factor_viento", d.factor_viento, "factor ASD->LRFD de W")
     f = _etiqueta_valor(ws, f, "incluir_industrial", "no" if not d.incluir_industrial else "si")
-
-
-def _leer_opciones(ws: Worksheet) -> OpcionesCombinacion:
-    return OpcionesCombinacion(
-        f1=_leer_float(ws, "f1"),
-        f2=_leer_float(ws, "f2"),
-        factor_viento=_leer_float(ws, "factor_viento"),
-        incluir_industrial=_bool_desde_celda(_leer_valor(ws, "incluir_industrial")),
-    )
 
 
 # ===========================================================================
@@ -279,23 +295,14 @@ def _escribir_hoja_configuracion(wb: openpyxl.Workbook) -> None:
     ws = wb.create_sheet("Configuracion")
     _titulo(ws, "CONFIGURACIÓN — detalle constructivo (decisión del proyectista)")
     f = 3
-    ws.cell(row=f, column=1, value="LTB gravedad (ala SUPERIOR comprimida)").font = ETIQUETA_FONT
+    ws.cell(row=f, column=1, value="LTB (fijo, no se lee de esta hoja):").font = ETIQUETA_FONT
     f += 1
-    f = _etiqueta_valor(ws, f, "ltb_gravedad_metodo", "abulonada", "'abulonada' (C.3.1.4) o 'general' (C.3.1.2.1)")
-    f = _etiqueta_valor(ws, f, "ltb_gravedad_separacion_tornillos_cm", 30.0, "requerido si metodo='abulonada'")
-    f = _etiqueta_valor(ws, f, "ltb_gravedad_Ly_cm", "", "opcional, solo si metodo='general' (vacío = usa Lu de Geometria)")
-    f = _etiqueta_valor(ws, f, "ltb_gravedad_Lt_cm", "", "opcional, ídem Ly")
-    f = _etiqueta_valor(ws, f, "ltb_gravedad_Cb", 1.0, "")
+    ws.cell(row=f, column=1, value="Gravedad: ala superior abulonada (C.3.1.4), tornillos cada "
+                                   f"{SEPARACION_TORNILLOS_CM:g} cm, Cb = {CB_FIJO:g}.").font = NOTA_FONT
     f += 1
-    ws.cell(row=f, column=1, value="LTB succión (ala INFERIOR comprimida)").font = ETIQUETA_FONT
-    f += 1
-    f = _etiqueta_valor(ws, f, "ltb_succion_metodo", "factor_R", "'factor_R' (C.3.1.3) o 'general' (C.3.1.2.1)")
-    f = _etiqueta_valor(ws, f, "ltb_succion_continua", "no", "'si' si la correa es continua (Tabla C.3-1)")
-    f = _etiqueta_valor(ws, f, "ltb_succion_factor_r_aislacion", 1.0, "C.3.1.3-2, 1.0 si no hay aislación entre chapa y correa")
-    f = _etiqueta_valor(ws, f, "ltb_succion_Ly_cm", "", "opcional, solo si metodo='general'")
-    f = _etiqueta_valor(ws, f, "ltb_succion_Lt_cm", "", "opcional, ídem Ly")
-    f = _etiqueta_valor(ws, f, "ltb_succion_Cb", 1.0, "")
-    f += 1
+    ws.cell(row=f, column=1, value="Succión: método general (C.3.1.2.1), Ly = Lt = separación "
+                                   f"entre tillas, Cb = {CB_FIJO:g}.").font = NOTA_FONT
+    f += 2
     f = _etiqueta_valor(ws, f, "tipo_elemento_flecha", "cubierta", "'cubierta' (L/150) o 'entrepiso' (L/300)")
     f += 1
     ws.cell(row=f, column=1, value="Apoyo — aplastamiento C.3.4.1 / interacción C.3.5 "
@@ -315,21 +322,10 @@ def _leer_configuracion(ws: Worksheet) -> ConfiguracionCorrea:
         v = _leer_valor_opcional(ws, etq)
         return float(v) if v is not None else None
 
-    ltb_g = ConfigLTBGravedad(
-        metodo=str(_leer_valor(ws, "ltb_gravedad_metodo")).strip(),
-        separacion_tornillos_cm=_f("ltb_gravedad_separacion_tornillos_cm"),
-        Ly_cm=_f("ltb_gravedad_Ly_cm"),
-        Lt_cm=_f("ltb_gravedad_Lt_cm"),
-        Cb=_leer_float(ws, "ltb_gravedad_Cb"),
-    )
-    ltb_s = ConfigLTBSuccion(
-        metodo=str(_leer_valor(ws, "ltb_succion_metodo")).strip(),
-        continua=_bool_desde_celda(_leer_valor(ws, "ltb_succion_continua")),
-        factor_r_aislacion=_leer_float(ws, "ltb_succion_factor_r_aislacion"),
-        Ly_cm=_f("ltb_succion_Ly_cm"),
-        Lt_cm=_f("ltb_succion_Lt_cm"),
-        Cb=_leer_float(ws, "ltb_succion_Cb"),
-    )
+    # LTB fijo (ver "Parámetros FIJOS" en `entrada.py`): las filas `ltb_*`
+    # de libros viejos se ignoran.
+    ltb_g = config_ltb_gravedad_fija()
+    ltb_s = config_ltb_succion_fija()
 
     apoyo = None
     N_cm = _f("apoyo_N_cm")
@@ -382,9 +378,9 @@ def leer_entrada(ruta: str):
     `main.calcular_correa()`."""
     wb = openpyxl.load_workbook(ruta, data_only=True)
     perfil = _leer_perfil(wb["Perfil"])
-    geo = _leer_geometria(wb["Geometria"])
+    geo = _leer_geometria(wb["Geometria"], es_z=(perfil.tipo == "Z"))
     hipotesis = _leer_hipotesis(wb["Hipotesis"])
-    opciones = _leer_opciones(wb["Opciones"])
+    opciones = OpcionesCombinacion()   # fijas (CIRSOC 101), la hoja "Opciones" es informativa
     config = _leer_configuracion(wb["Configuracion"])
     return perfil, geo, hipotesis, opciones, config
 
@@ -413,14 +409,10 @@ def _escribir_tabla_verificaciones(ws: Worksheet, fila: int, verifs: list[Result
     return fila
 
 
-def _escribir_hoja_resultado(wb: openpyxl.Workbook, reporte: ReporteCorrea) -> None:
-    if "Resultado" in wb.sheetnames:
-        del wb["Resultado"]
-    ws = wb.create_sheet("Resultado")
-    _titulo(ws, "RESULTADO — IngroCZ (CIRSOC 303-2009)")
-
-    f = 3
-    ws.cell(row=f, column=1, value="RESUMEN").font = ETIQUETA_FONT
+def _escribir_bloque_reporte(ws: Worksheet, f: int, reporte: ReporteCorrea, titulo: str) -> int:
+    """Resumen + tabla de verificaciones normativas de UN `ReporteCorrea`,
+    a partir de la fila `f`. Devuelve la siguiente fila libre."""
+    ws.cell(row=f, column=1, value=titulo).font = ETIQUETA_FONT
     f += 1
     f = _etiqueta_valor(ws, f, "Perfil", f"{reporte.perfil.tipo} — acero Fy={reporte.perfil.acero.Fy} kN/cm²")
     f = _etiqueta_valor(ws, f, "Verificación gobernante", reporte.gobernante.nombre)
@@ -434,13 +426,37 @@ def _escribir_hoja_resultado(wb: openpyxl.Workbook, reporte: ReporteCorrea) -> N
     f += 2
     ws.cell(row=f, column=1, value="VERIFICACIONES NORMATIVAS (CIRSOC 303, vinculantes)").font = ETIQUETA_FONT
     f += 1
-    f = _escribir_tabla_verificaciones(ws, f, reporte.verificaciones_normativas)
+    return _escribir_tabla_verificaciones(ws, f, reporte.verificaciones_normativas)
+
+
+def _escribir_hoja_resultado(
+    wb: openpyxl.Workbook, reporte: ReporteCorrea | ReporteCorreaVerificacionEmpalmes,
+) -> None:
+    if "Resultado" in wb.sheetnames:
+        del wb["Resultado"]
+    ws = wb.create_sheet("Resultado")
+    _titulo(ws, "RESULTADO — IngroCZ (CIRSOC 303-2009)")
+
+    f = 3
+    if isinstance(reporte, ReporteCorreaVerificacionEmpalmes):
+        # Correa con empalme: se verifican SIEMPRE los dos tramos (mismo
+        # criterio que la interfaz, ver `entrada.construir_entrada`).
+        ok = reporte.verifica_global
+        f = _etiqueta_valor(ws, f, "Verifica (ambos tramos)", "SI" if ok else "NO")
+        ws.cell(row=f - 1, column=2).font = Font(bold=True, color="1E7B1E" if ok else "B00020")
+        f += 1
+        f = _escribir_bloque_reporte(
+            ws, f, reporte.con_empalme, "TRAMO CON EMPALME (zona de solape, perfil a doble espesor)")
+        f += 2
+        _escribir_bloque_reporte(ws, f, reporte.sin_empalme, "TRAMO SIN EMPALME (perfil simple)")
+    else:
+        _escribir_bloque_reporte(ws, f, reporte, "RESUMEN")
 
     for col, w in zip("ABCDEFGH", (45, 20, 10, 12, 12, 10, 12, 45)):
         ws.column_dimensions[col].width = w
 
 
-def escribir_resultado(ruta: str, reporte: ReporteCorrea) -> None:
+def escribir_resultado(ruta: str, reporte: ReporteCorrea | ReporteCorreaVerificacionEmpalmes) -> None:
     """Agrega/reemplaza la hoja "Resultado" en el libro `ruta` (que ya debe
     tener las hojas de entrada) sin tocar las demás hojas."""
     wb = openpyxl.load_workbook(ruta)
@@ -448,10 +464,15 @@ def escribir_resultado(ruta: str, reporte: ReporteCorrea) -> None:
     wb.save(ruta)
 
 
-def calcular_desde_excel(ruta: str) -> ReporteCorrea:
-    """Lee la entrada de `ruta`, corre `calcular_correa()` y escribe el
-    resultado de vuelta en el mismo libro. Devuelve el `ReporteCorrea`."""
+def calcular_desde_excel(ruta: str) -> ReporteCorrea | ReporteCorreaVerificacionEmpalmes:
+    """Lee la entrada de `ruta`, calcula y escribe el resultado de vuelta en
+    el mismo libro. Con solapes (siempre en correas Z) verifica los DOS
+    tramos — con y sin empalme, `calcular_correa_verificacion_empalmes` —
+    igual que la interfaz; si no, `calcular_correa()`."""
     perfil, geo, hipotesis, opciones, config = leer_entrada(ruta)
-    reporte = calcular_correa(perfil, geo, hipotesis, opciones, config)
+    if geo.solapes:
+        reporte = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
+    else:
+        reporte = calcular_correa(perfil, geo, hipotesis, opciones, config)
     escribir_resultado(ruta, reporte)
     return reporte
