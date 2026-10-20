@@ -27,7 +27,7 @@ from matplotlib.figure import Figure
 
 from .entrada import construir_entrada as _construir_entrada, validar_entrada
 from .cargas import pasos_hipotesis, pasos_de_combinacion
-from .dominio import PerfilCZ, TipoArmado
+from .dominio import PerfilCZ, TipoArmado, TipoCombinacion
 from .main import (
     calcular_correa, calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes,
     ReporteCorrea,
@@ -37,6 +37,7 @@ from .ui_dibujos import (
     dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
     dibujar_elevacion_correa, dibujar_pendiente,
     dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
+    dibujar_diagrama_flecha,
 )
 
 _VERDE = "#1E7B1E"
@@ -186,6 +187,52 @@ def _pagina_diagramas(pdf: PdfPages, r: ReporteCorrea) -> None:
                               x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=r.rangos_x)
     dibujar_diagrama_corte(ax3, gobernante.resultado.x, gobernante.resultado.V, plano_label="fuerte",
                             x_diseno=x_v, rangos_verificados=r.rangos_x)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    pdf.savefig(fig)
+    _pagina_deformadas(pdf, r)
+    _pagina_diagramas_debil(pdf, r)
+
+
+def _pagina_deformadas(pdf: PdfPages, r: ReporteCorrea) -> None:
+    """Deformada de la combinación de SERVICIO que gobierna la flecha, en
+    cada plano, con el límite admisible."""
+    fuerte = r.envolvente.gobernante_flecha
+    debil = r.envolvente_debil.gobernante_flecha
+    if fuerte is None:
+        return
+    fig = Figure(figsize=_A4, dpi=150)
+    fig.suptitle("Deformadas — combinación de servicio que gobierna la flecha", fontsize=12, weight="bold")
+    ax1 = fig.add_subplot(2, 1, 1)
+    dibujar_diagrama_flecha(ax1, fuerte.resultado.x, fuerte.resultado.v_diag, plano_label="fuerte",
+                            flecha_admisible=r.v_flecha.capacidad, combinacion=fuerte.combinacion.nombre)
+    if debil is not None:
+        ax2 = fig.add_subplot(2, 1, 2)
+        dibujar_diagrama_flecha(ax2, debil.resultado.x, debil.resultado.v_diag, plano_label="débil",
+                                flecha_admisible=r.v_flecha_debil.capacidad,
+                                combinacion=debil.combinacion.nombre)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    pdf.savefig(fig)
+
+
+def _pagina_diagramas_debil(pdf: PdfPages, r: ReporteCorrea) -> None:
+    """Carga, M y V del plano DÉBIL para la combinación ÚLTIMA con mayor
+    |My| (tillas como apoyo). Se omite si no hay carga en ese plano."""
+    candidatos = [res for res in r.envolvente_debil._de_tipo(TipoCombinacion.ULTIMA) if res.M_max_abs > 1e-9]
+    if not candidatos:
+        return
+    gob = max(candidatos, key=lambda res: res.M_max_abs)
+    fig = Figure(figsize=_A4, dpi=150)
+    fig.suptitle(f"Solicitaciones del plano débil — combinación: {gob.combinacion.nombre}",
+                 fontsize=12, weight="bold")
+    ax1 = fig.add_subplot(3, 1, 1)
+    ax2 = fig.add_subplot(3, 1, 2)
+    ax3 = fig.add_subplot(3, 1, 3)
+    dibujar_carga_correa(ax1, r.geo, gob.combinacion.q_debil, gob.resultado.reacciones,
+                          plano_label="débil", tillas_como_apoyo=True)
+    dibujar_diagrama_momento(ax2, gob.resultado.x, gob.resultado.M, plano_label="débil",
+                              rangos_verificados=r.rangos_x)
+    dibujar_diagrama_corte(ax3, gob.resultado.x, gob.resultado.V, plano_label="débil",
+                            rangos_verificados=r.rangos_x)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     pdf.savefig(fig)
 

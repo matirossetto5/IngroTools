@@ -53,6 +53,7 @@ from .ui_dibujos import (
     dibujar_seccion, dibujar_seccion_espalda_espalda, dibujar_seccion_tubo,
     dibujar_elevacion_correa, dibujar_pendiente,
     dibujar_carga_correa, dibujar_diagrama_momento, dibujar_diagrama_corte,
+    dibujar_diagrama_flecha,
 )
 from .entrada import (
     caso_por_defecto as _caso_por_defecto,
@@ -1485,13 +1486,20 @@ class EditorCorreaFrame(ttk.Frame):
         self.combo_diag = ttk.Combobox(barra, textvariable=self.v_diag_combo, state="readonly", width=55)
         self.combo_diag.pack(side="left", padx=(6, 0))
         self.combo_diag.bind("<<ComboboxSelected>>", lambda e: self._dibujar_diagrama_seleccionado())
+        ttk.Label(barra, text="Plano:").pack(side="left", padx=(12, 0))
+        self.v_diag_plano = tk.StringVar(value="fuerte")
+        combo_plano = ttk.Combobox(barra, textvariable=self.v_diag_plano, state="readonly",
+                                   width=8, values=["fuerte", "débil"])
+        combo_plano.pack(side="left", padx=(6, 0))
+        combo_plano.bind("<<ComboboxSelected>>", lambda e: self._dibujar_diagrama_seleccionado())
         ttk.Label(barra, text="  Calculá primero (pestaña Resultado) para poblar esta lista.",
                   foreground="#666").pack(side="left", padx=(10, 0))
 
-        self.fig_diagramas = Figure(figsize=(8.6, 7.2), dpi=90)
-        self.ax_diag_carga = self.fig_diagramas.add_subplot(3, 1, 1)
-        self.ax_diag_M = self.fig_diagramas.add_subplot(3, 1, 2)
-        self.ax_diag_V = self.fig_diagramas.add_subplot(3, 1, 3)
+        self.fig_diagramas = Figure(figsize=(8.6, 9.4), dpi=90)
+        self.ax_diag_carga = self.fig_diagramas.add_subplot(4, 1, 1)
+        self.ax_diag_M = self.fig_diagramas.add_subplot(4, 1, 2)
+        self.ax_diag_V = self.fig_diagramas.add_subplot(4, 1, 3)
+        self.ax_diag_flecha = self.fig_diagramas.add_subplot(4, 1, 4)
         self.fig_diagramas.tight_layout(pad=2.5)
 
         self.canvas_diagramas = FigureCanvasTkAgg(self.fig_diagramas, master=f)
@@ -1524,8 +1532,11 @@ class EditorCorreaFrame(ttk.Frame):
         idx = self.combo_diag.current()
         if idx < 0 or not self._resultados_combinaciones or self._geo_reporte is None:
             return
-        res = self._resultados_combinaciones[idx]
         r = self._reporte_actual
+        if self.v_diag_plano.get() == "débil" and r is not None:
+            self._dibujar_diagrama_debil(r, idx)
+            return
+        res = self._resultados_combinaciones[idx]
         # El punto de "momento/corte de cálculo" solo se puede marcar sobre
         # la curva de la combinación que realmente lo generó (`c_M_pos` etc.,
         # ver `main._extremos_momento_ultima`) — en cualquier otra combinación
@@ -1546,6 +1557,29 @@ class EditorCorreaFrame(ttk.Frame):
                                   x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=rangos)
         dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V, plano_label="fuerte",
                                 x_diseno=x_v, rangos_verificados=rangos)
+        dibujar_diagrama_flecha(self.ax_diag_flecha, res.resultado.x, res.resultado.v_diag,
+                                plano_label="fuerte",
+                                flecha_admisible=r.v_flecha.capacidad if r is not None else None,
+                                combinacion="servicio" if res.combinacion.es_servicio else
+                                "combinación ÚLTIMA (la flecha se verifica en servicio)")
+        self.fig_diagramas.tight_layout(pad=2.5)
+        self.canvas_diagramas.draw_idle()
+
+    def _dibujar_diagrama_debil(self, r: ReporteCorrea, idx: int):
+        """Mismos 4 diagramas, plano DÉBIL (q_débil, Iy, tillas como apoyo —
+        ver `viga_continua.construir_malla_correa`). Las listas de resultados
+        de ambos planos tienen el mismo orden de combinaciones."""
+        res = r.envolvente_debil.resultados[idx]
+        dibujar_carga_correa(self.ax_diag_carga, r.geo, res.combinacion.q_debil,
+                              res.resultado.reacciones, plano_label="débil", tillas_como_apoyo=True)
+        dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M,
+                                  plano_label="débil", rangos_verificados=r.rangos_x)
+        dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V,
+                                plano_label="débil", rangos_verificados=r.rangos_x)
+        dibujar_diagrama_flecha(self.ax_diag_flecha, res.resultado.x, res.resultado.v_diag,
+                                plano_label="débil", flecha_admisible=r.v_flecha_debil.capacidad,
+                                combinacion="servicio" if res.combinacion.es_servicio else
+                                "combinación ÚLTIMA (la flecha se verifica en servicio)")
         self.fig_diagramas.tight_layout(pad=2.5)
         self.canvas_diagramas.draw_idle()
 

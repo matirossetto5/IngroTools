@@ -342,13 +342,25 @@ def dibujar_pendiente(ax, geo: GeometriaPortico) -> None:
 #  x/M/V/reacciones que ya calcula `viga_continua.resolver_viga_continua` —
 #  no se recalcula nada acá, solo se grafica lo que el motor ya resolvió.
 # ===========================================================================
+def x_tillas(geo: GeometriaPortico) -> list[float]:
+    """Posiciones [m] de todas las tillas de la correa, en el mismo orden en
+    que `viga_continua.construir_malla_correa` agrega sus apoyos en el plano
+    débil (luz por luz, de izquierda a derecha)."""
+    L = geo.separacion_porticos
+    return [luz * L + k * L / (geo.n_tillas + 1)
+            for luz in range(geo.n_luces) for k in range(1, geo.n_tillas + 1)]
+
+
 def dibujar_carga_correa(ax, geo: GeometriaPortico, q: float,
-                          reacciones, plano_label: str = "fuerte") -> None:
+                          reacciones, plano_label: str = "fuerte",
+                          tillas_como_apoyo: bool = False) -> None:
     """Carga uniformemente distribuida `q` [kN/m] a lo largo de la correa,
     con flechas indicando sentido (q>0 empuja hacia el eje desde arriba —
     convención habitual de diagrama de cargas; q<0 empuja desde abajo,
     succión) y las reacciones de apoyo (de `ResultadoVigaContinua.reacciones`,
-    mismo orden que los apoyos de `geo`)."""
+    mismo orden que los apoyos de `geo`). `tillas_como_apoyo` (plano débil):
+    dibuja también un apoyo con su reacción en cada tilla — sus reacciones
+    van después de las de los pórticos en `reacciones`."""
     ax.clear()
     n_apoyos = geo.n_apoyos
     luz = geo.separacion_porticos
@@ -374,6 +386,11 @@ def dibujar_carga_correa(ax, geo: GeometriaPortico, q: float,
     for x, r in zip(xs_apoyos, reacciones):
         ax.annotate(f"R={r:.2f} kN", xy=(x, 0), xytext=(x, -alto_ref * 1.15),
                     ha="center", va="top", fontsize=7.5, color=_ROJO)
+    if tillas_como_apoyo:
+        for x, r in zip(x_tillas(geo), list(reacciones)[n_apoyos:]):
+            ax.plot(x, 0, marker="^", markersize=7, color=_AMARILLO, markeredgecolor=_GRIS, zorder=4)
+            ax.annotate(f"{r:.2f}", xy=(x, 0), xytext=(x, -alto_ref * 1.15),
+                        ha="center", va="top", fontsize=6.5, color=_GRIS)
 
     ax.axis("off")
     margen = max(x_total * 0.08, 0.2)
@@ -506,4 +523,47 @@ def dibujar_diagrama_corte(ax, x, V, plano_label: str = "fuerte",
     ax.set_title(f"Diagrama de corte V(x) — plano {plano_label}", fontsize=9)
     ax.set_xlabel("x [m]", fontsize=8)
     ax.set_ylabel("V [kN]", fontsize=8)
+    ax.tick_params(labelsize=7)
+
+
+def dibujar_diagrama_flecha(ax, x, v_diag, plano_label: str = "fuerte",
+                             flecha_admisible: float | None = None,
+                             combinacion: str = "") -> None:
+    """Deformada δ(x) [mm] de UNA combinación (de servicio, típicamente), en
+    el sentido de la carga: `v_diag` del motor sale con signo OPUESTO a `q`
+    (ver `viga_continua.ResultadoVigaContinua`), así que se grafica `-v`, y
+    hacia abajo para que una carga hacia la cubierta se vea como la
+    deformada física. `flecha_admisible` [m] dibuja el límite ±δadm."""
+    ax.clear()
+    x = np.asarray(x)
+    d_mm = -np.asarray(v_diag) * 1000.0
+    ax.axhline(0, color=_GRIS, linewidth=0.8, zorder=1)
+    ax.plot(x, -d_mm, color=_VERDE, linewidth=1.6, zorder=2)
+    ax.fill_between(x, -d_mm, 0, color=_VERDE, alpha=0.15, zorder=1)
+    if flecha_admisible is not None:
+        lim = flecha_admisible * 1000.0
+        d_max = float(np.max(np.abs(d_mm))) if d_mm.size else 0.0
+        if d_max >= 0.25 * lim:
+            for y in (lim, -lim):
+                ax.axhline(y, color=_ROJO, linewidth=0.8, linestyle="--", zorder=1)
+            ax.text(x[-1] if x.size else 0.0, -lim, f"δadm = {lim:.1f} mm", fontsize=7,
+                    color=_ROJO, ha="right", va="top")
+        else:
+            # Límite muy lejos de la deformada: solo se informa, para no aplastar la curva.
+            ax.text(0.99, 0.95, f"δadm = {lim:.1f} mm (fuera de escala)", transform=ax.transAxes,
+                    fontsize=7, color=_ROJO, ha="right", va="top")
+    if d_mm.size:
+        i = int(np.argmax(np.abs(d_mm)))
+        if abs(d_mm[i]) > 1e-9:
+            ax.plot(x[i], -d_mm[i], marker="o", markersize=4, color=_ROJO, zorder=4)
+            ax.annotate(f"δ = {abs(d_mm[i]):.2f} mm\nx={x[i]:.2f} m", xy=(x[i], -d_mm[i]),
+                        xytext=(0, -9 if d_mm[i] >= 0 else 9), textcoords="offset points",
+                        fontsize=7.5, color=_ROJO, ha="center",
+                        va="top" if d_mm[i] >= 0 else "bottom")
+    titulo = f"Deformada δ(x) — plano {plano_label}"
+    if combinacion:
+        titulo += f" — {combinacion}"
+    ax.set_title(titulo, fontsize=9)
+    ax.set_xlabel("x [m]", fontsize=8)
+    ax.set_ylabel("δ [mm] (sentido de la carga)", fontsize=8)
     ax.tick_params(labelsize=7)
