@@ -46,6 +46,11 @@ class CandidatoCatalogo:
     def verifica(self) -> bool:
         return self.reporte is not None and self.reporte.verifica_global
 
+    @property
+    def peso_kg_m(self) -> float:
+        """Peso lineal [kg/m] = área bruta [cm²] x 7850 kg/m³ x 1e-4 m²/cm²."""
+        return self.area * 0.785
+
 
 @dataclass
 class ResultadoSeleccionCatalogo:

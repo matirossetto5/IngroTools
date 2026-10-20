@@ -175,7 +175,7 @@ class DialogoPropuestaCatalogo(tk.Toplevel):
         self.resultado = resultado
         self.on_elegir = on_elegir
         self.title(f"Propuesta de sección de catálogo — {resultado.tipo}")
-        self.geometry("620x520")
+        self.geometry("680x520")
         self.transient(master)
 
         propuesta = resultado.propuesta
@@ -196,10 +196,11 @@ class DialogoPropuestaCatalogo(tk.Toplevel):
         ttk.Label(self, text=texto_resumen, wraplength=590, justify="left",
                   padding=10).pack(fill="x")
 
-        cols = ("nombre", "area", "ratio", "estado")
+        cols = ("nombre", "area", "peso", "ratio", "estado")
         tree = ttk.Treeview(self, columns=cols, show="headings", height=18)
-        for c, t, w in zip(cols, ["Perfil", "Área [cm²]", "Ratio", "Estado"], [200, 90, 80, 200]):
-            tree.heading(c, text=t)
+        titulos = ["Perfil", "Área [cm²]", "Peso [kg/m]", "Ratio", "Estado"]
+        for c, t, w in zip(cols, titulos, [170, 80, 90, 70, 180]):
+            tree.heading(c, text=t, command=lambda col=c: self._ordenar(col))
             tree.column(c, width=w, anchor="w")
         tree.pack(fill="both", expand=True, padx=10)
 
@@ -211,14 +212,20 @@ class DialogoPropuestaCatalogo(tk.Toplevel):
             else:
                 ratio_txt = "—"
                 estado = f"ERROR: {c.error}"
-            item = tree.insert("", "end", values=(c.nombre, f"{c.area:.2f}", ratio_txt, estado))
-            self._por_item[item] = c
+            tags = ["verifica" if c.verifica else "no_verifica"]
             if propuesta is not None and c is propuesta:
+                tags.append("propuesta")
+            item = tree.insert("", "end", tags=tags, values=(
+                c.nombre, f"{c.area:.2f}", f"{c.peso_kg_m:.2f}", ratio_txt, estado))
+            self._por_item[item] = c
+            if "propuesta" in tags:
                 tree.selection_set(item)
                 tree.see(item)
-                tree.item(item, tags=("propuesta",))
+        tree.tag_configure("verifica", foreground="#1a7f1a")
+        tree.tag_configure("no_verifica", foreground="#c00000")
         tree.tag_configure("propuesta", background="#dff0d8")
         self.tree = tree
+        self._orden_desc: dict[str, bool] = {}
         tree.bind("<Double-1>", lambda e: self._usar_seleccionado())
 
         botones = ttk.Frame(self, padding=10)
@@ -226,6 +233,22 @@ class DialogoPropuestaCatalogo(tk.Toplevel):
         ttk.Button(botones, text="Cerrar", command=self.destroy).pack(side="right")
         ttk.Button(botones, text="Usar este perfil",
                    command=self._usar_seleccionado).pack(side="right", padx=(0, 6))
+
+    def _ordenar(self, col: str):
+        """Ordena por la columna clicada; clics sucesivos alternan asc/desc."""
+        desc = not self._orden_desc.get(col, True)
+        self._orden_desc = {col: desc}
+
+        def clave(item):
+            v = self.tree.set(item, col)
+            try:
+                return (0, float(v))
+            except ValueError:
+                return (1, v.lower())  # texto, y "—" al final entre los numéricos
+
+        items = sorted(self.tree.get_children(""), key=clave, reverse=desc)
+        for i, item in enumerate(items):
+            self.tree.move(item, "", i)
 
     def _usar_seleccionado(self):
         sel = self.tree.selection()
