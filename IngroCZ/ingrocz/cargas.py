@@ -10,9 +10,14 @@ Este módulo hace DOS cosas, en dos pasos bien separados:
   usuario, igual que en Ingroma Fundar: Tipo + Nombre + valor) y la convierte
   en una `SolicitacionCorrea` (q_fuerte, q_debil) en kN/m, aplicando:
     (a) ancho tributario:  q_línea = valor × separación_entre_correas
+        `valor` es por m² de SUPERFICIE de cubierta (medida sobre el faldón,
+        igual que la separación entre correas): no se aplica ningún cos θ
+        de proyección. Para una acción dada por m² de PROYECCIÓN HORIZONTAL
+        (típicamente Lr o nieve) esto sobrestima la carga en 1/cos θ (≈1,5 %
+        a 10°), del lado seguro; para cargarla exacta, ingresar valor·cos θ.
     (b) descomposición biaxial según la pendiente de cubierta:
-          - acciones GRAVITATORIAS (D, L, Lr, S, R): se ingresan verticales
-            sobre la proyección horizontal, se descomponen
+          - acciones GRAVITATORIAS (D, L, Lr, S, R): verticales (la carga
+            de línea de (a) es vertical), se descomponen
                 q_fuerte = q_línea · cos(pendiente)
                 q_debil  = q_línea · sen(pendiente)
           - viento (W) y el resto (E, H, F, T): se ingresan YA perpendiculares
@@ -241,6 +246,12 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
     R, listas = _agrupar(hipotesis, geo)
     U = TipoCombinacion.ULTIMA
     fw = op.factor_viento
+    # Factor de W cuando acompaña a otra acción variable principal (A.4.3-3 y
+    # A.4.3-7): la MITAD de `fw` — 0,8·W con viento de servicio (fw=1,6,
+    # CIRSOC 101-2005), 0,5·W con viento ya a nivel último (fw=1,0, criterio
+    # ASCE 7-10 en adelante). Pendiente: confirmar qué nivel de viento da
+    # CIRSOC 102-2025 y, con eso, `OpcionesCombinacion.factor_viento`.
+    fw_acomp = fw / 2.0
     f1, f2 = op.f1, op.f2
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
@@ -260,9 +271,9 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
         [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
           _Term(0.5, "R", R[TipoAccion.R])]])
 
-    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)
+    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)   [0.8 = fw/2]
     grupo_w = [_Term(f1, "L", R[TipoAccion.L])] + \
-              [_Term(0.8, f"W:{h.nombre}", s) for h, s in W_list]
+              [_Term(fw_acomp, f"W:{h.nombre}", s) for h, s in W_list]
     combos += _combinar("A.4.3-3", U,
         [_Term(1.2, "D", R[TipoAccion.D])],
         [[_Term(1.6, "Lr", R[TipoAccion.Lr]), _Term(1.6, "S", R[TipoAccion.S]),
@@ -298,12 +309,12 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
             [_Term(0.9, "D", R[TipoAccion.D]), _Term(1.0, f"E:{h.nombre}", s),
              _Term(1.6, "H", R[TipoAccion.H])], [])
 
-    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W
+    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W   [0.8 = fw/2]
     if op.incluir_industrial:
         for h, s in W_list:
             combos += _combinar("A.4.3-7", U,
                 [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.6, "L", R[TipoAccion.L]),
-                 _Term(0.8, f"W:{h.nombre}", s)],
+                 _Term(fw_acomp, f"W:{h.nombre}", s)],
                 [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
                   _Term(0.5, "R", R[TipoAccion.R])]])
 

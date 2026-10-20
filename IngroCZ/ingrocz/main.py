@@ -58,8 +58,8 @@ from .seccion_efectiva_debil import (
     propiedades_efectivas_flexion_debil, ResultadoSeccionEfectivaDebil,
     propiedades_efectivas_flexion_debil_espalda_espalda, propiedades_efectivas_flexion_debil_tubo,
 )
-from .verif_flexion import resistencia_nominal_flexion_arriostrada
-from .verif_corte import verificar_corte
+from .verif_flexion import resistencia_nominal_flexion_arriostrada, PHI_B_ALA_RIGIDIZADA
+from .verif_corte import verificar_corte, verificar_corte_debil, resistencia_nominal_corte, PHI_V
 from .verif_ltb import (
     verificar_ltb, verificar_ltb_ala_comprimida_abulonada, verificar_ltb_armada, verificar_ltb_tubo,
     verificar_flexion_ala_traccionada_R, verificar_limites_R, LimitesR,
@@ -205,8 +205,8 @@ class ReporteCorrea:
     v_gravedad: ResultadoVerificacion     # LTB gravedad (C.3.1.4 o C.3.1.2.1)
     v_succion: ResultadoVerificacion      # LTB succión (C.3.1.3 o C.3.1.2.1)
     v_corte: ResultadoVerificacion        # C.3.2.1
-    v_interaccion_grav: ResultadoVerificacion   # C.3.3, con M_pos_max
-    v_interaccion_succ: ResultadoVerificacion   # C.3.3, con M_neg_min
+    v_interaccion_grav: ResultadoVerificacion   # C.3.3, M+ y V concurrentes (misma sección)
+    v_interaccion_succ: ResultadoVerificacion   # C.3.3, M− y V concurrentes (misma sección)
     v_flecha: ResultadoVerificacion       # servicio
     v_corte_debil: ResultadoVerificacion        # C.3.2.1, eje débil (Vy)
     v_flecha_debil: ResultadoVerificacion       # servicio, eje débil
@@ -590,10 +590,43 @@ def _biaxial_gobernante(
     return peor
 
 
+def _flexion_corte_gobernante(
+    envolvente: EnvolventeCorrea, perfil: PerfilCZ, ef: ResultadoSeccionEfectiva,
+    signo: int, rangos_x: list[tuple[float, float]] | None, nombre: str,
+) -> ResultadoVerificacion:
+    """
+    Interacción flexión-corte C.3.3-1 con Mu y Vu CONCURRENTES (misma
+    combinación ÚLTIMA, misma sección x — el artículo combina las
+    solicitaciones de una sección, no los máximos de toda la correa). Se
+    recorren los puntos con M del `signo` pedido (+1: M>=0, ala superior
+    comprimida, `ef`=sección efectiva de ese lado; -1: M<=0, ala inferior)
+    dentro de `rangos_x`, y se toma el de mayor (Mu/φMnxo)²+(Vu/φVn)².
+    """
+    Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(perfil, ef)
+    Vd = PHI_V * resistencia_nominal_corte(perfil)
+    mejor = (-1.0, 0.0, 0.0, None, None)   # (valor, Mu, Vu, combinación, x)
+    for r in envolvente._de_tipo(TipoCombinacion.ULTIMA):
+        x, M, V = r.resultado.x, r.resultado.M, r.resultado.V
+        mascara = _mascara_rango(x, rangos_x) & (signo * M >= 0)
+        if not mascara.any():
+            continue
+        valor = np.where(mascara, (M / Md) ** 2 + (V / Vd) ** 2, -np.inf)
+        i = int(np.argmax(valor))
+        if valor[i] > mejor[0]:
+            mejor = (float(valor[i]), float(M[i]), float(V[i]), r.combinacion, float(x[i]))
+    _, Mu, Vu, c, x_gob = mejor
+    v = verificar_interaccion_flexion_corte(perfil, ef, Mu=Mu, Vu=Vu, nombre=nombre)
+    if c is not None:
+        v = replace(v, notas=v.notas + f"; sección x={x_gob:.3f} m, combinación {c.nombre} "
+                                       f"(Mu={abs(Mu):.3f} kN·m y Vu={abs(Vu):.3f} kN concurrentes)")
+    return v
+
+
 def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
                           apoyos_permitidos: list[int] | None = None):
     """
-    Máxima |reacción| entre combinaciones ÚLTIMA, y el momento en la MISMA
+    Máxima reacción de APOYO (compresión sobre el ala, la que produce
+    aplastamiento del alma) entre combinaciones ÚLTIMA, y el momento en la MISMA
     combinación y sección (posición del apoyo) — dato que exige C.3.5
     (interacción flexión-aplastamiento, art. C.3.5 texto: "en la misma
     sección"). Las posiciones de apoyo son `i * geo.separacion_porticos`
@@ -616,7 +649,10 @@ def _reaccion_gobernante(envolvente: EnvolventeCorrea, geo: GeometriaPortico,
         reacciones = r.resultado.reacciones
         for ai in indices:
             x_apoyo = x_apoyos[ai]
-            Pu = float(abs(reacciones[ai]))
+            # Reacción > 0 = mismo sentido que q>0 (hacia la cubierta): el
+            # apoyo empuja el ala. Una reacción negativa (levantamiento) tira
+            # de la unión y no aplasta el alma — no entra en C.3.4.1.
+            Pu = max(float(reacciones[ai]), 0.0)
             if Pu > Pu_max:
                 idx = int(np.argmin(np.abs(r.resultado.x - x_apoyo)))
                 Pu_max = Pu
@@ -837,12 +873,12 @@ def _construir_reporte(
 
     # -- Corte e interacción flexión-corte (C.3.2.1 + C.3.3) --
     v_corte = verificar_corte(perfil, Vu=V_max_abs)
-    v_interaccion_grav = verificar_interaccion_flexion_corte(
-        perfil, ef_sup, Mu=M_pos_max, Vu=V_max_abs,
+    v_interaccion_grav = _flexion_corte_gobernante(
+        envolvente, perfil, ef_sup, +1, rangos_x,
         nombre="Interacción flexión-corte (M+, ala SUP comprimida)",
     )
-    v_interaccion_succ = verificar_interaccion_flexion_corte(
-        perfil, ef_inf, Mu=M_neg_min, Vu=V_max_abs,
+    v_interaccion_succ = _flexion_corte_gobernante(
+        envolvente, perfil, ef_inf, -1, rangos_x_succ,
         nombre="Interacción flexión-corte (M−, ala INF comprimida)",
     )
 
@@ -893,11 +929,9 @@ def _construir_reporte(
     v_flecha = verificar_flecha(L=geo.separacion_porticos, flecha_max=flecha_max,
                                  tipo_elemento=config.tipo_elemento_flecha)
 
-    # -- Plano DÉBIL: corte (C.3.2.1, reusado), flecha de servicio (reusada)
+    # -- Plano DÉBIL: corte (C.3.2.1 aplicado a las alas), flecha de servicio (reusada)
     # e interacción biaxial C.5.2.1-1 con Pu=0 (ver `_biaxial_gobernante`) --
-    v_corte_debil = verificar_corte(
-        perfil, Vu=V_debil_max_abs, nombre="Corte — eje débil",
-    )
+    v_corte_debil = verificar_corte_debil(perfil, Vu=V_debil_max_abs)
     # En el plano débil las tillas son apoyo (ver `construir_malla_correa`,
     # `apoyos_en_tillas`): la luz entre apoyos de ese plano es Lu, no la
     # separación entre pórticos.

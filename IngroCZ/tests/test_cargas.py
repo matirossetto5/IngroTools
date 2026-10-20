@@ -94,6 +94,17 @@ def test_factor_viento_configurable():
     assert _find_qf(combos, 45.0) is not None    # 0.9·100 + 1.5·(-30)
 
 
+def test_W_acompanante_de_A433_es_la_mitad_del_factor_de_viento():
+    """A.4.3-3: 0,8·W con viento de servicio (fw=1,6) y 0,5·W con viento ya a
+    nivel último (fw=1,0)."""
+    # 1.2·100 + 1.6·20 + 0.8·(-30) = 128
+    c = _find_qf(generar_ultimas(_base(), GEO0), 128.0)
+    assert c is not None and "A.4.3-3" in c.nombre and "0.8·W" in c.nombre
+    # 1.2·100 + 1.6·20 + 0.5·(-30) = 137
+    c = _find_qf(generar_ultimas(_base(), GEO0, OpcionesCombinacion(factor_viento=1.0)), 137.0)
+    assert c is not None and "A.4.3-3" in c.nombre and "0.5·W" in c.nombre
+
+
 def test_f1_igual_1():
     # f1 solo debe afectar el término L de A.4.3-3/A.4.3-4 (nunca Lr, que
     # usa siempre el factor fijo 0.5 en A.4.3-2/A.4.3-4 — CIRSOC 101 A.4.3).

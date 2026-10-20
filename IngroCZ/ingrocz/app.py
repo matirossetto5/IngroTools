@@ -1121,8 +1121,10 @@ class EditorCorreaFrame(ttk.Frame):
         f = self.tab_cargas
 
         ttk.Label(f, text="Hipótesis de carga", font=("", 10, "bold")).pack(anchor="w")
-        ttk.Label(f, text="Tipo: D/L/Lr/W/E/S/R/H/F/T. Valor en Ton/m² (o Ton/m si es_valor_lineal). "
-                          "Signo: + hacia la cubierta, - succión/levantamiento.",
+        ttk.Label(f, text="Tipo: D/L/Lr/W/E/S/R/H/F/T. Valor en Ton/m² de superficie de cubierta, "
+                          "medida sobre el faldón (o Ton/m si es_valor_lineal). Una carga dada en "
+                          "proyección horizontal (Lr, nieve) cargada así queda del lado seguro "
+                          "(1/cos θ). Signo: + hacia la cubierta, - succión/levantamiento.",
                   foreground="#666", wraplength=700, justify="left").pack(anchor="w", pady=(0, 8))
 
         cols = ("tipo", "nombre", "valor_ton", "es_valor_lineal")

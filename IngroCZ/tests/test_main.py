@@ -383,3 +383,53 @@ def test_biaxial_no_es_menos_exigente_que_el_pandeo_del_mismo_lado():
     assert r.v_succion.ratio > 1.0
     assert r.v_biaxial.ratio >= r.v_succion.ratio - 1e-9
     assert "pandeo lateral-torsional" in r.v_biaxial.notas
+
+
+def test_flexion_corte_usa_M_y_V_de_la_misma_seccion():
+    """C.3.3: Mu y Vu concurrentes. El resultado queda entre el término de
+    flexión solo (el punto de M máximo está entre los candidatos) y la
+    combinación de los máximos globales (cota superior, criterio anterior)."""
+    from ingrocz.verif_flexion import PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion_arriostrada
+    from ingrocz.verif_corte import PHI_V, resistencia_nominal_corte
+    from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
+    geo = GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5, n_tillas=1,
+                           condicion_apoyo="continua", n_luces=3, pendiente_grados=10.0)
+    r = calcular_correa(PERFIL, geo, HIPOTESIS, config=ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general")))
+    Vd = PHI_V * resistencia_nominal_corte(PERFIL)
+    for v, M, lado in ((r.v_interaccion_grav, r.M_pos_max, "superior"),
+                       (r.v_interaccion_succ, r.M_neg_min, "inferior")):
+        Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(
+            PERFIL, propiedades_efectivas_flexion(PERFIL, lado))
+        assert (M / Md) ** 2 - 1e-9 <= v.ratio < (M / Md) ** 2 + (r.V_max_abs / Vd) ** 2
+        assert "concurrentes" in v.notas
+
+
+def test_reaccion_de_levantamiento_no_cuenta_para_aplastamiento():
+    """Con solo viento de succión las reacciones tiran de la unión: no hay
+    reacción de apoyo que aplaste el alma (C.3.4.1)."""
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+        apoyo=ConfigApoyo(N_cm=10.0, union_apoyo="sin_unir", caso_carga="un_ala", posicion="extrema"),
+    )
+    solo_viento = [HipotesisDeCarga.desde_ton("Viento succión", TipoAccion.W, -0.0900)]
+    r = calcular_correa(PERFIL, GEO, solo_viento, config=config)
+    assert r.reaccion_max_abs == 0.0
+    assert r.v_aplastamiento.demanda == 0.0
+    con_gravedad = calcular_correa(PERFIL, GEO, HIPOTESIS, config=config)
+    assert con_gravedad.reaccion_max_abs > 0.0
+
+
+def test_limite_R_de_esbeltez_usa_la_altura_total():
+    from ingrocz.verif_ltb import verificar_limites_R
+    from ingrocz.geometria_seccion import _anchos_planos
+    # Elegir un perfil donde H/t y h_plana/t caen a distinto lado de 60.
+    for e in CATALOGO_C:
+        p = e.a_perfil_cz(F_24)
+        if _anchos_planos(p)["alma"] / p.t < 60.0 <= p.H / p.t:
+            assert verificar_limites_R(p).esbeltez_alma_ok
+            break
+    else:
+        pytest.skip("ningún perfil del catálogo separa ambos criterios")

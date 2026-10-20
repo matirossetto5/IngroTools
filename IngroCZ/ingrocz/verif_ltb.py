@@ -588,7 +588,7 @@ class LimitesR:
     verificables desde la geometría de la sección).
     """
     H_menor_292mm: bool
-    esbeltez_alma_ok: bool       # 60 <= H/t <= 170
+    esbeltez_alma_ok: bool       # 60 <= H/t <= 170 (H = altura total)
     relacion_H_B_ok: bool        # 2,8 <= H/B <= 4,5
     esbeltez_ala_ok: bool        # 16 <= ancho_plano_ala/t <= 43
     luz_ok: bool | None          # <= 10 m (None si no se indicó luz)
@@ -626,7 +626,10 @@ def verificar_limites_R(
     `geo`: si se pasa, habilita la condición (6) (solape en apoyos
     interiores, solo aplica a correa continua)."""
     anchos = _anchos_planos(perfil)
-    h_t = anchos["alma"] / perfil.t
+    # Condición (3): relación altura TOTAL / espesor (d/t, d = `perfil.H`,
+    # como en AISI S100 D6.1.1) — no la altura plana del alma, que es la
+    # esbeltez de C.3.2/B.1 y daría un rango corrido.
+    h_t = perfil.H / perfil.t
     ala_t = anchos["ala"] / perfil.t
     return LimitesR(
         H_menor_292mm=perfil.H * 10.0 < 292.0,
