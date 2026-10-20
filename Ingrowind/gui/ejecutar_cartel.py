@@ -17,9 +17,10 @@ y 10 < B/s < 13 en el Caso C (el reglamento no define ese tramo).
 from __future__ import annotations
 
 import argparse
+import math
 from dataclasses import dataclass, field
 
-from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.cartel.coeficientes_fuerza_cartel import (
     RegionCasoC,
     cf_caso_ab,
@@ -88,7 +89,8 @@ class ResultadoCartel:
     avisos: list[str] = field(default_factory=list)
 
 
-def _bandas_caso_c(b_s: float, B: float, s: float, factor_nota_3: float, qh: float, g: float) -> list[FranjaCasoC]:
+def _bandas_caso_c(b_s: float, B: float, s: float, factor_nota_3: float, qh: float, g: float,
+                   avisos: list[str]) -> list[FranjaCasoC]:
     baja = b_s <= 10.0
     tabla, f = (_BANDAS_BAJA, cf_caso_c_banda_baja) if baja else (_BANDAS_ALTA, cf_caso_c_banda_alta)
     franjas = []
@@ -98,9 +100,18 @@ def _bandas_caso_c(b_s: float, B: float, s: float, factor_nota_3: float, qh: flo
             continue
         x1 = B if hi is None else min(hi * s, B)
         try:
-            cf = f(b_s, region) * factor_nota_3
-        except ValueError:          # banda inexistente para este B/s (celda sombreada)
-            continue
+            cf = f(b_s, region)
+        except ValueError:
+            # La franja existe (el cartel llega a x0) pero B/s cae entre una columna sombreada y la siguiente
+            # (p. ej. «2s-3s» con 2 < B/s < 3): no se puede interpolar contra una celda vacía. Se usa el Cf de
+            # la primera columna tabulada donde la banda existe (B/s entero inmediato superior) para no dejar
+            # ese tramo del cartel sin carga.
+            b_s_ref = float(math.ceil(b_s))
+            cf = f(b_s_ref, region)
+            avisos.append(f"Caso C, franja {region.value}: B/s = {b_s:.2f} cae en una celda sombreada de la "
+                          f"Fig. 4.4-1; se adopta el Cf de B/s = {b_s_ref:g} ({cf:.2f}) para el tramo "
+                          f"{x0:.2f}–{x1:.2f} m.")
+        cf *= factor_nota_3
         area = (x1 - x0) * s
         franjas.append(FranjaCasoC(region.value, x0, x1, area, cf, calcular_fuerza_cartel(qh, g, cf, area)))
     return franjas
@@ -121,7 +132,7 @@ def calcular_resultados_cartel(args: argparse.Namespace) -> ResultadoCartel:
         raise ErrorEntrada(f"Categoría de exposición inválida: {args.exposicion!r}") from exc
 
     s_h, b_s = s / h, B / s
-    avisos: list[str] = []
+    avisos: list[str] = validar_datos_viento(args)
     try:
         kd, ke = obtener_kd_edificio(), calcular_ke(args.altitud)
         g = args.g if args.g is not None else calcular_g_rigido()
@@ -168,7 +179,7 @@ def calcular_resultados_cartel(args: argparse.Namespace) -> ResultadoCartel:
         else:
             if 0.8 < s_h <= 1.0:
                 f3 = factor_reduccion_caso_c_s_h_mayor_08(s_h)
-            caso_c = _bandas_caso_c(b_s, B, s, f3 * f_poro, qh, g)
+            caso_c = _bandas_caso_c(b_s, B, s, f3 * f_poro, qh, g, avisos)
     return ResultadoCartel(args, exposicion, kd, ke, qh, g, area, s_h, b_s, cf_tabla, f_poro, f_caras, cf,
                            fuerza, e, e_alt, caso_c, obligatorio, nota_c, f3, avisos)
 

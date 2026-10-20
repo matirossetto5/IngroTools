@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 
-from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
+from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada, validar_datos_viento
 from viento102.edificio_cr import coeficientes_presion_cr as c5
 from viento102.edificio_cr import parte2_h_mayor_20m as p2
 from viento102.edificio_cr.coeficientes_presion_cr import (
@@ -268,6 +268,7 @@ def calcular_resultados_cr(args: argparse.Namespace) -> ResultadoCR:
         clasificacion = _NOMBRES_CLASIFICACION[a.clasificacion]
     except (ValueError, KeyError) as exc:
         raise ErrorEntrada(f"Exposición o clasificación de cerramiento inválida: {exc}") from exc
+    avisos_viento = validar_datos_viento(a)
     try:
         kd, ke = obtener_kd_edificio(), calcular_ke(a.altitud)
         qh = calcular_qh(a.altura, a.v, a.kzt, kd, ke, exposicion)
@@ -284,7 +285,7 @@ def calcular_resultados_cr(args: argparse.Namespace) -> ResultadoCR:
         raise ErrorEntrada(f"Error: {exc}") from exc
 
     gcpi = obtener_gcpi(clasificacion)
-    r = ResultadoCR(a, planta, exposicion, kd, ke, qh, gcpi, a_borde, "", [], [], parte)
+    r = ResultadoCR(a, planta, exposicion, kd, ke, qh, gcpi, a_borde, "", [], [], parte, avisos=avisos_viento)
     try:
         if parte == 1:
             q_cupula = None

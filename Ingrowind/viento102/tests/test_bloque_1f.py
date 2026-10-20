@@ -295,3 +295,16 @@ def test_carga_minima_abierto_requiere_parametros():
             fuerza_horizontal_cubierta_kn=0.0,
             area_cubierta_proyectada_m2=0.0,
         )
+
+
+def test_ensamblar_cubierta_omite_franjas_que_no_caen_sobre_la_cubierta():
+    # Viento normal a la cumbrera con theta < 10°: L = 20 m y h = 15 m -> 2h = 30 m > L, así que la franja
+    # "> 2h" no existe; "h a 2h" sí (arranca en 15 m < 20 m).
+    planta = PlantaEdificio(dimension_cumbrera=40.0, dimension_normal_cumbrera=20.0, h=15.0, theta=5.0)
+    resultados = ensamblar_cubierta(
+        planta, DireccionViento.NORMAL_A_CUMBRERA, _V, _KZT, _KD, _KE, _EXPOSICION,
+        ClasificacionCerramiento.CERRADO, _G,
+    )
+    assert not any("zona > 2h" in r.nombre for r in resultados)
+    assert any("zona h a 2h" in r.nombre for r in resultados)
+    assert len(resultados) == 3 * 2 * 2      # 3 franjas x (succión/presión) x 2 GCpi

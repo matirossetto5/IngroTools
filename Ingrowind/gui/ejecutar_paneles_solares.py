@@ -19,7 +19,7 @@ import argparse
 from dataclasses import dataclass, field
 
 from gui.ejecutar_edificio_cr import _gcp_cubierta, _zonas_cubierta
-from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.edificio_cr.coeficientes_presion_cr import ZonaCubierta
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
@@ -208,8 +208,9 @@ def calcular_resultados_paneles(args: argparse.Namespace) -> ResultadoPaneles:
     cota = args.h_conjunto if args.modo == "terreno" else args.altura
     if cota is None or cota <= 0:
         raise ErrorEntrada("La altura de referencia h debe ser positiva.")
+    avisos = validar_datos_viento(args)
     qh, kd, ke = _qh(args, cota)
-    r = ResultadoPaneles(args, qh, kd, ke)
+    r = ResultadoPaneles(args, qh, kd, ke, avisos=avisos)
     try:
         {"techo_inclinado": _techo_inclinado, "techo_paralelo": _techo_paralelo, "terreno": _terreno}[args.modo](r)
     except ValueError as exc:

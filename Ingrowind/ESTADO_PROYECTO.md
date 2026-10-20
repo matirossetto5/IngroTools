@@ -13,11 +13,13 @@ para uso interno de INGROMA / Solana SRL. Inspirada en el alcance funcional de
 Zonda/ZondaPro (que resuelve lo mismo para CIRSOC 102-2005) pero desarrollada
 desde cero.
 
-El proyecto completo cubre tres tipologías — **Edificio (SPRFV + C&R)**, **Cartel**
-y **Cubierta Aislada** — con arquitectura por capas (núcleo de cálculo → directores
-geométricos → escena 3D → GUI PySide6 → reportes). **Lo único implementado hasta
-ahora es el núcleo de cálculo del SPRFV de Edificios**, Bloques 1a-1f (ver abajo).
-El resto (C&R, Cartel, Cubierta Aislada, GUI, 3D, reportes) todavía no se empezó.
+El proyecto cubre, con arquitectura por capas (núcleo de cálculo → runners sin UI
+→ GUI PySide6 → reportes), las tipologías **Edificio (SPRFV + C&R)**, **Cartel**,
+**Cubierta Aislada**, **Silos y tanques**, **Paneles solares** y **Otras estructuras**
+(equipos sobre techo, parapetos, voladizos y aleros): una pestaña de `ui/` por cada
+una. El estado de cada bloque está en la sección 5 y en `estado/`. Siguen sin
+empezar los directores geométricos (zonas derivadas de la planta) y la escena 3D
+normativa: los dibujos de `reportes/visual_edificio.py` son solo ilustrativos.
 
 ## 2. Archivos clave
 
@@ -109,11 +111,14 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-**Total: 130 tests, todos pasando.** Correr con:
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 832 tests**
+(575 del núcleo `viento102/` y 257 de los runners y la interfaz en `gui/`, al
+2026-10-20), todos pasando. Correr con:
 
 ```bash
 cd viento102/..   # raíz del proyecto (donde está este archivo)
-python -m pytest viento102/ -v
+python -m pytest            # todo; los de PySide6 se saltean si no está instalado
+python -m pytest viento102/ # solo el núcleo
 ```
 
 El pipeline completo (Bloques 1a-1f) está funcionalmente terminado. Lo que sigue
@@ -216,9 +221,20 @@ Del núcleo de Edificio SPRFV (Bloques 1a-1f):
   anexo de localidades en el reglamento, se verificó que no existe).
 - Regiones especiales de viento (Art. 1.5.2) y estimación de V desde datos
   climáticos regionales (Art. 1.5.3).
-- Componentes y Revestimientos (C&R) del Edificio.
-- Cartel, Cubierta Aislada (tipologías completas, aparte).
-- GUI, escena 3D, motor de reportes.
+- Escena 3D normativa y directores geométricos (C&R, Cartel, Cubierta Aislada,
+  la GUI y los reportes ya están hechos: ver sección 5 y `estado/`).
+
+Pendientes de decisión, detectados en la revisión del 2026-10-20 (requieren el PDF
+o al responsable técnico antes de tocar código):
+- **G sin verificar rigidez**: los runners usan G = 0,85 siempre; `calcular_gf_flexible`,
+  `datos_dinamicos_conservadores` y `calcular_g_rigido_completo` existen y están
+  verificados contra la Tabla C 1.9-1, pero no llegan a la interfaz.
+- **Excepción de la distancia `a` (Fig. 5.3-1)**: `zonificacion.calcular_a` reemplaza
+  0,4h por 0,8h, lo que *agranda* `a` (test: 4,0 m → 6,4 m). En ASCE 7 la excepción
+  *limita* `a` a 0,8h (acota el piso del 4 %). Verificar la redacción del CIRSOC.
+- **Presión mínima de C&R (Art. 5.2.2)**: solo se aplica en edificios de h ≤ 20 m; no
+  en la Parte 2, cubierta aislada, silos ni paneles. Confirmar si el artículo es
+  general para todos los C&R.
 
 ## 9. Plan de lo que falta (verificado contra el índice completo del PDF)
 
@@ -340,12 +356,12 @@ memoria de cálculo con demostración por zona.**
   media de cubierta" -- el núcleo de cálculo la usa tal cual, sin
   derivar si es altura de alero o altura media geométrica real (mismo
   hueco de "directores geométricos" ya anotado en la sección 8). Para
-  poder dibujar algo concreto, el módulo de visualización interpreta
-  `h` como altura de alero y calcula la altura de cumbrera como
-  `h + (normal_cumbrera/2)*tan(theta)`. Es razonable para un esquema
-  de referencia, pero no es la definición normativa exacta -- si en
-  algún momento se implementan los directores geométricos reales, este
-  módulo se reemplaza.
+  poder dibujar algo concreto, el módulo de visualización interpretaba
+  `h` como altura de alero y calculaba la altura de cumbrera como
+  `h + (normal_cumbrera/2)*tan(theta)`. **Corregido el 2026-10-20**: el
+  dibujo usa `h` como altura media (alero = h si theta <= 10°; si no,
+  alero y cumbrera a `h ∓ (normal_cumbrera/4)*tan(theta)`), igual que el
+  cálculo.
 - matplotlib y numpy ya estaban instalados en el entorno (no se
   agregó dependencia nueva); si hace falta en otra máquina, instalar
   con `pip install matplotlib numpy`.

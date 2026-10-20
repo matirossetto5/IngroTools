@@ -34,6 +34,7 @@ mayor precisión (p. ej. para columnas de gran altura).
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .coeficientes_presion import (
@@ -174,17 +175,28 @@ def ensamblar_paredes(
     return resultados
 
 
-def _distancias_borde_por_defecto(h: float) -> list[tuple[str, float]]:
-    """Puntos representativos de cada zona de la tabla de baja
-    pendiente (Fig. 2.4-1): un punto dentro de cada franja
-    [0,h/2), [h/2,h), [h,2h), [2h, inf)."""
+_FRANJAS_BAJA_PENDIENTE: list[tuple[str, float, float]] = [
+    ("0 a h/2", 0.0, 0.5),
+    ("h/2 a h", 0.5, 1.0),
+    ("h a 2h", 1.0, 2.0),
+    ("> 2h", 2.0, math.inf),
+]
+"""Franjas de la tabla de baja pendiente (Fig. 2.4-1), en múltiplos de h."""
 
-    return [
-        ("0 a h/2", 0.25 * h),
-        ("h/2 a h", 0.75 * h),
-        ("h a 2h", 1.5 * h),
-        ("> 2h", 2.5 * h),
-    ]
+
+def _distancias_borde_por_defecto(h: float, L: float) -> list[tuple[str, float]]:
+    """Punto representativo (el medio del tramo que existe) de cada
+    franja de la tabla de baja pendiente (Fig. 2.4-1) que efectivamente
+    cae sobre la cubierta: si la cubierta mide L en la dirección del
+    viento, las franjas que empiezan en L o más allá no existen y no se
+    informan (p. ej. con L < 2h no hay zona "> 2h")."""
+
+    puntos = []
+    for etiqueta, desde, hasta in _FRANJAS_BAJA_PENDIENTE:
+        x0, x1 = desde * h, min(hasta * h, L)
+        if x0 < L:
+            puntos.append((etiqueta, (x0 + x1) / 2.0))
+    return puntos
 
 
 def ensamblar_cubierta(
@@ -223,7 +235,7 @@ def ensamblar_cubierta(
         ]
         ref = "Fig. 2.4-1 (cubiertas, normal a cumbrera theta>=10°) / Art. 2.4.1"
     else:
-        for etiqueta_zona, distancia in _distancias_borde_por_defecto(geometria.h):
+        for etiqueta_zona, distancia in _distancias_borde_por_defecto(geometria.h, geometria.L):
             casos = cp_cubierta_zona_baja_pendiente(geometria.h, geometria.L, distancia)
             zonas_cp.append((f"Cubierta, zona {etiqueta_zona} - caso succión", casos.succion))
             zonas_cp.append((f"Cubierta, zona {etiqueta_zona} - caso presión", casos.presion))

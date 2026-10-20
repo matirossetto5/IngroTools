@@ -5,6 +5,8 @@ import argparse
 import pytest
 
 from gui.ejecutar_silos import ErrorEntrada, calcular_resultados_silo, generar_reporte_silo
+from viento102.edificio_sprfv.presion_dinamica import calcular_qz
+from viento102.edificio_sprfv.tipos import CategoriaExposicion
 from viento102.silos_tanques import cr_silos as cr
 from viento102.silos_tanques import sprfv_silos as sp
 
@@ -111,3 +113,12 @@ def test_reporte():
     numeros = [l.split(".")[0] for l in t.splitlines() if l[:1].isdigit()]
     assert numeros == [str(i) for i in range(1, len(numeros) + 1)]             # secciones numeradas sin saltos
     assert sp.CF_PARED_AISLADO == 0.63
+
+
+
+def test_fondo_separado_del_suelo_sube_qh_y_qz():
+    # Con el fondo a C del suelo, qh va a C + H y qz a C + H/2 (antes se ignoraba C).
+    r = calcular_resultados_silo(_args(separacion_fondo=4.0))
+    assert r.qh == pytest.approx(calcular_qz(19.0, 45, 1.0, 0.85, 1.0, CategoriaExposicion.C))
+    assert r.qz_pared == pytest.approx(calcular_qz(11.5, 45, 1.0, 0.85, 1.0, CategoriaExposicion.C))
+    assert r.qh > calcular_resultados_silo(_args()).qh

@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 
-from gui.ejecutar_edificio_sprfv import ErrorEntrada
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido
@@ -90,13 +90,16 @@ def calcular_resultados_silo(args: argparse.Namespace) -> ResultadoSilo:
         exposicion = CategoriaExposicion(args.exposicion)
         kd, ke = obtener_kd_edificio(), calcular_ke(args.altitud)
         g = args.g if args.g is not None else calcular_g_rigido()
-        qh = calcular_qh(H, args.v, args.kzt, kd, ke, exposicion)
-        qz = calcular_qz(H / 2.0, args.v, args.kzt, kd, ke, exposicion)     # centroide del área proyectada D·H
+        # Con el fondo separado del suelo, el silo arranca a la altura C: qh va en la parte superior (C + H) y qz en
+        # el centroide del área proyectada D·H (C + H/2), no a H y H/2 medidos desde el fondo.
+        base = args.separacion_fondo or 0.0
+        qh = calcular_qh(base + H, args.v, args.kzt, kd, ke, exposicion)
+        qz = calcular_qz(base + H / 2.0, args.v, args.kzt, kd, ke, exposicion)
     except ValueError as exc:
         raise ErrorEntrada(f"Error: {exc}") from exc
 
     config = _configuracion(args.s_d)
-    avisos: list[str] = []
+    avisos: list[str] = validar_datos_viento(args)
     if args.abierto_arriba:
         gcpi, nota = cr.gcpi_abierto_arriba(h_d), "Ec. 5.10-5 (abierto en la parte superior)"
     else:
@@ -119,11 +122,10 @@ def _sprfv(r: ResultadoSilo, D: float, H: float) -> None:
     banda = sp.BandaTheta.MENOR_10 if theta < 10.0 else sp.BandaTheta.ENTRE_10_Y_30
     cf_ais, cf_agr = sp.CF_PARED_AISLADO, sp.cf_pared_agrupado(h_d)
 
-    if r.configuracion in ("aislado", "intermedio"):
+    if r.configuracion == "aislado":
         f = sp.calcular_fuerza_pared_aislada(r.qz_pared, g, area_proy, cf_ais)
-        if r.configuracion == "aislado":
-            r.filas.append(FilaSilo("SPRFV", "Pared (arrastre)", f"qz(H/2)·G·Cf·D·H, Cf = {cf_ais:g}", cf_ais, f, "N",
-                                    "Ec. 4.5-1, Art. 4.5.2.1"))
+        r.filas.append(FilaSilo("SPRFV", "Pared (arrastre)", f"qz(C + H/2)·G·Cf·D·H, Cf = {cf_ais:g}", cf_ais, f,
+                                "N", "Ec. 4.5-1, Art. 4.5.2.1"))
     if r.configuracion in ("agrupado", "intermedio"):
         cf = cf_agr if r.configuracion == "agrupado" else interpolar(cf_ais, cf_agr, a.s_d * a.diametro, a.diametro)
         f = qh * g * cf * area_proy
@@ -213,6 +215,7 @@ def _fila(f: FilaSilo) -> str:
 def generar_reporte_silo(args: argparse.Namespace) -> str:
     r = calcular_resultados_silo(args)
     a = r.args
+    base = a.separacion_fondo or 0.0
     L = ["═" * _ANCHO, "MEMORIA DE CÁLCULO — SILOS, TANQUES y recipientes cilíndricos (CIRSOC 102-25, Arts. 4.5.2 y 5.10)",
          "═" * _ANCHO, "", "1. Datos",
          f"  D = {a.diametro:g} m, H = {a.altura:g} m  → H/D = {r.h_d:.2f};  techo θ = {a.theta:g}°",
@@ -221,7 +224,8 @@ def generar_reporte_silo(args: argparse.Namespace) -> str:
          f"  Área efectiva de viento (C&R): {a.area:g} m²",
          f"  GCpi = {r.gcpi:+.2f}  — {r.gcpi_nota}", "",
          "2. Coeficientes generales",
-         f"  qh = {r.qh:.1f} N/m² (a H = {a.altura:g} m)    qz(H/2) = {r.qz_pared:.1f} N/m² (centroide de D·H)    G = {r.g:g}"]
+         f"  qh = {r.qh:.1f} N/m² (a C + H = {base + a.altura:g} m)    qz(C + H/2) = {r.qz_pared:.1f} N/m² "
+         f"(centroide de D·H)    G = {r.g:g}"]
     if r.b_zona1 is not None:
         L.append(f"  Ancho de la zona 1 del techo b = {r.b_zona1:.2f} m (desde el borde de barlovento) [Fig. 4.5-5 / 5.10-2]")
     cabecera = f"  {'Elemento':<42} {'Coef.':>7} {'Valor':>16}   Fuente"
