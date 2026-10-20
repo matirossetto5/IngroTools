@@ -86,6 +86,14 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 
 ---
 
+## Fase E — Segunda auditoría (2026-10-20)
+
+- [x] 🔴 **J del solape en LTB:** la corrección de A.1 solo guardaba J = 2·J(t) en el reporte; `verificar_ltb` recalculaba desde el perfil de espesor 2t (J ×8, hasta +43% de Mn). Ahora `_construir_reporte` pasa `bruta`/`torsion` a las verificaciones de LTB. Test: `test_ltb_del_tramo_con_empalme_usa_J_doble_no_ocho_veces`.
+- [x] 🟡 **Tillas como apoyo del plano débil:** antes el eje débil se resolvía apoyado solo en pórticos (las tillas no cambiaban My ni la flecha débil). Ahora son apoyos simples en el plano débil (`construir_malla_correa(apoyos_en_tillas=True)`); la flecha débil se compara contra Lu/150.
+- [x] 🔴 **C.5.2.1 con Mnx de C.3.1 completo:** la interacción biaxial usaba solo C.3.1.1 (sección arriostrada). Ahora toma la menor entre φb·Mnx (C.3.1.1) y la resistencia de diseño por LTB del ala comprimida de esa sección (`Mdx_ltb`). *Criterio tomado de AISI S100 C5.2.1 (base de CIRSOC 303) — confirmar contra el texto de CIRSOC 303 C.5.2.1 cuando esté disponible el PDF.*
+
+---
+
 ## Orden de trabajo sugerido para mañana
 
 1. Fase A completa (A.1 y A.2, salvo la parte de A.4.3-5 que depende de que consigas CIRSOC 101-2025).

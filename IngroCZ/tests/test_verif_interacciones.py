@@ -168,3 +168,30 @@ class TestInteraccionBiaxial:
         rv = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=1.0, Muy=1.0)
         assert "ADVERTENCIA" in rv.notas
         assert "eje débil" in rv.notas
+
+
+class TestBiaxialConPandeoLateralTorsional:
+    """C.5.2.1: Mnx sale de C.3.1 completo — si el pandeo lateral-torsional
+    da una resistencia de diseño menor que φb·Mnx de C.3.1.1, gobierna esa."""
+
+    def _base(self):
+        perfil = _perfil_c(200, 60, 20, 1.6)
+        ef_x = propiedades_efectivas_flexion(perfil, "superior")
+        ef_y = propiedades_efectivas_flexion_debil(perfil, "izquierda")
+        Mdx_c311 = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(perfil, ef_x)
+        return perfil, ef_x, ef_y, Mdx_c311
+
+    def test_ltb_menor_gobierna(self):
+        perfil, ef_x, ef_y, Mdx = self._base()
+        Mux = 0.4 * Mdx
+        rv = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=Mux, Muy=0.0,
+                                           Mdx_ltb=0.5 * Mdx, articulo_ltb="CIRSOC 303 C.3.1.2.1")
+        assert rv.ratio == pytest.approx(0.8)
+        assert "C.3.1.2.1" in rv.notas
+
+    def test_ltb_mayor_no_cambia_nada(self):
+        perfil, ef_x, ef_y, Mdx = self._base()
+        Mux = 0.4 * Mdx
+        sin = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=Mux, Muy=0.0)
+        con = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=Mux, Muy=0.0, Mdx_ltb=2.0 * Mdx)
+        assert con.ratio == pytest.approx(sin.ratio) == pytest.approx(0.4)

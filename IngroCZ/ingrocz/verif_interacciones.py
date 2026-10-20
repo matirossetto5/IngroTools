@@ -57,8 +57,15 @@ DEGENERADO con Pu=0:
 El artículo exige además que "cada relación individual no sea mayor que
 1,0" — con Pu=0 y ambos términos no negativos, si la suma es <=1 cada
 término individual lo es automáticamente, no hace falta un chequeo aparte.
-Igual que Mnxo en C.3.3/C.3.5, Mnx/Mny son C.3.1 (Procedimiento I, f=Fy),
-NO el Mn que gobierne LTB en el eje fuerte.
+
+A diferencia de Mnxo en C.3.3/C.3.5 (que el reglamento remite TEXTUALMENTE
+a C.3.1.1), en C.5.2 Mnx/Mny son las resistencias nominales "determinadas
+de acuerdo con la Sección C.3.1" — el artículo COMPLETO, incluido el pandeo
+lateral-torsional (C.3.1.2.1/C.3.1.3/C.3.1.4), mismo criterio que AISI S100
+C5.2.1. Por eso `verificar_interaccion_biaxial` recibe además la resistencia
+de diseño del eje fuerte que ya gobernó la verificación de flexión de ese
+lado (`Mdx_ltb`) y usa la MENOR entre esa y φb·Mnx de C.3.1.1. En el eje
+débil de un C/Z no hay pandeo lateral-torsional: Mny queda como C.3.1.1.
 """
 
 from __future__ import annotations
@@ -196,16 +203,29 @@ def verificar_interaccion_biaxial(
     plano: str = "MAYORADA",
     phi_b: float = PHI_B_ALA_RIGIDIZADA,
     nombre: str = "Interacción flexión biaxial",
+    Mdx_ltb: float | None = None,
+    articulo_ltb: str = "",
 ) -> ResultadoVerificacion:
     """
     Verifica Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1 — caso degenerado (Pu=0) del
     art. C.5.2.1-1, ver encabezado del módulo. `Mux`/`Muy` [kN·m] en la
     MISMA sección de la correa (misma combinación, mismo punto x — lo
     resuelve el llamador, ver `main.py`).
+
+    `Mdx_ltb` [kN·m]: resistencia de DISEÑO (φ·Mn) del eje fuerte por pandeo
+    lateral-torsional para el ala comprimida de esta sección (la
+    `capacidad` de la verificación de LTB de ese lado, `articulo_ltb` su
+    artículo). Si se pasa y es menor que φb·Mnx de C.3.1.1, gobierna esa
+    (ver encabezado del módulo). `None` = solo C.3.1.1.
     """
     Mnx = resistencia_nominal_flexion_arriostrada(perfil, resultado_efectiva_x)
     Mny = resistencia_nominal_flexion_debil(perfil, resultado_efectiva_y)
     Mdx, Mdy = phi_b * Mnx, phi_b * Mny
+    gobierna_ltb = Mdx_ltb is not None and Mdx_ltb < Mdx
+    if gobierna_ltb:
+        Mdx = Mdx_ltb
+    origen_x = (f"pandeo lateral-torsional, {articulo_ltb}" if gobierna_ltb
+                else "C.3.1.1, sección arriostrada")
     term_x = (abs(Mux) / Mdx) if Mdx > 0 else float("inf")
     term_y = (abs(Muy) / Mdy) if Mdy > 0 else float("inf")
     ratio = term_x + term_y
@@ -221,12 +241,15 @@ def verificar_interaccion_biaxial(
         notas=(f"lado eje fuerte: {resultado_efectiva_x.lado_comprimido}; "
                f"lado eje débil: {resultado_efectiva_y.lado_comprimido}; "
                f"Mux/(phi_b*Mnx)={term_x:.3f}; Muy/(phi_b*Mny)={term_y:.3f}; "
-               f"Mnx={Mnx:.3f} kN·m; Mny={Mny:.3f} kN·m. {ADVERTENCIA_EJE_DEBIL}"),
+               f"Mnx={Mnx:.3f} kN·m (C.3.1.1); phi_b*Mnx de diseño={Mdx:.3f} kN·m "
+               f"({origen_x}); Mny={Mny:.3f} kN·m. {ADVERTENCIA_EJE_DEBIL}"),
         formula="Mux/(φb·Mnx) + Muy/(φb·Mny) ≤ 1",
         formula_tex=r"\frac{M_{ux}}{\phi_b M_{nx}} + \frac{M_{uy}}{\phi_b M_{ny}} \leq 1",
         pasos=[
             PasoCalculo("Mnx", "Resistencia nominal a flexión, eje fuerte (C.3.1.1)", Mnx, "kN·m",
                         simbolo_tex="M_{nx}"),
+            PasoCalculo("φb·Mnx", f"Resistencia de diseño, eje fuerte — gobierna {origen_x}",
+                        Mdx, "kN·m", "CIRSOC 303 C.3.1 (C.5.2.1)", simbolo_tex=r"\phi_b M_{nx}"),
             PasoCalculo("Mny", "Resistencia nominal a flexión, eje débil (C.3.1.1/C.5.2)", Mny, "kN·m",
                         simbolo_tex="M_{ny}"),
             PasoCalculo("term_x", "Término eje fuerte, Mux/(φb·Mnx)", term_x, "-",

@@ -368,3 +368,18 @@ def test_tillas_reducen_el_momento_y_la_flecha_del_eje_debil():
     assert con.My_pos_max == pytest.approx(sin.My_pos_max * (9 / 128) / 4 / (1 / 8), rel=1e-3)
     assert con.flecha_debil_max < sin.flecha_debil_max / 10
     assert con.v_flecha_debil.capacidad == pytest.approx(GEO.separacion_porticos / 2 / 150)
+
+
+def test_biaxial_no_es_menos_exigente_que_el_pandeo_del_mismo_lado():
+    """Sin tillas el pandeo lateral-torsional del ala inferior gobierna la
+    flexión; la interacción biaxial (C.5.2.1, Mnx de C.3.1 completo) no
+    puede dar un ratio menor que esa verificación sola."""
+    from dataclasses import replace as _replace
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general"),
+    )
+    r = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    assert r.v_succion.ratio > 1.0
+    assert r.v_biaxial.ratio >= r.v_succion.ratio - 1e-9
+    assert "pandeo lateral-torsional" in r.v_biaxial.notas

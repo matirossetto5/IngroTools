@@ -513,6 +513,8 @@ def _biaxial_gobernante(
     geo: GeometriaPortico,
     rangos_x: list[tuple[float, float]] | None = None,
     filtrar_fuera_solapes: bool = True,
+    v_ltb_sup: ResultadoVerificacion | None = None,
+    v_ltb_inf: ResultadoVerificacion | None = None,
 ) -> ResultadoVerificacion:
     """
     Interacción biaxial C.5.2.1-1 (Pu=0) gobernante entre combinaciones
@@ -552,6 +554,11 @@ def _biaxial_gobernante(
     `ef_izq`/`ef_der` en cada punto candidato y se toma el peor (mayor
     ratio), en vez de asumir una correspondencia de signo que podría
     estar invertida.
+
+    `v_ltb_sup`/`v_ltb_inf`: verificaciones de pandeo lateral-torsional del
+    ala superior (M>0) e inferior (M<0) — su `capacidad` (φ·Mn) entra como
+    `Mdx_ltb` de C.5.2.1, que exige la resistencia de C.3.1 completa (ver
+    encabezado de `verif_interacciones.py`).
     """
     rangos_fs = _combinar_rangos(rangos_x, _rangos_x_fuera_solapes(geo)) if filtrar_fuera_solapes else rangos_x
     peor: ResultadoVerificacion | None = None
@@ -567,8 +574,12 @@ def _biaxial_gobernante(
         for idx in (idx_x, idx_y):
             Mx, My = float(Mx_arr[idx]), float(My_arr[idx])
             ef_x = ef_sup if Mx >= 0 else ef_inf
+            v_ltb = v_ltb_sup if Mx >= 0 else v_ltb_inf
             for ef_y in (ef_izq, ef_der):
-                v = verificar_interaccion_biaxial(perfil, ef_x, ef_y, Mux=Mx, Muy=My)
+                v = verificar_interaccion_biaxial(
+                    perfil, ef_x, ef_y, Mux=Mx, Muy=My,
+                    Mdx_ltb=v_ltb.capacidad if v_ltb is not None else None,
+                    articulo_ltb=v_ltb.articulo if v_ltb is not None else "")
                 if peor is None or v.ratio > peor.ratio:
                     peor = v
     if peor is None:
@@ -895,7 +906,8 @@ def _construir_reporte(
     )
     v_biaxial = _biaxial_gobernante(
         envolvente, envolvente_debil, perfil, ef_sup, ef_inf, ef_izq, ef_der, geo,
-        rangos_x=rangos_x, filtrar_fuera_solapes=filtrar_succion_fuera_solapes)
+        rangos_x=rangos_x, filtrar_fuera_solapes=filtrar_succion_fuera_solapes,
+        v_ltb_sup=v_gravedad, v_ltb_inf=v_succion)
 
     return ReporteCorrea(
         perfil=perfil, geo=geo, combinaciones=combinaciones, config=config,
