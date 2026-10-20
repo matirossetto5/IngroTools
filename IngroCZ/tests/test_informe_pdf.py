@@ -48,15 +48,16 @@ def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
     n_verificaciones = len(r.verificaciones_normativas)
 
     lector = PdfReader(str(ruta))
-    # portada + esquemas + diagramas + deformadas + plano débil
-    # + (hipótesis + combinaciones) + verificaciones
-    esperado_min = 5 + n_hipotesis + n_combinaciones + n_verificaciones
+    # resumen del proyecto + portada + esquemas + diagramas + deformadas
+    # + plano débil + (hipótesis + combinaciones) + verificaciones
+    esperado_min = 6 + n_hipotesis + n_combinaciones + n_verificaciones
     assert len(lector.pages) >= esperado_min
 
     textos = [pg.extract_text() for pg in lector.pages]
-    assert "Deformadas" in textos[3]
-    assert "plano débil" in textos[4]
-    assert "Análisis de cargas" in textos[5]
+    assert "Resumen del proyecto" in textos[0] and "TOTAL" in textos[0]
+    assert "Deformadas" in textos[4]
+    assert "plano débil" in textos[5]
+    assert "Análisis de cargas" in textos[6]
 
 
 def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):

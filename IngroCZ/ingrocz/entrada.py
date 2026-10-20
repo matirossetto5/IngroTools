@@ -19,7 +19,10 @@ from .dominio import (
 )
 from .catalogo import buscar_c, buscar_z
 from .materiales import acero as acero_por_nombre
-from .main import ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea
+from .main import (
+    ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo, ConfiguracionCorrea, ReporteCorrea,
+    calcular_correa, calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes,
+)
 
 
 # ===========================================================================
@@ -308,3 +311,26 @@ def validar_entrada(armado: ConfiguracionArmado, verificar_empalme: bool,
             "siempre llevan empalme) — volvé el armado a \"Simple\" en Perfil, o usá "
             "un perfil C sin vanos intermedios."
         )
+
+
+def calcular_caso(caso: dict) -> dict[str, "ReporteCorrea"]:
+    """Calcula un caso igual que el botón Calcular de la interfaz y devuelve
+    sus reportes por tramo: {"con_empalme", "sin_empalme"} si hay empalme,
+    {"extremo", "intermedio"} con espesor distinto en los vanos intermedios
+    (sin "intermedio" si no hay vanos intermedios), o {"extremo"} con una
+    sola sección. `ValueError` si la entrada no es válida."""
+    perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado = \
+        construir_entrada(caso)
+    if not hipotesis:
+        raise ValueError("El caso no tiene hipótesis de carga.")
+    validar_entrada(armado, verificar_empalme, perfil_intermedio)
+    if verificar_empalme:
+        emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
+        return {"con_empalme": emp.con_empalme, "sin_empalme": emp.sin_empalme}
+    if perfil_intermedio is None:
+        return {"extremo": calcular_correa(perfil, geo, hipotesis, opciones, config, armado=armado)}
+    dos = calcular_correa_dos_secciones(perfil, perfil_intermedio, geo, hipotesis, opciones, config)
+    reportes = {"extremo": dos.extremo}
+    if dos.intermedio is not None:
+        reportes["intermedio"] = dos.intermedio
+    return reportes

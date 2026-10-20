@@ -1730,17 +1730,19 @@ class DialogoCorrea(tk.Toplevel):
         self.grab_set()
         self.resultado: dict | None = None
 
-        inicial = inicial or {"nombre": "", "tipo_correa": "cubierta"}
+        inicial = inicial or {"nombre": "", "tipo_correa": "cubierta", "cantidad": 1}
         self.v_nombre = tk.StringVar(value=inicial["nombre"])
         self.v_tipo = tk.StringVar(value=inicial["tipo_correa"])
+        self.v_cantidad = tk.StringVar(value=str(inicial.get("cantidad", 1)))
 
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
         _fila(frm, 0, "Nombre", _entry(self.v_nombre))
         _fila(frm, 1, "Tipo de correa", _combo(self.v_tipo, TIPOS_CORREA))
+        _fila(frm, 2, "Cantidad de líneas iguales en la obra", _entry(self.v_cantidad))
 
         botones = ttk.Frame(frm)
-        botones.grid(row=2, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        botones.grid(row=3, column=0, columnspan=2, sticky="e", pady=(8, 0))
         ttk.Button(botones, text="Cancelar", command=self.destroy).pack(side="right", padx=4)
         ttk.Button(botones, text="Aceptar", command=self._aceptar).pack(side="right")
 
@@ -1749,7 +1751,14 @@ class DialogoCorrea(tk.Toplevel):
         if not nombre:
             messagebox.showerror("Dato inválido", "El nombre no puede estar vacío.", parent=self)
             return
-        self.resultado = {"nombre": nombre, "tipo_correa": self.v_tipo.get()}
+        try:
+            cantidad = int(self.v_cantidad.get())
+            if cantidad < 1:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Dato inválido", "La cantidad tiene que ser un entero ≥ 1.", parent=self)
+            return
+        self.resultado = {"nombre": nombre, "tipo_correa": self.v_tipo.get(), "cantidad": cantidad}
         self.destroy()
 
 
@@ -1867,9 +1876,9 @@ class VentanaProyecto(tk.Tk):
         ttk.Label(f, text="Correas del proyecto (doble clic para editar):",
                   font=("", 10, "bold")).pack(anchor="w", pady=(0, 6))
 
-        cols = ("tipo", "nombre")
+        cols = ("tipo", "nombre", "cantidad")
         self.tree = ttk.Treeview(f, columns=cols, show="headings", height=12)
-        for c, t, a in zip(cols, ["Tipo", "Nombre"], [160, 300]):
+        for c, t, a in zip(cols, ["Tipo", "Nombre", "Cantidad"], [160, 300, 80]):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=a, anchor="w")
         self.tree.pack(fill="both", expand=True)
@@ -1880,15 +1889,16 @@ class VentanaProyecto(tk.Tk):
         ttk.Button(botones, text="Agregar correa", command=self._agregar_correa).pack(side="left")
         ttk.Button(botones, text="Editar", command=self._editar_correa).pack(side="left", padx=6)
         ttk.Button(botones, text="Duplicar", command=self._duplicar_correa).pack(side="left")
-        ttk.Button(botones, text="Renombrar / tipo", command=self._renombrar_correa).pack(side="left", padx=6)
+        ttk.Button(botones, text="Nombre / tipo / cantidad", command=self._renombrar_correa).pack(side="left", padx=6)
         ttk.Button(botones, text="Eliminar", command=self._eliminar_correa).pack(side="left")
+        ttk.Button(botones, text="Resumen y cómputo...", command=self._resumen).pack(side="right")
 
     def _refrescar_lista(self):
         for item in self.tree.get_children():
             self.tree.delete(item)
         for correa in self.proyecto.correas:
             self.tree.insert("", "end", iid=str(correa.id),
-                              values=(NOMBRES_TIPO_CORREA[correa.tipo_correa], correa.nombre))
+                              values=(NOMBRES_TIPO_CORREA[correa.tipo_correa], correa.nombre, correa.cantidad))
 
     def _correa_seleccionada(self) -> CorreaProyecto | None:
         sel = self.tree.selection()
@@ -1906,6 +1916,7 @@ class VentanaProyecto(tk.Tk):
         correa = CorreaProyecto(
             id=self.proyecto.siguiente_id(), tipo_correa=d.resultado["tipo_correa"],
             nombre=d.resultado["nombre"], caso=_caso_por_defecto_para_tipo(d.resultado["tipo_correa"]),
+            cantidad=d.resultado["cantidad"],
         )
         self.proyecto.correas.append(correa)
         self._refrescar_lista()
@@ -1944,6 +1955,7 @@ class VentanaProyecto(tk.Tk):
         copia = CorreaProyecto(
             id=self.proyecto.siguiente_id(), tipo_correa=correa.tipo_correa,
             nombre=f"{correa.nombre} (copia)", caso=json.loads(json.dumps(correa.caso)),
+            cantidad=correa.cantidad,
         )
         self.proyecto.correas.append(copia)
         self._refrescar_lista()
@@ -1955,11 +1967,13 @@ class VentanaProyecto(tk.Tk):
         if correa is None:
             return
         tipo_anterior = correa.tipo_correa
-        d = DialogoCorrea(self, inicial={"nombre": correa.nombre, "tipo_correa": correa.tipo_correa})
+        d = DialogoCorrea(self, inicial={"nombre": correa.nombre, "tipo_correa": correa.tipo_correa,
+                                         "cantidad": correa.cantidad})
         self.wait_window(d)
         if not d.resultado:
             return
         correa.nombre = d.resultado["nombre"]
+        correa.cantidad = d.resultado["cantidad"]
         nuevo_tipo = d.resultado["tipo_correa"]
         if nuevo_tipo != tipo_anterior and messagebox.askyesno(
             "Tipo de correa cambiado",
@@ -2018,6 +2032,22 @@ class VentanaProyecto(tk.Tk):
         self._marcar_modificado(True)   # todavía no tiene archivo propio
         self._refrescar_lista()
         self.status.set(f"Proyecto nuevo desde el predefinido «{proyecto.nombre_proyecto}».")
+
+    def _resumen(self):
+        from .resumen_proyecto import resumir_proyecto
+        if not self._volcar_editores_abiertos():
+            return
+        if not self.proyecto.correas:
+            messagebox.showinfo("Sin correas", "El proyecto no tiene correas.", parent=self)
+            return
+
+        def al_fallar(exc):
+            messagebox.showerror("Error en el resumen", str(exc), parent=self)
+
+        proyecto = self.proyecto
+        DialogoProgreso(self, "Calculando correas del proyecto",
+                        lambda progreso: resumir_proyecto(proyecto, progreso),
+                        lambda filas: VentanaResumen(self, proyecto.nombre_proyecto, filas), al_fallar)
 
     # -- herramientas -------------------------------------------------------
     def _abrir_estudio(self):
@@ -2136,6 +2166,65 @@ class VentanaProyecto(tk.Tk):
             )
         self.status.set(f"Informe exportado: {ruta}")
         messagebox.showinfo("Informe exportado", f"Informe generado en:\n{ruta}", parent=self)
+
+
+class VentanaResumen(tk.Toplevel):
+    """Resumen del proyecto: una fila por correa (sección, verifica, ratio y
+    gobernante, cómputo de acero por línea y total) y los totales — ver
+    `resumen_proyecto.py`. Exporta a Excel."""
+
+    def __init__(self, master, nombre_proyecto: str, filas):
+        from .resumen_proyecto import COLUMNAS_RESUMEN, valores_fila, totales, formato_kg
+        super().__init__(master)
+        self.title(f"Resumen y cómputo — {nombre_proyecto}")
+        self.geometry("1180x460")
+        self.transient(master)
+        self.nombre_proyecto, self.filas = nombre_proyecto, filas
+
+        cols = [f"c{i}" for i in range(len(COLUMNAS_RESUMEN))]
+        tree = ttk.Treeview(self, columns=cols, show="headings")
+        for c, (titulo, ancho) in zip(cols, COLUMNAS_RESUMEN):
+            tree.heading(c, text=titulo)
+            tree.column(c, width=int(ancho * 7), anchor="w" if ancho >= 14 else "center")
+        tree.tag_configure("ok", foreground="#1E7B1E")
+        tree.tag_configure("no", foreground="#B00020")
+        for f in filas:
+            tag = "ok" if f.verifica else "no"
+            tree.insert("", "end", tags=(tag,),
+                        values=["—" if v is None else v for v in valores_fila(f)])
+        barra_h = ttk.Scrollbar(self, orient="horizontal", command=tree.xview)
+        tree.configure(xscrollcommand=barra_h.set)
+        tree.pack(fill="both", expand=True, padx=10, pady=(10, 0))
+        barra_h.pack(fill="x", padx=10)
+
+        t = totales(filas)
+        n_no = sum(1 for f in filas if f.verifica is not True)
+        pie = ttk.Frame(self, padding=10)
+        pie.pack(fill="x")
+        ttk.Label(pie, text=(f"Perfiles: {formato_kg(t['perfiles_kg'])} kg   ·   "
+                             f"Tillas: {formato_kg(t['tillas_kg'])} kg   ·   "
+                             f"TOTAL: {formato_kg(t['total_kg'])} kg"),
+                  font=("", 10, "bold")).pack(side="left")
+        if n_no:
+            ttk.Label(pie, text=f"   ⚠ {n_no} correa(s) no verifican o no se pudieron calcular",
+                      foreground="#B00020").pack(side="left")
+        ttk.Button(pie, text="Cerrar", command=self.destroy).pack(side="right")
+        ttk.Button(pie, text="Exportar a Excel...", command=self._exportar).pack(side="right", padx=6)
+
+    def _exportar(self):
+        from .resumen_proyecto import escribir_resumen_excel
+        ruta = filedialog.asksaveasfilename(
+            parent=self, defaultextension=".xlsx", filetypes=[("Excel", "*.xlsx")],
+            initialfile=f"Cómputo de correas - {self.nombre_proyecto}.xlsx")
+        if not ruta:
+            return
+        try:
+            escribir_resumen_excel(ruta, self.nombre_proyecto, self.filas)
+        except Exception as exc:
+            logger.exception("Error en la interfaz")
+            messagebox.showerror("Error al exportar", str(exc), parent=self)
+            return
+        messagebox.showinfo("Resumen exportado", f"Excel generado en:\n{ruta}", parent=self)
 
 
 def _elegir_predefinido(master) -> Proyecto | None:
