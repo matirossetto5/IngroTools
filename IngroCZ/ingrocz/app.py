@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
+import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
@@ -63,6 +65,7 @@ from .entrada import (
     entrada_comun as _entrada_comun,
     construir_entrada as _construir_entrada,
     caso_por_defecto_para_tipo as _caso_por_defecto_para_tipo,
+    validar_entrada as _validar_entrada,
 )
 
 TIPOS_ELEMENTO_FLECHA = ["cubierta", "lateral", "entrepiso"]
@@ -108,6 +111,89 @@ def _combo(var, values, state="readonly"):
 
 def _check(var, texto=""):
     return lambda parent: ttk.Checkbutton(parent, variable=var, text=texto)
+
+
+# ===========================================================================
+#  Cálculos largos en segundo plano (propuestas que recorren el catálogo)
+# ===========================================================================
+class _Cancelado(Exception):
+    """La tarea se canceló desde `DialogoProgreso`."""
+
+
+class DialogoProgreso(tk.Toplevel):
+    """Ventana modal con barra de avance que corre `tarea(progreso)` en un
+    hilo aparte, para no congelar la interfaz mientras recorre el catálogo.
+    `tarea` recibe `progreso(hechos, total, texto)` y debe llamarla
+    periódicamente: si el usuario presionó Cancelar, esa llamada lanza
+    `_Cancelado` y la tarea termina ahí. Al terminar, en el hilo de la
+    interfaz, se llama `al_terminar(resultado)` o `al_fallar(excepción)`
+    (o `al_cancelar()`, si se pasó, cuando se canceló). El hilo de trabajo no toca ningún
+    widget: solo deja mensajes en una cola que la ventana lee con `after`."""
+
+    def __init__(self, master, titulo: str, tarea, al_terminar, al_fallar, al_cancelar=None):
+        super().__init__(master)
+        self.title(titulo)
+        self.resizable(False, False)
+        self.transient(master)
+        self.protocol("WM_DELETE_WINDOW", self._cancelar)
+        self._al_terminar, self._al_fallar, self._al_cancelar = al_terminar, al_fallar, al_cancelar
+        self._cola: queue.Queue = queue.Queue()
+        self._cancelar_evento = threading.Event()
+
+        frm = ttk.Frame(self, padding=14)
+        frm.pack(fill="both", expand=True)
+        self.v_texto = tk.StringVar(value="Iniciando...")
+        ttk.Label(frm, textvariable=self.v_texto, width=55).pack(anchor="w")
+        self.barra = ttk.Progressbar(frm, length=380, mode="determinate")
+        self.barra.pack(fill="x", pady=8)
+        self.btn_cancelar = ttk.Button(frm, text="Cancelar", command=self._cancelar)
+        self.btn_cancelar.pack(anchor="e")
+        self.grab_set()
+
+        def progreso(hechos, total, texto=""):
+            if self._cancelar_evento.is_set():
+                raise _Cancelado()
+            self._cola.put(("progreso", hechos, total, texto))
+
+        def correr():
+            try:
+                self._cola.put(("ok", tarea(progreso)))
+            except _Cancelado:
+                self._cola.put(("cancelado",))
+            except Exception as exc:  # noqa: BLE001 -- se informa en el hilo de la interfaz
+                logger.exception("Error en tarea de segundo plano")
+                self._cola.put(("error", exc))
+
+        threading.Thread(target=correr, daemon=True).start()
+        self.after(100, self._leer_cola)
+
+    def _cancelar(self):
+        self._cancelar_evento.set()
+        self.btn_cancelar.configure(state="disabled")
+        self.v_texto.set("Cancelando...")
+
+    def _leer_cola(self):
+        try:
+            while True:
+                msg = self._cola.get_nowait()
+                if msg[0] == "progreso":
+                    _, hechos, total, texto = msg
+                    self.barra.configure(maximum=max(total, 1), value=hechos)
+                    if not self._cancelar_evento.is_set():
+                        self.v_texto.set(f"{hechos} de {total}  {texto}".rstrip())
+                    continue
+                self.grab_release()
+                self.destroy()
+                if msg[0] == "ok":
+                    self._al_terminar(msg[1])
+                elif msg[0] == "error":
+                    self._al_fallar(msg[1])
+                elif self._al_cancelar is not None:
+                    self._al_cancelar()
+                return
+        except queue.Empty:
+            pass
+        self.after(100, self._leer_cola)
 
 
 # ===========================================================================
@@ -306,8 +392,8 @@ class EditorCorreaFrame(ttk.Frame):
         sin importar en qué pestaña esté parado el usuario) con qué se está
         calculando en criollo: tipo de correa (cubierta/lateral/frente-posterior/
         entrepiso, definido al crear la correa en el proyecto) y armado de la
-        sección (perfil simple o dos perfiles espalda con espalda — 'tubo' no
-        está implementado, ver `dominio.TipoArmado`). Si el usuario tocó
+        sección (perfil simple, dos perfiles espalda con espalda, o tubo de dos
+        C enfrentadas, ver `dominio.TipoArmado`). Si el usuario tocó
         'Correa lateral' (Geometría) o el límite de flecha (Configuración) de
         forma que ya no coincide con el tipo de correa del proyecto, se avisa
         acá en vez de fallar en silencio con el supuesto equivocado."""
@@ -328,8 +414,10 @@ class EditorCorreaFrame(ttk.Frame):
 
     def _actualizar_banner_tipo(self, *_args):
         self.v_banner_tipo.set(f"Tipo de correa: {NOMBRES_TIPO_CORREA.get(self.tipo_correa, self.tipo_correa).upper()}")
-        es_espalda_espalda = self.v_p_armado_tipo.get() == "espalda_espalda"
-        self.v_banner_armado.set(f"Armado: {'ESPALDA CON ESPALDA' if es_espalda_espalda else 'SIMPLE'}")
+        nombres_armado = {"simple": "SIMPLE", "espalda_espalda": "ESPALDA CON ESPALDA",
+                          "tubo": "TUBO (dos C enfrentadas)"}
+        armado = self.v_p_armado_tipo.get()
+        self.v_banner_armado.set(f"Armado: {nombres_armado.get(armado, armado.upper())}")
 
         avisos = []
         lateral_esperado = CORREA_LATERAL_POR_TIPO.get(self.tipo_correa, False)
@@ -818,24 +906,41 @@ class EditorCorreaFrame(ttk.Frame):
                     "Cargá al menos una hipótesis de carga (pestaña 'Cargas') "
                     "antes de proponer una sección.")
             ac = self._acero_actual()
+            armado = self._armado_actual()
+            _validar_entrada(armado, bool(geo.solapes), None)
         except Exception as exc:
             logger.exception("Error en la interfaz")
             messagebox.showerror("Error", str(exc))
             return
 
-        tipo = self.v_p_tipo_cat.get()
-        self.status.set(f"Recorriendo catálogo {tipo} ({len(CATALOGO_C if tipo == 'C' else CATALOGO_Z)} perfiles)...")
-        self.update_idletasks()
-        resultado = proponer_perfil_catalogo(tipo, geo, hipotesis, opciones, config, ac)
-        self.status.set("Listo.")
+        # Mismo tipo (C/Z) que el perfil cargado: la geometría del caso (Z
+        # continua con empalme) depende de él, ver `entrada.geometria_efectiva`.
+        tipo = self._tipo_perfil_actual()
 
-        DialogoPropuestaCatalogo(self, resultado, on_elegir=self._aplicar_perfil_propuesto)
+        def al_terminar(resultado):
+            self.status.set("Listo.")
+            DialogoPropuestaCatalogo(self, resultado, on_elegir=self._aplicar_perfil_propuesto)
+
+        def al_fallar(exc):
+            self.status.set(f"Error: {exc}")
+            messagebox.showerror("Error al proponer sección", str(exc))
+
+        self.status.set(f"Recorriendo catálogo {tipo}...")
+        DialogoProgreso(
+            self, f"Proponiendo sección de catálogo {tipo}",
+            lambda progreso: proponer_perfil_catalogo(
+                tipo, geo, hipotesis, opciones, config, ac, armado=armado, progreso=progreso),
+            al_terminar, al_fallar, al_cancelar=lambda: self.status.set("Propuesta cancelada."))
 
     def _aplicar_perfil_propuesto(self, candidato: CandidatoCatalogo):
         """Vuelca el perfil propuesto/elegido en los widgets de catálogo
         (modo Catálogo) — no cambia acero ni ninguna otra pestaña."""
         self.v_p_modo.set("catalogo")
         self._on_perfil_modo()
+        tipo = candidato.nombre.strip()[:1].upper()
+        if self.v_p_tipo_cat.get() != tipo:
+            self.v_p_tipo_cat.set(tipo)
+            self._refrescar_lista_catalogo()
         self.v_p_nombre_cat.set(candidato.nombre)
         self.status.set(f"Perfil aplicado: {candidato.nombre}")
 
@@ -965,25 +1070,34 @@ class EditorCorreaFrame(ttk.Frame):
         t_extremo_mm = perfil_extremo.t * 10.0
         candidatos_mm = [t for t in self._ESPESORES_CATALOGO_MM if t < t_extremo_mm - 1e-6]
 
-        self.status.set("Buscando espesor de vanos intermedios...")
-        self.update_idletasks()
-        elegido_mm = None
-        for t_mm in candidatos_mm:  # de más delgado a más grueso
-            perfil_intermedio = perfil_con_espesor(perfil_extremo, t_mm / 10.0)
-            try:
-                dos = calcular_correa_dos_secciones(
-                    perfil_extremo, perfil_intermedio, geo, hipotesis, opciones, config)
-            except (ValueError, ArithmeticError):
-                # Falla "esperada" de ese espesor candidato (dato inválido, matriz
-                # singular, división por cero). Cualquier otra excepción es un bug
-                # y se deja propagar en vez de esconderla.
-                logger.debug("Propuesta de t_intermedio: %.2f mm falló", t_mm, exc_info=True)
-                continue
-            if dos.intermedio is not None and dos.intermedio.verifica_global:
-                elegido_mm = t_mm
-                break
-        self.status.set("Listo.")
+        def buscar(progreso):
+            for i, t_mm in enumerate(candidatos_mm):  # de más delgado a más grueso
+                progreso(i, len(candidatos_mm), f"t = {t_mm:g} mm")
+                perfil_intermedio = perfil_con_espesor(perfil_extremo, t_mm / 10.0)
+                try:
+                    dos = calcular_correa_dos_secciones(
+                        perfil_extremo, perfil_intermedio, geo, hipotesis, opciones, config)
+                except (ValueError, ArithmeticError):
+                    # Falla "esperada" de ese espesor candidato (dato inválido, matriz
+                    # singular, división por cero). Cualquier otra excepción es un bug
+                    # y se deja propagar en vez de esconderla.
+                    logger.debug("Propuesta de t_intermedio: %.2f mm falló", t_mm, exc_info=True)
+                    continue
+                if dos.intermedio is not None and dos.intermedio.verifica_global:
+                    return t_mm
+            return None
 
+        def al_fallar(exc):
+            self.status.set(f"Error: {exc}")
+            messagebox.showerror("Error al proponer espesor", str(exc))
+
+        self.status.set("Buscando espesor de vanos intermedios...")
+        DialogoProgreso(self, "Proponiendo espesor de vanos intermedios", buscar,
+                        lambda elegido_mm: self._aplicar_t_intermedio(elegido_mm, t_extremo_mm),
+                        al_fallar, al_cancelar=lambda: self.status.set("Propuesta cancelada."))
+
+    def _aplicar_t_intermedio(self, elegido_mm: float | None, t_extremo_mm: float) -> None:
+        self.status.set("Listo.")
         if elegido_mm is None:
             messagebox.showinfo(
                 "Propuesta de espesor",
@@ -1571,13 +1685,7 @@ class EditorCorreaFrame(ttk.Frame):
                 _construir_entrada(caso)
             if not hipotesis:
                 raise ValueError("Cargá al menos una hipótesis de carga (pestaña 'Hipótesis de carga').")
-            if armado.tipo != TipoArmado.SIMPLE and (verificar_empalme or perfil_intermedio is not None):
-                raise ValueError(
-                    "La sección ARMADA (espalda con espalda o tubo) todavía no está soportada "
-                    "junto con \"vanos intermedios\" ni \"verificar tramo de empalme\" — "
-                    "desactivá esas opciones en la pestaña Geometría, o volvé el armado a "
-                    "\"Simple\" en Perfil."
-                )
+            _validar_entrada(armado, verificar_empalme, perfil_intermedio)
             if verificar_empalme:
                 emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
                 reportes = {"con_empalme": emp.con_empalme, "sin_empalme": emp.sin_empalme}
@@ -1714,6 +1822,10 @@ class VentanaProyecto(tk.Tk):
         _bloquear_rueda_en_campos(self)
         self.proyecto = proyecto
         self.ruta_actual = ruta_actual
+        # Cambios del proyecto todavía no guardados en disco, y ventanas de
+        # edición abiertas por id de correa (una sola por correa).
+        self._modificado = False
+        self._ventanas: dict[int, VentanaCorrea] = {}
 
         self.title("IngroCZ — Proyecto")
         self.geometry("720x480")
@@ -1727,10 +1839,48 @@ class VentanaProyecto(tk.Tk):
         self.status = tk.StringVar(value="Listo.")
         ttk.Label(self, textvariable=self.status, anchor="w",
                   relief="sunken", padding=(6, 2)).pack(side="bottom", fill="x")
+        self.protocol("WM_DELETE_WINDOW", self._salir)
 
     def _refrescar_titulo(self):
         ruta = f" — {self.ruta_actual}" if self.ruta_actual else ""
-        self.title(f"IngroCZ — Proyecto: {self.proyecto.nombre_proyecto}{ruta}")
+        marca = " *" if self._modificado else ""
+        self.title(f"IngroCZ — Proyecto: {self.proyecto.nombre_proyecto}{ruta}{marca}")
+
+    def _marcar_modificado(self, modificado: bool = True):
+        self._modificado = modificado
+        self._refrescar_titulo()
+
+    def _volcar_editores_abiertos(self) -> bool:
+        """Pasa al proyecto lo que haya en las ventanas de correa abiertas
+        (igual que cerrarlas con la X, que guarda en el proyecto) y las
+        cierra. False si alguna no se pudo volcar (dato inválido): queda
+        abierta y la operación que la llamó se interrumpe."""
+        for ventana in list(self._ventanas.values()):
+            ventana._guardar_y_cerrar()
+            if ventana.winfo_exists():
+                return False
+        return True
+
+    def _confirmar_descartar(self) -> bool:
+        """Antes de Salir/Nuevo/Abrir: vuelca las correas abiertas y, si hay
+        cambios sin guardar, pregunta. True = se puede seguir."""
+        if not self._volcar_editores_abiertos():
+            return False
+        if not self._modificado:
+            return True
+        resp = messagebox.askyesnocancel(
+            "Cambios sin guardar",
+            f"El proyecto «{self.proyecto.nombre_proyecto}» tiene cambios sin guardar.\n\n"
+            "¿Guardarlos antes de continuar?", parent=self)
+        if resp is None:
+            return False
+        if resp:
+            return self._guardar_proyecto()
+        return True
+
+    def _salir(self):
+        if self._confirmar_descartar():
+            self.destroy()
 
     # -- menú -------------------------------------------------------------
     def _construir_menu(self):
@@ -1743,7 +1893,7 @@ class VentanaProyecto(tk.Tk):
         archivo.add_separator()
         archivo.add_command(label="Exportar informe (PDF)...", command=self._exportar_informe_pdf)
         archivo.add_separator()
-        archivo.add_command(label="Salir", command=self.destroy)
+        archivo.add_command(label="Salir", command=self._salir)
         m.add_cascade(label="Archivo", menu=archivo)
         self.config(menu=m)
 
@@ -1797,18 +1947,33 @@ class VentanaProyecto(tk.Tk):
         )
         self.proyecto.correas.append(correa)
         self._refrescar_lista()
+        self._marcar_modificado()
         self.status.set(f"Correa agregada: {correa.nombre}")
 
     def _editar_correa(self):
         correa = self._correa_seleccionada()
         if correa is None:
             return
+        abierta = self._ventanas.get(correa.id)
+        if abierta is not None and abierta.winfo_exists():
+            abierta.deiconify()
+            abierta.lift()
+            abierta.focus_force()
+            return
 
         def _on_guardar(caso: dict):
+            if json.dumps(caso, sort_keys=True) != json.dumps(correa.caso, sort_keys=True):
+                self._marcar_modificado()
             correa.caso = caso
             self.status.set(f"Correa actualizada: {correa.nombre}")
 
-        VentanaCorrea(self, correa, on_guardar=_on_guardar)
+        ventana = VentanaCorrea(self, correa, on_guardar=_on_guardar)
+        self._ventanas[correa.id] = ventana
+
+        def _al_destruir(event, id_=correa.id):
+            if event.widget is ventana:
+                self._ventanas.pop(id_, None)
+        ventana.bind("<Destroy>", _al_destruir, add="+")
 
     def _duplicar_correa(self):
         correa = self._correa_seleccionada()
@@ -1820,6 +1985,7 @@ class VentanaProyecto(tk.Tk):
         )
         self.proyecto.correas.append(copia)
         self._refrescar_lista()
+        self._marcar_modificado()
         self.status.set(f"Correa duplicada: {copia.nombre}")
 
     def _renombrar_correa(self):
@@ -1847,7 +2013,11 @@ class VentanaProyecto(tk.Tk):
             correa.caso["geometria"]["correa_lateral"] = CORREA_LATERAL_POR_TIPO.get(nuevo_tipo, False)
             correa.caso["configuracion"]["tipo_elemento_flecha"] = TIPO_ELEMENTO_FLECHA_POR_TIPO.get(nuevo_tipo, "cubierta")
         correa.tipo_correa = nuevo_tipo
+        abierta = self._ventanas.get(correa.id)
+        if abierta is not None and abierta.winfo_exists():
+            abierta.title(f"IngroCZ — {correa.nombre} [{NOMBRES_TIPO_CORREA[correa.tipo_correa]}]")
         self._refrescar_lista()
+        self._marcar_modificado()
 
     def _eliminar_correa(self):
         correa = self._correa_seleccionada()
@@ -1855,62 +2025,83 @@ class VentanaProyecto(tk.Tk):
             return
         if not messagebox.askyesno("Eliminar correa", f"¿Eliminar la correa \"{correa.nombre}\"?", parent=self):
             return
+        abierta = self._ventanas.pop(correa.id, None)
+        if abierta is not None and abierta.winfo_exists():
+            abierta.destroy()   # se elimina la correa: lo que tenga abierto se descarta
         self.proyecto.correas.remove(correa)
         self._refrescar_lista()
+        self._marcar_modificado()
 
     # -- archivo (proyecto completo) ------------------------------------------
     def _nuevo_proyecto(self):
+        if not self._confirmar_descartar():
+            return
         nombre = simpledialog.askstring("Nuevo proyecto", "Nombre del proyecto:", parent=self)
         if not nombre:
             return
         self.proyecto = proyecto_nuevo(nombre)
         self.ruta_actual = None
-        self._refrescar_titulo()
+        self._marcar_modificado(False)
         self._refrescar_lista()
         self.status.set("Proyecto nuevo.")
 
     def _abrir_proyecto(self):
+        if not self._confirmar_descartar():
+            return
         ruta = filedialog.askopenfilename(filetypes=[("Proyecto IngroCZ (JSON)", "*.json")])
         if not ruta:
             return
         try:
             self.proyecto = cargar_proyecto(ruta)
             self.ruta_actual = ruta
-            self._refrescar_titulo()
+            self._marcar_modificado(False)
             self._refrescar_lista()
             self.status.set(f"Proyecto abierto: {ruta}")
         except Exception as exc:
             logger.exception("Error en la interfaz")
             messagebox.showerror("Error al abrir", str(exc), parent=self)
 
-    def _guardar_proyecto(self):
+    def _guardar_proyecto(self) -> bool:
+        """True si quedó guardado (lo usa `_confirmar_descartar`)."""
+        if not self._volcar_editores_abiertos():
+            return False
         if not self.ruta_actual:
-            self._guardar_proyecto_como()
-            return
+            return self._guardar_proyecto_como()
         try:
             guardar_proyecto(self.proyecto, self.ruta_actual)
+            self._marcar_modificado(False)
             self.status.set(f"Proyecto guardado: {self.ruta_actual}")
+            return True
         except Exception as exc:
             logger.exception("Error en la interfaz")
             messagebox.showerror("Error al guardar", str(exc), parent=self)
+            return False
 
-    def _guardar_proyecto_como(self):
+    def _guardar_proyecto_como(self) -> bool:
+        if not self._volcar_editores_abiertos():
+            return False
         ruta = filedialog.asksaveasfilename(
             defaultextension=".json", filetypes=[("Proyecto IngroCZ (JSON)", "*.json")],
             initialfile="proyecto_correas.json",
         )
         if not ruta:
-            return
+            return False
         try:
             guardar_proyecto(self.proyecto, ruta)
             self.ruta_actual = ruta
-            self._refrescar_titulo()
+            self._marcar_modificado(False)
             self.status.set(f"Proyecto guardado: {ruta}")
+            return True
         except Exception as exc:
             logger.exception("Error en la interfaz")
             messagebox.showerror("Error al guardar", str(exc), parent=self)
+            return False
 
     def _exportar_informe_pdf(self):
+        # El informe sale de lo guardado en el proyecto: primero se vuelcan
+        # las correas que estén abiertas en edición.
+        if not self._volcar_editores_abiertos():
+            return
         if not self.proyecto.correas:
             messagebox.showinfo("Sin correas", "El proyecto no tiene correas para exportar.", parent=self)
             return

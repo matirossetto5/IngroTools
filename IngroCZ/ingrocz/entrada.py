@@ -58,7 +58,8 @@ def tipo_perfil_de_caso(p: dict) -> str:
 
 def geometria_efectiva(caso: dict) -> dict:
     """`caso["geometria"]` con las reglas fijas de las correas Z aplicadas
-    (condición 'continua' y longitud de empalme = `longitud_empalme_z`),
+    (condición 'continua' con al menos 2 luces y longitud de empalme =
+    `longitud_empalme_z`),
     sea cual sea lo que traiga el caso. Para C devuelve la geometría tal cual."""
     g = caso["geometria"]
     if tipo_perfil_de_caso(caso["perfil"]) != "Z":
@@ -66,6 +67,9 @@ def geometria_efectiva(caso: dict) -> dict:
     g = dict(g)
     g.pop("solapes", None)
     g["condicion_apoyo"] = "continua"
+    # Continua exige al menos 2 luces (3 pórticos) — mismo mínimo que fuerza
+    # la interfaz al pasar a 'continua' (`app._on_condicion_apoyo`).
+    g["n_luces"] = max(2, int(g.get("n_luces", 1)))
     g["longitud_solape_m"] = longitud_empalme_z(float(g["separacion_porticos_m"]))
     # Con empalme siempre presente, "vanos intermedios" no aplica (son
     # mutuamente excluyentes, ver `construir_entrada`).
@@ -289,3 +293,18 @@ def construir_entrada(caso: dict):
     verificar_empalme = longitud_solape_de_geometria(g) > 0
 
     return perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado
+
+
+def validar_entrada(armado: ConfiguracionArmado, verificar_empalme: bool,
+                    perfil_intermedio: PerfilCZ | None) -> None:
+    """Combinaciones de entrada que el motor todavía no soporta — misma regla
+    para la interfaz (`app.py`, botón Calcular) y para el informe PDF
+    (`informe_pdf.py`), así ninguno calcula en silencio algo distinto de lo
+    que el usuario cargó. `ValueError` con el motivo."""
+    if armado.tipo != TipoArmado.SIMPLE and (verificar_empalme or perfil_intermedio is not None):
+        raise ValueError(
+            "La sección ARMADA (espalda con espalda o tubo) todavía no está soportada "
+            "junto con \"vanos intermedios\" ni con el tramo de empalme (las correas Z "
+            "siempre llevan empalme) — volvé el armado a \"Simple\" en Perfil, o usá "
+            "un perfil C sin vanos intermedios."
+        )

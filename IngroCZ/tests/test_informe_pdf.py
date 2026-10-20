@@ -71,3 +71,19 @@ def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):
     assert mensaje
     assert ruta.exists()
     assert ruta.stat().st_size > 0
+
+
+def test_correa_z_armada_se_saltea_en_vez_de_calcularse_como_simple(tmp_path):
+    """La interfaz no deja calcular una sección armada con empalme (Z siempre
+    lo lleva): el PDF tiene que aplicar la misma regla, no calcular en
+    silencio el perfil simple."""
+    from ingrocz.catalogo import CATALOGO_Z
+    caso = _caso_por_defecto()
+    caso["perfil"]["nombre_catalogo"] = CATALOGO_Z[10].nombre
+    caso["perfil"]["armado_tipo"] = "espalda_espalda"
+    proyecto = Proyecto(nombre_proyecto="P", correas=[
+        CorreaProyecto(id=1, tipo_correa="cubierta", nombre="Z armada", caso=caso),
+    ])
+    saltadas = generar_informe_proyecto(proyecto, str(tmp_path / "informe.pdf"))
+    assert [n for n, _ in saltadas] == ["Z armada"]
+    assert "ARMADA" in saltadas[0][1]

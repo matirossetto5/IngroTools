@@ -25,7 +25,7 @@ from datetime import date
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from .entrada import construir_entrada as _construir_entrada
+from .entrada import construir_entrada as _construir_entrada, validar_entrada
 from .cargas import pasos_hipotesis, pasos_de_combinacion
 from .dominio import PerfilCZ, TipoArmado
 from .main import (
@@ -301,6 +301,7 @@ def _pagina_verificacion(pdf: PdfPages, v, etiqueta_seccion: str | None = None) 
 def _generar_correa(pdf: PdfPages, proyecto: Proyecto, correa: CorreaProyecto) -> None:
     perfil, geo, hipotesis, opciones, config, perfil_intermedio, verificar_empalme, armado = \
         _construir_entrada(correa.caso)
+    validar_entrada(armado, verificar_empalme, perfil_intermedio)
 
     if verificar_empalme:
         # Tramo con empalme (perfil a doble espesor, zona de solape) vs. sin
