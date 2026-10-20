@@ -353,14 +353,16 @@ def x_tillas(geo: GeometriaPortico) -> list[float]:
 
 def dibujar_carga_correa(ax, geo: GeometriaPortico, q: float,
                           reacciones, plano_label: str = "fuerte",
-                          tillas_como_apoyo: bool = False) -> None:
+                          tillas_como_apoyo: bool = False,
+                          q_por_luz: list[float] | None = None) -> None:
     """Carga uniformemente distribuida `q` [kN/m] a lo largo de la correa,
     con flechas indicando sentido (q>0 empuja hacia el eje desde arriba —
     convención habitual de diagrama de cargas; q<0 empuja desde abajo,
     succión) y las reacciones de apoyo (de `ResultadoVigaContinua.reacciones`,
     mismo orden que los apoyos de `geo`). `tillas_como_apoyo` (plano débil):
     dibuja también un apoyo con su reacción en cada tilla — sus reacciones
-    van después de las de los pórticos en `reacciones`."""
+    van después de las de los pórticos en `reacciones`. `q_por_luz`
+    (sobrecarga alternada, `Combinacion.q_por_luz`): carga de cada luz."""
     ax.clear()
     n_apoyos = geo.n_apoyos
     luz = geo.separacion_porticos
@@ -372,16 +374,21 @@ def dibujar_carga_correa(ax, geo: GeometriaPortico, q: float,
         ax.plot(x, 0, marker="^", markersize=10, color=_ROJO, zorder=4)
 
     alto_ref = max(0.16 * luz, 1e-6)
-    if abs(q) > 1e-9:
-        alto_flecha = alto_ref if q > 0 else -alto_ref
-        n_flechas = max(int(x_total / (luz * 0.18)), 6)
+    tramos = ([(0.0, x_total, q)] if q_por_luz is None else
+              [(i * luz, (i + 1) * luz, qi) for i, qi in enumerate(q_por_luz)])
+    q_ref = max((abs(t[2]) for t in tramos), default=0.0)
+    for xa, xb, qi in tramos:
+        if abs(qi) <= 1e-9:
+            continue
+        alto_flecha = (alto_ref if qi > 0 else -alto_ref) * (abs(qi) / q_ref if q_ref else 1.0)
+        n_flechas = max(int((xb - xa) / (luz * 0.18)), 6 if q_por_luz is None else 4)
         for k in range(n_flechas + 1):
-            xf = x_total * k / n_flechas
+            xf = xa + (xb - xa) * k / n_flechas
             ax.annotate("", xy=(xf, 0), xytext=(xf, alto_flecha),
                         arrowprops=dict(arrowstyle="->", color=_VERDE, linewidth=1.1), zorder=2)
-        ax.plot([0, x_total], [alto_flecha, alto_flecha], color=_VERDE, linewidth=1.0, zorder=2)
-        ax.text(x_total / 2, alto_flecha * 1.2, f"q = {q:.3f} kN/m", color=_VERDE,
-                 fontsize=8, ha="center", va="bottom" if q > 0 else "top")
+        ax.plot([xa, xb], [alto_flecha, alto_flecha], color=_VERDE, linewidth=1.0, zorder=2)
+        ax.text((xa + xb) / 2, alto_flecha * 1.2, f"q = {qi:.3f} kN/m", color=_VERDE,
+                fontsize=8 if q_por_luz is None else 7, ha="center", va="bottom" if qi > 0 else "top")
 
     for x, r in zip(xs_apoyos, reacciones):
         ax.annotate(f"R={r:.2f} kN", xy=(x, 0), xytext=(x, -alto_ref * 1.15),
@@ -396,7 +403,10 @@ def dibujar_carga_correa(ax, geo: GeometriaPortico, q: float,
     margen = max(x_total * 0.08, 0.2)
     ax.set_xlim(-margen, x_total + margen)
     ax.set_ylim(-alto_ref * 1.9, alto_ref * 1.7)
-    ax.set_title(f"Carga distribuida — plano {plano_label} — q = {q:.3f} kN/m", fontsize=9)
+    if q_por_luz is None:
+        ax.set_title(f"Carga distribuida — plano {plano_label} — q = {q:.3f} kN/m", fontsize=9)
+    else:
+        ax.set_title(f"Carga distribuida — plano {plano_label} — sobrecarga alternada por vano", fontsize=9)
 
 
 def _sombrear_zonas_fuera(ax, x_total: float, rangos_verificados: list[tuple[float, float]] | None,

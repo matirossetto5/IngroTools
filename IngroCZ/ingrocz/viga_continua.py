@@ -306,7 +306,8 @@ def resolver_viga_continua(malla: MallaViga) -> ResultadoVigaContinua:
 # ---------------------------------------------------------------------------
 def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: float,
                             q: float, EI_intermedio: float | None = None,
-                            apoyos_en_tillas: bool = False) -> MallaViga:
+                            apoyos_en_tillas: bool = False,
+                            q_por_luz: list[float] | None = None) -> MallaViga:
     """
     Arma la `MallaViga` de una correa (simple o continua) a partir de la
     geometría del sistema (Fase 0 / dominio.py), con carga uniforme `q`
@@ -335,6 +336,9 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
       pórtico en `MallaViga.apoyos`, así que `reacciones[0..n_apoyos-1]`
       siguen siendo las de los pórticos. En el plano FUERTE (default
       `False`) las tillas no son apoyo.
+    - `q_por_luz` (opcional, sobrecarga alternada — ver
+      `Combinacion.q_por_luz`): carga de cada luz; si se pasa, reemplaza a
+      `q` luz por luz.
     - `q` se asume constante en todos los tramos (todas las luces bajo la
       misma hipótesis/combinación de carga y el mismo ancho tributario —
       caso estándar; casos con `q` distinto por tramo requieren armar la
@@ -398,7 +402,8 @@ def construir_malla_correa(geo: GeometriaPortico, EI_normal: float, EI_solape: f
             EI = EI_solape if es_solape else EI_vano
             i_nodo = _nodo(xa, x_index, x_nodos)
             j_nodo = _nodo(xb, x_index, x_nodos)
-            elementos.append(ElementoViga(i_nodo, j_nodo, EI, q))
+            q_luz = q if q_por_luz is None else q_por_luz[luz]
+            elementos.append(ElementoViga(i_nodo, j_nodo, EI, q_luz))
 
     apoyos = [Apoyo(nodo=x_index[round(a * L_tramo, 9)], restringe_giro=False)
               for a in range(geo.n_apoyos)]

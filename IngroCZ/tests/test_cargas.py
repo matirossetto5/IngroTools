@@ -323,3 +323,48 @@ def test_A437_industrial_con_nieve_usa_factor_fijo_05():
         c7 = _por_ecuacion(generar_ultimas(hips, GEO0, OpcionesCombinacion(incluir_industrial=True, f1=f1)),
                            "A.4.3-7")
         assert any(c.q_fuerte == pytest.approx(191.0) for c in c7)
+
+
+# --- Sobrecarga alternada (L por luces en correas continuas) ---------------
+def test_patrones_alternados():
+    from ingrocz.cargas import patrones_alternados
+    assert patrones_alternados(1) == []
+    assert patrones_alternados(2) == [(0,), (1,)]
+    assert patrones_alternados(3) == [(0, 2), (1,), (0, 1), (1, 2)]
+    assert patrones_alternados(4) == [(0, 2), (1, 3), (0, 1, 3), (1, 2), (0, 2, 3)]
+
+
+def _geo_continua(n):
+    return GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5,
+                            condicion_apoyo="continua", n_luces=n)
+
+
+def test_alternada_solo_en_combinaciones_con_L():
+    combos = generar_ultimas(_base(), _geo_continua(3))
+    alternadas = [c for c in combos if c.luces_con_L is not None]
+    assert alternadas and all("[L en vanos" in c.nombre for c in alternadas)
+    assert all(any(t.etiqueta == "L" for t in c.terminos) for c in alternadas)
+    sin = generar_ultimas([_hip("PP", TipoAccion.D, 100.0), _hip("Cub", TipoAccion.Lr, 20.0)], _geo_continua(3))
+    assert all(c.luces_con_L is None for c in sin)
+    simple = generar_ultimas(_base(), GEO0)
+    assert all(c.luces_con_L is None for c in simple)
+    apagada = generar_ultimas(_base(), _geo_continua(3), OpcionesCombinacion(sobrecarga_alternada=False))
+    assert all(c.luces_con_L is None for c in apagada)
+
+
+def test_q_por_luz_saca_L_de_las_luces_descargadas():
+    c = next(c for c in generar_ultimas(_base(), _geo_continua(2)) if c.luces_con_L == (0,)
+             and c.nombre.startswith("A.4.3-2"))
+    q_L = 1.6 * 50.0
+    assert c.q_por_luz("fuerte", 2) == pytest.approx([c.q_fuerte, c.q_fuerte - q_L])
+
+
+def test_momento_positivo_maximo_con_L_en_un_solo_vano():
+    """Dos luces con L solo en una: M+ = 49/512·q·L² (contra 0,0703·q·L²
+    con las dos luces cargadas)."""
+    from ingrocz.analisis_correa import envolvente_correa
+    q = 10.0
+    combos = generar_ultimas([_hip("Sob", TipoAccion.L, q)], _geo_continua(2))
+    env = envolvente_correa(combos, _geo_continua(2), EI_normal=1000.0, EI_solape=1000.0)
+    M_max = max(float(r.resultado.M.max()) for r in env.resultados)
+    assert M_max == pytest.approx(49 / 512 * 1.6 * q * 36.0, rel=1e-3)

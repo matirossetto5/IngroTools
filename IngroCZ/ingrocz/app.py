@@ -1103,6 +1103,7 @@ class EditorCorreaFrame(ttk.Frame):
             ("f2 (sobrecarga de cubierta Lr con W/E)", f"{d.f2:g}"),
             ("factor_viento (W cargado en ASD → LRFD)", f"{d.factor_viento:g}"),
             ("Combinaciones industriales", "sí" if d.incluir_industrial else "no"),
+            ("Sobrecarga de uso L alternada por vanos (continuas)", "sí" if d.sobrecarga_alternada else "no"),
         ]
         for i, (etq, valor) in enumerate(filas):
             ttk.Label(f, text=etq + ":").grid(row=i, column=0, sticky="w", padx=(4, 8), pady=2)
@@ -1468,7 +1469,8 @@ class EditorCorreaFrame(ttk.Frame):
             if res.combinacion is r.c_V:
                 x_v = r.x_V
         dibujar_carga_correa(self.ax_diag_carga, self._geo_reporte, res.combinacion.q_fuerte,
-                              res.resultado.reacciones, plano_label="fuerte")
+                              res.resultado.reacciones, plano_label="fuerte",
+                              q_por_luz=res.combinacion.q_por_luz("fuerte", self._geo_reporte.n_luces))
         dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M, plano_label="fuerte",
                                   x_diseno_pos=x_pos, x_diseno_neg=x_neg, rangos_verificados=rangos)
         dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V, plano_label="fuerte",
@@ -1487,7 +1489,8 @@ class EditorCorreaFrame(ttk.Frame):
         de ambos planos tienen el mismo orden de combinaciones."""
         res = r.envolvente_debil.resultados[idx]
         dibujar_carga_correa(self.ax_diag_carga, r.geo, res.combinacion.q_debil,
-                              res.resultado.reacciones, plano_label="débil", tillas_como_apoyo=True)
+                              res.resultado.reacciones, plano_label="débil", tillas_como_apoyo=True,
+                              q_por_luz=res.combinacion.q_por_luz("debil", r.geo.n_luces))
         dibujar_diagrama_momento(self.ax_diag_M, res.resultado.x, res.resultado.M,
                                   plano_label="débil", rangos_verificados=r.rangos_x)
         dibujar_diagrama_corte(self.ax_diag_V, res.resultado.x, res.resultado.V,

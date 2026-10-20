@@ -38,6 +38,7 @@ verificaciones de resistencia.
 
 from __future__ import annotations
 import math
+from dataclasses import replace
 
 from .dominio import (
     TipoAccion, SolicitacionCorrea, CERO_CORREA, HipotesisDeCarga,
@@ -238,6 +239,47 @@ def _dedupe(combos: list[Combinacion]) -> list[Combinacion]:
 
 
 # ---------------------------------------------------------------------------
+#  Sobrecarga alternada (sobrecarga de uso L en correas continuas)
+# ---------------------------------------------------------------------------
+def patrones_alternados(n_luces: int) -> list[tuple[int, ...]]:
+    """Luces cargadas (0-based) de cada patrón de sobrecarga alternada de
+    una viga continua de `n_luces` (ASCE 7 4.3.3, "partial loading"):
+      - luces impares y luces pares (máximo momento positivo en cada vano);
+      - por cada apoyo interior j, las dos luces que concurren a él y luego
+        alternadas hacia afuera (máximo momento negativo en ese apoyo).
+    Sin el patrón "todas cargadas" (es la combinación original)."""
+    patrones: list[tuple[int, ...]] = [tuple(range(0, n_luces, 2)), tuple(range(1, n_luces, 2))]
+    for j in range(1, n_luces):
+        izq = range(j - 1, -1, -2)          # j-1, j-3, ...
+        der = range(j, n_luces, 2)          # j, j+2, ...
+        patrones.append(tuple(sorted({*izq, *der})))
+    todas = tuple(range(n_luces))
+    vistos, salida = set(), []
+    for p in patrones:
+        if p and p != todas and p not in vistos:
+            vistos.add(p)
+            salida.append(p)
+    return salida
+
+
+def con_sobrecarga_alternada(combos: list[Combinacion], n_luces: int) -> list[Combinacion]:
+    """Agrega, por cada combinación que incluye la sobrecarga de uso L, una
+    variante por cada patrón de `patrones_alternados` (L solo en esas luces,
+    ver `Combinacion.luces_con_L`). Las originales (L en todas las luces)
+    se conservan. Sin cambios con una sola luz."""
+    if n_luces < 2:
+        return combos
+    salida = list(combos)
+    for c in combos:
+        if not any(t.etiqueta == "L" and (t.aporte_fuerte or t.aporte_debil) for t in c.terminos):
+            continue
+        for patron in patrones_alternados(n_luces):
+            vanos = ",".join(str(i + 1) for i in patron)
+            salida.append(replace(c, nombre=f"{c.nombre} [L en vanos {vanos}]", luces_con_L=patron))
+    return salida
+
+
+# ---------------------------------------------------------------------------
 #  PASO 2 — Combinaciones ÚLTIMAS (CIRSOC 101 art. A.4.3)
 # ---------------------------------------------------------------------------
 def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
@@ -318,7 +360,8 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
                 [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
                   _Term(0.5, "R", R[TipoAccion.R])]])
 
-    return _dedupe(combos)
+    combos = _dedupe(combos)
+    return con_sobrecarga_alternada(combos, geo.n_luces) if op.sobrecarga_alternada else combos
 
 
 # ---------------------------------------------------------------------------
@@ -362,7 +405,8 @@ def generar_servicio(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
         combos += _combinar("Serv-8", SV,
             [_Term(0.6, "D", R[TipoAccion.D]), _Term(0.7, f"E:{h.nombre}", s)], [])
 
-    return _dedupe(combos)
+    combos = _dedupe(combos)
+    return con_sobrecarga_alternada(combos, geo.n_luces) if op.sobrecarga_alternada else combos
 
 
 def generar_todas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
@@ -394,6 +438,13 @@ def pasos_de_combinacion(c: Combinacion) -> list[PasoCalculo]:
             float(len(c.terminos)), "términos", origen="CIRSOC 101 A.4.3 / Serv-1..8",
         ),
     ]
+    if c.luces_con_L is not None:
+        pasos.append(PasoCalculo(
+            "L alternada", "Sobrecarga alternada: el término L actúa solo en los vanos "
+                           + ", ".join(str(i + 1) for i in c.luces_con_L)
+                           + "; en los demás la carga es la de la combinación sin L",
+            float(len(c.luces_con_L)), "vanos con L", origen="CIRSOC 101 / ASCE 7 4.3.3",
+        ))
     for t in c.terminos:
         pasos.append(PasoCalculo(
             f"{t.etiqueta} (base)",

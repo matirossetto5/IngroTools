@@ -217,7 +217,8 @@ def _pagina_diagramas(pdf: PdfPages, r: ReporteCorrea) -> None:
     ax2 = fig.add_subplot(3, 1, 2)
     ax3 = fig.add_subplot(3, 1, 3)
     dibujar_carga_correa(ax1, r.geo, gobernante.combinacion.q_fuerte, gobernante.resultado.reacciones,
-                          plano_label="fuerte")
+                          plano_label="fuerte",
+                          q_por_luz=gobernante.combinacion.q_por_luz("fuerte", r.geo.n_luces))
     # Solo se marca el punto de M/V de CÁLCULO cuando `gobernante` es
     # justamente la combinación que lo generó (`r.c_M_pos`/`c_M_neg`/`c_V`,
     # ver `main._extremos_momento_ultima`) — en cualquier otra combinación
@@ -270,7 +271,8 @@ def _pagina_diagramas_debil(pdf: PdfPages, r: ReporteCorrea) -> None:
     ax2 = fig.add_subplot(3, 1, 2)
     ax3 = fig.add_subplot(3, 1, 3)
     dibujar_carga_correa(ax1, r.geo, gob.combinacion.q_debil, gob.resultado.reacciones,
-                          plano_label="débil", tillas_como_apoyo=True)
+                          plano_label="débil", tillas_como_apoyo=True,
+                          q_por_luz=gob.combinacion.q_por_luz("debil", r.geo.n_luces))
     dibujar_diagrama_momento(ax2, gob.resultado.x, gob.resultado.M, plano_label="débil",
                               rangos_verificados=r.rangos_x)
     dibujar_diagrama_corte(ax3, gob.resultado.x, gob.resultado.V, plano_label="débil",

@@ -77,7 +77,8 @@ def resolver_combinacion_correa(combinacion: Combinacion, geo: GeometriaPortico,
         raise ValueError(f"plano inválido: {plano!r} (usar 'fuerte'/'debil')")
     q = combinacion.q_fuerte if plano == "fuerte" else combinacion.q_debil
     malla = construir_malla_correa(geo, EI_normal, EI_solape, q=q, EI_intermedio=EI_intermedio,
-                                    apoyos_en_tillas=(plano == "debil"))
+                                    apoyos_en_tillas=(plano == "debil"),
+                                    q_por_luz=combinacion.q_por_luz(plano, geo.n_luces))
     r = resolver_viga_continua(malla)
     return ResultadoCombinacionCorrea(
         combinacion=combinacion,

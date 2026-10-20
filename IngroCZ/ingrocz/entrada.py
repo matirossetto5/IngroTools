@@ -92,7 +92,7 @@ def config_ltb_succion_fija() -> ConfigLTBSuccion:
 def opciones_combinacion_dict() -> dict:
     d = OpcionesCombinacion()
     return {"f1": d.f1, "f2": d.f2, "factor_viento": d.factor_viento,
-            "incluir_industrial": d.incluir_industrial}
+            "incluir_industrial": d.incluir_industrial, "sobrecarga_alternada": d.sobrecarga_alternada}
 
 
 def configuracion_ltb_dict() -> dict:

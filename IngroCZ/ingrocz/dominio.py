@@ -314,11 +314,15 @@ class HipotesisDeCarga:
 
 @dataclass(frozen=True)
 class OpcionesCombinacion:
-    """IDÉNTICO a fundar/core/acciones.py::OpcionesCombinacion (mismos defaults)."""
+    """Mismos campos y defaults que fundar/core/acciones.py::OpcionesCombinacion, más
+    `sobrecarga_alternada` (propio de IngroCZ: correas continuas)."""
     f1: float = 0.5
     f2: float = 0.2
     factor_viento: float = 1.6
     incluir_industrial: bool = False
+    # Sobrecarga de uso L alternada por luces en correas continuas (CIRSOC
+    # 101 / ASCE 7 4.3.3): ver `cargas.con_sobrecarga_alternada`.
+    sobrecarga_alternada: bool = True
 
 
 class TipoCombinacion(str, Enum):
@@ -369,10 +373,25 @@ class Combinacion:
     # — default vacío por compatibilidad con código/tests viejos que
     # instancian `Combinacion` a mano sin este detalle.
     terminos: tuple[TerminoCombinacion, ...] = ()
+    # Sobrecarga alternada (`cargas.con_sobrecarga_alternada`): índices
+    # (0-based) de las luces donde actúa el término "L"; en las demás luces
+    # la carga es la de la combinación SIN ese término. `None` = carga
+    # uniforme en toda la correa (`q_fuerte`/`q_debil` en todas las luces).
+    luces_con_L: tuple[int, ...] | None = None
 
     @property
     def es_servicio(self) -> bool:
         return self.tipo is TipoCombinacion.SERVICIO
+
+    def q_por_luz(self, plano: str, n_luces: int) -> list[float] | None:
+        """Carga [kN/m] de cada luz en el `plano` ('fuerte'/'debil'), o
+        `None` si es uniforme (ver `luces_con_L`)."""
+        if self.luces_con_L is None:
+            return None
+        fuerte = plano == "fuerte"
+        q = self.q_fuerte if fuerte else self.q_debil
+        q_L = sum(t.aporte_fuerte if fuerte else t.aporte_debil for t in self.terminos if t.etiqueta == "L")
+        return [q if i in self.luces_con_L else q - q_L for i in range(n_luces)]
 
     @property
     def es_ultima(self) -> bool:
