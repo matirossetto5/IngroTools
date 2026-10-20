@@ -6,7 +6,7 @@ precisamente para poder probarla sin arrastrar la GUI).
 """
 from __future__ import annotations
 
-from ingrocz.dominio import GeometriaPortico, PerfilCZ
+from ingrocz.dominio import GeometriaPortico, PerfilCZ, OpcionesCombinacion
 from ingrocz.entrada import (
     caso_por_defecto, caso_por_defecto_para_tipo, entrada_comun,
     construir_entrada, solapes_automaticos, f_opt,
@@ -90,8 +90,47 @@ def test_construir_entrada_perfil_manual():
     caso["perfil"]["D_mm"] = 20.0
     caso["perfil"]["t_mm"] = 2.0
     caso["perfil"]["R_mm"] = 3.0
+    caso["geometria"]["n_luces"] = 2   # Z: siempre continua (>= 2 luces)
 
     perfil, *_ = construir_entrada(caso)
     assert perfil.tipo == "Z"
     assert perfil.H == 20.0   # mm -> cm
     assert perfil.B == 7.5
+
+
+def test_z_siempre_continua_con_empalme_20_por_ciento():
+    """Correas Z: condición 'continua' y empalme total = 20% de la luz en
+    cada apoyo interno (10% a cada lado), ignorando lo que traiga el caso."""
+    caso = caso_por_defecto()
+    caso["perfil"]["modo"] = "manual"
+    caso["perfil"]["tipo"] = "Z"
+    caso["geometria"].update({"condicion_apoyo": "simple", "n_luces": 3,
+                              "separacion_porticos_m": 6.0, "longitud_solape_m": 0.0,
+                              "usar_t_intermedio": True})
+    _, geo, _, _, _, perfil_intermedio, verificar_empalme, _ = construir_entrada(caso)
+    assert geo.condicion_apoyo == "continua"
+    assert [s.apoyo_id for s in geo.solapes] == [1, 2]
+    assert all(abs(s.longitud - 1.2) < 1e-9 for s in geo.solapes)
+    assert verificar_empalme is True
+    assert perfil_intermedio is None
+
+
+def test_c_no_se_fuerza_continua():
+    _, geo, *_ = construir_entrada(caso_por_defecto())
+    assert geo.condicion_apoyo == "simple"
+    assert geo.solapes == []
+
+
+def test_ltb_y_opciones_fijas_ignoran_el_caso():
+    caso = caso_por_defecto()
+    caso["opciones"] = {"f1": 1.0, "f2": 1.0, "factor_viento": 1.0, "incluir_industrial": True}
+    caso["configuracion"].update({
+        "ltb_gravedad_metodo": "general", "ltb_gravedad_separacion_tornillos_cm": 99.0,
+        "ltb_gravedad_Cb": 1.7, "ltb_succion_metodo": "factor_R",
+        "ltb_succion_Ly_cm": 50.0, "ltb_succion_Cb": 1.3,
+    })
+    _, _, opciones, config = entrada_comun(caso)
+    assert opciones == OpcionesCombinacion()
+    g, s = config.ltb_gravedad, config.ltb_succion
+    assert (g.metodo, g.separacion_tornillos_cm, g.Cb) == ("abulonada", 30.0, 1.0)
+    assert (s.metodo, s.Ly_cm, s.Lt_cm, s.Cb) == ("general", None, None, 1.0)

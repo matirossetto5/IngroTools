@@ -58,6 +58,8 @@ from .entrada import (
     solapes_automaticos as _solapes_automaticos,
     armado_desde_perfil_dict as _armado_desde_perfil_dict,
     longitud_solape_de_geometria as _longitud_solape_de_geometria,
+    SEPARACION_TORNILLOS_CM, CB_FIJO, opciones_combinacion_dict, configuracion_ltb_dict,
+    FRACCION_EMPALME_Z_POR_LADO, longitud_empalme_z,
     entrada_comun as _entrada_comun,
     construir_entrada as _construir_entrada,
     caso_por_defecto_para_tipo as _caso_por_defecto_para_tipo,
@@ -579,8 +581,8 @@ class EditorCorreaFrame(ttk.Frame):
         _fila(f, 0, "Luz entre pórticos [m]", _entry(self.v_g_sep_porticos))
         _fila(f, 1, "Separación entre correas [m]", _entry(self.v_g_sep_correas))
         _fila(f, 2, "Cantidad de tillas", _entry(self.v_g_n_tillas))
-        combo_cond = _fila(f, 3, "Condición de apoyo", _combo(self.v_g_condicion, ["simple", "continua"]))
-        combo_cond.bind("<<ComboboxSelected>>", lambda e: self._on_condicion_apoyo())
+        self.combo_cond = _fila(f, 3, "Condición de apoyo", _combo(self.v_g_condicion, ["simple", "continua"]))
+        self.combo_cond.bind("<<ComboboxSelected>>", lambda e: self._on_condicion_apoyo())
         self.entry_n_porticos = _fila(f, 4, "Cantidad de pórticos", _entry(self.v_g_n_porticos))
         _fila(f, 5, "Pendiente del techo [grados]", _entry(self.v_g_pendiente))
 
@@ -609,8 +611,10 @@ class EditorCorreaFrame(ttk.Frame):
             self.frame_solapes, 0, "Longitud de empalme [m]", _entry(self.v_g_longitud_solape))
         self.v_g_longitud_solape.trace_add("write", self._on_longitud_solape)
         ttk.Label(self.frame_solapes,
-                  text="Se aplica automáticamente en todos los apoyos internos "
-                       "(entre pórticos). 0 = sin solape.",
+                  text="Correas Z: SIEMPRE continuas, empalme fijo = "
+                       f"{FRACCION_EMPALME_Z_POR_LADO:.0%} de la luz entre pórticos a cada "
+                       f"lado del apoyo ({2 * FRACCION_EMPALME_Z_POR_LADO:.0%} en total, valor "
+                       "mostrado), en todos los apoyos internos.",
                   foreground="#666", wraplength=320, justify="left").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
@@ -684,6 +688,33 @@ class EditorCorreaFrame(ttk.Frame):
             self.check_usar_t_intermedio.configure(state="normal")
         self._on_usar_t_intermedio()
         self._on_longitud_solape()
+        self._aplicar_reglas_z()
+
+    def _aplicar_reglas_z(self):
+        """Correas Z: condición 'continua' y longitud de empalme fijas (no
+        editables), ver `entrada.geometria_efectiva`. Se llama desde los
+        traces de perfil/geometría: solo hace `.set()` si el valor cambia,
+        para no re-disparar los traces en bucle."""
+        if not hasattr(self, "combo_cond") or not hasattr(self, "v_p_tipo_man"):
+            return
+        if self._tipo_perfil_actual() != "Z":
+            self.combo_cond.configure(state="readonly")
+            continua = self.v_g_condicion.get() == "continua"
+            self.entry_longitud_solape.configure(state="normal" if continua else "disabled")
+            return
+        if self.v_g_condicion.get() != "continua":
+            self.v_g_condicion.set("continua")
+            self._on_condicion_apoyo()   # vuelve a entrar acá, ya con 'continua'
+            return
+        self.combo_cond.configure(state="disabled")
+        try:
+            longitud = round(longitud_empalme_z(float(self.v_g_sep_porticos.get())), 4)
+            actual = float(self.v_g_longitud_solape.get())
+        except (tk.TclError, ValueError):
+            actual, longitud = None, None
+        if longitud is not None and actual != longitud:
+            self.v_g_longitud_solape.set(longitud)
+        self.entry_longitud_solape.configure(state="disabled")
 
     def _on_usar_t_intermedio(self):
         activo = self.v_g_condicion.get() == "continua" and self.v_g_usar_t_intermedio.get()
@@ -810,6 +841,7 @@ class EditorCorreaFrame(ttk.Frame):
         if not hasattr(self, "fig_esquemas") or not hasattr(self, "v_g_longitud_solape"):
             return
         self._on_armado_tipo()
+        self._aplicar_reglas_z()
         try:
             perfil = self._perfil_actual()
         except _ERRORES_DE_FORMULARIO:
@@ -1005,43 +1037,20 @@ class EditorCorreaFrame(ttk.Frame):
 
     # -- Bloque Opciones de combinación (dentro de la pestaña Cargas) --------
     def _armar_bloque_opciones(self, contenedor):
-        f = ttk.LabelFrame(contenedor, text="Opciones de combinación", padding=8)
+        # Fijas según CIRSOC 101 (no editables), ver `entrada.py` "Parámetros FIJOS".
+        f = ttk.LabelFrame(contenedor, text="Opciones de combinación (CIRSOC 101, fijas)", padding=8)
         f.pack(fill="x", pady=(14, 0))
-        f.columnconfigure(1, weight=1)
 
         d = OpcionesCombinacion()
-        self.v_o_f1 = tk.DoubleVar(value=d.f1)
-        self.v_o_f2 = tk.DoubleVar(value=d.f2)
-        self.v_o_fviento = tk.DoubleVar(value=d.factor_viento)
-        self.v_o_industrial = tk.BooleanVar(value=d.incluir_industrial)
-
-        _fila(f, 0, "f1", _entry(self.v_o_f1))
-        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
-                  text="Factor de combinación de la SOBRECARGA (L) en combinaciones que ya incluyen "
-                       "viento o sismo (W/E) — reduce L porque es poco probable que la sobrecarga máxima "
-                       "y el viento máximo ocurran juntos. CIRSOC 101, default 0,5."
-                  ).grid(row=1, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
-
-        _fila(f, 2, "f2", _entry(self.v_o_f2))
-        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
-                  text="Igual que f1, pero para la sobrecarga DE CUBIERTA (Lr) en combinaciones con W/E. "
-                       "Default 0,2 (Lr se reduce más que L porque es aún más improbable que coincida con "
-                       "el viento de diseño)."
-                  ).grid(row=3, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
-
-        _fila(f, 4, "factor_viento", _entry(self.v_o_fviento))
-        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
-                  text="Convierte el viento (W) de ASD a LRFD SOLO si la hipótesis de viento se cargó en "
-                       "ASD (norma de viento clásica). Default 1,6. Si tu valor de W ya está en LRFD, "
-                       "poné 1,0."
-                  ).grid(row=5, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
-
-        _fila(f, 6, "Incluir combinaciones industriales", _check(self.v_o_industrial))
-        ttk.Label(f, foreground="#666", wraplength=560, justify="left",
-                  text="Agrega las combinaciones adicionales de CIRSOC 101 para naves industriales "
-                       "(cargas de puente grúa, etc.). Dejalo sin marcar para correas de cubierta/pared "
-                       "convencionales."
-                  ).grid(row=7, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 4))
+        filas = [
+            ("f1 (sobrecarga L con W/E)", f"{d.f1:g}"),
+            ("f2 (sobrecarga de cubierta Lr con W/E)", f"{d.f2:g}"),
+            ("factor_viento (W cargado en ASD → LRFD)", f"{d.factor_viento:g}"),
+            ("Combinaciones industriales", "sí" if d.incluir_industrial else "no"),
+        ]
+        for i, (etq, valor) in enumerate(filas):
+            ttk.Label(f, text=etq + ":").grid(row=i, column=0, sticky="w", padx=(4, 8), pady=2)
+            ttk.Label(f, text=valor, font=("", 9, "bold")).grid(row=i, column=1, sticky="w", pady=2)
 
     # -- Bloque "combinación gobernante" (se completa después de Calcular) --
     def _armar_bloque_gobernantes(self, contenedor):
@@ -1084,57 +1093,16 @@ class EditorCorreaFrame(ttk.Frame):
                       justify="left").grid(row=r, column=0, columnspan=2, sticky="w",
                                             padx=(8, 8), pady=(0, 8))
 
-        fg = ttk.LabelFrame(f, text="LTB gravedad (ala SUPERIOR comprimida)", padding=8)
+        # LTB: criterio fijo (no editable), ver `entrada.py` "Parámetros FIJOS".
+        fg = ttk.LabelFrame(f, text="LTB gravedad (ala SUPERIOR comprimida) — fijo", padding=8)
         fg.grid(row=0, column=0, sticky="wen", pady=4)
-        ttk.Label(fg, text="Pandeo lateral-torsional cuando la cubierta empuja hacia abajo (gravedad): "
-                            "se verifica la capacidad del ala SUPERIOR, que queda comprimida.",
-                  foreground="#666", wraplength=330, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
-        self.v_c_ltbg_metodo = tk.StringVar(value="abulonada")
-        self.v_c_ltbg_sep_tornillos = tk.DoubleVar(value=30.0)
-        self.v_c_ltbg_Ly = tk.StringVar(value="")
-        self.v_c_ltbg_Lt = tk.StringVar(value="")
-        self.v_c_ltbg_Cb = tk.DoubleVar(value=1.0)
-        _fila(fg, 1, "Método", _combo(self.v_c_ltbg_metodo, ["abulonada", "general"]))
-        _ayuda(fg, 2, "'abulonada' (art. C.3.1.4): el ala comprimida está atornillada a la chapa de "
-                      "cubierta — es el caso normal. 'general' (art. C.3.1.2.1): el ala comprimida "
-                      "queda libre, sin arriostrar.")
-        _fila(fg, 3, "Separación entre tornillos (si método abulonada) [cm]", _entry(self.v_c_ltbg_sep_tornillos))
-        _ayuda(fg, 4, "Distancia entre fijaciones de la chapa al ala superior. Se usa como longitud "
-                      "no arriostrada (el doble de este valor, según C.3.1.4).")
-        _fila(fg, 5, "Long. no arriostrada a flexión lateral, Ly (si método general) [cm]", _entry(self.v_c_ltbg_Ly))
-        _fila(fg, 6, "Long. no arriostrada a torsión, Lt (si método general) [cm]", _entry(self.v_c_ltbg_Lt))
-        _ayuda(fg, 7, "Ly/Lt: si se dejan vacías, se usa automáticamente la separación entre tillas "
-                      "ya calculada en Perfil y geometría (longitud real sin arriostrar del ala libre).")
-        _fila(fg, 8, "Coeficiente de gradiente de momento, Cb", _entry(self.v_c_ltbg_Cb))
-        _ayuda(fg, 9, "Cb (C.3.1.2.1-8): corrige la fórmula según cómo varía el momento a lo largo del "
-                      "tramo sin arriostrar. Cb=1,0 es el valor conservador (momento uniforme); usar 1,0 "
-                      "si no se calculó el diagrama de momento del tramo.")
+        _ayuda(fg, 0, "Ala superior abulonada a la chapa de cubierta (art. C.3.1.4), tornillos "
+                      f"cada {SEPARACION_TORNILLOS_CM:g} cm. Cb = {CB_FIJO:g}.")
 
-        fs = ttk.LabelFrame(f, text="LTB succión (ala INFERIOR comprimida)", padding=8)
+        fs = ttk.LabelFrame(f, text="LTB succión (ala INFERIOR comprimida) — fijo", padding=8)
         fs.grid(row=1, column=0, sticky="wen", pady=4)
-        ttk.Label(fs, text="Pandeo lateral-torsional cuando el viento succiona (levanta) la cubierta: "
-                           "se verifica el ala INFERIOR, libre, que queda comprimida.",
-                  foreground="#666", wraplength=330, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(0, 8))
-        self.v_c_ltbs_metodo = tk.StringVar(value="factor_R")
-        self.v_c_ltbs_continua = tk.BooleanVar(value=False)
-        self.v_c_ltbs_raislacion = tk.DoubleVar(value=1.0)
-        self.v_c_ltbs_Ly = tk.StringVar(value="")
-        self.v_c_ltbs_Lt = tk.StringVar(value="")
-        self.v_c_ltbs_Cb = tk.DoubleVar(value=1.0)
-        _fila(fs, 1, "Método", _combo(self.v_c_ltbs_metodo, ["factor_R", "general"]))
-        _ayuda(fs, 2, "'factor_R' (art. C.3.1.3, Tabla C.3-1): el ala SUPERIOR (traccionada en "
-                      "succión) está atornillada a la cubierta — caso normal, suele gobernar el diseño. "
-                      "'general' (art. C.3.1.2.1): ninguna ala está arriostrada.")
-        _fila(fs, 3, "Correa continua sobre varios apoyos (Tabla C.3-1)", _check(self.v_c_ltbs_continua))
-        _ayuda(fs, 4, "Marcar si la correa se apoya en 3 o más pórticos sin discontinuar (afecta qué "
-                      "fila de la Tabla C.3-1 se usa, solo aplica al método factor_R).")
-        _fila(fs, 5, "Factor de corrección por aislación térmica, Rc (C.3.1.3-2)", _entry(self.v_c_ltbs_raislacion))
-        _ayuda(fs, 6, "Reduce el factor R de la Tabla C.3-1 cuando hay manta aislante entre la chapa y "
-                      "el ala atornillada (roza el contacto directo). Sin aislación, dejar en 1,0.")
-        _fila(fs, 7, "Long. no arriostrada a flexión lateral, Ly (si método general) [cm]", _entry(self.v_c_ltbs_Ly))
-        _fila(fs, 8, "Long. no arriostrada a torsión, Lt (si método general) [cm]", _entry(self.v_c_ltbs_Lt))
-        _ayuda(fs, 9, "Ly/Lt: si se dejan vacías, se usa automáticamente la separación entre tillas.")
-        _fila(fs, 10, "Coeficiente de gradiente de momento, Cb", _entry(self.v_c_ltbs_Cb))
+        _ayuda(fs, 0, "Método general (art. C.3.1.2.1). Longitud no arriostrada Ly = Lt = "
+                      f"separación entre tillas (de Perfil y geometría). Cb = {CB_FIJO:g}.")
 
         ff = ttk.LabelFrame(f, text="Servicio", padding=8)
         ff.grid(row=0, column=1, sticky="wen", pady=4, padx=(10, 0))
@@ -1520,20 +1488,9 @@ class EditorCorreaFrame(ttk.Frame):
                 "tipo": tipo, "nombre": nombre, "valor_ton": float(valor),
                 "es_valor_lineal": str(lineal).strip().lower() in ("sí", "si", "true"),
             })
-        c["opciones"] = {
-            "f1": self.v_o_f1.get(), "f2": self.v_o_f2.get(),
-            "factor_viento": self.v_o_fviento.get(), "incluir_industrial": bool(self.v_o_industrial.get()),
-        }
+        c["opciones"] = opciones_combinacion_dict()
         c["configuracion"] = {
-            "ltb_gravedad_metodo": self.v_c_ltbg_metodo.get(),
-            "ltb_gravedad_separacion_tornillos_cm": self.v_c_ltbg_sep_tornillos.get(),
-            "ltb_gravedad_Ly_cm": self.v_c_ltbg_Ly.get(), "ltb_gravedad_Lt_cm": self.v_c_ltbg_Lt.get(),
-            "ltb_gravedad_Cb": self.v_c_ltbg_Cb.get(),
-            "ltb_succion_metodo": self.v_c_ltbs_metodo.get(),
-            "ltb_succion_continua": bool(self.v_c_ltbs_continua.get()),
-            "ltb_succion_factor_r_aislacion": self.v_c_ltbs_raislacion.get(),
-            "ltb_succion_Ly_cm": self.v_c_ltbs_Ly.get(), "ltb_succion_Lt_cm": self.v_c_ltbs_Lt.get(),
-            "ltb_succion_Cb": self.v_c_ltbs_Cb.get(),
+            **configuracion_ltb_dict(),
             "tipo_elemento_flecha": self.v_c_tipo_flecha.get(),
             "apoyo_incluir": bool(self.v_c_apoyo_incluir.get()), "apoyo_N_cm": self.v_c_apoyo_N.get(),
             "apoyo_union_apoyo": self.v_c_apoyo_union.get(), "apoyo_caso_carga": self.v_c_apoyo_caso.get(),
@@ -1574,19 +1531,8 @@ class EditorCorreaFrame(ttk.Frame):
             self.tree_hip.insert("", "end", values=(h["tipo"], h["nombre"], h["valor_ton"],
                                                       "sí" if h["es_valor_lineal"] else "no"))
 
-        o = c["opciones"]
-        self.v_o_f1.set(o["f1"]); self.v_o_f2.set(o["f2"])
-        self.v_o_fviento.set(o["factor_viento"]); self.v_o_industrial.set(o["incluir_industrial"])
-
+        # Opciones de combinación y LTB: fijas, no se leen del caso.
         cf = c["configuracion"]
-        self.v_c_ltbg_metodo.set(cf["ltb_gravedad_metodo"])
-        self.v_c_ltbg_sep_tornillos.set(cf["ltb_gravedad_separacion_tornillos_cm"])
-        self.v_c_ltbg_Ly.set(cf["ltb_gravedad_Ly_cm"]); self.v_c_ltbg_Lt.set(cf["ltb_gravedad_Lt_cm"])
-        self.v_c_ltbg_Cb.set(cf["ltb_gravedad_Cb"])
-        self.v_c_ltbs_metodo.set(cf["ltb_succion_metodo"]); self.v_c_ltbs_continua.set(cf["ltb_succion_continua"])
-        self.v_c_ltbs_raislacion.set(cf["ltb_succion_factor_r_aislacion"])
-        self.v_c_ltbs_Ly.set(cf["ltb_succion_Ly_cm"]); self.v_c_ltbs_Lt.set(cf["ltb_succion_Lt_cm"])
-        self.v_c_ltbs_Cb.set(cf["ltb_succion_Cb"])
         self.v_c_tipo_flecha.set(cf["tipo_elemento_flecha"])
         self.v_c_apoyo_incluir.set(cf["apoyo_incluir"]); self.v_c_apoyo_N.set(cf["apoyo_N_cm"])
         self.v_c_apoyo_union.set(cf["apoyo_union_apoyo"]); self.v_c_apoyo_caso.set(cf["apoyo_caso_carga"])
