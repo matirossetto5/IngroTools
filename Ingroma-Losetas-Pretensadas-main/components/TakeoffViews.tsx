@@ -1,7 +1,9 @@
-import React from 'react';
-import { ClipboardList } from 'lucide-react';
+import React, { useState } from 'react';
+import { ClipboardList, Tag, AlertTriangle } from 'lucide-react';
 import { Takeoff, TakeoffItem, TakeoffSettings, totalQty, totalUnit, withWaste } from '../utils/takeoff';
+import { CostSummary, costTakeoff, money, totalCost } from '../utils/costs';
 import { fmt } from '../utils/format';
+import PriceListDialog from './PriceListDialog';
 
 // Hormigón y mortero (m³) y acero (kg) por m², con el desperdicio aplicado
 const inSitu = (items: TakeoffItem[], waste: number) => ({
@@ -75,12 +77,82 @@ const Table = ({ takeoff, settings }: { takeoff: Takeoff; settings: TakeoffSetti
 const note = (s: TakeoffSettings) =>
   `${s.waste > 0 ? `Desperdicio del ${fmt(s.waste, s.waste % 1 ? 1 : 0)} % sobre hormigón, mortero, mallas, adherente, fijaciones, tornillos, conectores y barras (no sobre las piezas hechas a medida ni los puntales). ` : 'Cantidades netas, sin desperdicios. '}Mallas sin solapes. No incluye armadura negativa sobre apoyos, encadenados ni vigas.`;
 
+// Análisis económico: cantidad con desperdicio en la unidad del precio, precio unitario, costo por m² y total de obra
+const CostTable = ({ costs, settings }: { costs: CostSummary; settings: TakeoffSettings }) => {
+  const { area, edgeLength, currency } = settings;
+  const showTotal = area > 0;
+  const total = totalCost(costs, area, edgeLength);
+  const share = (c: number) => (costs.costPerM2 > 0 ? `${fmt((100 * c) / costs.costPerM2, 0)} %` : '');
+  const rows = (lines: CostSummary['perM2'], measure: number) => lines.filter(l => l.key !== undefined).map((l, i) => (
+    <tr key={i} className="border-t border-slate-100">
+      <td className="py-1.5 px-2">{l.item}</td>
+      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{fmt(l.qty, l.qty < 1 ? 3 : 2)} {l.unit}</td>
+      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">
+        {l.price === undefined ? <span className="text-amber-600">sin precio</span> : `${money(l.price, currency)}/${l.unit}`}
+      </td>
+      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined ? '—' : money(l.cost, currency)}</td>
+      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap text-slate-500">{lines === costs.perM2 && l.price !== undefined ? share(l.cost) : ''}</td>
+      {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined || measure === 0 ? '—' : money(l.cost * measure, currency)}</td>}
+    </tr>
+  ));
+  const cols = showTotal ? 6 : 5;
+  return (
+    <table className="w-full text-sm border-collapse">
+      <thead>
+        <tr className="bg-slate-100 text-left">
+          <th className="py-1 px-2">Por m² de entrepiso</th>
+          <th className="py-1 px-2 text-right">Cantidad</th>
+          <th className="py-1 px-2 text-right">Precio unitario</th>
+          <th className="py-1 px-2 text-right">Costo / m²</th>
+          <th className="py-1 px-2 text-right">%</th>
+          {showTotal && <th className="py-1 px-2 text-right">Total ({fmt(area, area % 1 ? 1 : 0)} m²)</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows(costs.perM2, area)}
+        {costs.perEdge.length > 0 && (
+          <>
+            <tr className="bg-slate-100 text-left">
+              <th className="py-1 px-2" colSpan={cols}>
+                Por metro de borde de voladizo{showTotal && edgeLength > 0 ? ` (${fmt(edgeLength, edgeLength % 1 ? 1 : 0)} m de borde)` : ''}
+              </th>
+            </tr>
+            {rows(costs.perEdge, edgeLength)}
+          </>
+        )}
+        <tr className="border-t-2 border-slate-300 font-bold">
+          <td className="py-1.5 px-2" colSpan={3}>Costo del entrepiso{costs.complete ? '' : ' (parcial: faltan precios)'}</td>
+          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{money(costs.costPerM2, currency)}/m²</td>
+          <td />
+          {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{money(total, currency)}</td>}
+        </tr>
+        {costs.perEdge.length > 0 && costs.costPerEdge > 0 && (
+          <tr className="font-bold">
+            <td className="py-1 px-2" colSpan={3}>Voladizo, por metro de borde</td>
+            <td className="py-1 px-2 text-right font-mono whitespace-nowrap">{money(costs.costPerEdge, currency)}/m</td>
+            <td colSpan={cols - 4} />
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+};
+
+const costNote = (c: CostSummary, s: TakeoffSettings) =>
+  `Precios de la lista cargada por el usuario, aplicados a las cantidades con ${s.waste > 0 ? `el ${fmt(s.waste, s.waste % 1 ? 1 : 0)} % de desperdicio` : 'desperdicio nulo'}. ` +
+  (c.complete ? '' : `Sin precio (no suman): ${c.missing.join('; ')}. `) +
+  'No incluye vigas, encadenados, armadura negativa sobre apoyos, transporte ni izaje salvo que estén en los precios.';
+
 const field = "w-full p-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none text-right";
 
-// Tarjeta del panel de resultados, con la superficie y el desperdicio editables
-export const TakeoffCard: React.FC<{ takeoff?: Takeoff; settings: TakeoffSettings; onChange: (s: TakeoffSettings) => void }> = ({ takeoff, settings, onChange }) => {
+// Tarjeta del panel de resultados, con la superficie, el desperdicio y los precios editables
+export const TakeoffCard: React.FC<{ takeoff?: Takeoff; settings: TakeoffSettings; onChange: (s: TakeoffSettings) => void; laborKey: string }> = ({ takeoff, settings, onChange, laborKey }) => {
+  const [showPrices, setShowPrices] = useState(false);
   if (!takeoff) return null;
-  const num = (k: keyof TakeoffSettings, label: string, step: number) => (
+  const costs = costTakeoff(takeoff, settings.waste, settings.prices, laborKey);
+  const priced = costs.perM2.some(l => l.price !== undefined) || costs.perEdge.some(l => l.price !== undefined);
+  const caseKeys = [...costs.perM2, ...costs.perEdge].flatMap(l => (l.key ? [l.key] : []));
+  const num = (k: 'area' | 'waste' | 'edgeLength', label: string, step: number) => (
     <label className="text-xs text-slate-500">
       {label}
       <input type="number" min={0} step={step} value={settings[k]}
@@ -89,9 +161,18 @@ export const TakeoffCard: React.FC<{ takeoff?: Takeoff; settings: TakeoffSetting
   );
   return (
     <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+      <PriceListDialog
+        isOpen={showPrices} onClose={() => setShowPrices(false)}
+        prices={settings.prices} currency={settings.currency} highlight={caseKeys}
+        onChange={(prices, currency) => onChange({ ...settings, prices, currency })}
+      />
       <div className="flex items-center gap-2 mb-4 border-b pb-2">
         <ClipboardList size={18} className="text-slate-600" />
-        <h3 className="font-semibold text-slate-800">Cómputo de materiales</h3>
+        <h3 className="font-semibold text-slate-800">Cómputo de materiales y costo</h3>
+        <button onClick={() => setShowPrices(true)}
+          className="ml-auto flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100">
+          <Tag size={14} /> {priced ? 'Editar precios' : 'Cargar precios'}
+        </button>
       </div>
       <div className="grid grid-cols-3 gap-3 mb-4 max-w-xl">
         {num('area', 'Superficie del entrepiso (m²)', 10)}
@@ -100,18 +181,46 @@ export const TakeoffCard: React.FC<{ takeoff?: Takeoff; settings: TakeoffSetting
       </div>
       <Table takeoff={takeoff} settings={settings} />
       <p className="text-[11px] text-slate-500 mt-2">{note(settings)}</p>
+
+      <h4 className="font-semibold text-slate-800 text-sm mt-6 mb-2">Análisis económico</h4>
+      {priced ? (
+        <>
+          <CostTable costs={costs} settings={settings} />
+          {!costs.complete && (
+            <p className="text-[11px] text-amber-700 mt-2 flex gap-1.5"><AlertTriangle size={13} className="flex-none mt-0.5" />
+              Faltan precios: {costs.missing.join('; ')}.</p>
+          )}
+          <p className="text-[11px] text-slate-500 mt-1">{costNote(costs, settings)}</p>
+        </>
+      ) : (
+        <p className="text-sm text-slate-500">
+          Cargue los precios unitarios (a mano o desde una planilla) para ver el costo por m² y el total de la obra.{' '}
+          <button onClick={() => setShowPrices(true)} className="text-blue-600 hover:text-blue-800 font-medium">Cargar precios</button>
+        </p>
+      )}
     </div>
   );
 };
 
 // Sección de la memoria
-export const TakeoffReportSection: React.FC<{ title: string; takeoff?: Takeoff; settings: TakeoffSettings }> = ({ title, takeoff, settings }) => {
+export const TakeoffReportSection: React.FC<{ title: string; takeoff?: Takeoff; settings: TakeoffSettings; laborKey: string }> = ({ title, takeoff, settings, laborKey }) => {
   if (!takeoff) return null;
+  const costs = costTakeoff(takeoff, settings.waste, settings.prices, laborKey);
+  const priced = costs.perM2.some(l => l.price !== undefined) || costs.perEdge.some(l => l.price !== undefined);
   return (
-    <section className="page-break-avoid">
-      <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">{title}</h3>
-      <Table takeoff={takeoff} settings={settings} />
-      <p className="text-xs text-slate-500 italic mt-2">* {note(settings)}</p>
-    </section>
+    <>
+      <section className="page-break-avoid">
+        <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">{title}</h3>
+        <Table takeoff={takeoff} settings={settings} />
+        <p className="text-xs text-slate-500 italic mt-2">* {note(settings)}</p>
+      </section>
+      {priced && (
+        <section className="page-break-avoid">
+          <h4 className="font-bold text-slate-800 text-sm mb-2">Análisis económico</h4>
+          <CostTable costs={costs} settings={settings} />
+          <p className="text-xs text-slate-500 italic mt-2">* {costNote(costs, settings)}</p>
+        </section>
+      )}
+    </>
   );
 };

@@ -7,7 +7,10 @@ import type { ProjectInfo } from '../utils/projectFile';
 import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
-import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
+import { ShapSchemesCard } from './Schemes';
+import { CatalogFiguresCard } from './CatalogFigures';
+import { SectionNav, Anchor } from './SectionNav';
+import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 
 interface Props {
   results: CalculationResult;
@@ -117,8 +120,17 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
         />
       </div>
 
+      <SectionNav sections={[
+        { id: 'shap-verificaciones', label: 'Verificaciones' },
+        { id: 'shap-computo', label: 'Cómputo y costo' },
+        { id: 'shap-graficos', label: 'Corte y flechas' },
+        { id: 'shap-diagramas', label: 'Diagramas' },
+        { id: 'shap-esquemas', label: 'Esquemas' },
+        { id: 'shap-detalles', label: 'Detalles de la ficha' },
+      ]} />
+
       {/* Verification List */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div id="shap-verificaciones" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
           <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">{inputs ? designation(inputs.selection.line, results.slabProperties) : results.slabProperties.type}</span>
@@ -146,7 +158,9 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
         />
       )}
 
-      {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} onChange={onTakeoffSettings} />}
+      <Anchor id="shap-computo">
+        {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} onChange={onTakeoffSettings} laborKey={priceKeys.laborShap} />}
+      </Anchor>
 
       {/* Composite Specifics */}
       {composite.minMeshArea > 0 && (
@@ -187,7 +201,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
           </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div id="shap-graficos" className="scroll-mt-32 grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Shear Verification Chart */}
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
              <div className="flex items-center gap-2 mb-4 border-b pb-2">
@@ -275,7 +289,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
       </div>
 
       {/* Diagrams (Moment & Shear) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="shap-diagramas" className="scroll-mt-32 grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 h-80">
           <h4 className="text-sm font-semibold text-slate-600 mb-4">Diagrama de Momentos (kgm)</h4>
           <ResponsiveContainer width="100%" height="100%">
@@ -317,6 +331,18 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
           </ResponsiveContainer>
         </div>
       </div>
+
+      {inputs && (
+        <Anchor id="shap-esquemas">
+          <ShapSchemesCard inputs={inputs} slab={results.slabProperties} mesh={composite.suggestedMesh || undefined} shored={composite.shoredRequired} />
+        </Anchor>
+      )}
+
+      {inputs && (
+        <Anchor id="shap-detalles">
+          <CatalogFiguresCard hasTopping={inputs.geometry.hasTopping} hasCantilever={!!results.cantilever} />
+        </Anchor>
+      )}
     </div>
   );
 };

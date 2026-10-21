@@ -5,7 +5,8 @@ import { DECK } from '../steelDeck/alcor75';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
-import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
+import { DeckSchemes, DECK_SCHEMES_NOTE } from './Schemes';
+import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 import { OCCUPANCY_LIMITS } from '../utils/steelDeck';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
@@ -116,6 +117,13 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
               verificaciones teóricas independientes según SDI C-2017 y CIRSOC 201-05, con las combinaciones de CIRSOC 101/201
               (1,2 D + 1,6 L). Unidades: kg, m, cm.
             </p>
+          </section>
+
+          {/* 1 bis */}
+          <section className="page-break-avoid">
+            <H3>1 bis. Esquemas</H3>
+            <DeckSchemes inputs={inputs} r={r} />
+            <p className="text-xs text-slate-500 italic mt-1">* {DECK_SCHEMES_NOTE}</p>
           </section>
 
           {/* 2 */}
@@ -274,7 +282,7 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
             </section>
           )}
 
-          <TakeoffReportSection title="7 quater. Cómputo de Materiales" takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} />
+          <TakeoffReportSection title="7 quater. Cómputo de Materiales" takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} laborKey={priceKeys.laborDeck} />
 
           {/* 8 */}
           <section className="page-break-avoid">
