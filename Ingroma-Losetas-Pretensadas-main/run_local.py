@@ -119,11 +119,13 @@ def main() -> int:
     if hasattr(view.page(), "printRequested"):
         view.page().printRequested.connect(guardar_pdf)
 
-    # «Guardar caso» descarga un JSON desde la página: QtWebEngine no guarda descargas solo,
-    # se pregunta dónde guardarlo.
+    # «Guardar caso» (JSON) y «Bajar planilla» de precios (CSV) descargan desde la página:
+    # QtWebEngine no guarda descargas solo, se pregunta dónde guardarlo.
     def guardar_descarga(descarga):
-        ruta, _ = QFileDialog.getSaveFileName(
-            view, "Guardar caso", descarga.downloadFileName(), "Caso de Entrepisos (*.json)")
+        nombre = descarga.downloadFileName()
+        titulo, filtro = (("Guardar planilla de precios", "Planilla CSV (*.csv)") if nombre.lower().endswith(".csv")
+                          else ("Guardar caso", "Caso de Entrepisos (*.json)"))
+        ruta, _ = QFileDialog.getSaveFileName(view, titulo, nombre, filtro)
         if not ruta:
             descarga.cancel()
             return

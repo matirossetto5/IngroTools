@@ -1,6 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Search, Scale, ArrowRight, CheckCircle, XCircle } from 'lucide-react';
-import { Candidate, SearchInputs, axisSpan, searchAll } from '../utils/optimizer';
+import { Search, Scale, ArrowRight, CheckCircle, XCircle, Tag } from 'lucide-react';
+import { Candidate, SearchInputs, axisSpan, rankByCost, searchAll } from '../utils/optimizer';
+import { TakeoffSettings, priceKeys } from '../utils/takeoff';
+import { costTakeoff, money } from '../utils/costs';
+import PriceListDialog from './PriceListDialog';
 import { SpanCount } from '../steelDeck/alcor75';
 import { fmt } from '../utils/format';
 
@@ -8,11 +11,16 @@ interface Props {
   data: SearchInputs;
   onChange: (d: SearchInputs) => void;
   onPick: (c: Candidate) => void; // abre la opción en la pestaña de su sistema
+  takeoffSettings: TakeoffSettings; // desperdicio y lista de precios
+  onTakeoffSettings: (s: TakeoffSettings) => void;
 }
+
+// Costo por m² de una opción con la lista de precios (con desperdicio y mano de obra del sistema)
+type CostOf = (c: Candidate) => { value: number; complete: boolean } | undefined;
 
 const inputClass = "w-full p-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none";
 
-export const SearchForm: React.FC<Pick<Props, 'data' | 'onChange'>> = ({ data, onChange }) => {
+export const SearchForm: React.FC<{ data: SearchInputs; onChange: (d: SearchInputs) => void }> = ({ data, onChange }) => {
   const set = <K extends keyof SearchInputs>(k: K, v: SearchInputs[K]) => onChange({ ...data, [k]: v });
   const num = (k: keyof SearchInputs, label: string, step: number, help?: string) => (
     <div className="mb-3">
@@ -46,13 +54,19 @@ export const SearchForm: React.FC<Pick<Props, 'data' | 'onChange'>> = ({ data, o
   );
 };
 
-const CompareCard = ({ title, c, onPick }: { title: string, c?: Candidate, onPick: (c: Candidate) => void }) => (
+const CompareCard = ({ title, c, onPick, costOf, currency }: { title: string, c?: Candidate, onPick: (c: Candidate) => void, costOf: CostOf, currency: string }) => (
   <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex-1">
     <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">{title}</p>
     {c ? (
       <>
         <p className="text-lg font-bold text-slate-800 mt-1">{c.name}</p>
         <dl className="mt-3 space-y-1 text-sm">
+          {costOf(c) && (
+            <div className="flex justify-between font-semibold">
+              <dt className="text-slate-700">Costo</dt>
+              <dd className="font-mono">{money(costOf(c)!.value, currency)}/m²{costOf(c)!.complete ? '' : ' *'}</dd>
+            </div>
+          )}
           <div className="flex justify-between"><dt className="text-slate-500">Peso propio</dt><dd className="font-mono">{fmt(c.weight)} kg/m²</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Espesor total</dt><dd className="font-mono">{fmt(c.thickness, 1)} cm</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Relación de uso</dt><dd className="font-mono">{fmt(c.ratio * 100, 1)} %</dd></div>
@@ -72,7 +86,7 @@ const CompareCard = ({ title, c, onPick }: { title: string, c?: Candidate, onPic
   </div>
 );
 
-const CandidateTable = ({ title, list, onPick }: { title: string, list: Candidate[], onPick: (c: Candidate) => void }) => {
+const CandidateTable = ({ title, list, onPick, costOf, currency, byCost }: { title: string, list: Candidate[], onPick: (c: Candidate) => void, costOf: CostOf, currency: string, byCost: boolean }) => {
   const [all, setAll] = useState(false);
   const passing = list.filter(c => c.passed).length;
   const shown = all ? list : list.filter(c => c.passed).slice(0, 10);
@@ -80,12 +94,12 @@ const CandidateTable = ({ title, list, onPick }: { title: string, list: Candidat
     <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
       <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
         <h3 className="font-semibold text-slate-800 text-sm">{title} — {passing} de {list.length} verifican</h3>
-        <button onClick={() => setAll(!all)} className="text-xs text-blue-600 hover:text-blue-800">{all ? 'Ver las 10 más livianas' : 'Ver todas'}</button>
+        <button onClick={() => setAll(!all)} className="text-xs text-blue-600 hover:text-blue-800">{all ? `Ver las 10 más ${byCost ? 'económicas' : 'livianas'}` : 'Ver todas'}</button>
       </div>
       <table className="w-full text-xs">
         <thead>
           <tr className="text-slate-500 text-left">
-            <th className="p-2"></th><th className="p-2">Opción</th><th className="p-2 text-right">Peso (kg/m²)</th>
+            <th className="p-2"></th><th className="p-2">Opción</th>{byCost && <th className="p-2 text-right">Costo ({currency}/m²)</th>}<th className="p-2 text-right">Peso (kg/m²)</th>
             <th className="p-2 text-right">Espesor (cm)</th><th className="p-2 text-right">Uso</th><th className="p-2">Gobierna / falla</th><th className="p-2">Puntales</th><th className="p-2"></th>
           </tr>
         </thead>
@@ -94,6 +108,11 @@ const CandidateTable = ({ title, list, onPick }: { title: string, list: Candidat
             <tr key={i} className="border-t border-slate-100 hover:bg-slate-50">
               <td className="p-2">{c.passed ? <CheckCircle size={14} className="text-emerald-500" /> : <XCircle size={14} className="text-red-500" />}</td>
               <td className="p-2 font-medium text-slate-700">{c.name}</td>
+              {byCost && (
+                <td className="p-2 text-right font-mono whitespace-nowrap">
+                  {costOf(c) ? `${fmt(costOf(c)!.value)}${costOf(c)!.complete ? '' : ' *'}` : '—'}
+                </td>
+              )}
               <td className="p-2 text-right font-mono">{fmt(c.weight)}</td>
               <td className="p-2 text-right font-mono">{fmt(c.thickness, 1)}</td>
               <td className="p-2 text-right font-mono whitespace-nowrap">{fmt(c.ratio * 100, 0)} %</td>
@@ -102,31 +121,59 @@ const CandidateTable = ({ title, list, onPick }: { title: string, list: Candidat
               <td className="p-2"><button onClick={() => onPick(c)} className="text-blue-600 hover:text-blue-800">Abrir</button></td>
             </tr>
           ))}
-          {shown.length === 0 && <tr><td colSpan={8} className="p-3 text-slate-500">Ninguna opción verifica: ver todas para saber qué falla.</td></tr>}
+          {shown.length === 0 && <tr><td colSpan={byCost ? 9 : 8} className="p-3 text-slate-500">Ninguna opción verifica: ver todas para saber qué falla.</td></tr>}
         </tbody>
       </table>
     </div>
   );
 };
 
-const SearchPanel: React.FC<Props> = ({ data, onPick }) => {
+const SearchPanel: React.FC<Props> = ({ data, onPick, takeoffSettings, onTakeoffSettings }) => {
+  const [showPrices, setShowPrices] = useState(false);
   const res = useMemo(() => searchAll(data), [data]);
+  const { prices, waste, currency } = takeoffSettings;
+  const costOf = useMemo<CostOf>(() => {
+    const cache = new Map<Candidate, ReturnType<CostOf>>();
+    return (c) => {
+      if (!cache.has(c)) {
+        const k = c.takeoff && costTakeoff(c.takeoff, waste, prices, c.system === 'losetas' ? priceKeys.laborShap : priceKeys.laborDeck);
+        // Sin precio de la losa o de la placa (el primer ítem) no se muestra un costo: sería engañosamente bajo
+        cache.set(c, k && k.perM2[0]?.price !== undefined ? { value: k.costPerM2, complete: k.complete } : undefined);
+      }
+      return cache.get(c);
+    };
+  }, [prices, waste]);
+  const byCost = Object.keys(prices).length > 0;
+  const shap = byCost ? rankByCost(res.shap, costOf) : res.shap;
+  const deck = byCost ? rankByCost(res.deck, costOf) : res.deck;
+  const best = (list: Candidate[]) => list.find(c => c.passed);
   return (
     <div className="space-y-6">
+      <PriceListDialog
+        isOpen={showPrices} onClose={() => setShowPrices(false)} prices={prices} currency={currency}
+        onChange={(p, cur) => onTakeoffSettings({ ...takeoffSettings, prices: p, currency: cur })}
+      />
       <div className="flex items-center gap-2 text-slate-700">
         <Scale size={18} />
-        <h2 className="font-semibold">Comparación: la opción más liviana de cada sistema que verifica todo</h2>
+        <h2 className="font-semibold">Comparación: la opción {byCost ? 'más económica' : 'más liviana'} de cada sistema que verifica todo</h2>
+        <button onClick={() => setShowPrices(true)}
+          className="ml-auto flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 bg-white">
+          <Tag size={14} /> {byCost ? 'Editar precios' : 'Cargar precios'}
+        </button>
       </div>
       <div className="flex flex-col md:flex-row gap-4">
-        <CompareCard title="Losa hueca SHAP" c={res.bestShap} onPick={onPick} />
-        <CompareCard title="Steel deck Alcor 75" c={res.bestDeck} onPick={onPick} />
+        <CompareCard title="Losa hueca SHAP" c={best(shap)} onPick={onPick} costOf={costOf} currency={currency} />
+        <CompareCard title="Steel deck Alcor 75" c={best(deck)} onPick={onPick} costOf={costOf} currency={currency} />
       </div>
       <p className="text-xs text-slate-500">
-        Ordenadas por peso propio (indicador de costo y de carga sobre la estructura). SHAP se verifica con la luz libre (+0,10 m, como su ficha);
+        {byCost
+          ? <>Ordenadas por costo por m² con la lista de precios (materiales con {fmt(waste, waste % 1 ? 1 : 0)} % de desperdicio y mano de obra); * faltan precios de algún ítem; las que no tienen precio de la losa o la placa no muestran costo. Las incompletas van después, ordenadas por peso.{' '}</>
+          : <>Ordenadas por peso propio (indicador de costo y de carga sobre la estructura); con precios cargados se ordenan por costo.{' '}</>}
+        SHAP se verifica con la luz libre (+0,10 m, como su ficha);
         steel deck entre ejes de apoyo. Las reacciones son de servicio, viga interior con tramos simples entre ejes.
       </p>
-      <CandidateTable title="Losas huecas SHAP" list={res.shap} onPick={onPick} />
-      <CandidateTable title="Steel deck Alcor 75" list={res.deck} onPick={onPick} />
+      <CandidateTable title="Losas huecas SHAP" list={shap} onPick={onPick} costOf={costOf} currency={currency} byCost={byCost} />
+      <CandidateTable title="Steel deck Alcor 75" list={deck} onPick={onPick} costOf={costOf} currency={currency} byCost={byCost} />
     </div>
   );
 };

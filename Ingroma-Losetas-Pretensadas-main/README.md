@@ -13,6 +13,12 @@
 - **Buscar y comparar**: prueba todas las opciones de los dos sistemas para una luz y cargas y las ordena por peso propio.
 - **Cómputo de materiales por m²** de cada sistema (hormigón, mortero, mallas, placa, fijaciones, conectores, puntales,
   armadura del voladizo), con superficie y desperdicio para el total de obra; también en la memoria y en la comparación.
+- **Análisis económico**: lista de precios unitarios que carga el usuario (a mano o desde una planilla CSV que se baja y se
+  vuelve a cargar), con la mano de obra por m²; da el costo por m² y el total de obra en el panel y en la memoria, y el buscador
+  ordena por costo. Los precios se guardan con el caso y quedan recordados en el equipo.
+- **Esquemas y dibujos**: corte transversal y esquema longitudinal de cada sistema dibujados con los datos del caso, y los
+  detalles constructivos de los fabricantes (ficha SHAP LHP rev. 0.7; detalles constructivos Alcor 75 rev. 22 y su guía
+  rápida de instalación), en el panel y en la memoria.
 - **Proyecto y casos**: datos de la obra y del profesional en las memorias (con firma) y guardar/abrir el caso en un archivo.
 
 La carpeta conserva el nombre `Ingroma-Losetas-Pretensadas-main` para no romper el shell ni los accesos existentes.
@@ -48,6 +54,8 @@ La integración continua lo verifica: falla si `www/` no coincide con lo que gen
 | `utils/calculations.ts` | Lógica de cálculo de las losas SHAP (TypeScript puro, sin React). Es lo que cubren los tests. |
 | `constants.ts` | Catálogo SHAP (líneas 30/60/120) y valores por defecto. |
 | `steelDeck/alcor75.ts` | Datos del manual Alcor 75 (propiedades, pesos, tablas N° 1, 2 y 3), transcriptos sin estimar nada. |
+| `utils/takeoff.ts`, `utils/costs.ts` | Cómputo de materiales por m² y análisis económico (precios, costo, planilla CSV). |
+| `components/Schemes.tsx` | Esquemas del caso (SVG). `assets/ficha-shap/` y `assets/alcor75/`: dibujos recortados de los catálogos (`components/CatalogFigures.tsx`). |
 | `utils/steelDeck.ts` | Verificación del steel deck: tablas del fabricante + verificaciones teóricas complementarias. |
 | `types.ts` | Tipos de entrada y resultado. |
 | `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo, asistente de IA). |

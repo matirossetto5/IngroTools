@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import InputForm from './components/InputForm';
 import ResultsDashboard from './components/ResultsDashboard';
 import AIAssistant from './components/AIAssistant';
@@ -11,6 +11,7 @@ import { calculateSlab } from './utils/calculations';
 import { calculateSteelDeck, DEFAULT_STEEL_DECK } from './utils/steelDeck';
 import { Candidate, DEFAULT_SEARCH } from './utils/optimizer';
 import { DEFAULT_TAKEOFF_SETTINGS } from './utils/takeoff';
+import { loadStoredPrices, storePrices } from './utils/costs';
 import { EMPTY_PROJECT, System, caseFileName, parseCase, serializeCase } from './utils/projectFile';
 import { analyzeStructureWithAI, analyzeSteelDeckWithAI } from './services/geminiService';
 import { Ruler, Info, FolderCog } from 'lucide-react';
@@ -24,7 +25,7 @@ const SYSTEMS: { id: System; label: string }[] = [
 const HINTS: Record<System, string> = {
   losetas: 'Seleccione la línea SHAP, el espesor y la serie, y ajuste la capa de compresión para verificar si cumple con las cargas requeridas.',
   steeldeck: 'Seleccione calibre, espesor de hormigón y conectores. Se verifica con las tablas del manual Alcor 75 y se justifica con el cálculo de la sección compuesta.',
-  buscar: 'Cargue luz y cargas: se prueban todas las losas SHAP (con y sin capa) y todas las combinaciones de steel deck, y se ordenan por peso propio.',
+  buscar: 'Cargue luz y cargas: se prueban todas las losas SHAP (con y sin capa) y todas las combinaciones de steel deck, y se ordenan por peso propio o, con precios cargados, por costo.',
 };
 
 const App: React.FC = () => {
@@ -33,7 +34,12 @@ const App: React.FC = () => {
   const [deckInputs, setDeckInputs] = useState(DEFAULT_STEEL_DECK);
   const [searchInputs, setSearchInputs] = useState(DEFAULT_SEARCH);
   const [project, setProject] = useState(EMPTY_PROJECT);
-  const [takeoff, setTakeoff] = useState(DEFAULT_TAKEOFF_SETTINGS);
+  // Los precios quedan recordados en este equipo entre sesiones
+  const [takeoff, setTakeoff] = useState(() => {
+    const stored = loadStoredPrices();
+    return { ...DEFAULT_TAKEOFF_SETTINGS, prices: stored.prices, currency: stored.currency ?? DEFAULT_TAKEOFF_SETTINGS.currency };
+  });
+  useEffect(() => storePrices(takeoff.prices, takeoff.currency), [takeoff.prices, takeoff.currency]);
   const [showProject, setShowProject] = useState(false);
   const [projectMsg, setProjectMsg] = useState<string>();
 
@@ -61,7 +67,8 @@ const App: React.FC = () => {
     setInputs(s.losetas);
     setDeckInputs(s.steelDeck);
     setSearchInputs(s.search);
-    setTakeoff(s.takeoff);
+    // Un caso sin precios (o de antes de tenerlos) conserva la lista de precios cargada
+    setTakeoff(Object.keys(s.takeoff.prices).length > 0 ? s.takeoff : { ...s.takeoff, prices: takeoff.prices, currency: takeoff.currency });
     setProjectMsg('Caso abierto.');
   };
 
@@ -124,7 +131,9 @@ const App: React.FC = () => {
 
           {/* Left Column: Inputs (Sticky on desktop) */}
           <div className="xl:col-span-3">
-            <div className="sticky top-24 space-y-6">
+            {/* En pantallas anchas el panel de datos tiene su propio scroll: es más alto que la ventana y, fijo, su final
+                quedaba inalcanzable hasta llegar al fondo de los resultados */}
+            <div className="space-y-6 xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-2 xl:-mr-2 xl:pb-4">
               {system === 'losetas' && <InputForm data={inputs} onChange={setInputs} />}
               {system === 'steeldeck' && <SteelDeckForm data={deckInputs} onChange={setDeckInputs} />}
               {system === 'buscar' && <SearchForm data={searchInputs} onChange={setSearchInputs} />}
@@ -152,7 +161,7 @@ const App: React.FC = () => {
                 <SteelDeckResults inputs={deckInputs} results={deckResults} project={project} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />
               </>
             )}
-            {system === 'buscar' && <SearchPanel data={searchInputs} onChange={setSearchInputs} onPick={pickCandidate} />}
+            {system === 'buscar' && <SearchPanel data={searchInputs} onChange={setSearchInputs} onPick={pickCandidate} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />}
           </div>
         </div>
       </main>

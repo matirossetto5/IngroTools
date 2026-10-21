@@ -4,7 +4,9 @@ import { designation } from '../constants';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
-import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
+import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
+import { ShapSchemes, SHAP_SCHEMES_NOTE } from './Schemes';
+import { CatalogFiguresReport, shapFigureSet } from './CatalogFigures';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
 import { 
@@ -106,6 +108,13 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
                         <p><span className="font-bold">Hormigón Capa:</span> {geometry.hasTopping ? `H${inputs.materials.concreteGrade}` : '-'}</p>
                     </div>
                 </div>
+            </section>
+
+            {/* 1 bis. Esquemas */}
+            <section className="page-break-avoid">
+                <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">1 bis. Esquemas</h3>
+                <ShapSchemes inputs={inputs} slab={slab} mesh={results.composite.suggestedMesh || undefined} shored={results.composite.shoredRequired} />
+                <p className="text-xs text-slate-500 italic mt-1">* {SHAP_SCHEMES_NOTE}</p>
             </section>
 
             {/* 2. Análisis de Cargas */}
@@ -256,7 +265,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
                 />
             )}
 
-            <TakeoffReportSection title="6 ter. Cómputo de Materiales" takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} />
+            <TakeoffReportSection title="6 ter. Cómputo de Materiales" takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} laborKey={priceKeys.laborShap} />
 
             {/* 7. Resumen de verificaciones */}
             <section className="page-break-avoid">
@@ -365,6 +374,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
 
                 </div>
             </section>
+            <CatalogFiguresReport title="10. Detalles Constructivos (Ficha SHAP)" set={shapFigureSet(geometry.hasTopping, !!results.cantilever)} />
             <SignatureBlock project={project} />
         </div>
 

@@ -5,7 +5,7 @@ import { CalculationResult, InputState, VerificationCheck } from "../types";
 import { CONCRETE_DENSITY, DEFAULT_INPUTS, SHAP_LINES, catalogForLine, designation } from "../constants";
 import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK, SteelDeckInputs, SteelDeckResult } from "./steelDeck";
-import { deckTakeoff, shapTakeoff } from "./takeoff";
+import { Takeoff, deckTakeoff, shapTakeoff } from "./takeoff";
 import { GAUGES, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, SpanCount, TOPPINGS } from "../steelDeck/alcor75";
 
 export interface SearchInputs {
@@ -35,6 +35,7 @@ export interface Candidate {
   concreteInSitu: number; // m³/m², hormigón y mortero en obra
   steelInSitu: number; // kg/m², acero colocado en obra
   failed: string[]; // verificaciones que no pasan
+  takeoff?: Takeoff; // cómputo por m², para el costo con la lista de precios
   slabInputs?: InputState;
   deckInputs?: SteelDeckInputs;
 }
@@ -65,6 +66,7 @@ export const shapCandidates = (s: SearchInputs): Candidate[] => {
         };
         const r: CalculationResult = calculateSlab(inputs);
         const g = governing(r.checks);
+        const takeoff = shapTakeoff(inputs, r);
         const weight = slab.weight + (hasTopping ? s.toppingThickness * CONCRETE_DENSITY : 0);
         out.push({
           system: "losetas",
@@ -76,8 +78,9 @@ export const shapCandidates = (s: SearchInputs): Candidate[] => {
           passed: r.checks.every((c) => c.passed),
           shoring: "No",
           reaction: (weight + s.deadLoad + s.liveLoad) * axisSpan(s),
-          concreteInSitu: shapTakeoff(inputs, r)?.concreteInSitu ?? 0,
-          steelInSitu: shapTakeoff(inputs, r)?.steelInSitu ?? 0,
+          concreteInSitu: takeoff?.concreteInSitu ?? 0,
+          steelInSitu: takeoff?.steelInSitu ?? 0,
+          takeoff,
           failed: r.checks.filter((c) => !c.passed).map((c) => c.label),
           slabInputs: inputs,
         });
@@ -99,6 +102,7 @@ export const deckCandidates = (s: SearchInputs): Candidate[] => {
         };
         const r: SteelDeckResult = calculateSteelDeck(inputs);
         const g = governing(r.checks);
+        const takeoff = deckTakeoff(inputs, r);
         out.push({
           system: "steeldeck",
           name: `Alcor 75 cal. ${gauge} — ${75 + topping} mm${connectors ? " con conectores" : ""}`,
@@ -109,8 +113,9 @@ export const deckCandidates = (s: SearchInputs): Candidate[] => {
           passed: r.valid && r.checks.every((c) => c.passed),
           shoring: r.unshored.required ? `${r.unshored.shoreLines} línea(s)` : "No",
           reaction: r.reactions.interior,
-          concreteInSitu: deckTakeoff(inputs, r)?.concreteInSitu ?? 0,
-          steelInSitu: deckTakeoff(inputs, r)?.steelInSitu ?? 0,
+          concreteInSitu: takeoff?.concreteInSitu ?? 0,
+          steelInSitu: takeoff?.steelInSitu ?? 0,
+          takeoff,
           failed: r.checks.filter((c) => !c.passed).map((c) => c.label),
           deckInputs: inputs,
         });
@@ -132,4 +137,20 @@ export const searchAll = (s: SearchInputs) => {
   const shap = rankCandidates(shapCandidates(s));
   const deck = rankCandidates(deckCandidates(s));
   return { shap, deck, bestShap: shap.find((c) => c.passed), bestDeck: deck.find((c) => c.passed) };
+};
+
+// Orden por costo por m² (con la lista de precios): primero las que verifican y tienen todos los precios, de la más
+// barata a la más cara (a igual costo, la más liviana); después las que verifican con precios incompletos, en el orden por
+// peso; al final las que no verifican.
+export const rankByCost = (list: Candidate[], cost: (c: Candidate) => { value: number; complete: boolean } | undefined): Candidate[] => {
+  const byWeight = rankCandidates(list);
+  const pos = new Map(byWeight.map((c, i) => [c, i]));
+  const key = (c: Candidate) => {
+    const k = cost(c);
+    return { group: !c.passed ? 2 : k?.complete ? 0 : 1, value: k?.value ?? Infinity };
+  };
+  return [...byWeight].sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    return ka.group - kb.group || (ka.group === 0 ? ka.value - kb.value : 0) || pos.get(a)! - pos.get(b)!;
+  });
 };

@@ -7,6 +7,7 @@ import { DEFAULT_STEEL_DECK, OCCUPANCY_LIMITS, SteelDeckInputs } from "./steelDe
 import { GAUGES, TOPPINGS } from "../steelDeck/alcor75";
 import { DEFAULT_SEARCH, SearchInputs } from "./optimizer";
 import { DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from "./takeoff";
+import { cleanPrices } from "./costs";
 
 export type System = "losetas" | "steeldeck" | "buscar";
 
@@ -26,7 +27,7 @@ export interface CaseState {
   losetas: InputState;
   steelDeck: SteelDeckInputs;
   search: SearchInputs;
-  takeoff: TakeoffSettings; // superficie, desperdicio y borde de voladizo del cómputo
+  takeoff: TakeoffSettings; // superficie, desperdicio, borde de voladizo y precios del cómputo
 }
 
 export const CASE_APP = "INGROMA Entrepisos";
@@ -81,6 +82,9 @@ export const parseCase = (text: string): { ok: true; state: CaseState } | { ok: 
   if (steelDeck.vibration && !(steelDeck.vibration.occupancy in OCCUPANCY_LIMITS)) steelDeck.vibration.occupancy = "oficina";
   const search = mergeLike(DEFAULT_SEARCH, raw.search);
   if (![1, 2, 3].includes(search.deckSpans)) search.deckSpans = DEFAULT_SEARCH.deckSpans;
+  // Los precios son un diccionario de claves libres: mergeLike solo copia las claves del valor por defecto
+  const takeoff = mergeLike(DEFAULT_TAKEOFF_SETTINGS, raw.takeoff);
+  takeoff.prices = cleanPrices(isObj(raw.takeoff) ? raw.takeoff.prices : undefined);
   return {
     ok: true,
     state: {
@@ -89,7 +93,7 @@ export const parseCase = (text: string): { ok: true; state: CaseState } | { ok: 
       losetas: mergeLike(DEFAULT_INPUTS, raw.losetas, { cantilever: CANTILEVER_SHAPE }),
       steelDeck,
       search,
-      takeoff: mergeLike(DEFAULT_TAKEOFF_SETTINGS, raw.takeoff),
+      takeoff,
     },
   };
 };

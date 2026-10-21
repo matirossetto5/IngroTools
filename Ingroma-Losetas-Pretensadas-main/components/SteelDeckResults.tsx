@@ -5,7 +5,10 @@ import { LOAD_SPANS, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, DECK } from '../s
 import SteelDeckReport from './SteelDeckReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
-import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
+import { DeckSchemesCard } from './Schemes';
+import { CatalogFiguresCard, alcorFigureSet } from './CatalogFigures';
+import { SectionNav, Anchor } from './SectionNav';
+import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 import { fmt } from '../utils/format';
 import type { ProjectInfo } from '../utils/projectFile';
 
@@ -63,7 +66,16 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         <StatCard label="Peso propio sistema" value={`${r.systemWeight.toFixed(0)} kg/m²`} sub={`Losa de ${r.totalThickness} mm`} />
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <SectionNav sections={[
+        { id: 'deck-verificaciones', label: 'Verificaciones' },
+        { id: 'deck-montaje', label: 'Montaje y reacciones' },
+        { id: 'deck-computo', label: 'Cómputo y costo' },
+        { id: 'deck-tabla', label: 'Tabla del fabricante' },
+        { id: 'deck-esquemas', label: 'Esquemas' },
+        { id: 'deck-detalles', label: 'Detalles Alcor 75' },
+      ]} />
+
+      <div id="deck-verificaciones" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
           <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Alcor 75 cal. {inputs.gauge} — {r.totalThickness} mm</span>
@@ -96,7 +108,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         </div>
       )}
 
-      <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+      <div id="deck-montaje" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
         <div className="flex items-center gap-2 mb-4 border-b pb-2">
           <Layers size={18} className="text-slate-600" />
           <h3 className="font-semibold text-slate-800">Detalles Constructivos</h3>
@@ -125,7 +137,9 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         </div>
       </div>
 
-      <TakeoffCard takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} onChange={onTakeoffSettings} />
+      <Anchor id="deck-computo">
+        <TakeoffCard takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} onChange={onTakeoffSettings} laborKey={priceKeys.laborDeck} />
+      </Anchor>
 
       {r.cantilever && <CantileverCard inputs={r.cantilever.inputs} design={r.cantilever.design} />}
 
@@ -153,7 +167,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         </div>
       )}
 
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+      <div id="deck-tabla" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
           <h3 className="font-semibold text-slate-800 text-sm">{r.table.name} — cal. {inputs.gauge}, losa de {r.totalThickness} mm (kg/m²)</h3>
         </div>
@@ -176,6 +190,14 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
           </tbody>
         </table>
       </div>
+
+      <Anchor id="deck-esquemas">
+        <DeckSchemesCard inputs={inputs} r={r} />
+      </Anchor>
+
+      <Anchor id="deck-detalles">
+        <CatalogFiguresCard set={alcorFigureSet({ connectors: inputs.connectors, shored: r.unshored.required, cantilever: !!r.cantilever })} />
+      </Anchor>
     </div>
   );
 };
