@@ -196,7 +196,7 @@ describe("casos guardados", () => {
     losetas: { ...DEFAULT_INPUTS, selection: { line: "SHAP 120", type: "LH20", series: 3 }, cantilever: { length: 1, edgeLoad: 50 } },
     steelDeck: { ...DEFAULT_STEEL_DECK, gauge: 18 as const, topping: 80, vibration: { ...DEFAULT_VIBRATION, beamInertia: 20000 } },
     search: { ...DEFAULT_SEARCH, clearSpan: 5.2 },
-    takeoff: { area: 320, waste: 5, edgeLength: 24, currency: "US$", prices: { "hormigon:H25": 120, "malla": 2.5 } },
+    takeoff: { area: 320, waste: 5, edgeLength: 24, currency: "US$", usdRate: 0, showUsd: false, prices: { "hormigon:H25": 120, "malla": 2.5 } },
   };
 
   it("guardar y abrir devuelve el mismo estado", () => {

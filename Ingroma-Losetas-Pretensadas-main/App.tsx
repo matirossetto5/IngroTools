@@ -37,9 +37,9 @@ const App: React.FC = () => {
   // Los precios quedan recordados en este equipo entre sesiones
   const [takeoff, setTakeoff] = useState(() => {
     const stored = loadStoredPrices();
-    return { ...DEFAULT_TAKEOFF_SETTINGS, prices: stored.prices, currency: stored.currency ?? DEFAULT_TAKEOFF_SETTINGS.currency };
+    return { ...DEFAULT_TAKEOFF_SETTINGS, prices: stored.prices, currency: stored.currency ?? DEFAULT_TAKEOFF_SETTINGS.currency, usdRate: stored.usdRate ?? 0 };
   });
-  useEffect(() => storePrices(takeoff.prices, takeoff.currency), [takeoff.prices, takeoff.currency]);
+  useEffect(() => storePrices(takeoff.prices, takeoff.currency, takeoff.usdRate), [takeoff.prices, takeoff.currency, takeoff.usdRate]);
   const [showProject, setShowProject] = useState(false);
   const [projectMsg, setProjectMsg] = useState<string>();
 

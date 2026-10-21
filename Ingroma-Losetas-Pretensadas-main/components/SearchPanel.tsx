@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Search, Scale, ArrowRight, CheckCircle, XCircle, Tag } from 'lucide-react';
 import { Candidate, SearchInputs, axisSpan, rankByCost, searchAll } from '../utils/optimizer';
 import { TakeoffSettings, priceKeys } from '../utils/takeoff';
-import { costTakeoff, money } from '../utils/costs';
+import { costTakeoff, moneyView } from '../utils/costs';
 import PriceListDialog from './PriceListDialog';
 import { SpanCount } from '../steelDeck/alcor75';
 import { fmt } from '../utils/format';
@@ -54,7 +54,7 @@ export const SearchForm: React.FC<{ data: SearchInputs; onChange: (d: SearchInpu
   );
 };
 
-const CompareCard = ({ title, c, onPick, costOf, currency }: { title: string, c?: Candidate, onPick: (c: Candidate) => void, costOf: CostOf, currency: string }) => (
+const CompareCard = ({ title, c, onPick, costOf, money }: { title: string, c?: Candidate, onPick: (c: Candidate) => void, costOf: CostOf, money: (x: number) => string }) => (
   <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex-1">
     <p className="text-xs font-semibold uppercase tracking-wide text-blue-600">{title}</p>
     {c ? (
@@ -64,7 +64,7 @@ const CompareCard = ({ title, c, onPick, costOf, currency }: { title: string, c?
           {costOf(c) && (
             <div className="flex justify-between font-semibold">
               <dt className="text-slate-700">Costo</dt>
-              <dd className="font-mono">{money(costOf(c)!.value, currency)}/m²{costOf(c)!.complete ? '' : ' *'}</dd>
+              <dd className="font-mono">{money(costOf(c)!.value)}/m²{costOf(c)!.complete ? '' : ' *'}</dd>
             </div>
           )}
           <div className="flex justify-between"><dt className="text-slate-500">Peso propio</dt><dd className="font-mono">{fmt(c.weight)} kg/m²</dd></div>
@@ -86,7 +86,7 @@ const CompareCard = ({ title, c, onPick, costOf, currency }: { title: string, c?
   </div>
 );
 
-const CandidateTable = ({ title, list, onPick, costOf, currency, byCost }: { title: string, list: Candidate[], onPick: (c: Candidate) => void, costOf: CostOf, currency: string, byCost: boolean }) => {
+const CandidateTable = ({ title, list, onPick, costOf, money, currency, byCost }: { title: string, list: Candidate[], onPick: (c: Candidate) => void, costOf: CostOf, money: (x: number) => string, currency: string, byCost: boolean }) => {
   const [all, setAll] = useState(false);
   const passing = list.filter(c => c.passed).length;
   const shown = all ? list : list.filter(c => c.passed).slice(0, 10);
@@ -131,7 +131,9 @@ const CandidateTable = ({ title, list, onPick, costOf, currency, byCost }: { tit
 const SearchPanel: React.FC<Props> = ({ data, onPick, takeoffSettings, onTakeoffSettings }) => {
   const [showPrices, setShowPrices] = useState(false);
   const res = useMemo(() => searchAll(data), [data]);
-  const { prices, waste, currency } = takeoffSettings;
+  const { prices, waste } = takeoffSettings;
+  const currency = takeoffSettings.showUsd && takeoffSettings.usdRate > 0 ? 'US$' : takeoffSettings.currency;
+  const money = (x: number) => moneyView(x, takeoffSettings);
   const costOf = useMemo<CostOf>(() => {
     const cache = new Map<Candidate, ReturnType<CostOf>>();
     return (c) => {
@@ -150,8 +152,9 @@ const SearchPanel: React.FC<Props> = ({ data, onPick, takeoffSettings, onTakeoff
   return (
     <div className="space-y-6">
       <PriceListDialog
-        isOpen={showPrices} onClose={() => setShowPrices(false)} prices={prices} currency={currency}
-        onChange={(p, cur) => onTakeoffSettings({ ...takeoffSettings, prices: p, currency: cur })}
+        isOpen={showPrices} onClose={() => setShowPrices(false)} prices={prices} currency={takeoffSettings.currency}
+        usdRate={takeoffSettings.usdRate} showUsd={takeoffSettings.showUsd}
+        onChange={(p, cur, usd) => onTakeoffSettings({ ...takeoffSettings, prices: p, currency: cur, ...(usd ?? {}) })}
       />
       <div className="flex items-center gap-2 text-slate-700">
         <Scale size={18} />
@@ -162,8 +165,8 @@ const SearchPanel: React.FC<Props> = ({ data, onPick, takeoffSettings, onTakeoff
         </button>
       </div>
       <div className="flex flex-col md:flex-row gap-4">
-        <CompareCard title="Losa hueca SHAP" c={best(shap)} onPick={onPick} costOf={costOf} currency={currency} />
-        <CompareCard title="Steel deck Alcor 75" c={best(deck)} onPick={onPick} costOf={costOf} currency={currency} />
+        <CompareCard title="Losa hueca SHAP" c={best(shap)} onPick={onPick} costOf={costOf} money={money} />
+        <CompareCard title="Steel deck Alcor 75" c={best(deck)} onPick={onPick} costOf={costOf} money={money} />
       </div>
       <p className="text-xs text-slate-500">
         {byCost
@@ -172,8 +175,8 @@ const SearchPanel: React.FC<Props> = ({ data, onPick, takeoffSettings, onTakeoff
         SHAP se verifica con la luz libre (+0,10 m, como su ficha);
         steel deck entre ejes de apoyo. Las reacciones son de servicio, viga interior con tramos simples entre ejes.
       </p>
-      <CandidateTable title="Losas huecas SHAP" list={shap} onPick={onPick} costOf={costOf} currency={currency} byCost={byCost} />
-      <CandidateTable title="Steel deck Alcor 75" list={deck} onPick={onPick} costOf={costOf} currency={currency} byCost={byCost} />
+      <CandidateTable title="Losas huecas SHAP" list={shap} onPick={onPick} costOf={costOf} money={money} currency={currency} byCost={byCost} />
+      <CandidateTable title="Steel deck Alcor 75" list={deck} onPick={onPick} costOf={costOf} money={money} currency={currency} byCost={byCost} />
     </div>
   );
 };
