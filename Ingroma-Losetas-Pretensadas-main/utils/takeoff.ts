@@ -44,9 +44,11 @@ export interface TakeoffSettings {
   waste: number; // %, sobre los materiales que se cortan o se pierden en obra
   edgeLength: number; // m de borde de voladizo (0 = solo por metro)
   currency: string; // símbolo de la moneda de los precios
+  usdRate: number; // dólar del día: unidades de `currency` por US$ (0 = sin cargar)
+  showUsd: boolean; // mostrar los importes en US$ (usa usdRate)
   prices: Record<string, number>; // precios unitarios por clave (ver utils/costs.ts)
 }
-export const DEFAULT_TAKEOFF_SETTINGS: TakeoffSettings = { area: 0, waste: 0, edgeLength: 0, currency: "$", prices: {} };
+export const DEFAULT_TAKEOFF_SETTINGS: TakeoffSettings = { area: 0, waste: 0, edgeLength: 0, currency: "$", usdRate: 0, showUsd: false, prices: {} };
 
 // Unidad del total de obra a partir de la unidad por m² o por metro de borde
 export const totalUnit = (unit: string): string =>

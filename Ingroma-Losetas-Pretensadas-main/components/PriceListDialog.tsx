@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X, Download, Upload, Trash2, Tag } from 'lucide-react';
+import { X, Download, Upload, Trash2, Tag, RefreshCw } from 'lucide-react';
 import { PRICE_GROUPS, Prices, parseAmount, parsePricesCsv, pricesToCsv } from '../utils/costs';
 import { fmt } from '../utils/format';
 
@@ -8,7 +8,9 @@ interface Props {
   onClose: () => void;
   prices: Prices;
   currency: string;
-  onChange: (prices: Prices, currency: string) => void;
+  usdRate: number; // dólar del día, en `currency` por US$
+  showUsd: boolean;
+  onChange: (prices: Prices, currency: string, usd?: { usdRate: number; showUsd: boolean }) => void;
   highlight?: string[]; // claves que usa el caso abierto: se marcan y se listan primero
 }
 
@@ -34,7 +36,7 @@ const PriceInput = ({ value, onCommit }: { value?: number; onCommit: (v: number 
 
 // Lista de precios unitarios que usan el cómputo, la memoria y el buscador. Se guarda con el caso y queda recordada en
 // este equipo. Se puede bajar como planilla (CSV), completarla en Excel y volver a cargarla.
-const PriceListDialog: React.FC<Props> = ({ isOpen, onClose, prices, currency, onChange, highlight = [] }) => {
+const PriceListDialog: React.FC<Props> = ({ isOpen, onClose, prices, currency, usdRate, showUsd, onChange, highlight = [] }) => {
   const fileRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string>();
   const [onlyCase, setOnlyCase] = useState(highlight.length > 0);
@@ -44,6 +46,20 @@ const PriceListDialog: React.FC<Props> = ({ isOpen, onClose, prices, currency, o
     const next = { ...prices };
     if (v === undefined) delete next[key]; else next[key] = v;
     onChange(next, currency);
+  };
+  const setUsd = (rate: number, show: boolean) => onChange(prices, currency, { usdRate: rate, showUsd: show && rate > 0 });
+
+  // Cotización oficial vendedor del día (necesita internet; si falla se carga a mano)
+  const fetchRate = () => {
+    setMessage('Consultando la cotización…');
+    fetch('https://dolarapi.com/v1/dolares/oficial')
+      .then((r) => r.json())
+      .then((j) => {
+        if (!(j?.venta > 0)) throw new Error('sin dato');
+        setUsd(j.venta, showUsd);
+        setMessage(`Dólar oficial (venta) cargado: ${j.venta}.`);
+      })
+      .catch(() => setMessage('No se pudo consultar la cotización: cargala a mano.'));
   };
 
   const exportCsv = () => {
@@ -91,6 +107,18 @@ const PriceListDialog: React.FC<Props> = ({ isOpen, onClose, prices, currency, o
             Moneda
             <input type="text" value={currency} maxLength={6} onChange={(e) => onChange(prices, e.target.value)}
               className="block w-20 p-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none" />
+          </label>
+          <div className="flex items-end gap-2">
+            <label className="text-xs text-slate-500">
+              Dólar del día ({currency} por US$)
+              <span className="block"><PriceInput value={usdRate || undefined} onCommit={(v) => setUsd(v ?? 0, showUsd)} /></span>
+            </label>
+            <button onClick={fetchRate} title="Traer la cotización oficial (requiere internet)"
+              className="p-2 mb-0.5 border border-slate-300 rounded hover:bg-slate-100 text-slate-600"><RefreshCw size={14} /></button>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-600 pb-2">
+            <input type="checkbox" checked={showUsd && usdRate > 0} disabled={!(usdRate > 0)} onChange={(e) => setUsd(usdRate, e.target.checked)} />
+            Ver importes en US$
           </label>
           {highlight.length > 0 && (
             <label className="flex items-center gap-2 text-xs text-slate-600 pb-2">

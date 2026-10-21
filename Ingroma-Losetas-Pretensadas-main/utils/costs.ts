@@ -126,19 +126,24 @@ export const money = (x: number, currency: string): string =>
     ? `${currency} ${x.toLocaleString("es-AR", { minimumFractionDigits: x < 100 ? 2 : 0, maximumFractionDigits: x < 100 ? 2 : 0 })}`
     : "—";
 
+// Importe para mostrar: en US$ si el usuario lo pidió y cargó el dólar del día, si no en la moneda de los precios
+export const moneyView = (x: number, s: { currency: string; usdRate: number; showUsd: boolean }): string =>
+  s.showUsd && s.usdRate > 0 ? money(x / s.usdRate, "US$") : money(x, s.currency);
+
 // Precios recordados en este equipo entre sesiones (la página puede no tener almacenamiento: se ignora)
 const STORAGE_KEY = "ingroma-entrepisos:precios";
-export const loadStoredPrices = (): { prices: Prices; currency?: string } => {
+export const loadStoredPrices = (): { prices: Prices; currency?: string; usdRate?: number } => {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    return { prices: cleanPrices(raw?.prices), currency: typeof raw?.currency === "string" ? raw.currency : undefined };
+    return { prices: cleanPrices(raw?.prices), currency: typeof raw?.currency === "string" ? raw.currency : undefined,
+      usdRate: raw?.usdRate > 0 ? Number(raw.usdRate) : undefined };
   } catch {
     return { prices: {} };
   }
 };
-export const storePrices = (prices: Prices, currency: string) => {
+export const storePrices = (prices: Prices, currency: string, usdRate = 0) => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ prices, currency }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ prices, currency, usdRate }));
   } catch {
     // sin almacenamiento: los precios quedan en el caso guardado
   }

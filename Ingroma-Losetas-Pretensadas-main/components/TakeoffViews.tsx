@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ClipboardList, Tag, AlertTriangle } from 'lucide-react';
 import { Takeoff, TakeoffItem, TakeoffSettings, totalQty, totalUnit, withWaste } from '../utils/takeoff';
-import { CostSummary, costTakeoff, money, totalCost } from '../utils/costs';
+import { CostSummary, costTakeoff, moneyView, totalCost } from '../utils/costs';
 import { fmt } from '../utils/format';
 import PriceListDialog from './PriceListDialog';
 
@@ -79,7 +79,7 @@ const note = (s: TakeoffSettings) =>
 
 // Análisis económico: cantidad con desperdicio en la unidad del precio, precio unitario, costo por m² y total de obra
 const CostTable = ({ costs, settings }: { costs: CostSummary; settings: TakeoffSettings }) => {
-  const { area, edgeLength, currency } = settings;
+  const { area, edgeLength } = settings;
   const showTotal = area > 0;
   const total = totalCost(costs, area, edgeLength);
   const share = (c: number) => (costs.costPerM2 > 0 ? `${fmt((100 * c) / costs.costPerM2, 0)} %` : '');
@@ -88,11 +88,11 @@ const CostTable = ({ costs, settings }: { costs: CostSummary; settings: TakeoffS
       <td className="py-1.5 px-2">{l.item}</td>
       <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{fmt(l.qty, l.qty < 1 ? 3 : 2)} {l.unit}</td>
       <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">
-        {l.price === undefined ? <span className="text-amber-600">sin precio</span> : `${money(l.price, currency)}/${l.unit}`}
+        {l.price === undefined ? <span className="text-amber-600">sin precio</span> : `${moneyView(l.price, settings)}/${l.unit}`}
       </td>
-      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined ? '—' : money(l.cost, currency)}</td>
+      <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined ? '—' : moneyView(l.cost, settings)}</td>
       <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap text-slate-500">{lines === costs.perM2 && l.price !== undefined ? share(l.cost) : ''}</td>
-      {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined || measure === 0 ? '—' : money(l.cost * measure, currency)}</td>}
+      {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{l.price === undefined || measure === 0 ? '—' : moneyView(l.cost * measure, settings)}</td>}
     </tr>
   ));
   const cols = showTotal ? 6 : 5;
@@ -122,14 +122,14 @@ const CostTable = ({ costs, settings }: { costs: CostSummary; settings: TakeoffS
         )}
         <tr className="border-t-2 border-slate-300 font-bold">
           <td className="py-1.5 px-2" colSpan={3}>Costo del entrepiso{costs.complete ? '' : ' (parcial: faltan precios)'}</td>
-          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{money(costs.costPerM2, currency)}/m²</td>
+          <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{moneyView(costs.costPerM2, settings)}/m²</td>
           <td />
-          {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{money(total, currency)}</td>}
+          {showTotal && <td className="py-1.5 px-2 text-right font-mono whitespace-nowrap">{moneyView(total, settings)}</td>}
         </tr>
         {costs.perEdge.length > 0 && costs.costPerEdge > 0 && (
           <tr className="font-bold">
             <td className="py-1 px-2" colSpan={3}>Voladizo, por metro de borde</td>
-            <td className="py-1 px-2 text-right font-mono whitespace-nowrap">{money(costs.costPerEdge, currency)}/m</td>
+            <td className="py-1 px-2 text-right font-mono whitespace-nowrap">{moneyView(costs.costPerEdge, settings)}/m</td>
             <td colSpan={cols - 4} />
           </tr>
         )}
@@ -164,7 +164,8 @@ export const TakeoffCard: React.FC<{ takeoff?: Takeoff; settings: TakeoffSetting
       <PriceListDialog
         isOpen={showPrices} onClose={() => setShowPrices(false)}
         prices={settings.prices} currency={settings.currency} highlight={caseKeys}
-        onChange={(prices, currency) => onChange({ ...settings, prices, currency })}
+        usdRate={settings.usdRate} showUsd={settings.showUsd}
+        onChange={(prices, currency, usd) => onChange({ ...settings, prices, currency, ...(usd ?? {}) })}
       />
       <div className="flex items-center gap-2 mb-4 border-b pb-2">
         <ClipboardList size={18} className="text-slate-600" />
