@@ -5,6 +5,7 @@ import { CalculationResult, InputState, VerificationCheck } from "../types";
 import { CONCRETE_DENSITY, DEFAULT_INPUTS, SHAP_LINES, catalogForLine, designation } from "../constants";
 import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK, SteelDeckInputs, SteelDeckResult } from "./steelDeck";
+import { deckTakeoff, shapTakeoff } from "./takeoff";
 import { GAUGES, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, SpanCount, TOPPINGS } from "../steelDeck/alcor75";
 
 export interface SearchInputs {
@@ -31,6 +32,8 @@ export interface Candidate {
   passed: boolean;
   shoring: string; // apuntalamiento al hormigonar
   reaction: number; // kg/m, viga interior en servicio, tramos simples entre ejes
+  concreteInSitu: number; // m³/m², hormigón y mortero en obra
+  steelInSitu: number; // kg/m², acero colocado en obra
   failed: string[]; // verificaciones que no pasan
   slabInputs?: InputState;
   deckInputs?: SteelDeckInputs;
@@ -73,6 +76,8 @@ export const shapCandidates = (s: SearchInputs): Candidate[] => {
           passed: r.checks.every((c) => c.passed),
           shoring: "No",
           reaction: (weight + s.deadLoad + s.liveLoad) * axisSpan(s),
+          concreteInSitu: shapTakeoff(inputs, r)?.concreteInSitu ?? 0,
+          steelInSitu: shapTakeoff(inputs, r)?.steelInSitu ?? 0,
           failed: r.checks.filter((c) => !c.passed).map((c) => c.label),
           slabInputs: inputs,
         });
@@ -104,6 +109,8 @@ export const deckCandidates = (s: SearchInputs): Candidate[] => {
           passed: r.valid && r.checks.every((c) => c.passed),
           shoring: r.unshored.required ? `${r.unshored.shoreLines} línea(s)` : "No",
           reaction: r.reactions.interior,
+          concreteInSitu: deckTakeoff(inputs, r)?.concreteInSitu ?? 0,
+          steelInSitu: deckTakeoff(inputs, r)?.steelInSitu ?? 0,
           failed: r.checks.filter((c) => !c.passed).map((c) => c.label),
           deckInputs: inputs,
         });

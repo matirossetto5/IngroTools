@@ -4,6 +4,8 @@ import { SteelDeckInputs, SteelDeckResult } from '../utils/steelDeck';
 import { LOAD_SPANS, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, DECK } from '../steelDeck/alcor75';
 import SteelDeckReport from './SteelDeckReport';
 import { CantileverCard } from './CantileverViews';
+import { TakeoffCard } from './TakeoffViews';
+import { deckTakeoff } from '../utils/takeoff';
 import { fmt } from '../utils/format';
 import type { ProjectInfo } from '../utils/projectFile';
 
@@ -120,6 +122,8 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project }) => {
           </div>
         </div>
       </div>
+
+      <TakeoffCard takeoff={deckTakeoff(inputs, r)} />
 
       {r.cantilever && <CantileverCard inputs={r.cantilever.inputs} design={r.cantilever.design} />}
 

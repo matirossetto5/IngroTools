@@ -11,6 +11,8 @@
   opcional, vibraciones por caminata (AISC Design Guide 11).
 - **Voladizos** en los dos sistemas: armadura superior (ADN 420) y corte; en SHAP, el largo máximo de la ficha.
 - **Buscar y comparar**: prueba todas las opciones de los dos sistemas para una luz y cargas y las ordena por peso propio.
+- **Cómputo de materiales por m²** de cada sistema (hormigón, mortero, mallas, placa, fijaciones, conectores, puntales,
+  armadura del voladizo), también en la memoria y en la comparación.
 - **Proyecto y casos**: datos de la obra y del profesional en las memorias (con firma) y guardar/abrir el caso en un archivo.
 
 La carpeta conserva el nombre `Ingroma-Losetas-Pretensadas-main` para no romper el shell ni los accesos existentes.

@@ -196,7 +196,7 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
 
 ## Cómo está cubierto
 
-- `npm test`: 103 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
+- `npm test`: 108 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
   interpolación, puntales, fórmulas complementarias a mano y la justificación sobre todos los puntos de las tablas. Ficha SHAP:
   `utils/catalogo_fabricantes.test.ts`. Losas: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
   capacidad con y sin capa, sección transformada, flechas, corte vertical y horizontal, etapa constructiva, malla, diagramas,
@@ -228,3 +228,14 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
   vuelven al valor por defecto). En la app de escritorio la descarga pregunta dónde guardar (`run_local.py`).
 - **Memorias** con coma decimal y fecha en formato argentino (`utils/format.ts`).
 - **Asistente de IA** también en la pestaña de steel deck, con los datos y resultados de la placa.
+- **Cómputo de materiales por m²** (`utils/takeoff.ts`), en el panel, la memoria y la comparación del buscador. Cantidades netas,
+  sin desperdicios ni solapes:
+  - SHAP: losa (m²), mortero 1:3 en juntas = consumo de la ficha por metro de junta / ancho de la losa (0,60 o 1,20 m), hormigón
+    de capa = espesor, malla sugerida (peso = 2·As·0,785 kg/m²; Q131 = 2,06 como el manual Alcor), adherente y, si hace falta,
+    la línea de puntales.
+  - Steel deck: placa (m² y kg/m²), hormigón (volumen del manual), malla Q131, fijaciones (3 por metro de viga: una por valle,
+    una viga cada L), tornillos de costura (uno cada 35 cm en cada unión cada 0,85 m), conectores (3 por metro de viga) y metros
+    de línea de puntales.
+  - Voladizo, por metro de borde: barras de largo 2·Lv + 40·Ø (Ø6 0,222; Ø8 0,395; Ø10 0,617; Ø12 0,888 kg/m).
+  - No incluye: armadura negativa sobre apoyos, encadenados, vigas, molduras de borde del steel deck ni la armadura propia del
+    premoldeado SHAP (la ficha no la da).

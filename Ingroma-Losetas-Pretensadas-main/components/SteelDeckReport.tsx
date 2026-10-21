@@ -4,6 +4,8 @@ import { SteelDeckInputs, SteelDeckResult } from '../utils/steelDeck';
 import { DECK } from '../steelDeck/alcor75';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
+import { TakeoffReportSection } from './TakeoffViews';
+import { deckTakeoff } from '../utils/takeoff';
 import { OCCUPANCY_LIMITS } from '../utils/steelDeck';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
@@ -270,6 +272,8 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
               <p className="text-xs text-slate-500 italic">* No se suma el peso propio de la viga (del lado seguro). La inercia de la viga la provee el proyectista (sección compuesta transformada). Con f<sub>n</sub> &gt; 9 Hz la guía recomienda verificar además la rigidez ante carga puntual.</p>
             </section>
           )}
+
+          <TakeoffReportSection title="7 quater. Cómputo de Materiales por m²" takeoff={deckTakeoff(inputs, r)} />
 
           {/* 8 */}
           <section className="page-break-avoid">

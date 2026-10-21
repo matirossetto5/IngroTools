@@ -3,6 +3,8 @@ import { CalculationResult, InputState } from '../types';
 import { designation } from '../constants';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
+import { TakeoffReportSection } from './TakeoffViews';
+import { shapTakeoff } from '../utils/takeoff';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
 import { 
@@ -252,6 +254,8 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
                     shearNote="Corte resistido solo por el hormigón de las almas (bw = 22 cm), sin contar el pretensado. Ficha SHAP: apuntalar el extremo, pelos Ø4,2 c/30 cm en las juntas, 1 Ø6 en el borde y desapuntalar a los 10 días."
                 />
             )}
+
+            <TakeoffReportSection title="6 ter. Cómputo de Materiales por m²" takeoff={shapTakeoff(inputs, results)} />
 
             {/* 7. Resumen de verificaciones */}
             <section className="page-break-avoid">

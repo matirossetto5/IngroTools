@@ -6,6 +6,8 @@ import { designation } from '../constants';
 import type { ProjectInfo } from '../utils/projectFile';
 import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
+import { TakeoffCard } from './TakeoffViews';
+import { shapTakeoff } from '../utils/takeoff';
 
 interface Props {
   results: CalculationResult;
@@ -140,6 +142,8 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project }) => {
           note="La ficha SHAP exige capa de compresión armada en voladizos: activar la capa."
         />
       )}
+
+      {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} />}
 
       {/* Composite Specifics */}
       {composite.minMeshArea > 0 && (

@@ -5,6 +5,7 @@ import { calculateSteelDeck, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, SteelDeckInp
 import { DEFAULT_SEARCH, axisSpan, deckCandidates, rankCandidates, searchAll, shapCandidates } from "./optimizer";
 import { CASE_APP, EMPTY_PROJECT, caseFileName, parseCase, serializeCase } from "./projectFile";
 import { fmt } from "./format";
+import { deckTakeoff, shapTakeoff } from "./takeoff";
 import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
 import type { InputState } from "../types";
 
@@ -236,4 +237,56 @@ describe("casos guardados", () => {
 
 it("el catálogo no cambió con las funciones nuevas", () => {
   expect(SHAP_CATALOG).toHaveLength(24);
+});
+
+describe("cómputo de materiales por m²", () => {
+  const item = (list: { item: string; qty: number }[], txt: string) => list.find((x) => x.item.includes(txt))!;
+
+  it("losa SHAP (caso por defecto: SHAP 60 LH-12-2 con capa de 5 cm)", () => {
+    const t = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS))!;
+    expect(item(t.perM2, "Losa hueca").qty).toBe(1);
+    cerca(item(t.perM2, "Mortero").qty, 6.1 / 0.6); // 6,1 l por metro de junta, una junta cada 0,60 m
+    cerca(item(t.perM2, "capa de compresión").qty, 0.05);
+    cerca(item(t.perM2, "Malla Q131").qty, 2 * 1.31 * 0.785); // 2,06 kg/m², como el manual Alcor
+    cerca(t.concreteInSitu, 0.05 + 6.1 / 0.6 / 1000);
+    cerca(t.steelInSitu, 2 * 1.31 * 0.785);
+    expect(t.perEdge).toEqual([]);
+  });
+
+  it("SHAP 120 tiene la mitad de juntas por m²; sin capa no hay hormigón de capa ni malla", () => {
+    const i: InputState = { ...DEFAULT_INPUTS, selection: { line: "SHAP 120", type: "LH12", series: 2 }, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: false } };
+    const t = shapTakeoff(i, calculateSlab(i))!;
+    cerca(item(t.perM2, "Mortero").qty, 6.1 / 1.2);
+    expect(t.perM2.some((x) => x.item.includes("Malla"))).toBe(false);
+    expect(t.steelInSitu).toBe(0);
+  });
+
+  it("steel deck (caso por defecto: cal. 22, 125 mm, apoyos cada 2,50 m)", () => {
+    const t = deckTakeoff(DEFAULT_STEEL_DECK, calculateSteelDeck(DEFAULT_STEEL_DECK))!;
+    cerca(item(t.perM2, "Acero de la placa").qty, 8.3);
+    cerca(item(t.perM2, "Hormigón").qty, 0.088);
+    cerca(item(t.perM2, "Malla").qty, 2.06);
+    cerca(item(t.perM2, "Fijaciones").qty, 3 / 2.5); // 3 valles por metro de viga, una viga cada 2,50 m
+    cerca(item(t.perM2, "costura").qty, 1 / 0.85 / 0.35);
+    expect(t.perM2.some((x) => x.item.includes("Conectores"))).toBe(false);
+    cerca(t.steelInSitu, 8.3 + 2.06);
+  });
+
+  it("steel deck con conectores, puntales y voladizo", () => {
+    const i: SteelDeckInputs = { ...DEFAULT_STEEL_DECK, connectors: true, topping: 55, spans: 1, span: 3, cantilever: { length: 1.2, edgeLoad: 100 } };
+    const r = calculateSteelDeck(i);
+    const t = deckTakeoff(i, r)!;
+    cerca(item(t.perM2, "Conectores").qty, 3 / 3);
+    cerca(item(t.perM2, "puntales").qty, r.unshored.shoreLines / 3);
+    const bars = r.cantilever!.design.bars!;
+    const w = { 6: 0.222, 8: 0.395, 10: 0.617, 12: 0.888 }[bars.d as 6 | 8 | 10 | 12];
+    cerca(t.perEdge[0].qty, (100 / bars.s) * (2 * 1.2 + (40 * bars.d) / 1000) * w);
+  });
+
+  it("el buscador informa hormigón y acero en obra de cada opción", () => {
+    const { bestDeck } = searchAll(DEFAULT_SEARCH);
+    const t = deckTakeoff(bestDeck!.deckInputs!, calculateSteelDeck(bestDeck!.deckInputs!))!;
+    cerca(bestDeck!.concreteInSitu, t.concreteInSitu);
+    cerca(bestDeck!.steelInSitu, t.steelInSitu);
+  });
 });

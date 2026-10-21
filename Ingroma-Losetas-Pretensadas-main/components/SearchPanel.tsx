@@ -57,6 +57,8 @@ const CompareCard = ({ title, c, onPick }: { title: string, c?: Candidate, onPic
           <div className="flex justify-between"><dt className="text-slate-500">Espesor total</dt><dd className="font-mono">{fmt(c.thickness, 1)} cm</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Relación de uso</dt><dd className="font-mono">{fmt(c.ratio * 100, 1)} %</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Gobierna</dt><dd className="text-right text-xs">{c.governing}</dd></div>
+          <div className="flex justify-between"><dt className="text-slate-500">Hormigón en obra</dt><dd className="font-mono">{fmt(c.concreteInSitu, 3)} m³/m²</dd></div>
+          <div className="flex justify-between"><dt className="text-slate-500">Acero en obra</dt><dd className="font-mono">{fmt(c.steelInSitu, 2)} kg/m²</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Puntales al hormigonar</dt><dd>{c.shoring}</dd></div>
           <div className="flex justify-between"><dt className="text-slate-500">Reacción viga interior</dt><dd className="font-mono">{fmt(c.reaction)} kg/m</dd></div>
         </dl>
