@@ -6,7 +6,7 @@ import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
 import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 import { ShapSchemes, SHAP_SCHEMES_NOTE } from './Schemes';
-import { CatalogFiguresReport } from './CatalogFigures';
+import { CatalogFiguresReport, shapFigureSet } from './CatalogFigures';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
 import { 
@@ -374,7 +374,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
 
                 </div>
             </section>
-            <CatalogFiguresReport title="10. Detalles Constructivos (Ficha SHAP)" hasTopping={geometry.hasTopping} hasCantilever={!!results.cantilever} />
+            <CatalogFiguresReport title="10. Detalles Constructivos (Ficha SHAP)" set={shapFigureSet(geometry.hasTopping, !!results.cantilever)} />
             <SignatureBlock project={project} />
         </div>
 

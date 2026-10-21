@@ -8,7 +8,7 @@ import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
 import { ShapSchemesCard } from './Schemes';
-import { CatalogFiguresCard } from './CatalogFigures';
+import { CatalogFiguresCard, shapFigureSet } from './CatalogFigures';
 import { SectionNav, Anchor } from './SectionNav';
 import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 
@@ -340,7 +340,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
 
       {inputs && (
         <Anchor id="shap-detalles">
-          <CatalogFiguresCard hasTopping={inputs.geometry.hasTopping} hasCantilever={!!results.cantilever} />
+          <CatalogFiguresCard set={shapFigureSet(inputs.geometry.hasTopping, !!results.cantilever)} />
         </Anchor>
       )}
     </div>

@@ -25,6 +25,8 @@ export const DECK_SECTIONS: Record<Gauge, DeckSection> = {
 export const DECK = {
   ribHeight: 75, // mm, altura del nervio
   usefulWidth: 850, // mm, ancho útil
+  // Detalles constructivos Alcor 75 (rev. 22), detalle 1: tres crestas por placa, a 139 mm de cada borde y a 286 mm entre sí.
+  profile: { pitch: 286, edgeToCrest: 139, crests: 3 },
   minLength: 0.5, // m
   maxLength: 14.5, // m
   Fy: 250, // MPa

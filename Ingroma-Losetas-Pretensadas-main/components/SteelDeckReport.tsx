@@ -6,6 +6,7 @@ import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
 import { DeckSchemes, DECK_SCHEMES_NOTE } from './Schemes';
+import { CatalogFiguresReport, alcorFigureSet } from './CatalogFigures';
 import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 import { OCCUPANCY_LIMITS } from '../utils/steelDeck';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
@@ -332,6 +333,8 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
                 <ul className="list-disc pl-4 space-y-1">
                   <li>Antes de hormigonar fijar la placa a la estructura de apoyo en <strong>todos los valles</strong> con clavo de disparo, tornillo autoperforante o punto de soldadura (condición de validez de las tablas).</li>
                   <li>Unión longitudinal placa-placa con tornillos autoperforantes T1 punta mecha 8 × 9/16" cada 30/40 cm, en la pestaña del borde hembra.</li>
+                  <li>Placas con los valles lisos sobre las vigas; la primera con el borde macho hacia el interior de la losa, bien encuadrada, y el hembra de la siguiente sobre el macho. En los medios valles a los lados de cada unión, una fijación de cada lado. En apoyos que quedan ocultos, tirar un hilo de referencia al eje del perfil (guía rápida).</li>
+                  <li>Con soldadura en calibre 22, soldar a través de una arandela Ø 10 mm. En vigas de hormigón, taco de fijación rápida o clavo de disparo: uno por valle en vigas transversales y uno cada 40 cm como máximo en las longitudinales.</li>
                   <li>Unión transversal sobre las vigas con pisada mínima de {DECK.minEndBearing} cm por placa. Bordes longitudinales apoyados al menos {DECK.minSideBearing} cm sobre vigas o muros; si no, apuntalar el borde libre hasta el fragüe.</li>
                   {inputs.connectors && <li>Conectores Ø {DECK.connector.diameter}, uno por valle ({DECK.connector.perMeter} por metro), con resistencia al corte de {fmt(DECK.connector.shear)} kg y sobresaliendo al menos {fmt(DECK.connector.aboveCrest, 1)} mm de la cresta.</li>}
                 </ul>
@@ -339,17 +342,18 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
               <RecommendationCard icon={ChevronsUp} title="2. Apuntalamiento">
                 <ul className="list-disc pl-4 space-y-1">
                   <li>Puntales equidistantes en cada tramo, sin superar las longitudes de la Tabla N° 1, con tablas de 30 cm de ancho como mínimo.</li>
-                  <li>Retirarlos cuando el hormigón alcance el 80 % de su resistencia (no antes de 10 días), manteniendo la humedad para el curado.</li>
+                  <li>Retirarlos cuando el hormigón alcance el 80 % de su resistencia (no antes de 10 días, según el manual; la guía rápida de instalación indica 17 días de llenada la losa), manteniendo la humedad para el curado.</li>
+                  <li>Sin viga ni perfil en un borde longitudinal, apuntalarlo con una línea provisoria hasta el fragüe. En voladizos, el apuntalamiento temporal se consulta con el fabricante.</li>
                   <li>Con alisado mecánico (helicóptero) disponer puntales adicionales para no afectar la adherencia.</li>
                 </ul>
               </RecommendationCard>
               <RecommendationCard icon={Layers} title="3. Hormigón y Armaduras">
                 <ul className="list-disc pl-4 space-y-1">
-                  <li>Hormigón H21 como mínimo. No concentrar el hormigón en un punto: con bomba, distribuir desde los apoyos hacia el centro, manteniendo un nivel parejo.</li>
+                  <li>Hormigón H21 como mínimo. No concentrar el hormigón en un punto ni acumularlo en el centro del tramo (deforma la placa sin arreglo): volcarlo sobre los apoyos y distribuirlo hacia el centro; con bomba, la manguera a 30 cm de la placa como máximo. Carretillas sobre tablones y acopio de materiales solo sobre las vigas.</li>
                   <li>Malla de retracción {DECK.mesh.name} ({fmt(DECK.mesh.area, 2)} cm²/m) a {fmt(DECK.mesh.cover, 1)} cm de la cara superior. No es armadura resistente.</li>
                   <li>En placas de varios tramos, armadura superior (negativa) sobre los apoyos según cálculo del ingeniero estructural.</li>
                   <li>En voladizos la placa es solo encofrado perdido: armadura superior en toda la longitud según cálculo de hormigón armado.</li>
-                  <li>En plenos, aberturas o perforaciones que comprometan la placa, refuerzos, apoyos o armaduras de borde.</li>
+                  <li>En plenos, aberturas o perforaciones que comprometan la placa, refuerzos, apoyos o armaduras de borde. Los pases no previstos se cortan con disco diamantado (hormigón) y disco de corte (placa); prohibido perforar con herramientas de impacto.</li>
                 </ul>
               </RecommendationCard>
               <RecommendationCard icon={ShieldCheck} title="4. Cargas Especiales">
@@ -367,6 +371,7 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
               </RecommendationCard>
             </div>
           </section>
+          <CatalogFiguresReport title="11. Detalles Constructivos (Alcor 75)" set={alcorFigureSet({ connectors: inputs.connectors, shored: un.required, cantilever: !!r.cantilever })} />
           <SignatureBlock project={project} />
         </div>
 

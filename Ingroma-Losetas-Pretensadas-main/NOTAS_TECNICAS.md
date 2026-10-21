@@ -252,8 +252,13 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
   conserva la lista cargada). No incluye vigas, encadenados ni la diferencia de reacciones entre sistemas.
 - **Esquemas** (`components/Schemes.tsx`): corte de la losa SHAP a escala, con un alvéolo cada ~12 cm (5 en la SHAP 60, como dibuja
   la ficha) de forma de estadio, cuya área total iguala el vacío que sale del peso de la ficha (área de hormigón = peso/2400);
-  la forma es ilustrativa. Corte del steel deck de 1 m con nervio de 75 mm, un valle cada 1/3 m (un conector por valle, 3 por
-  metro) y ancho medio del nervio Wr/Cs del volumen de hormigón; el paso real del perfil no está en los datos transcriptos.
+  la forma es ilustrativa. Corte del steel deck de una placa (850 mm) con la geometría del detalle 1 de los «Detalles constructivos
+  Alcor 75» rev. 22: nervio de 75 mm, tres crestas a 139 mm de cada borde y a 286 mm entre sí; el ancho medio del nervio es
+  Wr/Cs·286 (volumen de hormigón del manual) y las almas abren 33 mm de cada lado, medido en ese dibujo.
   Esquemas longitudinales con espesor ampliado: luz, apoyos (≥ 7 cm SHAP; pisada ≥ 5 cm placa), puntales y voladizo.
 - **Detalles de la ficha SHAP** (`assets/ficha-shap/`): figuras recortadas sin modificar del PDF del fabricante (LHP rev. 0.7, págs.
-  3 a 7). Al cambiar la revisión de la ficha, volver a recortarlas. No hay dibujos del manual Alcor 75 (el PDF no está a mano).
+  3 a 7). **Detalles Alcor 75** (`assets/alcor75/`): detalles 1, 2, 4, 5, 6, 14, 15, 16, 23, 25 y 26 de los «Detalles
+  constructivos Placa Colaborante Alcor 75» rev. 22 (sin el rótulo del plano) y las 6 figuras de la «Guía rápida de instalación»
+  (2022 rev. 01); conectores, apuntalamiento y voladizo se muestran solo si el caso los tiene. La guía indica desapuntalar a los
+  17 días y el manual a los 10 días con el 80 % de la resistencia: la memoria cita los dos. Al cambiar la revisión de un
+  catálogo, volver a recortar sus figuras.

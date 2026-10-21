@@ -6,6 +6,7 @@ import SteelDeckReport from './SteelDeckReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
 import { DeckSchemesCard } from './Schemes';
+import { CatalogFiguresCard, alcorFigureSet } from './CatalogFigures';
 import { SectionNav, Anchor } from './SectionNav';
 import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
 import { fmt } from '../utils/format';
@@ -71,6 +72,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         { id: 'deck-computo', label: 'Cómputo y costo' },
         { id: 'deck-tabla', label: 'Tabla del fabricante' },
         { id: 'deck-esquemas', label: 'Esquemas' },
+        { id: 'deck-detalles', label: 'Detalles Alcor 75' },
       ]} />
 
       <div id="deck-verificaciones" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
@@ -191,6 +193,10 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
 
       <Anchor id="deck-esquemas">
         <DeckSchemesCard inputs={inputs} r={r} />
+      </Anchor>
+
+      <Anchor id="deck-detalles">
+        <CatalogFiguresCard set={alcorFigureSet({ connectors: inputs.connectors, shored: r.unshored.required, cantilever: !!r.cantilever })} />
       </Anchor>
     </div>
   );

@@ -222,26 +222,29 @@ export const ShapSchemesCard: React.FC<React.ComponentProps<typeof ShapSchemes>>
 export const DeckSection: React.FC<{ inputs: SteelDeckInputs; r: SteelDeckResult }> = ({ inputs, r }) => {
   const hr = DECK.ribHeight; // mm
   const hc = inputs.topping;
-  const width = 1000; // mm dibujados
-  const pitch = 1000 / DECK.connector.perMeter; // un valle por conector: 3 por metro
+  const width = DECK.usefulWidth; // una placa: 850 mm
+  const { pitch, edgeToCrest, crests } = DECK.profile;
+  // Nervio de hormigón con el ancho medio del manual (Wr/Cs); las almas inclinadas abren 33 mm de cada lado, como el
+  // dibujo del detalle 1 (valle ≈ 110 mm, cresta ≈ 110 mm)
   const mean = r.deflection.ribRatio * pitch;
-  const bot = mean * 0.84, top = mean * 1.16; // ancho del nervio de hormigón abajo y arriba
+  const slope = 33;
+  const crestTop = pitch - (mean + slope);
   const s = 640 / width;
-  const x0 = 60, yTop = 40;
+  const x0 = 60, yTop = 60;
   const yCrest = yTop + hc * s, yBot = yCrest + hr * s;
-  const ribs = Array.from({ length: Math.ceil(width / pitch) + 1 }, (_, i) => i * pitch + pitch / 2).filter(c => c + top / 2 <= width);
-  const X = (mm: number) => x0 + Math.min(Math.max(mm, 0), width) * s;
-  // Perfil de la chapa: crestas arriba, valles (nervios de hormigón) abajo
-  let d = `M${X(0)},${yCrest}`;
-  for (const c of ribs) {
-    d += ` L${X(c - top / 2)},${yCrest} L${X(c - bot / 2)},${yBot} L${X(c + bot / 2)},${yBot} L${X(c + top / 2)},${yCrest}`;
+  const crestXs = Array.from({ length: crests }, (_, i) => edgeToCrest + i * pitch);
+  const X = (mm: number) => x0 + mm * s;
+  // Perfil de la chapa: valles (sobre los apoyos) abajo, crestas arriba; empieza y termina en medio valle (las pestañas)
+  let d = `M${X(0)},${yBot}`;
+  for (const c of crestXs) {
+    d += ` L${X(c - crestTop / 2 - slope)},${yBot} L${X(c - crestTop / 2)},${yCrest} L${X(c + crestTop / 2)},${yCrest} L${X(c + crestTop / 2 + slope)},${yBot}`;
   }
-  d += ` L${X(width)},${yCrest}`;
+  d += ` L${X(width)},${yBot}`;
   const concrete = `${d} L${X(width)},${yTop} L${X(0)},${yTop} Z`;
   const W = x0 + width * s + 250;
-  const valleys = ribs.filter(c => c < width - 20);
+  const valleys = crestXs.slice(0, -1).map(c => c + pitch / 2);
   return (
-    <svg viewBox={`0 0 ${W} ${yBot + 50}`} className="w-full h-auto" role="img" aria-label="Corte transversal del steel deck">
+    <svg viewBox={`0 0 ${W} ${yBot + 44}`} className="w-full h-auto" role="img" aria-label="Corte transversal del steel deck">
       <path d={concrete} fill={C.topping} stroke="none" />
       <rect x={X(0)} y={yTop} width={width * s} height={hc * s} fill="none" stroke={C.concreteEdge} strokeWidth={0.6} />
       <line x1={X(5)} x2={X(width - 5)} y1={yTop + DECK.mesh.cover * 10 * s} y2={yTop + DECK.mesh.cover * 10 * s} stroke={C.mesh} strokeWidth={1.4} strokeDasharray="1 5" strokeLinecap="round" />
@@ -252,13 +255,15 @@ export const DeckSection: React.FC<{ inputs: SteelDeckInputs; r: SteelDeckResult
           <rect x={X(c) - 6} y={yBot - (hr + 38.1 + 20) * s} width={12} height={3.5} />
         </g>
       ))}
+      <DimH x1={X(crestXs[0])} x2={X(crestXs[1])} y={yTop - 14} text={`${pitch} mm`} />
+      <DimH x1={X(0)} x2={X(width)} y={yBot + 16} text={`ancho útil ${width} mm`} below />
       <DimV x={X(width) + 14} y1={yTop} y2={yCrest} text={`${hc} mm`} />
       <DimV x={X(width) + 14} y1={yCrest} y2={yBot} text={`${hr} mm`} />
       <DimV x={x0 - 14} y1={yTop} y2={yBot} text={`${r.totalThickness} mm`} left />
-      <Leader x={X(valleys[1] ?? 500) + 40} y={yBot - hr * s * 0.1} tx={X(width) + 70} ty={yBot + 4} text={`Alcor 75 cal. ${inputs.gauge} (${fmt(r.section.t, 2)} mm)`} />
+      <Leader x={X(crestXs[crests - 1] - crestTop / 2 - slope / 2)} y={yBot - hr * s * 0.5} tx={X(width) + 70} ty={yBot + 4} text={`Alcor 75 cal. ${inputs.gauge} (${fmt(r.section.t, 2)} mm)`} />
       <Leader x={X(width) - 40} y={yTop + DECK.mesh.cover * 10 * s} tx={X(width) + 70} ty={yTop - 6} text={`Malla ${DECK.mesh.name.split(' ')[0]}`} />
-      <Leader x={X(width) - 120} y={yTop + hc * s * 0.7} tx={X(width) + 70} ty={yTop + 18} text={`Hormigón H${inputs.concreteGrade}`} />
-      {inputs.connectors && <Leader x={X(valleys[0])} y={yCrest - 10} tx={X(width) + 70} ty={yCrest + 22} text={`Conector Ø ${DECK.connector.diameter} por valle`} />}
+      <Leader x={X(width) - 150} y={yTop + hc * s * 0.6} tx={X(width) + 70} ty={yTop - 26} text={`Hormigón H${inputs.concreteGrade}`} />
+      {inputs.connectors && <Leader x={X(valleys[0])} y={yCrest - 4} tx={X(width) + 70} ty={yCrest + 22} text={`Conector Ø ${DECK.connector.diameter} por valle`} />}
     </svg>
   );
 };
@@ -280,7 +285,7 @@ export const DeckSchemes: React.FC<{ inputs: SteelDeckInputs; r: SteelDeckResult
   );
 };
 
-export const DECK_SCHEMES_NOTE = 'Corte a escala de un metro de ancho: altura del nervio (75 mm), espesores y malla del manual; el paso y el ancho de los nervios son ilustrativos (con el ancho medio del nervio que sale del volumen de hormigón del manual). En el esquema longitudinal el espesor está ampliado; en marrón, puntales al hormigonar.';
+export const DECK_SCHEMES_NOTE = 'Corte a escala de una placa (850 mm): nervio de 75 mm y crestas cada 286 mm del detalle 1 de los Detalles constructivos Alcor 75; ancho medio del nervio del volumen de hormigón del manual. En el esquema longitudinal el espesor está ampliado; en marrón, puntales al hormigonar.';
 
 export const DeckSchemesCard: React.FC<React.ComponentProps<typeof DeckSchemes>> = (props) => (
   <Card title="Esquemas del entrepiso" note={DECK_SCHEMES_NOTE}><DeckSchemes {...props} /></Card>

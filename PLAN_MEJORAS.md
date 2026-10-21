@@ -118,7 +118,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 6. ✅ (2026-10-21) Renombrada **Entrepisos**. Losas huecas: solo SHAP (SHAP 30/60/120, ficha LHP rev. 0.7: series por línea, mortero, Madm con capa de SHAP 30, longitudes estándar, recomendaciones de capa y montaje); VIBROCOM retirado. Nuevo sistema **steel deck Alcor 75** (manual 2025): tablas de sobrecarga admisible con y sin conectores, longitud sin apuntalar y puntales, más flexión, corte y flecha teóricos (SDI C-2017 / CIRSOC 201) en la memoria. Se corrigió la impresión de las memorias (salían en blanco).
 7. ✅ (2026-10-21) φ = 0,9 en flexión; voladizos (SHAP y steel deck); vibraciones DG11 del steel deck; pestaña «Buscar y comparar»; datos del proyecto, firma y casos guardados; memorias con coma decimal; asistente de IA en steel deck.
 8. ✅ (2026-10-21) Cómputo de materiales por m² (panel, memoria y comparación), con superficie y desperdicio para el total de obra.
-9. ✅ (2026-10-21) Análisis económico (lista de precios del usuario con planilla CSV, costo por m² y de obra, buscador por costo); esquemas del caso y detalles constructivos de la ficha SHAP en el panel y la memoria; panel de datos con scroll propio e índice de secciones.
+9. ✅ (2026-10-21) Análisis económico (lista de precios del usuario con planilla CSV, costo por m² y de obra, buscador por costo); esquemas del caso y detalles constructivos de la ficha SHAP y de Alcor 75 (detalles rev. 22 y guía rápida) en el panel y la memoria; panel de datos con scroll propio e índice de secciones.
 
 ## Fase 8 — Producto (opcional, según estrategia)
 
