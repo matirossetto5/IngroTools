@@ -118,3 +118,11 @@ def test_v_fuera_del_rango_habitual_avisa_sin_bloquear():
     assert r.avisos and "km/h" in r.avisos[0]
     assert "ADVERTENCIAS" in generar_reporte(_args(v=162.0))
     assert calcular_resultados(_args()).avisos == []
+
+
+def test_avisos_rigidez_solo_para_edificios_altos_o_esbeltos():
+    from gui.ejecutar_edificio_sprfv import avisos_rigidez
+
+    assert avisos_rigidez(15.0, 20.0) == []
+    assert "flexible" in avisos_rigidez(150.0, 50.0)[0]
+    assert "flexible" in avisos_rigidez(30.0, 6.0)[0]
