@@ -11,7 +11,7 @@
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
 | 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
-| 7 Losetas | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; supuestos de cálculo revisados (`NOTAS_TECNICAS.md`): catálogo contrastado con las fichas de SHAP y VIBROCOM (pesos y Madm coinciden); se agregaron la verificación de servicio (M ≤ Madm) y SHAP 30; faltan Pe y secciones reales (no vienen en las fichas) y decidir φ |
+| 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
 
 **Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
@@ -115,6 +115,9 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 3. ✅ Clave de Gemini: el bundle no la contiene (test), solo se inyecta `GEMINI_API_KEY` (antes se entregaba todo `.env.local` a la página) y el riesgo de distribuir una clave propia quedó documentado en el README (para terceros: clave de cada usuario o proxy).
 4. ✅ Servidor local: escucha solo en 127.0.0.1, sirve solo `www/` (traversal, `.env.local`, código fuente → 404), ahora sin listado de carpetas y solo lectura; `tests/test_run_local.py`.
 5. ✅ CI: job «Losetas Pretensadas» (vitest, `npm run build` + comprobación de que `www/` está al día, pytest del lanzador).
+6. ✅ (2026-10-21) Renombrada **Entrepisos**. Losas huecas: solo SHAP (SHAP 30/60/120, ficha LHP rev. 0.7: series por línea, mortero, Madm con capa de SHAP 30, longitudes estándar, recomendaciones de capa y montaje); VIBROCOM retirado. Nuevo sistema **steel deck Alcor 75** (manual 2025): tablas de sobrecarga admisible con y sin conectores, longitud sin apuntalar y puntales, más flexión, corte y flecha teóricos (SDI C-2017 / CIRSOC 201) en la memoria. Se corrigió la impresión de las memorias (salían en blanco).
+7. ✅ (2026-10-21) φ = 0,9 en flexión; voladizos (SHAP y steel deck); vibraciones DG11 del steel deck; pestaña «Buscar y comparar»; datos del proyecto, firma y casos guardados; memorias con coma decimal; asistente de IA en steel deck.
+8. ✅ (2026-10-21) Cómputo de materiales por m² (panel, memoria y comparación), con superficie y desperdicio para el total de obra.
 
 ## Fase 8 — Producto (opcional, según estrategia)
 

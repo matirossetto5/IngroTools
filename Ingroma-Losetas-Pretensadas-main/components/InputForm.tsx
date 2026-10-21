@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { InputState } from '../types';
-import { CATALOGS, CONCRETE_DENSITY } from '../constants';
-import { Box, Layers, Hammer, Info, Database, BrickWall, ToggleRight, ToggleLeft, GripHorizontal, BookOpen } from 'lucide-react';
+import { SHAP_LINES, catalogForLine } from '../constants';
+import { Box, Layers, Hammer, Database, BrickWall, ToggleRight, ToggleLeft, GripHorizontal, BookOpen } from 'lucide-react';
 import CatalogViewer from './CatalogViewer';
+import CantileverFields from './CantileverFields';
 
 interface Props {
   data: InputState;
@@ -11,7 +12,7 @@ interface Props {
 
 const InputForm: React.FC<Props> = ({ data, onChange }) => {
   const [showCatalog, setShowCatalog] = useState(false);
-  const currentCatalog = CATALOGS[data.selection.brand] || [];
+  const currentCatalog = useMemo(() => catalogForLine(data.selection.line), [data.selection.line]);
 
   const availableTypes = useMemo(() => {
     return Array.from(new Set(currentCatalog.map(c => c.type)));
@@ -28,17 +29,20 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
     s => s.type === data.selection.type && s.series === data.selection.series
   );
 
-  const handleBrandChange = (newBrand: string) => {
-      const newCatalog = CATALOGS[newBrand];
-      if (!newCatalog || newCatalog.length === 0) return;
+  // Al cambiar de línea se conserva el espesor y la serie si la nueva línea los fabrica
+  const handleLineChange = (newLine: string) => {
+      const newCatalog = catalogForLine(newLine);
+      if (newCatalog.length === 0) return;
 
-      const firstEntry = newCatalog[0];
+      const same = newCatalog.find(c => c.type === data.selection.type && c.series === data.selection.series)
+        ?? newCatalog.find(c => c.type === data.selection.type)
+        ?? newCatalog[0];
       onChange({
           ...data,
           selection: {
-              brand: newBrand,
-              type: firstEntry.type,
-              series: firstEntry.series
+              line: newLine,
+              type: same.type,
+              series: same.series
           }
       });
   };
@@ -96,7 +100,7 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
       <CatalogViewer 
         isOpen={showCatalog} 
         onClose={() => setShowCatalog(false)} 
-        brand={data.selection.brand}
+        line={data.selection.line}
         currentType={data.selection.type}
         currentSeries={data.selection.series}
       />
@@ -107,14 +111,14 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
         
         <div className="mb-4 bg-slate-50 p-2 rounded border border-slate-200 flex items-center gap-2">
             <Database size={14} className="text-slate-500" />
-            <span className="text-xs font-semibold text-slate-600">Catálogo:</span>
+            <span className="text-xs font-semibold text-slate-600">Línea SHAP:</span>
             <select 
-                value={data.selection.brand}
-                onChange={(e) => handleBrandChange(e.target.value)}
+                value={data.selection.line}
+                onChange={(e) => handleLineChange(e.target.value)}
                 className="text-xs bg-transparent font-bold text-blue-700 focus:outline-none cursor-pointer flex-1"
             >
-                {Object.keys(CATALOGS).map(brand => (
-                    <option key={brand} value={brand}>{brand}</option>
+                {SHAP_LINES.map(line => (
+                    <option key={line} value={line}>{line} (ancho {line === 'SHAP 120' ? '1,20' : '0,60'} m)</option>
                 ))}
             </select>
         </div>
@@ -126,9 +130,10 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                 onChange={(e) => updateSelection('type', e.target.value)}
                 className="w-full p-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
             >
-                {availableTypes.map(t => (
-                    <option key={t} value={t}>{t}</option>
-                ))}
+                {availableTypes.map(t => {
+                    const e = currentCatalog.find(c => c.type === t)!;
+                    return <option key={t} value={t}>{t === 'SHAP30' ? `SHAP 30 — ${e.thickness} cm` : `LH-${e.thickness} — ${e.thickness} cm`}</option>;
+                })}
             </select>
         </div>
 
@@ -173,6 +178,26 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                     <span className="text-slate-500">Momento Adm:</span>
                     <span className="font-medium text-slate-700">{currentSlab.madm} kgm/m</span>
                 </div>
+                {currentSlab.madmTopping && (
+                    <div className="flex justify-between">
+                        <span className="text-slate-500">Momento Adm. con capa:</span>
+                        <span className="font-medium text-slate-700">
+                            {currentSlab.madmTopping.map(t => t.maxSpan === undefined ? `${t.madm}` : `${t.madm} (L ≤ ${t.maxSpan.toFixed(2)} m)`).join(' / ')} kgm/m
+                        </span>
+                    </div>
+                )}
+                {currentSlab.pieceLength && (
+                    <div className="flex justify-between">
+                        <span className="text-slate-500">Longitudes estándar:</span>
+                        <span className="font-medium text-slate-700">{currentSlab.pieceLength.min.toFixed(2)} a {currentSlab.pieceLength.max.toFixed(2)} m</span>
+                    </div>
+                )}
+                {currentSlab.mortar && (
+                    <div className="flex justify-between">
+                        <span className="text-slate-500">Mortero en juntas:</span>
+                        <span className="font-medium text-slate-700">{currentSlab.mortar} l/m de junta</span>
+                    </div>
+                )}
             </div>
         )}
       </div>
@@ -190,11 +215,9 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                 onChange={(e) => updateGeometry('span', parseFloat(e.target.value))}
                 className="w-full p-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none"
             />
-            {data.selection.brand === 'SHAP' && (
-                <p className="text-[10px] text-slate-400 mt-1 italic">
-                    * Se calcula usando L + 0.10m según catálogo SHAP
-                </p>
-            )}
+            <p className="text-[10px] text-slate-400 mt-1 italic">
+                * Se calcula usando L + 0.10m según catálogo SHAP. Apoyo mínimo 7 cm por extremo.
+            </p>
         </div>
 
         {/* Toggle Topping */}
@@ -230,6 +253,7 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                         onChange={(e) => updateGeometry('toppingThickness', parseFloat(e.target.value))}
                         className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 mt-2"
                      />
+                     <p className="text-[10px] text-slate-400 mt-1 italic">* Ficha SHAP: 0,04 a 0,06 m de H20 o superior.</p>
                 </div>
 
                 <div className="flex items-center justify-between p-2 bg-slate-50 rounded border border-slate-200">
@@ -251,7 +275,7 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
                        <span>Hormigón Capa</span>
                     </label>
                     <div className="grid grid-cols-4 gap-2">
-                        {[17, 21, 25, 30].map(grade => (
+                        {[20, 25, 30, 35].map(grade => (
                              <button
                                 key={grade}
                                 onClick={() => updateMaterials('concreteGrade', grade)}
@@ -296,6 +320,12 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
              />
         </div>
       </div>
+
+      <CantileverFields
+        value={data.cantilever}
+        onChange={(cantilever) => onChange({ ...data, cantilever })}
+        hint="Ficha SHAP: siempre con capa de 4 a 6 cm armada; usa las cargas de la losa."
+      />
 
     </div>
   );

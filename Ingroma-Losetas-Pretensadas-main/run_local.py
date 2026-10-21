@@ -1,4 +1,4 @@
-"""Losetas Pretensadas como aplicación de escritorio (sin navegador).
+"""INGROMA Entrepisos (losas huecas SHAP y steel deck) como aplicación de escritorio (sin navegador).
 
 Abre la interfaz ya compilada (`www/`, generada con `npm run build` y
 versionada en el repo) dentro de una ventana propia de Qt (QtWebEngine, que
@@ -74,14 +74,14 @@ def main() -> int:
     app = QApplication(sys.argv)
     if not (WWW / "index.html").is_file():
         QMessageBox.critical(
-            None, "Losetas Pretensadas",
+            None, "Entrepisos",
             "Falta la interfaz compilada (carpeta www/).\n"
             "Generala con 'npm install' y 'npm run build'.")
         return 1
 
     server = _servir()
     view = QWebEngineView()
-    view.setWindowTitle("INGROMA — Losetas Pretensadas")
+    view.setWindowTitle("INGROMA — Entrepisos")
     icon = HERE.parent / "shared" / "ingro_brand" / "assets" / "icon-black.webp"
     if icon.is_file():
         view.setWindowIcon(QIcon(str(icon)))
@@ -112,12 +112,27 @@ def main() -> int:
     # se ofrece guardar el informe como PDF.
     def guardar_pdf():
         ruta, _ = QFileDialog.getSaveFileName(
-            view, "Guardar informe", "informe_losetas.pdf", "PDF (*.pdf)")
+            view, "Guardar informe", "memoria_entrepiso.pdf", "PDF (*.pdf)")
         if ruta:
             view.page().printToPdf(ruta)
 
     if hasattr(view.page(), "printRequested"):
         view.page().printRequested.connect(guardar_pdf)
+
+    # «Guardar caso» descarga un JSON desde la página: QtWebEngine no guarda descargas solo,
+    # se pregunta dónde guardarlo.
+    def guardar_descarga(descarga):
+        ruta, _ = QFileDialog.getSaveFileName(
+            view, "Guardar caso", descarga.downloadFileName(), "Caso de Entrepisos (*.json)")
+        if not ruta:
+            descarga.cancel()
+            return
+        destino = Path(ruta)
+        descarga.setDownloadDirectory(str(destino.parent))
+        descarga.setDownloadFileName(destino.name)
+        descarga.accept()
+
+    view.page().profile().downloadRequested.connect(guardar_descarga)
 
     view.resize(1280, 860)
     view.load(QUrl(f"http://127.0.0.1:{server.server_address[1]}/index.html"))

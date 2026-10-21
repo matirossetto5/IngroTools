@@ -1,24 +1,21 @@
 import React, { useState } from 'react';
 import { Bot, Loader2, Send } from 'lucide-react';
-import { analyzeStructureWithAI } from '../services/geminiService';
-import { InputState, CalculationResult } from '../types';
-import ReactMarkdown from 'react-markdown'; // Actually, we'll render simple text or need a library. 
-// Standard approach: just render text with newlines or basic formatting. 
-// For this restricted env, I will just render text with whitespace-pre-wrap.
+
+// La respuesta se muestra como texto plano (whitespace-pre-wrap).
 
 interface Props {
-  inputs: InputState;
-  results: CalculationResult;
+  ask: (query: string) => Promise<string>; // arma el contexto del sistema que se está verificando y consulta a Gemini
+  subject: string; // «esta loseta», «esta losa con steel deck»
 }
 
-const AIAssistant: React.FC<Props> = ({ inputs, results }) => {
+const AIAssistant: React.FC<Props> = ({ ask, subject }) => {
   const [response, setResponse] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
 
   const handleConsult = async () => {
     setLoading(true);
-    const result = await analyzeStructureWithAI(inputs, results, query);
+    const result = await ask(query);
     setResponse(result);
     setLoading(false);
   };
@@ -41,7 +38,7 @@ const AIAssistant: React.FC<Props> = ({ inputs, results }) => {
         {!response ? (
             <div className="space-y-4">
                 <p className="text-slate-300 text-sm leading-relaxed">
-                    ¿Tienes dudas sobre los resultados? Puedo analizar las fallas, sugerir optimizaciones de material o explicar el comportamiento estructural de esta loseta.
+                    ¿Tienes dudas sobre los resultados? Puedo analizar las fallas, sugerir optimizaciones de material o explicar el comportamiento estructural de {subject}.
                 </p>
                 <div className="flex gap-2">
                     <input 

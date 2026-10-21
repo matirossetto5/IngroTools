@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
 import { CalculationResult, VerificationCheck, InputState } from '../types';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine, LineChart, Line } from 'recharts';
-import { CheckCircle, XCircle, ArrowRight, TrendingDown, Scissors, Construction, Layers, FileText } from 'lucide-react';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine, Cell } from 'recharts';
+import { CheckCircle, XCircle, TrendingDown, Scissors, Construction, Layers, FileText, AlertTriangle } from 'lucide-react';
+import { designation } from '../constants';
+import type { ProjectInfo } from '../utils/projectFile';
 import CalculationReport from './CalculationReport';
+import { CantileverCard } from './CantileverViews';
+import { TakeoffCard } from './TakeoffViews';
+import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
 
 interface Props {
   results: CalculationResult;
   inputs?: InputState; 
+  project?: ProjectInfo;
+  takeoffSettings?: TakeoffSettings;
+  onTakeoffSettings?: (s: TakeoffSettings) => void;
 }
 
 const StatCard = ({ label, value, sub, color = "blue" }: any) => (
@@ -48,7 +56,7 @@ const VerificationRow: React.FC<{ check: VerificationCheck }> = ({ check }) => (
   </div>
 );
 
-const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
+const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSettings = DEFAULT_TAKEOFF_SETTINGS, onTakeoffSettings = () => {} }) => {
   const [showReport, setShowReport] = useState(false);
 
   if (!results.slabProperties) return null;
@@ -72,6 +80,8 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
             onClose={() => setShowReport(false)} 
             results={results} 
             inputs={inputs} 
+            project={project}
+            takeoffSettings={takeoffSettings}
         />
       )}
 
@@ -92,18 +102,18 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
         
         <StatCard 
             label="Capacidad (φMₙ)" 
-            value={`${results.capacity.compositeMn.toFixed(0)} kgm`} 
-            sub={results.geometry?.hasTopping ? 'Sección Compuesta' : 'Loseta Simple'} 
-            color={results.capacity.compositeMn >= results.forces.momentUltimate ? "emerald" : "red"} 
+            value={`${results.capacity.phiMn.toFixed(0)} kgm`} 
+            sub={inputs?.geometry.hasTopping ? 'Sección Compuesta' : 'Loseta Simple'} 
+            color={results.capacity.phiMn >= results.forces.momentUltimate ? "emerald" : "red"} 
         />
 
         <StatCard label="Flecha Activa" value={`${deflections.activeDeflection.toFixed(2)} cm`} sub={`Límite: ${deflections.limits.l480.toFixed(2)} cm`} color={deflections.activeDeflection <= deflections.limits.l480 ? "emerald" : "red"} />
         
         <StatCard 
             label="Ratio Uso (Mᵤ/φMₙ)" 
-            value={`${(results.forces.momentUltimate / results.capacity.compositeMn * 100).toFixed(1)}%`} 
-            sub={results.forces.momentUltimate < results.capacity.compositeMn ? "OK" : "Falla"} 
-            color={results.forces.momentUltimate < results.capacity.compositeMn ? "emerald" : "red"} 
+            value={`${(results.forces.momentUltimate / results.capacity.phiMn * 100).toFixed(1)}%`} 
+            sub={results.forces.momentUltimate <= results.capacity.phiMn ? "OK" : "Falla"} 
+            color={results.forces.momentUltimate <= results.capacity.phiMn ? "emerald" : "red"} 
         />
       </div>
 
@@ -111,7 +121,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
-          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Loseta {results.slabProperties.type} S{results.slabProperties.seriesLabel ?? results.slabProperties.series}</span>
+          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">{inputs ? designation(inputs.selection.line, results.slabProperties) : results.slabProperties.type}</span>
         </div>
         <div>
           {results.checks.map((check, idx) => (
@@ -119,7 +129,25 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
           ))}
         </div>
       </div>
+
+      {results.warnings.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
+          {results.warnings.map((w, i) => (
+            <p key={i} className="text-xs text-amber-800 flex gap-2"><AlertTriangle size={14} className="flex-none mt-0.5" />{w}</p>
+          ))}
+        </div>
+      )}
       
+      {results.cantilever && (
+        <CantileverCard
+          inputs={results.cantilever.inputs}
+          design={results.cantilever.design}
+          note="La ficha SHAP exige capa de compresión armada en voladizos: activar la capa."
+        />
+      )}
+
+      {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} onChange={onTakeoffSettings} />}
+
       {/* Composite Specifics */}
       {composite.minMeshArea > 0 && (
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
@@ -236,7 +264,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
                             <ReferenceLine x={0} stroke="#000" />
                             <Bar dataKey="value" fill="#8884d8" radius={[0, 4, 4, 0]}>
                                 {deflectionChartData.map((entry, index) => (
-                                    <cell key={`cell-${index}`} fill={entry.value < 0 ? '#10b981' : '#6366f1'} />
+                                    <Cell key={`cell-${index}`} fill={entry.value < 0 ? '#10b981' : '#6366f1'} />
                                 ))}
                             </Bar>
                         </BarChart>
@@ -264,7 +292,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
               <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
               <Area type="monotone" dataKey="moment" stroke="#6366f1" fill="url(#colorMoment)" strokeWidth={2} name="Momento Mᵤ" />
               {/* Capacity Line */}
-              <ReferenceLine y={results.capacity.compositeMn} stroke="red" strokeDasharray="3 3" label={{ value: 'Capacidad φMₙ', fill: 'red', fontSize: 10, position: 'insideBottomRight' }} />
+              <ReferenceLine y={results.capacity.phiMn} stroke="red" strokeDasharray="3 3" label={{ value: 'Capacidad φMₙ', fill: 'red', fontSize: 10, position: 'insideBottomRight' }} />
             </AreaChart>
           </ResponsiveContainer>
         </div>

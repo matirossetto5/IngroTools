@@ -1,4 +1,15 @@
-# Notas técnicas del cálculo (Losetas Pretensadas)
+# Notas técnicas del cálculo (Entrepisos: losas huecas SHAP y steel deck Alcor 75)
+
+> **2026-10-21:** la herramienta se renombró **Entrepisos**. Losas huecas: queda **solo SHAP** (VIBROCOM se retiró del
+> catálogo y del código; las menciones a VIBROCOM más abajo quedan como registro de la revisión anterior). Se agregó el
+> sistema **steel deck Alcor 75**: ver «Steel deck Alcor 75» al final.
+
+> **2026-10-21 (segunda tanda):** φ = 0,9 en flexión, voladizos, vibraciones del steel deck, buscador y comparación,
+> datos del proyecto y casos guardados, coma decimal en las memorias y asistente de IA también en steel deck.
+> Ver «Funciones agregadas el 2026-10-21» al final.
+
+## Losas huecas pretensadas SHAP
+
 
 Qué hace `utils/calculations.ts`, los supuestos que adopta y los puntos que **necesitan revisión de un ingeniero** antes de
 confiar en los resultados para un proyecto. No se cambió ningún valor: esto es lo que se encontró al escribir los tests
@@ -16,17 +27,17 @@ confiar en los resultados para un proyecto. No se cambió ningún valor: esto es
 | Flecha activa | Viva + λ·(sostenida − contraflecha), λ = 2, contra L/480. |
 | Malla de retracción | 0,0018·b·t, con sugerencia de malla Q131 a Q524. |
 
-Luz de cálculo: SHAP usa luz libre + 0,10 m; VIBROCOM usa la luz libre.
+Luz de cálculo: luz libre + 0,10 m (así arma SHAP su tabla de luces).
 
 ## Puntos a revisar
 
-1. **No se reduce la resistencia a flexión (φ = 1,0).** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
+1. ~~**No se reduce la resistencia a flexión (φ = 1,0).**~~ **Resuelto el 2026-10-21: φ = 0,9.** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
    φ < 1 en flexión (0,9 para secciones controladas por tracción), así que el resultado de flexión es **menos conservador**
    que el reglamento. Decidir si se mantiene.
 2. **Las propiedades de la sección no son datos del fabricante, son estimaciones** (`constants.ts`, `enhanceEntry`): área = peso propio de la ficha / 2400 kg/m³ (factor de
    vacíos equivalente de 0,51 a 0,71) e inercia escalada con ese mismo factor, ancho de almas bw = 22 cm, excentricidad = h/2 − 3 cm y fuerza de
    pretensado efectiva Pe = 15 000 + 6 000·serie + 500·h [kg]. Sobre ellas se apoyan el corte vertical, la contraflecha y las
-   flechas. **Reemplazar por los valores de las fichas técnicas SHAP y VIBROCOM** antes de usar esos resultados.
+   flechas. **Reemplazar por los valores de la ficha técnica SHAP** antes de usar esos resultados.
 3. **Mn de la loseta = 1,6·Madm.** El momento nominal se estima a partir del momento admisible del catálogo con un factor fijo,
    no desde el área y la tensión de las armaduras. Con capa, el brazo interno se corrige con un bloque de compresión
    aproximado. Es una simplificación a validar.
@@ -126,13 +137,108 @@ Fichas recibidas: SHAP «FICHA TÉCNICA LHP rev. 0.7» y VIBROCOM «Folleto Losa
   contraflecha 1,066 → 1,108 cm, φVcw 6673 → 6791 kg.
 - **SHAP 30** (espesor 9,5 cm, series A, B y C; 155 kg/m²; Madm 680, 1175 y 1483 kgm/m) **se agregó al catálogo** (tipo `SHAP30`, series A, B y C guardadas como 1, 2, 3). Sus propiedades de sección y la Pe son estimadas como las demás. La ficha da además Madm con capa de compresión (0,903, 1,691 y 1,757 tm/m; la C, 2,098 tm/m hasta 4,60 m de luz libre) que la app no usa. Las luces máximas de la ficha para 200 y 300 kg/m² están topadas por la longitud estándar de cada serie (3,30, 4,30 y 5,30 m). SHAP 60 y SHAP 120 comparten la misma tabla (ancho 0,60 y 1,20 m).
 - La ficha de SHAP recomienda capa de compresión de 4 a 6 cm en H20 o superior, juntas llenadas 72 h antes y voladizos solo con capa
-  de 4 a 6 cm (hasta 1,40 m en series 1 y 2 de 10 a 24 cm). La app admite capas de otros espesores y no avisa por estos límites.
+  de 4 a 6 cm (hasta 1,40 m en series 1 y 2 de 10 a 24 cm). ~~La app admite capas de otros espesores y no avisa por estos límites.~~
+  Resuelto el 2026-10-21 (ver abajo).
+
+## Revisión con la ficha SHAP LHP rev. 0.7 (2026-10-21)
+
+Se repasó la ficha completa (tipos y series, transporte, acopio, izado, apoyos, juntas, capa de compresión, pases, voladizos,
+cielorrasos y tabla de luces). Los pesos y Madm siguen coincidiendo. Se incorporó lo que la ficha trae y la app no usaba:
+
+- **Líneas y series**: SHAP 60 (10/12 cm series 1-4, 16/20/24 cm series 1-3, 26/30 cm series 1-2), SHAP 120 (12 cm series 1-4,
+  16/20/24 cm series 1-3) y SHAP 30 (series A, B, C). El formulario elige línea → espesor → serie y la memoria usa la designación
+  de la ficha («SHAP 60 LH-24-3»). El cálculo es por metro de ancho, igual para SHAP 60 y 120.
+- **Consumo de mortero** por metro de junta (4,4 a 18,0 l/m), en el formulario y en la memoria.
+- **SHAP 30 con capa**: la verificación de servicio usa el Madm compuesto de la ficha (A 903, B 1691, C 2098 hasta 4,60 m de luz
+  libre y 1757 hasta 5,30 m) contra el momento de servicio total (loseta + capa + cargas)·(L + 0,10)²/8. Para SHAP 60/120 con capa
+  sigue N/A: la ficha no trae su Madm compuesto. Entre 4,60 y 5,30 m se toma 1757 (el valor menor), sin interpolar.
+- **SHAP 30, longitudes estándar** (A 1,00-3,50, B 3,60-4,40, C 4,60-5,50 m): verificación «pieza = luz libre + 0,20 m ≤ máximo
+  de la serie» (es la hipótesis que reproduce los topes 3,30, 4,30 y 5,30 m de la tabla) y aviso si la pieza es más corta que la serie.
+- **Avisos de la ficha**: capa fuera de 4-6 cm, capa de más de 6 cm (llenar por capas de 5 cm o apuntalar), hormigón de capa menor
+  que H20 (el selector ahora ofrece H20, H25, H30 y H35) y luz/espesor > 40 sin capa (junta de contracción con pisos rígidos).
+- **Memoria**: recomendaciones de montaje reemplazadas por las de la ficha (transporte, acopio, izado, apoyos ≥ 7 cm, juntas,
+  capa, voladizos por serie, pases ≤ 35 % del ancho, cielorrasos) y tabla resumen con todas las verificaciones.
+- **Discrepancia de la ficha**: el texto dice SHAP 30 de 9,5 cm y la tabla lo lista como LH10 de 10 cm. Se mantiene 9,5 cm (del
+  lado seguro para la altura útil). Sigue la errata de LH16 serie 2 con 900 kg/m² (4,04 m; debería ser ≈ 4,64 m).
+- Sigue sin cerrar: la ficha no trae cordones, Pe, inercias ni ancho de almas (corte vertical y flecha usan estimaciones).
+
+## Steel deck Alcor 75 (2026-10-21)
+
+Fuente: «Manual Técnico Placa Colaborante Alcor 75», edición 2025 rev. 00. Datos en `steelDeck/alcor75.ts` (transcriptos, nada
+estimado); cálculo en `utils/steelDeck.ts`; tests en `utils/steelDeck.test.ts`.
+
+**Verificación que decide (la del fabricante).** Sobrecarga admisible de las Tablas N° 2 (sin conectores) y N° 3 (con un conector
+Ø 3/4" por valle), losa simplemente apoyada con H21, contra la carga superpuesta (muerta adicional + uso; el peso propio ya está
+descontado en las tablas). Interpolación lineal en la luz entre puntos de 0,20 m; por debajo de 1,80 m se toma el valor de 1,80
+(del lado seguro); por encima de 5,00 m no se puede verificar. Con cargas puntuales, carga equivalente +30 % (manual) y aviso de
+punzonamiento. Las tablas salen del SDI C-2011 como mínimo de flexión, corte, adherencia (shear bond) y flecha L/360; la adherencia
+depende de ensayos (constantes m-k) que el manual no publica, así que no se puede recalcular.
+
+**Etapa constructiva.** Tabla N° 1 (longitud sin apuntalar por calibre, espesor y tramos continuos). 60 mm no está tabulado: se
+interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales por tramo, con la placa continua sobre los puntales.
+
+**Justificación teórica para la memoria** (verificaciones complementarias, con los datos publicados de la placa):
+- Flexión: Mn = As·Fy·(d − a/2), a = As·Fy/(0,85·f'c·b), d = h − Ix/Sx- (baricentro de la chapa), φ = 0,9; se comprueba que la
+  chapa fluye entera (ε en la cresta ≥ εy, SDI C-2017). Combinación 1,2·(pp + D) + 1,6·L.
+- Corte vertical: φVc = 0,75·0,17·√f'c·Ac con Ac = volumen de hormigón por m² (manual) por 1 m; sin aporte de las almas.
+- Flecha: Id = (Iu + Ic)/2 del SDI con n = Es/Ec; el hormigón de los nervios con ancho medio Wr/Cs = 0,507, deducido del volumen
+  del manual (da lo mismo en los seis espesores, lo que confirma la transcripción). Carga superpuesta completa contra L/360.
+- Resultado: en **todos** los puntos de las Tablas N° 2 y 3, cargando la sobrecarga tabulada, las tres verifican (relaciones de uso
+  máximas 0,95 en flexión, 0,82 en corte y 0,92 en flecha): la tabla queda limitada por la adherencia, como corresponde al SDI.
+  Está cubierto por un test. Con inercia fisurada sola (sin promedio) la flecha daba hasta 1,40 veces el límite: por eso se usa Id.
+
+**Supuestos y límites.**
+- Las tablas son para H21; con H25/H30 se usan igual (del lado seguro) y solo las complementarias usan el f'c elegido.
+- Reacciones sobre vigas con tramos simples (hipótesis de las tablas); con placa continua la viga interior recibe más (avisado).
+- No se calcula la armadura negativa sobre apoyos ni voladizos (el manual los deja al cálculo de hormigón armado): se avisa.
+- La etapa constructiva no se recalcula: el criterio del manual (1560 kg/cm², L/180 o 19 mm, 100 kg/m² o 200 kg) no se pudo
+  reproducir con las propiedades publicadas, así que se usa la Tabla N° 1 tal cual.
 
 ## Cómo está cubierto
 
-- `npm test`: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
+- `npm test`: 110 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
+  interpolación, puntales, fórmulas complementarias a mano y la justificación sobre todos los puntos de las tablas. Ficha SHAP:
+  `utils/catalogo_fabricantes.test.ts`. Losas: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
   capacidad con y sin capa, sección transformada, flechas, corte vertical y horizontal, etapa constructiva, malla, diagramas,
   monotonía y que ningún catálogo produzca valores no finitos). Se comprobó con mutaciones (cambiar 1,6 por 1,5 en la carga
   viva, φ de corte, inercia de la viva) que los tests fallan cuando el cálculo se rompe.
 - No se verificó el cálculo contra un ejemplo resuelto de un fabricante ni contra el reglamento: los valores esperados salen de
   las mismas fórmulas aplicadas a mano.
+
+## Funciones agregadas el 2026-10-21
+
+- **φ = 0,9 en flexión** (CIRSOC 201, sección controlada por tracción) en la verificación de flexión y en la etapa constructiva
+  de las losas SHAP. El panel y la memoria muestran φMn. La verificación de servicio contra el Madm de la ficha no cambia.
+- **Voladizos** (`utils/cantilever.ts`): Mu = qu·Lv²/2 + 1,2·P·Lv, armadura superior ADN 420 por la ecuación cuadrática
+  (φ = 0,9), mínimo 0,0018·b·h, barras de Ø6 a Ø12 cada 10 a 25 cm, y corte φVc = 0,75·0,17·√f'c·área.
+  - SHAP: exige capa (ficha), largo máximo de la ficha (SHAP 30 1,20 m; series 1-2 de 10 a 24 cm 1,40 m; serie 3 de 16 a 24 cm
+    y espesores 26/30 1,00 m; serie 4 0,40 m; LH10/LH12 serie 3: la ficha no lo da, consultar). Compresión en el ala inferior
+    (H30, 1 m); corte solo con las almas (bw = 22 cm), sin pretensado.
+  - Steel deck: la placa es encofrado perdido; compresión en los nervios con su ancho medio (Wr/Cs), corte con Ac del manual.
+  - No se verifica la flecha del voladizo ni el efecto del voladizo sobre el tramo (del lado seguro para el tramo).
+- **Vibraciones por caminata del steel deck** (AISC Design Guide 11, 2.ª ed.): ap/g = P0·e^(−0,35·fn)/(β·W) contra 0,5 % (oficinas,
+  viviendas), 1,5 % (comercios) o 5 % (pasarelas exteriores), y fn ≥ 3 Hz. Paño de losa con E = 1,35·Ec e inercia no fisurada;
+  paño de viga opcional con su inercia (la carga el proyectista) y modo combinado con W ponderado por las flechas.
+  Sin la viga se verifica solo la losa (aviso). No incluye el peso propio de la viga ni el criterio de rigidez para fn > 9 Hz.
+- **Buscar y comparar** (`utils/optimizer.ts`): prueba las 74 opciones SHAP (37 losas, con y sin capa) y las 33 de steel deck
+  con los mismos cálculos de cada pestaña; ordena las que verifican por peso propio y, a igual peso, por la que tiene mayor
+  relación de uso (menos acero). Steel deck se verifica entre ejes = luz libre + ancho de la viga.
+- **Proyecto y casos**: obra, comitente, ubicación, profesional y matrícula en el encabezado de las memorias, con espacio para firma.
+  «Guardar caso» descarga un `.entrepiso.json` con las tres pestañas; «Abrir caso» lo carga (campos faltantes o inválidos
+  vuelven al valor por defecto). En la app de escritorio la descarga pregunta dónde guardar (`run_local.py`).
+- **Memorias** con coma decimal y fecha en formato argentino (`utils/format.ts`).
+- **Asistente de IA** también en la pestaña de steel deck, con los datos y resultados de la placa.
+- **Cómputo de materiales por m²** (`utils/takeoff.ts`), en el panel, la memoria y la comparación del buscador. Cantidades netas,
+  sin desperdicios ni solapes:
+  - SHAP: losa (m²), mortero 1:3 en juntas = consumo de la ficha por metro de junta / ancho de la losa (0,60 o 1,20 m), hormigón
+    de capa = espesor, malla sugerida (peso = 2·As·0,785 kg/m²; Q131 = 2,06 como el manual Alcor), adherente y, si hace falta,
+    la línea de puntales.
+  - Steel deck: placa (m² y kg/m²), hormigón (volumen del manual), malla Q131, fijaciones (3 por metro de viga: una por valle,
+    una viga cada L), tornillos de costura (uno cada 35 cm en cada unión cada 0,85 m), conectores (3 por metro de viga) y metros
+    de línea de puntales.
+  - Voladizo, por metro de borde: barras de largo 2·Lv + 40·Ø (Ø6 0,222; Ø8 0,395; Ø10 0,617; Ø12 0,888 kg/m).
+  - **Superficie y desperdicio** (se guardan con el caso): el desperdicio (%) se aplica a hormigón, mortero, mallas, adherente,
+    fijaciones, tornillos, conectores y barras; no a las losas SHAP ni a la placa (se fabrican a medida) ni a los puntales.
+    Con la superficie se calcula el total de obra de cada material, y con los metros de borde, el de la armadura del voladizo.
+  - No incluye: armadura negativa sobre apoyos, encadenados, vigas, molduras de borde del steel deck ni la armadura propia del
+    premoldeado SHAP (la ficha no la da).

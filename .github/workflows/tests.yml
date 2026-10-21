@@ -102,7 +102,7 @@ jobs:
       - run: python -m pytest -q
 
   losetas:
-    name: Losetas Pretensadas
+    name: Entrepisos (losas SHAP y steel deck)
     runs-on: ubuntu-latest
     defaults:
       run:

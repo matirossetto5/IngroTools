@@ -1,5 +1,6 @@
 import { InputState, CalculationResult, VerificationCheck, DeflectionData, ShearResultPoint, CalculationDetails } from "../types";
-import { CATALOGS, CONCRETE_DENSITY, GRAVITY } from "../constants";
+import { SHAP_CATALOG, SHAP_TOPPING, CONCRETE_DENSITY, GRAVITY } from "../constants";
+import { designCantilever, shapCantileverLimit } from "./cantilever";
 
 // UTILITIES FOR UNIT CONVERSION
 // We process internally in SI (Newtons, Meters, Pascals) to match CIRSOC formulas
@@ -10,11 +11,9 @@ const N_TO_KG = 1 / GRAVITY;
 export const calculateSlab = (inputs: InputState): CalculationResult => {
   const { selection, geometry, loads, materials } = inputs;
 
-  const selectedCatalog = CATALOGS[selection.brand];
-  
-  const slab = selectedCatalog ? selectedCatalog.find(
-    s => s.type === selection.type && s.series === selection.series
-  ) : undefined;
+  const slab = SHAP_CATALOG.find(
+    s => s.lines.includes(selection.line) && s.type === selection.type && s.series === selection.series
+  );
 
   if (!slab) {
     return {
@@ -28,6 +27,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
        composite: { shoredRequired: false, horizontalShearPassed: false, minMeshArea: 0, suggestedMesh: '' },
        shearData: [],
        checks: [],
+       warnings: [],
        chartData: []
     };
   }
@@ -36,7 +36,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
   const L_clear_m = geometry.span; // User inputs Clear Span (Luz Libre)
   
   // SHAP Formula uses (L + 0.10) for Moment Calculation
-  const L_design_m = selection.brand === 'SHAP' ? L_clear_m + 0.10 : L_clear_m;
+  const L_design_m = L_clear_m + 0.10;
 
   const effectiveToppingThickness_m = geometry.hasTopping ? geometry.toppingThickness : 0;
 
@@ -127,8 +127,9 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       Mn_calc_Nm = Mn_base_est_Nm;
   }
   
-  // NOTE: User requested NO REDUCTION FACTOR for Moment.
-  const phiMn_final_Nm = 1.0 * Mn_calc_Nm;
+  // CIRSOC 201: φ = 0,9 en flexión (sección controlada por tracción). Hasta 2026-10-21 se usaba φ = 1,0.
+  const PHI_FLEXURE = 0.9;
+  const phiMn_final_Nm = PHI_FLEXURE * Mn_calc_Nm;
 
   // --- 4. DEFLECTIONS (SI Units -> m) ---
   const L_def = L_design_m;
@@ -251,7 +252,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
   const w_workers_Nm = 100 * KG_TO_N;
   const w_const_Nm = 1.2 * w_slab_self_Nm + 1.6 * w_topping_Nm + 1.6 * w_workers_Nm;
   const M_const_Nm = (w_const_Nm * L_design_m * L_design_m) / 8;
-  const phiMn_base_Nm = 1.0 * Mn_base_est_Nm; 
+  const phiMn_base_Nm = PHI_FLEXURE * Mn_base_est_Nm; 
   const shoredRequired = M_const_Nm > phiMn_base_Nm;
 
   // B. Horizontal Shear
@@ -289,9 +290,67 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
   const critical_Vu_kg = critical_Vu_N * N_TO_KG;
   const critical_phiVn_kg = critical_phiVn_N * N_TO_KG;
 
+  // Los momentos admisibles de la ficha SHAP son de servicio: (peso + sobrecarga)·L²/8 <= Madm, sin mayorar.
+  // Con capa de compresión la ficha solo da el Madm compuesto de SHAP 30; para SHAP 60/120 queda N/A.
+  const madmToppingKgm = geometry.hasTopping
+    ? slab.madmTopping?.find((t) => t.maxSpan === undefined || L_clear_m <= t.maxSpan)?.madm
+    : undefined;
+  const serviceLimitKgm = geometry.hasTopping ? madmToppingKgm : slab.madm;
+  const M_service_kgm = M_service_Nm * N_TO_KG;
+  const serviceCheck: VerificationCheck = serviceLimitKgm === undefined
+    ? {
+        label: "Servicio (M vs Madm del catálogo)",
+        value: M_service_kgm,
+        limit: M_adm_base_Nm * N_TO_KG,
+        unit: "kgm",
+        passed: true,
+        type: 'max',
+        info: "N/A (con capa)"
+      }
+    : {
+        label: geometry.hasTopping ? "Servicio (M vs Madm con capa, ficha SHAP 30)" : "Servicio (M vs Madm del catálogo)",
+        value: M_service_kgm,
+        limit: serviceLimitKgm,
+        unit: "kgm",
+        passed: M_service_kgm <= serviceLimitKgm,
+        type: 'max',
+        info: M_service_kgm > serviceLimitKgm ? "Supera el Madm del catálogo" : undefined
+      };
+
+  // SHAP 30 se fabrica en longitudes estándar por serie. La tabla de luces de la ficha toma pieza = luz libre + 0,20 m
+  // (sus luces máximas topan en 3,30, 4,30 y 5,30 m para piezas de 3,50, 4,40 y 5,50 m).
+  const pieceLength_m = L_clear_m + 0.20;
+  const pieceLengthCheck: VerificationCheck | undefined = slab.pieceLength && {
+    label: "Longitud estándar de la serie",
+    value: pieceLength_m,
+    limit: slab.pieceLength.max,
+    unit: "m",
+    passed: pieceLength_m <= slab.pieceLength.max + 1e-9,
+    type: 'max',
+    info: pieceLength_m > slab.pieceLength.max + 1e-9 ? "Pieza más larga que la serie: usar otra serie o consultar a SHAP" : undefined
+  };
+
+  const warnings: string[] = [];
+  if (slab.pieceLength && pieceLength_m < slab.pieceLength.min - 1e-9) {
+    warnings.push(`La serie ${slab.seriesLabel} se fabrica de ${slab.pieceLength.min.toFixed(2)} a ${slab.pieceLength.max.toFixed(2)} m; la pieza de ${pieceLength_m.toFixed(2)} m corresponde a una serie menor.`);
+  }
+  if (geometry.hasTopping) {
+    if (effectiveToppingThickness_m < SHAP_TOPPING.minThickness - 1e-9 || effectiveToppingThickness_m > SHAP_TOPPING.maxThickness + 1e-9) {
+      warnings.push("La ficha SHAP indica capa de compresión de 4 a 6 cm.");
+    }
+    if (effectiveToppingThickness_m > SHAP_TOPPING.maxThickness + 1e-9) {
+      warnings.push("Capa de más de 6 cm: llenar por capas de 5 cm dejando endurecer cada una, o apuntalar la losa (ficha SHAP).");
+    }
+    if ((materials?.concreteGrade ?? 25) < SHAP_TOPPING.minConcrete) {
+      warnings.push("La ficha SHAP pide hormigón H20 o superior para la capa de compresión.");
+    }
+  } else if ((L_clear_m * 100) / slab.thickness > 40) {
+    warnings.push("Luz/espesor > 40 sin capa armada: con pisos rígidos hacer una junta de contracción de 5 a 10 mm sobre el centro de la viga de apoyo (ficha SHAP).");
+  }
+
   const checks: VerificationCheck[] = [
     {
-      label: "Flexión (Mu vs Mn)",
+      label: "Flexión (Mu vs φMn)",
       value: M_ultimate_kgm,
       limit: phiMn_final_kgm,
       unit: "kgm",
@@ -333,18 +392,63 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       passed: Math.abs(delta_active_m) <= L_def / 480, // Check magnitude vs limit
       type: 'max'
     },
-    {
-      // Los momentos admisibles de las fichas (SHAP, VIBROCOM) son de servicio: (peso + sobrecarga)·L²/8 <= Madm, sin mayorar.
-      // Con capa de compresión el catálogo no da el Madm compuesto, por eso solo se verifica la loseta sola.
-      label: "Servicio (M vs Madm del catálogo)",
-      value: M_service_Nm * N_TO_KG,
-      limit: M_adm_base_Nm * N_TO_KG,
-      unit: "kgm",
-      passed: geometry.hasTopping || M_service_Nm <= M_adm_base_Nm,
-      type: 'max',
-      info: geometry.hasTopping ? "N/A (con capa)" : (M_service_Nm > M_adm_base_Nm ? "Supera el Madm del catálogo" : undefined)
-    }
+    serviceCheck
   ];
+  if (pieceLengthCheck) checks.push(pieceLengthCheck);
+
+  // --- Voladizo (opcional). Ficha SHAP: siempre con capa de 4 a 6 cm armada, largo máximo según línea, espesor y serie.
+  // Armadura superior en la capa: momento negativo en el empotramiento, compresión en el ala inferior de la loseta
+  // (H30, 1 m de ancho); corte resistido solo por el hormigón de las almas (sin contar el pretensado, del lado seguro).
+  let cantilever: CalculationResult['cantilever'];
+  const cv = inputs.cantilever;
+  if (cv && cv.length > 0) {
+    const limit = shapCantileverLimit(slab.type, slab.thickness, slab.series);
+    const lengthOk = geometry.hasTopping && limit !== undefined && cv.length <= limit + 1e-9;
+    checks.push({
+      label: "Voladizo: longitud (ficha SHAP)",
+      value: cv.length,
+      limit: limit ?? 0,
+      unit: "m",
+      passed: lengthOk,
+      type: 'max',
+      info: !geometry.hasTopping ? "La ficha exige capa de compresión armada en voladizos"
+        : limit === undefined ? "La ficha no da límite para esta serie: consultar a SHAP"
+        : !lengthOk ? "Supera el voladizo admitido por la ficha" : undefined
+    });
+    let design;
+    if (geometry.hasTopping) {
+      const h_cm = slab.thickness + effectiveToppingThickness_m * 100;
+      design = designCantilever({
+        length: cv.length,
+        edgeLoad: cv.edgeLoad,
+        wDead: slab.weight + effectiveToppingThickness_m * CONCRETE_DENSITY + loads.deadLoad,
+        wLive: loads.liveLoad,
+        hTotal: h_cm,
+        bComp: 100,
+        fcComp: f_c_slab_MPa,
+        shearArea: slab.webWidth * (h_cm - 3),
+        fcShear: f_c_slab_MPa,
+      });
+      checks.push({
+        label: "Voladizo: flexión negativa (Mu vs φMn)",
+        value: design.Mu,
+        limit: design.phiMn,
+        unit: "kgm",
+        passed: design.sectionOk && design.Mu <= design.phiMn,
+        type: 'max',
+        info: design.sectionOk ? undefined : "La sección no alcanza: aumentar el espesor"
+      });
+      checks.push({
+        label: "Voladizo: corte en el empotramiento (Vu vs φVc)",
+        value: design.Vu,
+        limit: design.phiVc,
+        unit: "kg",
+        passed: design.Vu <= design.phiVc,
+        type: 'max'
+      });
+    }
+    cantilever = { inputs: cv, limit, design };
+  }
 
   const chartData = [];
   const segments = 40;
@@ -383,7 +487,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       },
       coeffs: {
           lambda,
-          phi_flexure: 1.0, 
+          phi_flexure: PHI_FLEXURE, 
           phi_shear: 0.75
       }
   };
@@ -421,6 +525,8 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
     },
     shearData,
     checks,
+    warnings,
+    cantilever,
     chartData,
     details
   };

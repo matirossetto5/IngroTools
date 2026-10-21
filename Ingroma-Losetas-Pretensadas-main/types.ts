@@ -1,11 +1,18 @@
+import type { CantileverDesign, CantileverInputs } from "./utils/cantilever";
 
 export interface CatalogEntry {
   type: string;
   thickness: number; // cm
   series: number;
   seriesLabel?: string; // etiqueta del fabricante si no es numérica (SHAP 30: A, B, C)
+  lines: string[]; // líneas de producto SHAP en las que se fabrica ('SHAP 30', 'SHAP 60', 'SHAP 120')
   weight: number; // kg/m2
   madm: number; // kgm/m (Admissible Moment in kgm)
+  mortar?: number; // litros por metro de junta (consumo de mortero, ficha SHAP)
+  // Solo SHAP 30: Madm con capa de compresión de la ficha, por tramos de luz libre (el primero cuya luz no se supera;
+  // sin maxSpan vale para cualquier luz)
+  madmTopping?: Array<{ maxSpan?: number; madm: number }>;
+  pieceLength?: { min: number; max: number }; // m, longitudes estándar de la serie (SHAP 30)
   // Advanced properties for deflection & shear
   area: number; // cm2/m (Estimated Area)
   inertia: number; // cm4/m (Gross Inertia)
@@ -34,13 +41,14 @@ export interface Loads {
 
 export interface InputState {
   selection: {
-    brand: string; // 'SHAP' | 'VIBROCOM'
+    line: string; // 'SHAP 30' | 'SHAP 60' | 'SHAP 120'
     type: string;
     series: number;
   };
   geometry: Geometry;
   materials: Materials;
   loads: Loads;
+  cantilever?: CantileverInputs; // voladizo en un extremo (opcional)
 }
 
 export interface VerificationCheck {
@@ -126,6 +134,8 @@ export interface CalculationResult {
   deflections: DeflectionData;
   shearData: ShearResultPoint[];
   checks: VerificationCheck[];
+  warnings: string[]; // recomendaciones de la ficha SHAP que no se cumplen (no son verificaciones de resistencia)
+  cantilever?: { inputs: CantileverInputs; limit?: number; design?: CantileverDesign };
   chartData: Array<{ x: number; moment: number; shear: number }>;
   details?: CalculationDetails; // Added for the report
 }
