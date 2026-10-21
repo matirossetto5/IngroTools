@@ -1,8 +1,15 @@
-# INGROMA — Losetas Pretensadas
+# INGROMA — Entrepisos
 
-Verificación de losetas pretensadas de hormigón (catálogos SHAP y VIBROCOM) con capa de compresión opcional:
-flexión, corte vertical, corte horizontal (rasante), etapa constructiva y flecha activa, con memoria de cálculo y un
-asistente de IA opcional.
+(Antes «Losetas Pretensadas».) Verificación de dos sistemas de entrepiso, con memoria de cálculo imprimible:
+
+- **Losas huecas pretensadas SHAP** (SHAP 30, 60 y 120; ficha técnica LHP rev. 0.7) con capa de compresión opcional:
+  servicio contra el momento admisible de la ficha, flexión, corte vertical, corte horizontal (rasante), etapa
+  constructiva, flecha activa, longitudes estándar de SHAP 30 y recomendaciones de la ficha. Asistente de IA opcional.
+- **Placa colaborante (steel deck) Alcor 75** (manual técnico 2025): sobrecarga admisible de las tablas del fabricante
+  (con y sin conectores), longitud sin apuntalar y líneas de puntales, más la justificación teórica para la memoria
+  (flexión de la sección compuesta, corte vertical y flecha según SDI C-2017 / CIRSOC 201) y las reacciones sobre vigas.
+
+La carpeta conserva el nombre `Ingroma-Losetas-Pretensadas-main` para no romper el shell ni los accesos existentes.
 
 Es una interfaz web (Vite + React + TypeScript) que se usa como **aplicación de escritorio**: `run_local.py` abre la
 interfaz ya compilada (`www/`) en una ventana de Qt (QtWebEngine, que viene con PySide6). No hace falta Node.js ni
@@ -32,17 +39,19 @@ La integración continua lo verifica: falla si `www/` no coincide con lo que gen
 
 | Archivo | Qué es |
 |---|---|
-| `utils/calculations.ts` | Toda la lógica de cálculo (TypeScript puro, sin React). Es lo que cubren los tests. |
-| `constants.ts` | Catálogos SHAP y VIBROCOM y valores por defecto. |
+| `utils/calculations.ts` | Lógica de cálculo de las losas SHAP (TypeScript puro, sin React). Es lo que cubren los tests. |
+| `constants.ts` | Catálogo SHAP (líneas 30/60/120) y valores por defecto. |
+| `steelDeck/alcor75.ts` | Datos del manual Alcor 75 (propiedades, pesos, tablas N° 1, 2 y 3), transcriptos sin estimar nada. |
+| `utils/steelDeck.ts` | Verificación del steel deck: tablas del fabricante + verificaciones teóricas complementarias. |
 | `types.ts` | Tipos de entrada y resultado. |
-| `components/` | Interfaz React (formulario, resultados, informe, sección, catálogo, asistente de IA). |
+| `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo, asistente de IA). |
 | `services/geminiService.ts` | Llamada al asistente de IA (Gemini). |
 | `run_local.py` | Lanzador de escritorio: servidor local + ventana Qt. |
 | `NOTAS_TECNICAS.md` | Supuestos y puntos a revisar del cálculo (**leer antes de usar los resultados en un proyecto**). |
 
 ## Asistente de IA (opcional) y la clave de Gemini
 
-El asistente manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
+El asistente (solo en la pestaña de losas SHAP) manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
 Necesita internet y una clave en `.env.local` (esa carpeta no se versiona):
 
 ```

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateSlab } from "./calculations";
-import { CATALOGS, CONCRETE_DENSITY, DEFAULT_INPUTS, GRAVITY } from "../constants";
+import { SHAP_CATALOG, SHAP_LINES, catalogForLine, CONCRETE_DENSITY, DEFAULT_INPUTS, GRAVITY } from "../constants";
 import type { InputState } from "../types";
 
 // Los valores esperados se calculan acá a mano con las fórmulas del reglamento / de estática, no con el código
@@ -21,22 +21,21 @@ const sinCapa = (c: Parameters<typeof con>[0] = {}) => con({ ...c, geometry: { .
 const cerca = (real: number, esperado: number, tol = 1e-6) =>
   expect(Math.abs(real - esperado)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(esperado)));
 
-const BASE = CATALOGS.SHAP.find((s) => s.type === "LH12" && s.series === 2)!; // loseta del caso por defecto
+const BASE = SHAP_CATALOG.find((s) => s.type === "LH12" && s.series === 2)!; // loseta del caso por defecto
 const L = DEFAULT_INPUTS.geometry.span + 0.1; // SHAP: luz de cálculo = luz libre + 0,10 m
 const E_LOSETA = 4700 * Math.sqrt(30) * 1e6; // Pa, hormigón de la loseta H30
 
 describe("catálogos", () => {
   it("tienen las cantidades esperadas y ninguna loseta repetida", () => {
-    expect(CATALOGS.SHAP).toHaveLength(24);
-    expect(CATALOGS.VIBROCOM).toHaveLength(24);
-    for (const lista of Object.values(CATALOGS)) {
+    expect(SHAP_CATALOG).toHaveLength(24);
+    for (const lista of [SHAP_CATALOG]) {
       const claves = lista.map((s) => `${s.type}|${s.series}`);
       expect(new Set(claves).size).toBe(claves.length);
     }
   });
 
   it("el momento admisible crece con la serie dentro de cada tipo, y el peso y el espesor son del tipo", () => {
-    for (const lista of Object.values(CATALOGS)) {
+    for (const lista of [SHAP_CATALOG]) {
       const porTipo = new Map<string, typeof lista>();
       lista.forEach((s) => porTipo.set(s.type, [...(porTipo.get(s.type) ?? []), s]));
       for (const [tipo, series] of porTipo) {
@@ -52,7 +51,7 @@ describe("catálogos", () => {
   });
 
   it("el área sale del peso propio de la ficha (hormigón de 2400 kg/m³) y la inercia se escala con el mismo factor de vacíos", () => {
-    for (const s of [...CATALOGS.SHAP, ...CATALOGS.VIBROCOM]) {
+    for (const s of SHAP_CATALOG) {
       cerca(s.area, (s.weight / 2400) * 10000);
       const vacios = s.area / (100 * s.thickness);
       expect(vacios).toBeGreaterThan(0.5);
@@ -93,12 +92,11 @@ describe("caso por defecto (SHAP LH12 serie 2, 4,5 m, capa de 5 cm H25)", () => 
 });
 
 describe("luz de cálculo según el fabricante", () => {
-  it("SHAP usa L+0,10 m y VIBROCOM usa la luz libre", () => {
-    const shap = calculateSlab(sinCapa({ selection: { brand: "SHAP", type: "LH12", series: 2 }, loads: { deadLoad: 0, liveLoad: 0 } }));
-    cerca(shap.forces.momentService, (BASE.weight * (4.6 * 4.6)) / 8);
-    const v = CATALOGS.VIBROCOM.find((s) => s.type === "LP 12" && s.series === 2)!;
-    const vib = calculateSlab(sinCapa({ selection: { brand: "VIBROCOM", type: "LP 12", series: 2 }, loads: { deadLoad: 0, liveLoad: 0 } }));
-    cerca(vib.forces.momentService, (v.weight * (4.5 * 4.5)) / 8);
+  it("SHAP usa L+0,10 m, igual en SHAP 60 y SHAP 120 (misma tabla por metro de ancho)", () => {
+    for (const line of ["SHAP 60", "SHAP 120"]) {
+      const shap = calculateSlab(sinCapa({ selection: { line, type: "LH12", series: 2 }, loads: { deadLoad: 0, liveLoad: 0 } }));
+      cerca(shap.forces.momentService, (BASE.weight * (4.6 * 4.6)) / 8);
+    }
   });
 });
 
@@ -326,18 +324,19 @@ describe("robustez", () => {
     expect(r.slabProperties).toBeUndefined();
     expect(r.checks).toEqual([]);
     expect(r.forces.momentUltimate).toBe(0);
-    expect(calculateSlab(con({ selection: { brand: "OTRA" } })).slabProperties).toBeUndefined();
+    // una loseta que la línea no fabrica: SHAP 120 no tiene LH10
+    expect(calculateSlab(con({ selection: { line: "SHAP 120", type: "LH10", series: 1 } })).slabProperties).toBeUndefined();
   });
 
-  it("todas las losetas de ambos catálogos dan números finitos con y sin capa, de 1 a 9 m", () => {
+  it("todas las losetas de las tres líneas dan números finitos con y sin capa, de 1 a 9 m", () => {
     const finito = (x: unknown): boolean =>
       typeof x === "number" ? Number.isFinite(x) : Array.isArray(x) ? x.every(finito)
         : x && typeof x === "object" ? Object.values(x).every(finito) : true;
-    for (const [marca, lista] of Object.entries(CATALOGS)) {
-      for (const s of lista) {
+    for (const marca of SHAP_LINES) {
+      for (const s of catalogForLine(marca)) {
         for (const span of [1, 2.5, 4.5, 7, 9]) {
           for (const hasTopping of [true, false]) {
-            const r = calculateSlab(con({ selection: { brand: marca, type: s.type, series: s.series }, geometry: { span, hasTopping } }));
+            const r = calculateSlab(con({ selection: { line: marca, type: s.type, series: s.series }, geometry: { span, hasTopping } }));
             expect(finito(r), `${marca} ${s.type}/${s.series} L=${span} capa=${hasTopping}`).toBe(true);
           }
         }
@@ -388,7 +387,7 @@ describe("robustez", () => {
       expect(servicio(calculateSlab(sinCapa({ geometry: { span: 5.43 }, loads: { deadLoad: 0, liveLoad: 200 } }))).passed).toBe(false);
     });
 
-    it("con capa de compresión no se aplica (N/A) porque el catálogo no trae el Madm compuesto", () => {
+    it("con capa de compresión en SHAP 60/120 no se aplica (N/A) porque la ficha no trae el Madm compuesto", () => {
       const c = servicio(calculateSlab(con({ geometry: { span: 8 } })));
       expect(c.passed).toBe(true);
       expect(c.info).toMatch(/N\/A/);

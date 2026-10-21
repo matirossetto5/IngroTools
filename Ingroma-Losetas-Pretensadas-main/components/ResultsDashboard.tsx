@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { CalculationResult, VerificationCheck, InputState } from '../types';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine, LineChart, Line } from 'recharts';
-import { CheckCircle, XCircle, ArrowRight, TrendingDown, Scissors, Construction, Layers, FileText } from 'lucide-react';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine, Cell } from 'recharts';
+import { CheckCircle, XCircle, TrendingDown, Scissors, Construction, Layers, FileText, AlertTriangle } from 'lucide-react';
+import { designation } from '../constants';
 import CalculationReport from './CalculationReport';
 
 interface Props {
@@ -93,7 +94,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
         <StatCard 
             label="Capacidad (φMₙ)" 
             value={`${results.capacity.compositeMn.toFixed(0)} kgm`} 
-            sub={results.geometry?.hasTopping ? 'Sección Compuesta' : 'Loseta Simple'} 
+            sub={inputs?.geometry.hasTopping ? 'Sección Compuesta' : 'Loseta Simple'} 
             color={results.capacity.compositeMn >= results.forces.momentUltimate ? "emerald" : "red"} 
         />
 
@@ -111,7 +112,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
-          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Loseta {results.slabProperties.type} S{results.slabProperties.seriesLabel ?? results.slabProperties.series}</span>
+          <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">{inputs ? designation(inputs.selection.line, results.slabProperties) : results.slabProperties.type}</span>
         </div>
         <div>
           {results.checks.map((check, idx) => (
@@ -119,6 +120,14 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
           ))}
         </div>
       </div>
+
+      {results.warnings.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
+          {results.warnings.map((w, i) => (
+            <p key={i} className="text-xs text-amber-800 flex gap-2"><AlertTriangle size={14} className="flex-none mt-0.5" />{w}</p>
+          ))}
+        </div>
+      )}
       
       {/* Composite Specifics */}
       {composite.minMeshArea > 0 && (
@@ -236,7 +245,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs }) => {
                             <ReferenceLine x={0} stroke="#000" />
                             <Bar dataKey="value" fill="#8884d8" radius={[0, 4, 4, 0]}>
                                 {deflectionChartData.map((entry, index) => (
-                                    <cell key={`cell-${index}`} fill={entry.value < 0 ? '#10b981' : '#6366f1'} />
+                                    <Cell key={`cell-${index}`} fill={entry.value < 0 ? '#10b981' : '#6366f1'} />
                                 ))}
                             </Bar>
                         </BarChart>

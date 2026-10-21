@@ -17,7 +17,7 @@ IngroTools/
 ├── Ingrowind/               # Módulo — PySide6 (ui/); la Tkinter vieja se retiró
 ├── Ingroma-Fundar-main/     # Módulo — PySide6 (ui_pyside/); la Tkinter vieja se retiró
 ├── IngroCZ/                 # Módulo — Tkinter (pendiente)
-└── Ingroma-Losetas-Pretensadas-main/  # Módulo — web empaquetada (Vite + React) en ventana Qt local
+└── Ingroma-Losetas-Pretensadas-main/  # Módulo «Entrepisos» (losas SHAP + steel deck) — web empaquetada (Vite + React) en ventana Qt local
 ```
 
 ## Cómo funciona
@@ -72,7 +72,7 @@ a toda la plataforma con un solo commit.
 | Ingrowind | PySide6 (`ui/`) | Pestañas «Edificio — SPRFV», «Edificio — C&R» (Partes 1 y 2, todas las formas de cubierta), «Cartel», «Cubierta aislada», «Silos y tanques», «Paneles solares» y «Otras estructuras» en PySide6 (`ui/`, `python run_ui_qt.py`) con el look de plataforma; una pestaña por tipología con núcleo (`viento102/`). `python main.py` o `python run_ui_qt.py`. La ventana Tkinter anterior se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingroma Fundar | PySide6 (`ui_pyside/`) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter se retiró (sigue en el historial de git) |
 | IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
-| Losetas Pretensadas | Web (Vite + React) empaquetada | App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
+| Entrepisos (ex Losetas Pretensadas) | Web (Vite + React) empaquetada | Losas huecas pretensadas SHAP y placa colaborante Alcor 75. App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 
 ### Ingrohydra (`ui/`)
 
@@ -107,7 +107,7 @@ está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fun
 2. ~~Migrar **Ingroma Fundar** a PySide6~~ — hecho (`fundar/ui_pyside/`; Tkinter retirada).
 3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
    PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
-4. Migrar **IngroCZ** (sigue en Tkinter) y decidir si **Losetas Pretensadas** (web empaquetada en ventana Qt,
+4. Migrar **IngroCZ** (sigue en Tkinter) y decidir si **Entrepisos** (ex Losetas Pretensadas; web empaquetada en ventana Qt,
    ya con tests y revisión de seguridad) se reescribe en PySide6. Ver `PLAN_MEJORAS.md`.
 5. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
    de una sola ventana en vez de lanzarlos como procesos aparte (hoy se

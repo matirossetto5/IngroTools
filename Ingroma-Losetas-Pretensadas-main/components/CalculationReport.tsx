@@ -1,5 +1,7 @@
 import React from 'react';
 import { CalculationResult, InputState } from '../types';
+import { designation } from '../constants';
+import { PRINT_STYLES, RecommendationCard, ReportPortal } from './reportShared';
 import { 
   X, 
   Printer, 
@@ -8,7 +10,8 @@ import {
   ArrowDownToLine, 
   SlidersHorizontal, 
   ChevronsUp, 
-  Layers 
+  Layers,
+  Scissors
 } from 'lucide-react';
 
 interface Props {
@@ -17,20 +20,6 @@ interface Props {
   results: CalculationResult;
   inputs: InputState;
 }
-
-const RecommendationCard = ({ icon: Icon, title, children }: { icon: any, title: string, children?: React.ReactNode }) => (
-    <div className="page-break-avoid border border-slate-200 rounded-lg p-4 bg-slate-50/50 mb-4 break-inside-avoid">
-        <div className="flex items-center gap-3 mb-3 border-b border-slate-200 pb-2">
-            <div className="bg-slate-800 text-white p-1.5 rounded-md">
-                <Icon size={16} />
-            </div>
-            <h4 className="font-bold text-slate-900 text-sm uppercase tracking-wide">{title}</h4>
-        </div>
-        <div className="text-xs text-slate-700 leading-relaxed pl-1">
-            {children}
-        </div>
-    </div>
-);
 
 const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }) => {
   if (!isOpen || !results.details || !results.slabProperties) return null;
@@ -44,75 +33,12 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
   };
 
   return (
+    <ReportPortal>
     <div 
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200 print-overlay"
         onClick={onClose}
     >
-      <style>{`
-        @media print {
-          /* 1. Global Page Settings */
-          @page { margin: 15mm; size: A4 portrait; }
-          
-          html, body {
-            height: auto !important;
-            overflow: visible !important;
-            background: white !important;
-          }
-
-          /* 2. Hide all body children that are NOT the print overlay */
-          body > *:not(.print-overlay) {
-            display: none !important;
-          }
-          
-          /* 3. Target our overlay wrapper to be the print root */
-          .print-overlay {
-            visibility: visible !important;
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            height: auto !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: white !important;
-            display: block !important;
-            overflow: visible !important;
-            z-index: 9999 !important;
-            inset: 0 !important;
-          }
-
-          /* 4. Target the inner content card */
-          .print-content {
-            visibility: visible !important;
-            position: relative !important;
-            width: 100% !important;
-            max-width: none !important;
-            box-shadow: none !important;
-            border: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            overflow: visible !important;
-            height: auto !important;
-          }
-          
-          /* 5. Ensure all children are visible */
-          .print-content * {
-            visibility: visible !important;
-          }
-
-          /* 6. Hide UI elements explicitly */
-          .print-hidden {
-            display: none !important;
-          }
-          
-          /* 7. Page Break logic */
-          .page-break-avoid { break-inside: avoid; page-break-inside: avoid; }
-          .page-break-always { break-before: always; page-break-before: always; }
-          
-          /* Prevent cutting text in half */
-          p, h1, h2, h3, h4, li { break-inside: avoid; }
-        }
-      `}</style>
+      <style>{PRINT_STYLES}</style>
       
       {/* Scrollable Container for Screen */}
       <div 
@@ -147,10 +73,10 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
             
             {/* Title Block */}
             <div className="border-b-2 border-slate-800 pb-4 mb-6 page-break-avoid">
-                <h1 className="text-2xl font-bold uppercase tracking-wide">Verificación de Loseta Pretensada</h1>
+                <h1 className="text-2xl font-bold uppercase tracking-wide">Verificación de Losa Hueca Pretensada SHAP</h1>
                 <div className="flex justify-between mt-2 text-sm text-slate-600">
                     <span>Fecha: {new Date().toLocaleDateString()}</span>
-                    <span>Software: INGROMA Losas Pretensadas</span>
+                    <span>Software: INGROMA Entrepisos</span>
                 </div>
             </div>
 
@@ -159,13 +85,14 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">1. Datos Generales</h3>
                 <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
-                        <p><span className="font-bold">Elemento:</span> Loseta Hueca {selection.brand}</p>
-                        <p><span className="font-bold">Modelo:</span> {slab.type}</p>
+                        <p><span className="font-bold">Elemento:</span> Losa hueca pretensada {selection.line}</p>
+                        <p><span className="font-bold">Designación:</span> {designation(selection.line, slab)}</p>
                         <p><span className="font-bold">Serie Armadura:</span> {slab.seriesLabel ?? slab.series}</p>
                         <p><span className="font-bold">Altura Loseta (h):</span> {slab.thickness} cm</p>
                     </div>
                     <div>
-                        <p><span className="font-bold">Luz de Cálculo (L):</span> {geometry.span} m (+0.10m apoyo = {(geometry.span + (selection.brand==='SHAP'?0.1:0)).toFixed(2)} m)</p>
+                        <p><span className="font-bold">Luz de Cálculo (L):</span> {geometry.span} m (+0.10m apoyo = {(geometry.span + 0.1).toFixed(2)} m)</p>
+                        <p><span className="font-bold">Fuente de datos:</span> Ficha técnica SHAP LHP rev. 0.7</p>
                         <p><span className="font-bold">Capa Compresión:</span> {geometry.hasTopping ? `${geometry.toppingThickness*100} cm` : 'No considerada'}</p>
                         <p><span className="font-bold">Hormigón Capa:</span> {geometry.hasTopping ? `H${inputs.materials.concreteGrade}` : '-'}</p>
                     </div>
@@ -310,9 +237,42 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 </table>
             </section>
 
-            {/* 7. Conclusiones */}
+            {/* 7. Resumen de verificaciones */}
+            <section className="page-break-avoid">
+                <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">7. Resumen de Verificaciones</h3>
+                <table className="w-full text-sm border-collapse">
+                    <thead>
+                        <tr className="bg-slate-100 border-b border-slate-300">
+                            <th className="text-left py-1 px-2">Verificación</th>
+                            <th className="text-right py-1 px-2">Solicitación</th>
+                            <th className="text-right py-1 px-2">Límite</th>
+                            <th className="text-right py-1 px-2">Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {results.checks.map((c, i) => (
+                            <tr key={i} className="border-b border-slate-100">
+                                <td className="py-1 px-2">{c.label}{c.info ? ` — ${c.info}` : ''}</td>
+                                <td className="text-right py-1 px-2 font-mono">{c.value.toFixed(c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
+                                <td className="text-right py-1 px-2 font-mono">{c.limit.toFixed(c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
+                                <td className={`text-right py-1 px-2 font-bold ${c.passed ? 'text-emerald-700' : 'text-red-600'}`}>{c.passed ? 'VERIFICA' : 'NO VERIFICA'}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+                <p className="text-xs text-slate-500 italic mt-2">
+                    * Servicio: (peso propio + cargas)·(L + 0,10)²/8 ≤ M<sub>adm</sub> de la ficha SHAP, criterio con el que el fabricante arma su tabla de luces máximas.
+                </p>
+                {results.warnings.length > 0 && (
+                    <ul className="list-disc pl-5 mt-2 text-xs text-amber-800 space-y-1">
+                        {results.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                    </ul>
+                )}
+            </section>
+
+            {/* 8. Conclusiones */}
             <section className="mt-8 border-t-2 border-slate-800 pt-4 page-break-avoid">
-                <h3 className="text-lg font-bold text-slate-800 uppercase text-sm mb-2">Conclusión</h3>
+                <h3 className="text-lg font-bold text-slate-800 uppercase text-sm mb-2">8. Conclusión</h3>
                 <div className={`p-4 text-center font-bold text-lg border-2 ${results.checks.every(c => c.passed) ? 'border-emerald-500 text-emerald-700 bg-emerald-50' : 'border-red-500 text-red-700 bg-red-50'}`}>
                     {results.checks.every(c => c.passed) 
                         ? 'VERIFICA: La loseta cumple con todos los requisitos reglamentarios.' 
@@ -320,59 +280,65 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 </div>
             </section>
 
-            {/* 8. Consideraciones Generales (Redesigned) */}
+            {/* 9. Consideraciones Generales (ficha SHAP) */}
             <section className="mt-8">
-                <h3 className="text-lg font-bold border-b border-slate-300 mb-6 text-slate-800 uppercase text-sm">8. Consideraciones Generales y Recomendaciones de Montaje</h3>
+                <h3 className="text-lg font-bold border-b border-slate-300 mb-6 text-slate-800 uppercase text-sm">9. Consideraciones Generales y Recomendaciones de Montaje (Ficha SHAP)</h3>
                 
                 <div className="grid grid-cols-1 gap-1">
                     
-                    <RecommendationCard icon={Package} title="1. Recepción y Acopio">
-                        <p className="mb-2 italic text-slate-500">El mal acopio es la causa principal de roturas previas al montaje.</p>
+                    <RecommendationCard icon={Package} title="1. Transporte y Acopio">
                         <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Terreno Nivelado:</strong> El suelo debe ser firme y horizontal. Si el suelo cede, la pila se inclina y las losetas se torsionan y parten.</li>
-                            <li><strong>Alineación de Listones:</strong> Las maderas de separación (fajas) deben colocarse exactamente una sobre la otra en la vertical.</li>
-                            <li><strong>Posición:</strong> Cerca de los extremos (30-50 cm del borde). Altura máxima de estiba: 1.5 a 2m.</li>
+                            <li><strong>Transporte:</strong> SHAP 60/120 apoyadas sobre su cara mayor con dos tirantes de 1 a 1,10 m (sección mínima 5×6 cm), uno próximo a cada extremo; máximo 8 losas de altura y voladizos de hasta 1,20 m. Asegurar con fajas.</li>
+                            <li><strong>Acopio:</strong> Piso firme y horizontal; en suelo virgen compactar y usar durmientes de madera o zapatas de hormigón de 0,25×0,25 m paralelas y niveladas.</li>
+                            <li><strong>Pilas:</strong> Tirantes alineados verticalmente, máximo 10 losas de altura y voladizos de hasta 0,60 m (SHAP 60/120). El tirante no debe sobresalir del borde de la losa.</li>
                         </ul>
                     </RecommendationCard>
 
-                    <RecommendationCard icon={MoveUp} title="2. Izaje y Manipulación">
+                    <RecommendationCard icon={MoveUp} title="2. Izado">
                         <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Puntos de Izaje:</strong> Levantar siempre cerca de los extremos. <strong>PROHIBIDO</strong> levantar del centro con una sola eslinga (rotura inmediata).</li>
-                            <li><strong>Uso de Balancines:</strong> Obligatorio para losetas largas ({'>'} 6m) para que las eslingas bajen verticales y no compriman lateralmente ("ahorquen") la loseta.</li>
-                            <li><strong>Protección:</strong> Usar fajas de nylon o cadenas protegidas para cuidar los bordes.</li>
+                            <li><strong>Eslingas:</strong> Dos eslingas de acero de Ø 3/8" como mínimo, o cinta de nylon de 6 capas y 8 cm de ancho, abrazando la losa a 1,20 m o menos de cada extremo.</li>
+                            <li><strong>Autoelevador:</strong> Aceptable tomándolas por debajo con voladizo menor a 1,20 m en ambos extremos y separación de uñas mayor a 1,00 m. Si no se cumple, usar percha.</li>
+                            <li><strong>Losas de 1,20 m:</strong> de a una (voladizos ≤ 1,20 m) o de a dos superpuestas (voladizos ≤ 0,80 m). <strong>Losas de 0,60 m:</strong> de a una o dos lado a lado (solo espesor &gt; 16 cm) con voladizos ≤ 1,20 m; hasta cuatro limitando los voladizos a 0,80 m.</li>
                         </ul>
                     </RecommendationCard>
 
-                    <RecommendationCard icon={ArrowDownToLine} title="3. Apoyos y Asiento">
+                    <RecommendationCard icon={ArrowDownToLine} title="3. Apoyos">
                         <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Superficie Nivelada:</strong> La viga o encadenado debe estar nivelada. Si hay "dientes", la loseta apoyará en un punto y se fisurará. Usar cama de mortero o neopreno.</li>
-                            <li><strong>Longitud de Apoyo:</strong> Mínimo 5-7 cm sobre hormigón/metal, 10-12 cm sobre mampostería.</li>
-                            <li><strong>Tabiques Paralelos:</strong> Dejar junta de 2-3 cm para dilatación, nunca pegar a tope.</li>
+                            <li><strong>Profundidad de apoyo:</strong> 7 cm o más en la dirección de la luz; puede reducirse provisoriamente a 3,5 cm hasta vincular la losa con hormigón armado o ensanchar el apoyo.</li>
+                            <li><strong>Superficie:</strong> Dos superficies coplanares de hormigón o acero sin protuberancias, que tomen al menos 2/3 del ancho de la losa. No apoyar sobre material cerámico, madera, plástico ni yeso.</li>
+                            <li><strong>Condiciones:</strong> Dos apoyos, no más; nunca a lo largo del borde longitudinal. Con variaciones térmicas de más de 20 °C dejar 0,5 cm de separación con elementos no estructurales.</li>
+                            <li><strong>Montaje:</strong> No necesitan apuntalarse (autorresistentes).</li>
                         </ul>
                     </RecommendationCard>
 
-                    <RecommendationCard icon={SlidersHorizontal} title="4. Contraflecha Diferencial (Nivelación)">
-                        <p className="mb-2 text-slate-500">Para corregir desniveles entre losetas adyacentes:</p>
+                    <RecommendationCard icon={SlidersHorizontal} title="4. Juntas y Nivelación">
                         <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Acción Mecánica:</strong> Antes de llenar las juntas, usar sargentos/grapas o colgar carga de la loseta más alta para alinearla con la vecina.</li>
-                            <li>Al fraguar el hormigón de la junta, quedarán trabadas en esa posición nivelada.</li>
+                            <li><strong>Nivelación:</strong> Antes de llenar las juntas ajustar las diferencias de flecha con puntales para las más bajas y carga muerta para las más altas.</li>
+                            <li><strong>Llenado:</strong> Limpiar y humedecer los bordes; llenar con mortero de cemento 1:3 u hormigón H30 con piedra binder (agregado máx. 12 mm), compactando por varillado. Consumo: {slab.mortar ?? '-'} litros por metro de junta.</li>
+                            <li><strong>Curado:</strong> Tres días sin caminar ni cargar las losas. Recién después: voladizos, capas de compresión y mamposterías.</li>
                         </ul>
                     </RecommendationCard>
 
-                    <RecommendationCard icon={ChevronsUp} title="5. Apuntalamiento">
-                        <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Objetivo:</strong> Nivelar contraflechas diferenciales y soportar el peso del hormigón fresco + operarios.</li>
-                            <li><strong>Disposición:</strong> Una línea de puntales en el centro de la luz (o a tercios si L {'>'} 5m).</li>
-                            <li><strong>Retiro:</strong> No quitar puntales hasta que la capa alcance el 70% de su resistencia (aprox. 7 a 14 días).</li>
-                        </ul>
-                    </RecommendationCard>
-
-                    <RecommendationCard icon={Layers} title="6. Capa de Compresión y Juntas">
+                    <RecommendationCard icon={Layers} title="5. Capa de Compresión">
                          <ul className="list-disc pl-4 space-y-1">
-                            <li><strong>Limpieza y Saturación (CLAVE):</strong> Barrer el polvo y mojar abundantemente las losetas antes de hormigonar. Si están secas, absorben el agua de la mezcla y la debilitan ("queman").</li>
-                            <li><strong>Llenado de Juntas:</strong> Es crítico que el hormigón penetre bien en las juntas longitudinales para repartir cargas.</li>
-                            <li><strong>Malla:</strong> Debe ir calzada en el tercio superior, no tirada sobre la loseta.</li>
-                            <li><strong>Cortes y Pases:</strong> <strong className="text-red-700 bg-red-50 px-1">NUNCA CORTAR UN NERVIO PRETENSADO</strong> para pasar caños.</li>
+                            <li><strong>Cuándo:</strong> Carga mayor a la admisible de la losa sola, cargas predominantemente móviles, cargas puntuales que superen el 50 % de la solicitación admisible, flechas que varíen más del 40 % entre losas contiguas y zonas sísmicas.</li>
+                            <li><strong>Espesor y material:</strong> 4 a 6 cm de hormigón H20 o superior, con malla Q131 o Q188. Llenar las juntas 72 h antes. No hace falta apuntalar; con más espesor, llenar por capas de 5 cm o apuntalar.</li>
+                            <li><strong>Adherencia:</strong> Instantes antes de hormigonar pintar la losa con adherente tipo Sikalátex (o lechada de cemento, agua y Sika-Cim en partes iguales).</li>
+                            <li><strong>Voladizos:</strong> Siempre con capa de 4 a 6 cm. SHAP 30 hasta 1,20 m; SHAP 60/120 series 1 y 2 (10 a 24 cm) hasta 1,40 m; serie 3 (16 a 24 cm) y espesores 26 y 30 hasta 1,00 m; series 4 hasta 0,40 m. Apuntalar el extremo; desapuntalar a los 10 días.</li>
+                        </ul>
+                    </RecommendationCard>
+
+                    <RecommendationCard icon={Scissors} title="6. Pases de Instalaciones">
+                        <ul className="list-disc pl-4 space-y-1">
+                            <li><strong>Recortes:</strong> Hasta el 35 % del ancho de la losa, sin límite de longitud, verificando la flexión de ese sector.</li>
+                            <li><strong>Recortes mayores:</strong> Disponer un soporte (chapa y planchuelas con varillas roscadas) que suspenda las losas cortadas y lleve la carga a losas, muros o vigas adyacentes.</li>
+                        </ul>
+                    </RecommendationCard>
+
+                    <RecommendationCard icon={ChevronsUp} title="7. Cielorrasos Aplicados">
+                        <ul className="list-disc pl-4 space-y-1">
+                            <li>Solo con sobrecargas de baja intensidad (hasta 350 kg/m²) que no varíen rápidamente, y diferencia de temperatura entre la cara superior y el cielorraso menor a 15 °C.</li>
+                            <li>Junta elástica de 5 mm en los bordes longitudinales y alrededor de la losa. Si no se cumplen las condiciones, cielorraso suspendido (alambre galvanizado en la junta cada 0,40 m).</li>
                         </ul>
                     </RecommendationCard>
 
@@ -386,6 +352,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
         </div>
       </div>
     </div>
+    </ReportPortal>
   );
 };
 

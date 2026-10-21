@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { CalculationResult, InputState } from "../types";
+import { designation } from "../constants";
 
 export const analyzeStructureWithAI = async (
   inputs: InputState,
@@ -23,12 +24,11 @@ export const analyzeStructureWithAI = async (
     : "NO CONSIDERA (Sin capa de compresión)";
 
   const context = `
-    Actúa como un ingeniero civil experto. Estás verificando losetas pretensadas estándar.
+    Actúa como un ingeniero civil experto. Estás verificando losas huecas pretensadas SHAP (ficha técnica LHP rev. 0.7).
     
-    **Catálogo Seleccionado:** ${inputs.selection.brand}
     **Datos de la Loseta:**
-    - Modelo: ${results.slabProperties.type}
-    - Serie de Refuerzo: ${results.slabProperties.series}
+    - Designación: ${designation(inputs.selection.line, results.slabProperties)}
+    - Serie de Refuerzo: ${results.slabProperties.seriesLabel ?? results.slabProperties.series}
     - Altura Base: ${results.slabProperties.thickness} cm
     - Capa de Compresión: ${toppingInfo}
     - Luz de Cálculo: ${inputs.geometry.span} m
