@@ -5,7 +5,7 @@ import { calculateSteelDeck, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, SteelDeckInp
 import { DEFAULT_SEARCH, axisSpan, deckCandidates, rankCandidates, searchAll, shapCandidates } from "./optimizer";
 import { CASE_APP, EMPTY_PROJECT, caseFileName, parseCase, serializeCase } from "./projectFile";
 import { fmt } from "./format";
-import { deckTakeoff, shapTakeoff } from "./takeoff";
+import { DEFAULT_TAKEOFF_SETTINGS, deckTakeoff, shapTakeoff, totalQty, totalUnit, withWaste } from "./takeoff";
 import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
 import type { InputState } from "../types";
 
@@ -196,6 +196,7 @@ describe("casos guardados", () => {
     losetas: { ...DEFAULT_INPUTS, selection: { line: "SHAP 120", type: "LH20", series: 3 }, cantilever: { length: 1, edgeLoad: 50 } },
     steelDeck: { ...DEFAULT_STEEL_DECK, gauge: 18 as const, topping: 80, vibration: { ...DEFAULT_VIBRATION, beamInertia: 20000 } },
     search: { ...DEFAULT_SEARCH, clearSpan: 5.2 },
+    takeoff: { area: 320, waste: 5, edgeLength: 24 },
   };
 
   it("guardar y abrir devuelve el mismo estado", () => {
@@ -220,6 +221,7 @@ describe("casos guardados", () => {
     expect(r.state.steelDeck.spans).toBe(DEFAULT_STEEL_DECK.spans);
     expect(r.state.steelDeck.topping).toBe(DEFAULT_STEEL_DECK.topping);
     expect(r.state.project).toEqual(EMPTY_PROJECT);
+    expect(r.state.takeoff).toEqual(DEFAULT_TAKEOFF_SETTINGS); // casos guardados antes de tener superficie y desperdicio
     expect(calculateSteelDeck(r.state.steelDeck).valid).toBe(true);
   });
 
@@ -288,5 +290,29 @@ describe("cómputo de materiales por m²", () => {
     const t = deckTakeoff(bestDeck!.deckInputs!, calculateSteelDeck(bestDeck!.deckInputs!))!;
     cerca(bestDeck!.concreteInSitu, t.concreteInSitu);
     cerca(bestDeck!.steelInSitu, t.steelInSitu);
+  });
+});
+
+describe("cómputo: desperdicio y totales de obra", () => {
+  const t = deckTakeoff(DEFAULT_STEEL_DECK, calculateSteelDeck(DEFAULT_STEEL_DECK))!;
+  const it_ = (txt: string) => t.perM2.find((x) => x.item.includes(txt))!;
+
+  it("el desperdicio se aplica al hormigón, mallas y fijaciones, no a la placa (hecha a medida)", () => {
+    cerca(withWaste(it_("Hormigón"), 5), 0.088 * 1.05);
+    cerca(withWaste(it_("Malla"), 5), 2.06 * 1.05);
+    cerca(withWaste(it_("Fijaciones"), 10), 1.2 * 1.1);
+    expect(withWaste(it_("Placa colaborante"), 5)).toBe(1);
+    expect(withWaste(it_("Acero de la placa"), 5)).toBe(8.3);
+    const shap = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS))!;
+    expect(withWaste(shap.perM2[0], 5)).toBe(1); // la losa SHAP se fabrica a medida
+  });
+
+  it("total = por m² con desperdicio × superficie, con la unidad de obra", () => {
+    cerca(totalQty(it_("Hormigón"), 5, 320), 0.088 * 1.05 * 320);
+    expect(totalUnit("m³/m²")).toBe("m³");
+    expect(totalUnit("l/m²")).toBe("l");
+    expect(totalUnit("u/m²")).toBe("u");
+    expect(totalUnit("kg/m")).toBe("kg");
+    cerca(totalQty(it_("Placa colaborante"), 5, 320), 320);
   });
 });

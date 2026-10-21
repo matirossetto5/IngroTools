@@ -196,7 +196,7 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
 
 ## Cómo está cubierto
 
-- `npm test`: 108 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
+- `npm test`: 110 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
   interpolación, puntales, fórmulas complementarias a mano y la justificación sobre todos los puntos de las tablas. Ficha SHAP:
   `utils/catalogo_fabricantes.test.ts`. Losas: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
   capacidad con y sin capa, sección transformada, flechas, corte vertical y horizontal, etapa constructiva, malla, diagramas,
@@ -237,5 +237,8 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
     una viga cada L), tornillos de costura (uno cada 35 cm en cada unión cada 0,85 m), conectores (3 por metro de viga) y metros
     de línea de puntales.
   - Voladizo, por metro de borde: barras de largo 2·Lv + 40·Ø (Ø6 0,222; Ø8 0,395; Ø10 0,617; Ø12 0,888 kg/m).
+  - **Superficie y desperdicio** (se guardan con el caso): el desperdicio (%) se aplica a hormigón, mortero, mallas, adherente,
+    fijaciones, tornillos, conectores y barras; no a las losas SHAP ni a la placa (se fabrican a medida) ni a los puntales.
+    Con la superficie se calcula el total de obra de cada material, y con los metros de borde, el de la armadura del voladizo.
   - No incluye: armadura negativa sobre apoyos, encadenados, vigas, molduras de borde del steel deck ni la armadura propia del
     premoldeado SHAP (la ficha no la da).

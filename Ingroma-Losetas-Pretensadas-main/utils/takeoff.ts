@@ -14,7 +14,24 @@ export interface TakeoffItem {
   qty: number;
   decimals: number;
   note?: string;
+  waste?: boolean; // lleva desperdicio (no las piezas hechas a medida: losas SHAP, placa; ni los puntales)
 }
+
+// Superficie y desperdicio que carga el usuario para pasar del cómputo por m² al total de la obra
+export interface TakeoffSettings {
+  area: number; // m² de entrepiso (0 = solo por m²)
+  waste: number; // %, sobre los materiales que se cortan o se pierden en obra
+  edgeLength: number; // m de borde de voladizo (0 = solo por metro)
+}
+export const DEFAULT_TAKEOFF_SETTINGS: TakeoffSettings = { area: 0, waste: 0, edgeLength: 0 };
+
+// Unidad del total de obra a partir de la unidad por m² o por metro de borde
+export const totalUnit = (unit: string): string =>
+  ({ "m²": "m²", "l/m²": "l", "m³/m²": "m³", "kg/m²": "kg", "u/m²": "u", "m/m²": "m", "kg/m": "kg" } as Record<string, string>)[unit] ?? unit;
+
+// Cantidad con desperdicio y total (por superficie o por metros de borde)
+export const withWaste = (it: TakeoffItem, waste: number) => it.qty * (it.waste ? 1 + waste / 100 : 1);
+export const totalQty = (it: TakeoffItem, waste: number, measure: number) => withWaste(it, waste) * measure;
 
 export interface Takeoff {
   perM2: TakeoffItem[]; // por m² de entrepiso
@@ -48,6 +65,7 @@ const cantileverBars = (design: CantileverDesign | undefined, length: number): T
     unit: "kg/m",
     qty: perMeter * barLength * BAR_WEIGHT[d],
     decimals: 2,
+    waste: true,
     note: `${fmt(perMeter, 1)} barras de ${fmt(barLength, 2)} m por metro de borde`,
   }];
 };
@@ -61,18 +79,18 @@ export const shapTakeoff = (inputs: InputState, r: CalculationResult): Takeoff |
   const perM2: TakeoffItem[] = [
     { item: `Losa hueca pretensada ${designation(inputs.selection.line, slab)}`, unit: "m²", qty: 1, decimals: 2,
       note: `${slab.weight} kg/m², ancho ${fmt(width, 2)} m` },
-    { item: "Mortero de cemento 1:3 en juntas", unit: "l/m²", qty: mortar, decimals: 1,
+    { item: "Mortero de cemento 1:3 en juntas", unit: "l/m²", qty: mortar, decimals: 1, waste: true,
       note: `${fmt(slab.mortar ?? 0, 1)} l por metro de junta` },
   ];
   let steel = 0;
   if (t > 0) {
-    perM2.push({ item: `Hormigón H${inputs.materials.concreteGrade} capa de compresión`, unit: "m³/m²", qty: t, decimals: 3 });
+    perM2.push({ item: `Hormigón H${inputs.materials.concreteGrade} capa de compresión`, unit: "m³/m²", qty: t, decimals: 3, waste: true });
     const mw = meshWeight(r.composite.suggestedMesh);
     if (mw !== undefined) {
-      perM2.push({ item: `Malla ${r.composite.suggestedMesh}`, unit: "kg/m²", qty: mw, decimals: 2, note: "sin solapes" });
+      perM2.push({ item: `Malla ${r.composite.suggestedMesh}`, unit: "kg/m²", qty: mw, decimals: 2, note: "sin solapes", waste: true });
       steel += mw;
     }
-    perM2.push({ item: "Adherente (tipo Sikalátex o lechada con Sika-Cim)", unit: "m²", qty: 1, decimals: 2 });
+    perM2.push({ item: "Adherente (tipo Sikalátex o lechada con Sika-Cim)", unit: "m²", qty: 1, decimals: 2, waste: true });
   }
   if (r.composite.shoredRequired && inputs.geometry.hasTopping) {
     perM2.push({ item: "Línea de puntales al centro de la luz (hormigonado)", unit: "m/m²", qty: 1 / inputs.geometry.span, decimals: 3 });
@@ -93,14 +111,14 @@ export const deckTakeoff = (inputs: SteelDeckInputs, r: SteelDeckResult): Takeof
     { item: `Placa colaborante Alcor 75 cal. ${inputs.gauge} (${fmt(r.section.t, 2)} mm)`, unit: "m²", qty: 1, decimals: 2,
       note: `ancho útil ${DECK.usefulWidth} mm; más la pisada de 5 cm en cada empalme sobre viga` },
     { item: "Acero de la placa", unit: "kg/m²", qty: r.section.weight, decimals: 1 },
-    { item: `Hormigón H${inputs.concreteGrade}`, unit: "m³/m²", qty: r.concrete.volume, decimals: 3, note: `losa de ${r.totalThickness} mm` },
-    { item: `Malla de retracción ${DECK.mesh.name}`, unit: "kg/m²", qty: DECK.mesh.weight, decimals: 2, note: "sin solapes" },
-    { item: "Fijaciones a los apoyos (clavo, autoperforante o soldadura, una por valle)", unit: "u/m²", qty: DECK.connector.perMeter * supportsPerM2, decimals: 2 },
+    { item: `Hormigón H${inputs.concreteGrade}`, unit: "m³/m²", qty: r.concrete.volume, decimals: 3, note: `losa de ${r.totalThickness} mm`, waste: true },
+    { item: `Malla de retracción ${DECK.mesh.name}`, unit: "kg/m²", qty: DECK.mesh.weight, decimals: 2, note: "sin solapes", waste: true },
+    { item: "Fijaciones a los apoyos (clavo, autoperforante o soldadura, una por valle)", unit: "u/m²", qty: DECK.connector.perMeter * supportsPerM2, decimals: 2, waste: true },
     { item: 'Tornillos de costura T1 punta mecha 8 × 9/16"', unit: "u/m²", qty: 1 / (DECK.usefulWidth / 1000) / STITCH_SPACING, decimals: 2,
-      note: "uno cada 35 cm en cada unión longitudinal" },
+      note: "uno cada 35 cm en cada unión longitudinal", waste: true },
   ];
   if (inputs.connectors) {
-    perM2.push({ item: `Conectores de corte Ø ${DECK.connector.diameter} (uno por valle sobre cada viga)`, unit: "u/m²", qty: DECK.connector.perMeter * supportsPerM2, decimals: 2 });
+    perM2.push({ item: `Conectores de corte Ø ${DECK.connector.diameter} (uno por valle sobre cada viga)`, unit: "u/m²", qty: DECK.connector.perMeter * supportsPerM2, decimals: 2, waste: true });
   }
   if (r.unshored.required) {
     perM2.push({ item: `Líneas de puntales (${r.unshored.shoreLines} por tramo, hormigonado)`, unit: "m/m²", qty: r.unshored.shoreLines / L, decimals: 3 });

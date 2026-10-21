@@ -7,12 +7,14 @@ import type { ProjectInfo } from '../utils/projectFile';
 import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
-import { shapTakeoff } from '../utils/takeoff';
+import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
 
 interface Props {
   results: CalculationResult;
   inputs?: InputState; 
   project?: ProjectInfo;
+  takeoffSettings?: TakeoffSettings;
+  onTakeoffSettings?: (s: TakeoffSettings) => void;
 }
 
 const StatCard = ({ label, value, sub, color = "blue" }: any) => (
@@ -54,7 +56,7 @@ const VerificationRow: React.FC<{ check: VerificationCheck }> = ({ check }) => (
   </div>
 );
 
-const ResultsDashboard: React.FC<Props> = ({ results, inputs, project }) => {
+const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSettings = DEFAULT_TAKEOFF_SETTINGS, onTakeoffSettings = () => {} }) => {
   const [showReport, setShowReport] = useState(false);
 
   if (!results.slabProperties) return null;
@@ -79,6 +81,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project }) => {
             results={results} 
             inputs={inputs} 
             project={project}
+            takeoffSettings={takeoffSettings}
         />
       )}
 
@@ -143,7 +146,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project }) => {
         />
       )}
 
-      {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} />}
+      {inputs && <TakeoffCard takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} onChange={onTakeoffSettings} />}
 
       {/* Composite Specifics */}
       {composite.minMeshArea > 0 && (

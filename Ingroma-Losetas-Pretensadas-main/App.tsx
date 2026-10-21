@@ -10,6 +10,7 @@ import { DEFAULT_INPUTS } from './constants';
 import { calculateSlab } from './utils/calculations';
 import { calculateSteelDeck, DEFAULT_STEEL_DECK } from './utils/steelDeck';
 import { Candidate, DEFAULT_SEARCH } from './utils/optimizer';
+import { DEFAULT_TAKEOFF_SETTINGS } from './utils/takeoff';
 import { EMPTY_PROJECT, System, caseFileName, parseCase, serializeCase } from './utils/projectFile';
 import { analyzeStructureWithAI, analyzeSteelDeckWithAI } from './services/geminiService';
 import { Ruler, Info, FolderCog } from 'lucide-react';
@@ -32,6 +33,7 @@ const App: React.FC = () => {
   const [deckInputs, setDeckInputs] = useState(DEFAULT_STEEL_DECK);
   const [searchInputs, setSearchInputs] = useState(DEFAULT_SEARCH);
   const [project, setProject] = useState(EMPTY_PROJECT);
+  const [takeoff, setTakeoff] = useState(DEFAULT_TAKEOFF_SETTINGS);
   const [showProject, setShowProject] = useState(false);
   const [projectMsg, setProjectMsg] = useState<string>();
 
@@ -40,7 +42,7 @@ const App: React.FC = () => {
   const deckResults = useMemo(() => calculateSteelDeck(deckInputs), [deckInputs]);
 
   const saveCase = () => {
-    const text = serializeCase({ system, project, losetas: inputs, steelDeck: deckInputs, search: searchInputs });
+    const text = serializeCase({ system, project, losetas: inputs, steelDeck: deckInputs, search: searchInputs, takeoff });
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -59,6 +61,7 @@ const App: React.FC = () => {
     setInputs(s.losetas);
     setDeckInputs(s.steelDeck);
     setSearchInputs(s.search);
+    setTakeoff(s.takeoff);
     setProjectMsg('Caso abierto.');
   };
 
@@ -140,13 +143,13 @@ const App: React.FC = () => {
             {system === 'losetas' && (
               <>
                 <AIAssistant subject="esta loseta" ask={(q) => analyzeStructureWithAI(inputs, results, q)} />
-                <ResultsDashboard results={results} inputs={inputs} project={project} />
+                <ResultsDashboard results={results} inputs={inputs} project={project} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />
               </>
             )}
             {system === 'steeldeck' && (
               <>
                 <AIAssistant subject="esta losa con steel deck" ask={(q) => analyzeSteelDeckWithAI(deckInputs, deckResults, q)} />
-                <SteelDeckResults inputs={deckInputs} results={deckResults} project={project} />
+                <SteelDeckResults inputs={deckInputs} results={deckResults} project={project} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />
               </>
             )}
             {system === 'buscar' && <SearchPanel data={searchInputs} onChange={setSearchInputs} onPick={pickCandidate} />}

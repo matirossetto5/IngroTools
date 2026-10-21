@@ -5,7 +5,7 @@ import { LOAD_SPANS, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, DECK } from '../s
 import SteelDeckReport from './SteelDeckReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
-import { deckTakeoff } from '../utils/takeoff';
+import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
 import { fmt } from '../utils/format';
 import type { ProjectInfo } from '../utils/projectFile';
 
@@ -13,6 +13,8 @@ interface Props {
   inputs: SteelDeckInputs;
   results: SteelDeckResult;
   project?: ProjectInfo;
+  takeoffSettings?: TakeoffSettings;
+  onTakeoffSettings?: (s: TakeoffSettings) => void;
 }
 
 const StatCard = ({ label, value, sub, ok }: { label: string, value: string, sub?: string, ok?: boolean }) => {
@@ -28,7 +30,7 @@ const StatCard = ({ label, value, sub, ok }: { label: string, value: string, sub
   );
 };
 
-const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project }) => {
+const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeoffSettings = DEFAULT_TAKEOFF_SETTINGS, onTakeoffSettings = () => {} }) => {
   const [showReport, setShowReport] = useState(false);
 
   if (!r.valid) {
@@ -42,7 +44,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project }) => {
 
   return (
     <div className="space-y-6">
-      <SteelDeckReport isOpen={showReport} onClose={() => setShowReport(false)} inputs={inputs} results={r} project={project} />
+      <SteelDeckReport isOpen={showReport} onClose={() => setShowReport(false)} inputs={inputs} results={r} project={project} takeoffSettings={takeoffSettings} />
 
       <div className="flex justify-end">
         <button
@@ -123,7 +125,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project }) => {
         </div>
       </div>
 
-      <TakeoffCard takeoff={deckTakeoff(inputs, r)} />
+      <TakeoffCard takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} onChange={onTakeoffSettings} />
 
       {r.cantilever && <CantileverCard inputs={r.cantilever.inputs} design={r.cantilever.design} />}
 

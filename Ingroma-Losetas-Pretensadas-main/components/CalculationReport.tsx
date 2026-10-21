@@ -4,7 +4,7 @@ import { designation } from '../constants';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
-import { shapTakeoff } from '../utils/takeoff';
+import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
 import { 
@@ -25,9 +25,10 @@ interface Props {
   results: CalculationResult;
   inputs: InputState;
   project?: ProjectInfo;
+  takeoffSettings?: TakeoffSettings;
 }
 
-const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, project }) => {
+const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, project, takeoffSettings = DEFAULT_TAKEOFF_SETTINGS }) => {
   if (!isOpen || !results.details || !results.slabProperties) return null;
 
   const { details, slabProperties: slab } = results;
@@ -255,7 +256,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
                 />
             )}
 
-            <TakeoffReportSection title="6 ter. Cómputo de Materiales por m²" takeoff={shapTakeoff(inputs, results)} />
+            <TakeoffReportSection title="6 ter. Cómputo de Materiales" takeoff={shapTakeoff(inputs, results)} settings={takeoffSettings} />
 
             {/* 7. Resumen de verificaciones */}
             <section className="page-break-avoid">

@@ -5,7 +5,7 @@ import { DECK } from '../steelDeck/alcor75';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
-import { deckTakeoff } from '../utils/takeoff';
+import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from '../utils/takeoff';
 import { OCCUPANCY_LIMITS } from '../utils/steelDeck';
 import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
 import type { ProjectInfo } from '../utils/projectFile';
@@ -16,6 +16,7 @@ interface Props {
   inputs: SteelDeckInputs;
   results: SteelDeckResult;
   project?: ProjectInfo;
+  takeoffSettings?: TakeoffSettings;
 }
 
 const H3 = ({ children }: { children: React.ReactNode }) => (
@@ -38,7 +39,7 @@ const Verdict = ({ ok }: { ok: boolean }) => (
   <span className={`font-bold ${ok ? 'text-emerald-700' : 'text-red-600'}`}>{ok ? 'VERIFICA' : 'NO VERIFICA'}</span>
 );
 
-const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r, project }) => {
+const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r, project, takeoffSettings = DEFAULT_TAKEOFF_SETTINGS }) => {
   if (!isOpen || !r.valid) return null;
 
   const { section: s, flexure: fx, shear: sh, deflection: df, table: tb, unshored: un } = r;
@@ -273,7 +274,7 @@ const SteelDeckReport: React.FC<Props> = ({ isOpen, onClose, inputs, results: r,
             </section>
           )}
 
-          <TakeoffReportSection title="7 quater. Cómputo de Materiales por m²" takeoff={deckTakeoff(inputs, r)} />
+          <TakeoffReportSection title="7 quater. Cómputo de Materiales" takeoff={deckTakeoff(inputs, r)} settings={takeoffSettings} />
 
           {/* 8 */}
           <section className="page-break-avoid">

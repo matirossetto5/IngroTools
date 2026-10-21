@@ -6,6 +6,7 @@ import { DEFAULT_INPUTS } from "../constants";
 import { DEFAULT_STEEL_DECK, OCCUPANCY_LIMITS, SteelDeckInputs } from "./steelDeck";
 import { GAUGES, TOPPINGS } from "../steelDeck/alcor75";
 import { DEFAULT_SEARCH, SearchInputs } from "./optimizer";
+import { DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from "./takeoff";
 
 export type System = "losetas" | "steeldeck" | "buscar";
 
@@ -25,6 +26,7 @@ export interface CaseState {
   losetas: InputState;
   steelDeck: SteelDeckInputs;
   search: SearchInputs;
+  takeoff: TakeoffSettings; // superficie, desperdicio y borde de voladizo del cómputo
 }
 
 export const CASE_APP = "INGROMA Entrepisos";
@@ -87,6 +89,7 @@ export const parseCase = (text: string): { ok: true; state: CaseState } | { ok: 
       losetas: mergeLike(DEFAULT_INPUTS, raw.losetas, { cantilever: CANTILEVER_SHAPE }),
       steelDeck,
       search,
+      takeoff: mergeLike(DEFAULT_TAKEOFF_SETTINGS, raw.takeoff),
     },
   };
 };
