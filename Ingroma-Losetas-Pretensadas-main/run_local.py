@@ -119,6 +119,21 @@ def main() -> int:
     if hasattr(view.page(), "printRequested"):
         view.page().printRequested.connect(guardar_pdf)
 
+    # «Guardar caso» descarga un JSON desde la página: QtWebEngine no guarda descargas solo,
+    # se pregunta dónde guardarlo.
+    def guardar_descarga(descarga):
+        ruta, _ = QFileDialog.getSaveFileName(
+            view, "Guardar caso", descarga.downloadFileName(), "Caso de Entrepisos (*.json)")
+        if not ruta:
+            descarga.cancel()
+            return
+        destino = Path(ruta)
+        descarga.setDownloadDirectory(str(destino.parent))
+        descarga.setDownloadFileName(destino.name)
+        descarga.accept()
+
+    view.page().profile().downloadRequested.connect(guardar_descarga)
+
     view.resize(1280, 860)
     view.load(QUrl(f"http://127.0.0.1:{server.server_address[1]}/index.html"))
     view.show()

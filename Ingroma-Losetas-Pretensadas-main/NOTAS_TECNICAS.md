@@ -4,6 +4,10 @@
 > catálogo y del código; las menciones a VIBROCOM más abajo quedan como registro de la revisión anterior). Se agregó el
 > sistema **steel deck Alcor 75**: ver «Steel deck Alcor 75» al final.
 
+> **2026-10-21 (segunda tanda):** φ = 0,9 en flexión, voladizos, vibraciones del steel deck, buscador y comparación,
+> datos del proyecto y casos guardados, coma decimal en las memorias y asistente de IA también en steel deck.
+> Ver «Funciones agregadas el 2026-10-21» al final.
+
 ## Losas huecas pretensadas SHAP
 
 
@@ -27,7 +31,7 @@ Luz de cálculo: luz libre + 0,10 m (así arma SHAP su tabla de luces).
 
 ## Puntos a revisar
 
-1. **No se reduce la resistencia a flexión (φ = 1,0).** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
+1. ~~**No se reduce la resistencia a flexión (φ = 1,0).**~~ **Resuelto el 2026-10-21: φ = 0,9.** El código lo documenta como pedido del usuario. El CIRSOC 201 usa
    φ < 1 en flexión (0,9 para secciones controladas por tracción), así que el resultado de flexión es **menos conservador**
    que el reglamento. Decidir si se mantiene.
 2. **Las propiedades de la sección no son datos del fabricante, son estimaciones** (`constants.ts`, `enhanceEntry`): área = peso propio de la ficha / 2400 kg/m³ (factor de
@@ -192,7 +196,7 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
 
 ## Cómo está cubierto
 
-- `npm test`: 80 casos en total. Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
+- `npm test`: 103 casos en total (los de las funciones nuevas en `utils/nuevas.test.ts`). Steel deck: datos (pesos contra la tabla de totales del manual, monotonía de las tablas, Wr/Cs),
   interpolación, puntales, fórmulas complementarias a mano y la justificación sobre todos los puntos de las tablas. Ficha SHAP:
   `utils/catalogo_fabricantes.test.ts`. Losas: 44 casos de `calculateSlab` (cargas y combinación, esfuerzos con la luz de cálculo de cada fabricante,
   capacidad con y sin capa, sección transformada, flechas, corte vertical y horizontal, etapa constructiva, malla, diagramas,
@@ -200,3 +204,27 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
   viva, φ de corte, inercia de la viva) que los tests fallan cuando el cálculo se rompe.
 - No se verificó el cálculo contra un ejemplo resuelto de un fabricante ni contra el reglamento: los valores esperados salen de
   las mismas fórmulas aplicadas a mano.
+
+## Funciones agregadas el 2026-10-21
+
+- **φ = 0,9 en flexión** (CIRSOC 201, sección controlada por tracción) en la verificación de flexión y en la etapa constructiva
+  de las losas SHAP. El panel y la memoria muestran φMn. La verificación de servicio contra el Madm de la ficha no cambia.
+- **Voladizos** (`utils/cantilever.ts`): Mu = qu·Lv²/2 + 1,2·P·Lv, armadura superior ADN 420 por la ecuación cuadrática
+  (φ = 0,9), mínimo 0,0018·b·h, barras de Ø6 a Ø12 cada 10 a 25 cm, y corte φVc = 0,75·0,17·√f'c·área.
+  - SHAP: exige capa (ficha), largo máximo de la ficha (SHAP 30 1,20 m; series 1-2 de 10 a 24 cm 1,40 m; serie 3 de 16 a 24 cm
+    y espesores 26/30 1,00 m; serie 4 0,40 m; LH10/LH12 serie 3: la ficha no lo da, consultar). Compresión en el ala inferior
+    (H30, 1 m); corte solo con las almas (bw = 22 cm), sin pretensado.
+  - Steel deck: la placa es encofrado perdido; compresión en los nervios con su ancho medio (Wr/Cs), corte con Ac del manual.
+  - No se verifica la flecha del voladizo ni el efecto del voladizo sobre el tramo (del lado seguro para el tramo).
+- **Vibraciones por caminata del steel deck** (AISC Design Guide 11, 2.ª ed.): ap/g = P0·e^(−0,35·fn)/(β·W) contra 0,5 % (oficinas,
+  viviendas), 1,5 % (comercios) o 5 % (pasarelas exteriores), y fn ≥ 3 Hz. Paño de losa con E = 1,35·Ec e inercia no fisurada;
+  paño de viga opcional con su inercia (la carga el proyectista) y modo combinado con W ponderado por las flechas.
+  Sin la viga se verifica solo la losa (aviso). No incluye el peso propio de la viga ni el criterio de rigidez para fn > 9 Hz.
+- **Buscar y comparar** (`utils/optimizer.ts`): prueba las 74 opciones SHAP (37 losas, con y sin capa) y las 33 de steel deck
+  con los mismos cálculos de cada pestaña; ordena las que verifican por peso propio y, a igual peso, por la que tiene mayor
+  relación de uso (menos acero). Steel deck se verifica entre ejes = luz libre + ancho de la viga.
+- **Proyecto y casos**: obra, comitente, ubicación, profesional y matrícula en el encabezado de las memorias, con espacio para firma.
+  «Guardar caso» descarga un `.entrepiso.json` con las tres pestañas; «Abrir caso» lo carga (campos faltantes o inválidos
+  vuelven al valor por defecto). En la app de escritorio la descarga pregunta dónde guardar (`run_local.py`).
+- **Memorias** con coma decimal y fecha en formato argentino (`utils/format.ts`).
+- **Asistente de IA** también en la pestaña de steel deck, con los datos y resultados de la placa.

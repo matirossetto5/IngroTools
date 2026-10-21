@@ -3,6 +3,7 @@ import {
   CONCRETE_BY_TOPPING, DECK, DECK_SECTIONS, DeckSection, Gauge, LOAD_NO_CONNECTORS, LOAD_SPANS, LOAD_TABLE_CAP,
   LOAD_WITH_CONNECTORS, SpanCount, UNSHORED_LENGTH, UNSHORED_TOPPINGS,
 } from "../steelDeck/alcor75";
+import { CantileverDesign, CantileverInputs, designCantilever } from "./cantilever";
 
 // Verificación de la placa colaborante Alcor 75.
 //
@@ -29,6 +30,38 @@ export interface SteelDeckInputs {
   deadLoad: number; // kg/m², muerta adicional (contrapiso, solado, cielorraso)
   liveLoad: number; // kg/m², sobrecarga de uso
   pointLoads: boolean; // hay cargas puntuales: carga uniforme equivalente amplificada un 30 %
+  cantilever?: CantileverInputs; // voladizo en un extremo (opcional)
+  vibration?: VibrationInputs; // verificación de vibraciones por caminata (opcional)
+}
+
+// AISC Design Guide 11 (2.ª ed.), vibraciones por caminata: ap/g = P0·e^(−0,35·fn)/(β·W) ≤ a0/g.
+export type Occupancy = "oficina" | "comercio" | "exterior";
+export const OCCUPANCY_LIMITS: Record<Occupancy, { label: string; limit: number }> = {
+  oficina: { label: "Oficinas, viviendas, aulas, culto", limit: 0.005 },
+  comercio: { label: "Comercios, centros comerciales", limit: 0.015 },
+  exterior: { label: "Pasarelas exteriores", limit: 0.05 },
+};
+export interface VibrationInputs {
+  occupancy: Occupancy;
+  damping: number; // β: 0,02 sin tabiques ni cielorraso, 0,03 con mobiliario y cielorraso, 0,05 con tabiques
+  liveLoad: number; // kg/m², sobrecarga realmente presente (DG11: ≈ 50 oficinas, ≈ 30 viviendas)
+  beamSpan: number; // m, luz de las vigas que reciben la placa (= ancho del paño de losa)
+  beamInertia: number; // cm⁴, inercia de la viga (compuesta, transformada); 0 = solo el paño de losa
+  floorWidth: number; // m, ancho del piso perpendicular a las vigas (limita el ancho efectivo de la viga)
+}
+export const DEFAULT_VIBRATION: VibrationInputs = { occupancy: "oficina", damping: 0.03, liveLoad: 50, beamSpan: 6, beamInertia: 0, floorWidth: 12 };
+const ES_KGCM2 = 200000 / 0.0980665;
+const P0_KG = 0.29 / 0.00980665; // 0,29 kN (65 lb) en kg
+const G_CMS2 = 980.665;
+
+export interface VibrationResult {
+  weight: number; // kg/m², peso para vibraciones (pp + muerta adicional + sobrecarga presente)
+  EcDyn: number; nDyn: number; IuDyn: number; // kg/cm², –, cm⁴/m
+  de: number; Ds: number; // cm, cm⁴/cm (rigidez transversal de la losa)
+  slab: { delta: number; fn: number; D: number; B: number; W: number }; // paño de losa: cm, Hz, cm⁴/cm, m, kg
+  beam?: { delta: number; fn: number; D: number; B: number; W: number }; // paño de viga
+  deltaTotal: number; fn: number; W: number; // modo combinado: cm, Hz, kg
+  ratio: number; limit: number; // ap/g y a0/g
 }
 
 export const DEFAULT_STEEL_DECK: SteelDeckInputs = {
@@ -85,6 +118,8 @@ export interface SteelDeckResult {
     delta: number; limit: number; naInTopping: boolean; // cm
   };
   reactions: { interior: number; edge: number }; // kg/m de viga, servicio, tramos simples
+  cantilever?: { inputs: CantileverInputs; design: CantileverDesign };
+  vibration?: VibrationResult;
   checks: VerificationCheck[];
   warnings: string[];
 }
@@ -201,9 +236,14 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
   const dd = DECK.ribHeight / 10; // cm
   const ribRatio = concrete ? (concrete.volume * 100 - hc) / dd : 0;
   const ribArea = ribRatio * b * dd;
-  const yccU = (0.5 * b * hc * hc + nAs * d + ribArea * (h - dd / 2)) / (b * hc + nAs + ribArea);
-  const Iu = (b * hc ** 3) / 12 + b * hc * (yccU - hc / 2) ** 2 + n * Isf + nAs * (d - yccU) ** 2
-    + ribArea * (dd * dd / 12 + (h - yccU - dd / 2) ** 2);
+  const uncracked = (nr: number) => {
+    const nA = nr * As;
+    const y = (0.5 * b * hc * hc + nA * d + ribArea * (h - dd / 2)) / (b * hc + nA + ribArea);
+    const I = (b * hc ** 3) / 12 + b * hc * (y - hc / 2) ** 2 + nr * Isf + nA * (d - y) ** 2
+      + ribArea * (dd * dd / 12 + (h - y - dd / 2) ** 2);
+    return { y, I };
+  };
+  const { y: yccU, I: Iu } = uncracked(n);
   const Id = (Iu + Ic) / 2;
   const Lcm = L * 100;
   const delta = (5 * (superimposed / 100) * Lcm ** 4) / (384 * Ec * Id); // carga en kg/cm (por metro de ancho)
@@ -250,7 +290,92 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
     },
   ];
 
+  // --- 7. Voladizo (opcional) ---
+  // El manual: en voladizo la placa es solo encofrado perdido; armadura superior según hormigón armado. Compresión en la
+  // cara inferior de los nervios (ancho medio Wr/Cs por metro), corte con el hormigón (Ac del manual).
+  let cantilever: SteelDeckResult["cantilever"];
+  if (inp.cantilever && inp.cantilever.length > 0 && section && concrete) {
+    const design = designCantilever({
+      length: inp.cantilever.length,
+      edgeLoad: inp.cantilever.edgeLoad,
+      wDead: systemWeight + dead,
+      wLive: live,
+      hTotal: h,
+      bComp: ribRatio * 100,
+      fcComp: inp.concreteGrade,
+      shearArea: Ac,
+      fcShear: inp.concreteGrade,
+    });
+    cantilever = { inputs: inp.cantilever, design };
+    checks.push({
+      label: "Voladizo: flexión negativa (Mu vs φMn)",
+      value: design.Mu,
+      limit: design.phiMn,
+      unit: "kgm/m",
+      passed: design.sectionOk && design.Mu <= design.phiMn,
+      type: 'max',
+      info: design.sectionOk ? undefined : "La sección no alcanza: aumentar el espesor",
+    });
+    checks.push({
+      label: "Voladizo: corte en el empotramiento (Vu vs φVc)",
+      value: design.Vu,
+      limit: design.phiVc,
+      unit: "kg/m",
+      passed: design.Vu <= design.phiVc,
+      type: 'max',
+    });
+  }
+
+  // --- 8. Vibraciones por caminata (opcional, AISC Design Guide 11, 2.ª ed., cap. 4) ---
+  // Paño de losa (la placa entre vigas, como las «viguetas» de la guía): E dinámico = 1,35·Ec, inercia no fisurada con
+  // n = Es/(1,35·Ec), Δj = 5·w·L⁴/(384·E·I), Bj = 2,0·(Ds/Dj)^¼·L ≤ ⅔ del largo de la viga, Wj = w·Bj·L.
+  // Paño de viga (opcional, con su inercia): Δg = 5·w·s·Lg⁴/(384·Es·Ig), s = separación de vigas = L,
+  // Bg = 1,8·(Dj/Dg)^¼·Lg ≤ ⅔ del ancho del piso, Dg = Ig/s, Wg = w·Bg·Lg.
+  // Modo combinado: fn = 0,18·√(g/(Δj + Δg)), W = (Δj·Wj + Δg·Wg)/(Δj + Δg); ap/g = P0·e^(−0,35·fn)/(β·W), P0 = 0,29 kN.
+  // Ds = de³/12 por unidad de ancho con de = hc + dd/2. No se suma el peso propio de la viga (del lado seguro).
+  let vibration: VibrationResult | undefined;
+  const vb = inp.vibration;
+  if (vb && section && concrete) {
+    const weight = systemWeight + inp.deadLoad + vb.liveLoad;
+    const EcDyn = 1.35 * Ec;
+    const nDyn = ES_MPA / (1.35 * EcMPa);
+    const IuDyn = uncracked(nDyn).I;
+    const de = hc + dd / 2;
+    const Ds = de ** 3 / 12;
+    const g = G_CMS2;
+    const slabDelta = (5 * (weight / 100) * Lcm ** 4) / (384 * EcDyn * IuDyn);
+    const slabD = IuDyn / 100;
+    const slabB = Math.min(2.0 * (Ds / slabD) ** 0.25 * L, (2 / 3) * vb.beamSpan);
+    const slabMode = { delta: slabDelta, fn: 0.18 * Math.sqrt(g / slabDelta), D: slabD, B: slabB, W: weight * slabB * L };
+    let beamMode: VibrationResult["beam"];
+    if (vb.beamInertia > 0 && vb.beamSpan > 0) {
+      const Lg = vb.beamSpan * 100;
+      const delta = (5 * (weight * L / 100) * Lg ** 4) / (384 * ES_KGCM2 * vb.beamInertia);
+      const D = vb.beamInertia / Lcm;
+      const B = Math.min(1.8 * (slabD / D) ** 0.25 * vb.beamSpan, (2 / 3) * vb.floorWidth);
+      beamMode = { delta, fn: 0.18 * Math.sqrt(g / delta), D, B, W: weight * B * vb.beamSpan };
+    }
+    const deltaTotal = slabMode.delta + (beamMode?.delta ?? 0);
+    const fn = 0.18 * Math.sqrt(g / deltaTotal);
+    const W = beamMode ? (slabMode.delta * slabMode.W + beamMode.delta * beamMode.W) / deltaTotal : slabMode.W;
+    const ratio = (P0_KG * Math.exp(-0.35 * fn)) / (vb.damping * W);
+    const limit = OCCUPANCY_LIMITS[vb.occupancy].limit;
+    vibration = { weight, EcDyn, nDyn, IuDyn, de, Ds, slab: slabMode, beam: beamMode, deltaTotal, fn, W, ratio, limit };
+    checks.push({
+      label: "Vibraciones por caminata (ap/g, AISC DG11)",
+      value: ratio * 100,
+      limit: limit * 100,
+      unit: "% g",
+      passed: ratio <= limit && fn >= 3,
+      type: 'max',
+      info: fn < 3 ? "Frecuencia menor que 3 Hz: rigidizar" : ratio > limit ? "Aceleración mayor que el límite del uso" : undefined,
+    });
+  }
+
   const warnings: string[] = [];
+  if (cantilever) warnings.push("Voladizo: apuntalar durante el hormigonado (el manual remite al departamento técnico de Alcor para la longitud sin puntales) y anclar la armadura superior en el tramo interior.");
+  if (vibration && vibration.fn > 9) warnings.push(`Vibraciones: fn = ${vibration.fn.toFixed(1)} Hz > 9 Hz, piso de alta frecuencia; según DG11 conviene verificar además la rigidez ante carga puntual.`);
+  if (vibration && !vibration.beam) warnings.push("Vibraciones: sin la inercia de la viga se verifica solo el paño de losa; cargarla para el modo combinado losa-viga.");
   if (lookup.belowRange) warnings.push("Luz menor que 1,80 m: se toma la sobrecarga admisible de 1,80 m (del lado seguro).");
   if (unshored.interpolated) warnings.push("La Tabla N° 1 no tabula 60 mm sobre la cresta: la longitud sin apuntalar se interpoló entre 55 y 80 mm.");
   if (inp.concreteGrade > DECK.concreteMinGrade) warnings.push(`Las tablas del fabricante son para H21; con H${inp.concreteGrade} se usan igual (del lado seguro). Las verificaciones complementarias usan H${inp.concreteGrade}.`);
@@ -275,6 +400,8 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
     shear: { Ac, Vc, phiVn, Vu, phi: phiShear },
     deflection: { Ec, n, ribRatio, ycc, Ic, yccU, Iu, Id, delta, limit: deltaLimit, naInTopping: ycc <= hc },
     reactions: { interior: wService * L, edge: (wService * L) / 2 },
+    cantilever,
+    vibration,
     checks: error ? [] : checks,
     warnings: error ? [] : warnings,
   };

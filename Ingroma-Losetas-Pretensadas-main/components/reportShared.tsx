@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import type { ProjectInfo } from '../utils/projectFile';
 
 // Piezas comunes de las memorias de cálculo (losetas y steel deck): estilos de impresión y tarjetas de recomendaciones.
 
@@ -85,4 +86,30 @@ export const RecommendationCard = ({ icon: Icon, title, children }: { icon: any,
             {children}
         </div>
     </div>
+);
+
+// Encabezado con los datos del proyecto (solo los campos cargados)
+export const ProjectBlock = ({ project }: { project?: ProjectInfo }) => {
+    if (!project) return null;
+    const rows: [string, string][] = ([
+        ['Obra', project.obra], ['Comitente', project.comitente], ['Ubicación', project.ubicacion],
+        ['Profesional', project.profesional], ['Matrícula', project.matricula],
+    ] as [string, string][]).filter(([, v]) => v.trim() !== '');
+    if (rows.length === 0) return null;
+    return (
+        <div className="grid grid-cols-2 gap-x-8 gap-y-1 text-sm mb-4 page-break-avoid">
+            {rows.map(([k, v]) => <p key={k}><span className="font-bold">{k}:</span> {v}</p>)}
+        </div>
+    );
+};
+
+// Cierre de la memoria con el espacio para la firma del profesional
+export const SignatureBlock = ({ project }: { project?: ProjectInfo }) => (
+    <section className="mt-16 page-break-avoid flex justify-end">
+        <div className="w-72 text-center text-sm">
+            <div className="border-t border-slate-800 pt-2">Firma y sello</div>
+            {project?.profesional && <p className="font-bold">{project.profesional}</p>}
+            {project?.matricula && <p>Mat. {project.matricula}</p>}
+        </div>
+    </section>
 );

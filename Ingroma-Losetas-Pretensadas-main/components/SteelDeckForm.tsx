@@ -1,6 +1,7 @@
 import React from 'react';
-import { Box, Layers, Hammer, BrickWall, ToggleRight, ToggleLeft } from 'lucide-react';
-import { SteelDeckInputs } from '../utils/steelDeck';
+import { Box, Layers, Hammer, BrickWall, ToggleRight, ToggleLeft, Activity } from 'lucide-react';
+import CantileverFields from './CantileverFields';
+import { SteelDeckInputs, DEFAULT_VIBRATION, OCCUPANCY_LIMITS, Occupancy, VibrationInputs } from '../utils/steelDeck';
 import { DECK_SECTIONS, GAUGES, TOPPINGS, LOAD_WITH_CONNECTORS, SpanCount } from '../steelDeck/alcor75';
 
 interface Props {
@@ -33,6 +34,9 @@ const SteelDeckForm: React.FC<Props> = ({ data, onChange }) => {
   };
 
   const inputClass = "w-full p-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 outline-none";
+  const vib = data.vibration;
+  const setVib = <K extends keyof VibrationInputs>(key: K, value: VibrationInputs[K]) =>
+    onChange({ ...data, vibration: { ...(vib ?? DEFAULT_VIBRATION), [key]: value } });
 
   return (
     <div className="space-y-6">
@@ -141,6 +145,66 @@ const SteelDeckForm: React.FC<Props> = ({ data, onChange }) => {
           <span className="text-xs text-slate-600 font-medium">Cargas puntuales (+30 %)</span>
           <Toggle on={data.pointLoads} onClick={() => set('pointLoads', !data.pointLoads)} />
         </div>
+      </div>
+
+      <CantileverFields
+        value={data.cantilever}
+        onChange={(cantilever) => onChange({ ...data, cantilever })}
+        hint="La placa es solo encofrado perdido: armadura superior según cálculo y apuntalar al hormigonar (manual Alcor)."
+      />
+
+      {/* 4. VIBRACIONES */}
+      <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-100">
+        <div className="flex items-center justify-between gap-2 text-slate-700 font-semibold border-b pb-2 mb-3">
+          <div className="flex items-center gap-2"><Activity size={18} /><h3>Vibraciones (DG11)</h3></div>
+          <Toggle on={!!vib} onClick={() => onChange({ ...data, vibration: vib ? undefined : DEFAULT_VIBRATION })} />
+        </div>
+        {vib ? (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Uso</label>
+              <select value={vib.occupancy} onChange={(e) => setVib('occupancy', e.target.value as Occupancy)} className={inputClass}>
+                {(Object.keys(OCCUPANCY_LIMITS) as Occupancy[]).map(o => (
+                  <option key={o} value={o}>{OCCUPANCY_LIMITS[o].label} (≤ {(OCCUPANCY_LIMITS[o].limit * 100).toString().replace('.', ',')} % g)</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Amortiguamiento β</label>
+              <select value={vib.damping} onChange={(e) => setVib('damping', Number(e.target.value))} className={inputClass}>
+                <option value={0.02}>0,02 — sin tabiques ni cielorraso, poco mobiliario</option>
+                <option value={0.03}>0,03 — mobiliario y cielorraso</option>
+                <option value={0.05}>0,05 — tabiques a toda altura</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Sobrecarga presente (kg/m²)</label>
+              <input type="number" value={vib.liveLoad} min={0} max={500} step={5}
+                onChange={(e) => setVib('liveLoad', parseFloat(e.target.value))} className={inputClass} />
+              <p className="text-[10px] text-slate-400 italic mt-1">DG11: ≈ 50 en oficinas, ≈ 30 en viviendas (no la de diseño).</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Luz de vigas (m)</label>
+                <input type="number" value={vib.beamSpan} min={1} max={20} step={0.1}
+                  onChange={(e) => setVib('beamSpan', parseFloat(e.target.value))} className={inputClass} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Ancho del piso (m)</label>
+                <input type="number" value={vib.floorWidth} min={1} max={100} step={0.5}
+                  onChange={(e) => setVib('floorWidth', parseFloat(e.target.value))} className={inputClass} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500 mb-1">Inercia de la viga, compuesta (cm⁴)</label>
+              <input type="number" value={vib.beamInertia} min={0} step={500}
+                onChange={(e) => setVib('beamInertia', parseFloat(e.target.value))} className={inputClass} />
+              <p className="text-[10px] text-slate-400 italic mt-1">0 = solo el paño de losa. Ancho del piso: perpendicular a las vigas.</p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400">No se verifica.</p>
+        )}
       </div>
     </div>
   );

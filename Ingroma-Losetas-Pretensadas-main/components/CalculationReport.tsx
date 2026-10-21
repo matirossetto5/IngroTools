@@ -1,7 +1,10 @@
 import React from 'react';
 import { CalculationResult, InputState } from '../types';
 import { designation } from '../constants';
-import { PRINT_STYLES, RecommendationCard, ReportPortal } from './reportShared';
+import { fmt } from '../utils/format';
+import { CantileverReportSection } from './CantileverViews';
+import { PRINT_STYLES, RecommendationCard, ReportPortal, ProjectBlock, SignatureBlock } from './reportShared';
+import type { ProjectInfo } from '../utils/projectFile';
 import { 
   X, 
   Printer, 
@@ -19,9 +22,10 @@ interface Props {
   onClose: () => void;
   results: CalculationResult;
   inputs: InputState;
+  project?: ProjectInfo;
 }
 
-const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }) => {
+const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, project }) => {
   if (!isOpen || !results.details || !results.slabProperties) return null;
 
   const { details, slabProperties: slab } = results;
@@ -75,10 +79,12 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
             <div className="border-b-2 border-slate-800 pb-4 mb-6 page-break-avoid">
                 <h1 className="text-2xl font-bold uppercase tracking-wide">Verificación de Losa Hueca Pretensada SHAP</h1>
                 <div className="flex justify-between mt-2 text-sm text-slate-600">
-                    <span>Fecha: {new Date().toLocaleDateString()}</span>
+                    <span>Fecha: {new Date().toLocaleDateString('es-AR')}</span>
                     <span>Software: INGROMA Entrepisos</span>
                 </div>
             </div>
+
+            <ProjectBlock project={project} />
 
             {/* 1. Datos Generales */}
             <section className="page-break-avoid">
@@ -88,12 +94,12 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                         <p><span className="font-bold">Elemento:</span> Losa hueca pretensada {selection.line}</p>
                         <p><span className="font-bold">Designación:</span> {designation(selection.line, slab)}</p>
                         <p><span className="font-bold">Serie Armadura:</span> {slab.seriesLabel ?? slab.series}</p>
-                        <p><span className="font-bold">Altura Loseta (h):</span> {slab.thickness} cm</p>
+                        <p><span className="font-bold">Altura Loseta (h):</span> {fmt(slab.thickness, 1)} cm</p>
                     </div>
                     <div>
-                        <p><span className="font-bold">Luz de Cálculo (L):</span> {geometry.span} m (+0.10m apoyo = {(geometry.span + 0.1).toFixed(2)} m)</p>
+                        <p><span className="font-bold">Luz de Cálculo (L):</span> {fmt(geometry.span, 2)} m (+0.10m apoyo = {fmt((geometry.span + 0.1), 2)} m)</p>
                         <p><span className="font-bold">Fuente de datos:</span> Ficha técnica SHAP LHP rev. 0.7</p>
-                        <p><span className="font-bold">Capa Compresión:</span> {geometry.hasTopping ? `${geometry.toppingThickness*100} cm` : 'No considerada'}</p>
+                        <p><span className="font-bold">Capa Compresión:</span> {geometry.hasTopping ? `${fmt(geometry.toppingThickness*100, 1)} cm` : 'No considerada'}</p>
                         <p><span className="font-bold">Hormigón Capa:</span> {geometry.hasTopping ? `H${inputs.materials.concreteGrade}` : '-'}</p>
                     </div>
                 </div>
@@ -110,10 +116,10 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                         </tr>
                     </thead>
                     <tbody>
-                        <tr><td className="py-1 px-2">Peso Propio Loseta</td><td className="text-right py-1 px-2">{details.loads.w_slab.toFixed(1)} kg/m</td></tr>
-                        {geometry.hasTopping && <tr><td className="py-1 px-2">Peso Capa Compresión</td><td className="text-right py-1 px-2">{details.loads.w_topping.toFixed(1)} kg/m</td></tr>}
-                        <tr><td className="py-1 px-2">Cargas Muertas Adic. (Pisos/Cielorraso)</td><td className="text-right py-1 px-2">{details.loads.w_dead_add.toFixed(1)} kg/m</td></tr>
-                        <tr className="border-t border-slate-300 font-bold"><td className="py-1 px-2">Total D</td><td className="text-right py-1 px-2">{(details.loads.w_slab + details.loads.w_topping + details.loads.w_dead_add).toFixed(1)} kg/m</td></tr>
+                        <tr><td className="py-1 px-2">Peso Propio Loseta</td><td className="text-right py-1 px-2">{fmt(details.loads.w_slab, 1)} kg/m</td></tr>
+                        {geometry.hasTopping && <tr><td className="py-1 px-2">Peso Capa Compresión</td><td className="text-right py-1 px-2">{fmt(details.loads.w_topping, 1)} kg/m</td></tr>}
+                        <tr><td className="py-1 px-2">Cargas Muertas Adic. (Pisos/Cielorraso)</td><td className="text-right py-1 px-2">{fmt(details.loads.w_dead_add, 1)} kg/m</td></tr>
+                        <tr className="border-t border-slate-300 font-bold"><td className="py-1 px-2">Total D</td><td className="text-right py-1 px-2">{fmt((details.loads.w_slab + details.loads.w_topping + details.loads.w_dead_add), 1)} kg/m</td></tr>
                     </tbody>
                 </table>
                 <table className="w-full text-sm border-collapse">
@@ -124,11 +130,11 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                         </tr>
                     </thead>
                     <tbody>
-                        <tr><td className="py-1 px-2">Sobrecarga de Uso</td><td className="text-right py-1 px-2">{details.loads.w_live.toFixed(1)} kg/m</td></tr>
+                        <tr><td className="py-1 px-2">Sobrecarga de Uso</td><td className="text-right py-1 px-2">{fmt(details.loads.w_live, 1)} kg/m</td></tr>
                         {/* Style updated to neutral gray/bold */}
                         <tr className="border-t border-slate-300 font-bold bg-slate-100 text-slate-900">
                             <td className="py-2 px-2">Carga Última (q<sub>u</sub> = 1.2D + 1.6L)</td>
-                            <td className="text-right py-2 px-2">{details.loads.w_u.toFixed(1)} kg/m</td>
+                            <td className="text-right py-2 px-2">{fmt(details.loads.w_u, 1)} kg/m</td>
                         </tr>
                     </tbody>
                 </table>
@@ -140,29 +146,29 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
                 <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                         <span>Area Efectiva (A<sub>g</sub>)</span>
-                        <span className="font-mono">{details.section.Ag.toFixed(1)} cm²</span>
+                        <span className="font-mono">{fmt(details.section.Ag, 1)} cm²</span>
                 </div>
                 <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                         <span>Inercia Base (I<sub>base</sub>)</span>
-                        <span className="font-mono">{details.section.I_base.toFixed(0)} cm⁴</span>
+                        <span className="font-mono">{fmt(details.section.I_base, 0)} cm⁴</span>
                 </div>
                 {geometry.hasTopping && (
                     <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                             <span>Inercia Compuesta (I<sub>comp</sub>)</span>
-                            <span className="font-mono font-bold">{details.section.I_comp.toFixed(0)} cm⁴</span>
+                            <span className="font-mono font-bold">{fmt(details.section.I_comp, 0)} cm⁴</span>
                     </div>
                 )}
                 <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                         <span>Distancia baricentro inf. (y<sub>bot</sub>)</span>
-                        <span className="font-mono">{details.section.y_bot.toFixed(2)} cm</span>
+                        <span className="font-mono">{fmt(details.section.y_bot, 2)} cm</span>
                 </div>
                 <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                         <span>Módulo Resistente Inf. (S<sub>b</sub>)</span>
-                        <span className="font-mono">{details.section.Sb.toFixed(0)} cm³</span>
+                        <span className="font-mono">{fmt(details.section.Sb, 0)} cm³</span>
                 </div>
                 <div className="flex justify-between border-b border-dashed border-slate-200 pb-1">
                         <span>Fuerza Pretensado (P<sub>e</sub>)</span>
-                        <span className="font-mono">{details.stress.Pe.toFixed(0)} kg</span>
+                        <span className="font-mono">{fmt(details.stress.Pe, 0)} kg</span>
                 </div>
                 </div>
             </section>
@@ -173,18 +179,18 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 <div className="bg-slate-50 p-4 rounded border border-slate-200 flex justify-between items-center mb-2">
                     <div>
                         <p className="text-sm text-slate-600">Momento Último Requerido (M<sub>u</sub>)</p>
-                        <p className="text-xl font-bold text-slate-900">{results.forces.momentUltimate.toFixed(0)} kgm</p>
+                        <p className="text-xl font-bold text-slate-900">{fmt(results.forces.momentUltimate, 0)} kgm</p>
                     </div>
                     <div className="text-2xl text-slate-400">vs</div>
                     <div className="text-right">
                         <p className="text-sm text-slate-600">Resistencia de Diseño (φM<sub>n</sub>)</p>
                         <p className={`text-xl font-bold ${results.checks[0].passed ? 'text-emerald-700' : 'text-red-600'}`}>
-                            {results.capacity.compositeMn.toFixed(0)} kgm
+                            {fmt(results.capacity.phiMn, 0)} kgm
                         </p>
                     </div>
                 </div>
                 <p className="text-xs text-slate-500 italic">
-                    * Factor de reducción φ = {details.coeffs.phi_flexure}. 
+                    * Factor de reducción φ = {fmt(details.coeffs.phi_flexure, 1)} (CIRSOC 201). 
                     {geometry.hasTopping ? ' Se considera acción compuesta loseta + capa.' : ' Resistencia nominal de la loseta aislada.'}
                 </p>
             </section>
@@ -195,11 +201,11 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                 <p className="text-sm mb-2">Se verifica el corte en la sección crítica (h/2) y en toda la longitud.</p>
                 <div className="flex justify-between text-sm border-b border-slate-200 pb-1 mb-2">
                     <span>Corte Último Crítico (V<sub>u</sub>)</span>
-                    <span className="font-bold">{results.forces.shearUltimate.toFixed(0)} kg</span>
+                    <span className="font-bold">{fmt(results.forces.shearUltimate, 0)} kg</span>
                 </div>
                 <div className="flex justify-between text-sm border-b border-slate-200 pb-1 mb-2">
                     <span>Resistencia al Corte (φV<sub>n</sub>)</span>
-                    <span className="font-bold">{results.checks[1].limit.toFixed(0)} kg</span>
+                    <span className="font-bold">{fmt(results.checks[1].limit, 0)} kg</span>
                 </div>
                 <div className="flex justify-between text-sm border-b border-slate-200 pb-1">
                     <span>Estado Adherencia (Rasante)</span>
@@ -220,22 +226,32 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                         </tr>
                     </thead>
                     <tbody>
-                        <tr><td className="py-1 px-2">Contraflecha (Pretensado)</td><td className="text-right py-1 px-2 font-mono text-emerald-600">-{results.deflections.camber.toFixed(2)} cm</td></tr>
-                        <tr><td className="py-1 px-2">Peso Propio + Cargas Muertas</td><td className="text-right py-1 px-2 font-mono">+{results.deflections.instantDead.toFixed(2)} cm</td></tr>
-                        <tr><td className="py-1 px-2">Sobrecarga de Uso (Inst.)</td><td className="text-right py-1 px-2 font-mono">+{results.deflections.instantLive.toFixed(2)} cm</td></tr>
-                        <tr><td className="py-1 px-2">Deformación Diferida (Fluencia)</td><td className="text-right py-1 px-2 font-mono">+{results.deflections.longTerm.toFixed(2)} cm</td></tr>
+                        <tr><td className="py-1 px-2">Contraflecha (Pretensado)</td><td className="text-right py-1 px-2 font-mono text-emerald-600">-{fmt(results.deflections.camber, 2)} cm</td></tr>
+                        <tr><td className="py-1 px-2">Peso Propio + Cargas Muertas</td><td className="text-right py-1 px-2 font-mono">+{fmt(results.deflections.instantDead, 2)} cm</td></tr>
+                        <tr><td className="py-1 px-2">Sobrecarga de Uso (Inst.)</td><td className="text-right py-1 px-2 font-mono">+{fmt(results.deflections.instantLive, 2)} cm</td></tr>
+                        <tr><td className="py-1 px-2">Deformación Diferida (Fluencia)</td><td className="text-right py-1 px-2 font-mono">+{fmt(results.deflections.longTerm, 2)} cm</td></tr>
                         <tr className="border-t-2 border-slate-300 font-bold">
                             <td className="py-2 px-2">Flecha Activa (Reglamentaria)</td>
                             <td className={`text-right py-2 px-2 ${Math.abs(results.deflections.activeDeflection) > results.deflections.limits.l480 ? 'text-red-600' : ''}`}>
-                                {results.deflections.activeDeflection.toFixed(2)} cm
+                                {fmt(results.deflections.activeDeflection, 2)} cm
                             </td>
                         </tr>
                         <tr className="text-xs text-slate-500">
-                            <td className="px-2" colSpan={2}>Límite Reglamentario (L/480): {results.deflections.limits.l480.toFixed(2)} cm</td>
+                            <td className="px-2" colSpan={2}>Límite Reglamentario (L/480): {fmt(results.deflections.limits.l480, 2)} cm</td>
                         </tr>
                     </tbody>
                 </table>
             </section>
+
+            {results.cantilever?.design && (
+                <CantileverReportSection
+                    title="6 bis. Voladizo"
+                    inputs={results.cantilever.inputs}
+                    design={results.cantilever.design}
+                    compressionNote={`Compresión en el ala inferior de la loseta (H30, 1 m de ancho). La ficha SHAP admite ${results.cantilever.limit !== undefined ? `hasta ${fmt(results.cantilever.limit, 2)} m para esta serie` : 'un largo a consultar para esta serie'}, con capa de 4 a 6 cm.`}
+                    shearNote="Corte resistido solo por el hormigón de las almas (bw = 22 cm), sin contar el pretensado. Ficha SHAP: apuntalar el extremo, pelos Ø4,2 c/30 cm en las juntas, 1 Ø6 en el borde y desapuntalar a los 10 días."
+                />
+            )}
 
             {/* 7. Resumen de verificaciones */}
             <section className="page-break-avoid">
@@ -253,8 +269,8 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
                         {results.checks.map((c, i) => (
                             <tr key={i} className="border-b border-slate-100">
                                 <td className="py-1 px-2">{c.label}{c.info ? ` — ${c.info}` : ''}</td>
-                                <td className="text-right py-1 px-2 font-mono">{c.value.toFixed(c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
-                                <td className="text-right py-1 px-2 font-mono">{c.limit.toFixed(c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
+                                <td className="text-right py-1 px-2 font-mono">{fmt(c.value, c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
+                                <td className="text-right py-1 px-2 font-mono">{fmt(c.limit, c.unit === 'kgm' || c.unit === 'kg' ? 0 : 2)} {c.unit}</td>
                                 <td className={`text-right py-1 px-2 font-bold ${c.passed ? 'text-emerald-700' : 'text-red-600'}`}>{c.passed ? 'VERIFICA' : 'NO VERIFICA'}</td>
                             </tr>
                         ))}
@@ -344,6 +360,7 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs }
 
                 </div>
             </section>
+            <SignatureBlock project={project} />
         </div>
 
         {/* Footer (Screen only) */}

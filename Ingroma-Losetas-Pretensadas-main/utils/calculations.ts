@@ -1,5 +1,6 @@
 import { InputState, CalculationResult, VerificationCheck, DeflectionData, ShearResultPoint, CalculationDetails } from "../types";
 import { SHAP_CATALOG, SHAP_TOPPING, CONCRETE_DENSITY, GRAVITY } from "../constants";
+import { designCantilever, shapCantileverLimit } from "./cantilever";
 
 // UTILITIES FOR UNIT CONVERSION
 // We process internally in SI (Newtons, Meters, Pascals) to match CIRSOC formulas
@@ -126,8 +127,9 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       Mn_calc_Nm = Mn_base_est_Nm;
   }
   
-  // NOTE: User requested NO REDUCTION FACTOR for Moment.
-  const phiMn_final_Nm = 1.0 * Mn_calc_Nm;
+  // CIRSOC 201: φ = 0,9 en flexión (sección controlada por tracción). Hasta 2026-10-21 se usaba φ = 1,0.
+  const PHI_FLEXURE = 0.9;
+  const phiMn_final_Nm = PHI_FLEXURE * Mn_calc_Nm;
 
   // --- 4. DEFLECTIONS (SI Units -> m) ---
   const L_def = L_design_m;
@@ -250,7 +252,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
   const w_workers_Nm = 100 * KG_TO_N;
   const w_const_Nm = 1.2 * w_slab_self_Nm + 1.6 * w_topping_Nm + 1.6 * w_workers_Nm;
   const M_const_Nm = (w_const_Nm * L_design_m * L_design_m) / 8;
-  const phiMn_base_Nm = 1.0 * Mn_base_est_Nm; 
+  const phiMn_base_Nm = PHI_FLEXURE * Mn_base_est_Nm; 
   const shoredRequired = M_const_Nm > phiMn_base_Nm;
 
   // B. Horizontal Shear
@@ -348,7 +350,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
 
   const checks: VerificationCheck[] = [
     {
-      label: "Flexión (Mu vs Mn)",
+      label: "Flexión (Mu vs φMn)",
       value: M_ultimate_kgm,
       limit: phiMn_final_kgm,
       unit: "kgm",
@@ -394,6 +396,60 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
   ];
   if (pieceLengthCheck) checks.push(pieceLengthCheck);
 
+  // --- Voladizo (opcional). Ficha SHAP: siempre con capa de 4 a 6 cm armada, largo máximo según línea, espesor y serie.
+  // Armadura superior en la capa: momento negativo en el empotramiento, compresión en el ala inferior de la loseta
+  // (H30, 1 m de ancho); corte resistido solo por el hormigón de las almas (sin contar el pretensado, del lado seguro).
+  let cantilever: CalculationResult['cantilever'];
+  const cv = inputs.cantilever;
+  if (cv && cv.length > 0) {
+    const limit = shapCantileverLimit(slab.type, slab.thickness, slab.series);
+    const lengthOk = geometry.hasTopping && limit !== undefined && cv.length <= limit + 1e-9;
+    checks.push({
+      label: "Voladizo: longitud (ficha SHAP)",
+      value: cv.length,
+      limit: limit ?? 0,
+      unit: "m",
+      passed: lengthOk,
+      type: 'max',
+      info: !geometry.hasTopping ? "La ficha exige capa de compresión armada en voladizos"
+        : limit === undefined ? "La ficha no da límite para esta serie: consultar a SHAP"
+        : !lengthOk ? "Supera el voladizo admitido por la ficha" : undefined
+    });
+    let design;
+    if (geometry.hasTopping) {
+      const h_cm = slab.thickness + effectiveToppingThickness_m * 100;
+      design = designCantilever({
+        length: cv.length,
+        edgeLoad: cv.edgeLoad,
+        wDead: slab.weight + effectiveToppingThickness_m * CONCRETE_DENSITY + loads.deadLoad,
+        wLive: loads.liveLoad,
+        hTotal: h_cm,
+        bComp: 100,
+        fcComp: f_c_slab_MPa,
+        shearArea: slab.webWidth * (h_cm - 3),
+        fcShear: f_c_slab_MPa,
+      });
+      checks.push({
+        label: "Voladizo: flexión negativa (Mu vs φMn)",
+        value: design.Mu,
+        limit: design.phiMn,
+        unit: "kgm",
+        passed: design.sectionOk && design.Mu <= design.phiMn,
+        type: 'max',
+        info: design.sectionOk ? undefined : "La sección no alcanza: aumentar el espesor"
+      });
+      checks.push({
+        label: "Voladizo: corte en el empotramiento (Vu vs φVc)",
+        value: design.Vu,
+        limit: design.phiVc,
+        unit: "kg",
+        passed: design.Vu <= design.phiVc,
+        type: 'max'
+      });
+    }
+    cantilever = { inputs: cv, limit, design };
+  }
+
   const chartData = [];
   const segments = 40;
   for (let i = 0; i <= segments; i++) {
@@ -431,7 +487,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       },
       coeffs: {
           lambda,
-          phi_flexure: 1.0, 
+          phi_flexure: PHI_FLEXURE, 
           phi_shear: 0.75
       }
   };
@@ -470,6 +526,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
     shearData,
     checks,
     warnings,
+    cantilever,
     chartData,
     details
   };

@@ -1,0 +1,239 @@
+import { describe, expect, it } from "vitest";
+import { chooseBars, designCantilever, shapCantileverLimit, barsLabel } from "./cantilever";
+import { calculateSlab } from "./calculations";
+import { calculateSteelDeck, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, SteelDeckInputs } from "./steelDeck";
+import { DEFAULT_SEARCH, axisSpan, deckCandidates, rankCandidates, searchAll, shapCandidates } from "./optimizer";
+import { CASE_APP, EMPTY_PROJECT, caseFileName, parseCase, serializeCase } from "./projectFile";
+import { fmt } from "./format";
+import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
+import type { InputState } from "../types";
+
+// Valores esperados calculados a mano. Unidades: kg, cm, m.
+const MPA = 1 / 0.0980665;
+const cerca = (a: number, b: number, tol = 1e-9) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(b)));
+
+describe("formato de la memoria (es-AR)", () => {
+  it("coma decimal y punto de miles", () => {
+    expect(fmt(24422.2, 1)).toBe("24.422,2");
+    expect(fmt(0.6944, 3)).toBe("0,694");
+    expect(fmt(5)).toBe("5");
+    expect(fmt(NaN)).toBe("—");
+  });
+});
+
+describe("voladizos: armadura superior y corte", () => {
+  const p = { length: 1.2, edgeLoad: 100, wDead: 450, wLive: 200, hTotal: 17, bComp: 100, fcComp: 30, shearArea: 22 * 14, fcShear: 30 };
+  const r = designCantilever(p);
+  const wu = 1.2 * 450 + 1.6 * 200;
+
+  it("Mu = qu·L²/2 + 1,2·P·L y Vu = qu·L + 1,2·P", () => {
+    cerca(r.Mu, (wu * 1.44) / 2 + 1.2 * 100 * 1.2);
+    cerca(r.Vu, wu * 1.2 + 120);
+  });
+
+  it("As de la ecuación cuadrática cumple Mu = φ·As·fy·(d − a/2); se toma el mínimo 0,0018·b·h si es mayor", () => {
+    const fy = 420 * MPA, fc = 30 * MPA, d = 17 - 3;
+    const a = (r.AsReq * fy) / (0.85 * fc * 100);
+    cerca((0.9 * r.AsReq * fy * (d - a / 2)) / 100, r.Mu, 1e-9);
+    cerca(r.AsMin, 0.0018 * 100 * 17);
+    expect(r.AsDesign).toBe(Math.max(r.AsReq, r.AsMin));
+    expect(r.bars!.area).toBeGreaterThanOrEqual(r.AsDesign);
+    expect(r.phiMn).toBeGreaterThanOrEqual(r.Mu);
+  });
+
+  it("φVc = 0,75·0,17·√f'c·área", () => {
+    cerca(r.phiVc, 0.75 * 0.17 * Math.sqrt(30) * MPA * 22 * 14);
+  });
+
+  it("barras: la de menor área por metro que cubre As, con separación de 10 a 25 cm", () => {
+    expect(chooseBars(2.5)).toMatchObject({ d: 8, s: 20 }); // 2,515 cm²/m
+    expect(chooseBars(3.06)).toMatchObject({ d: 10, s: 25 }); // 3,14
+    expect(barsLabel(chooseBars(1.3))).toBe("Ø6 c/20 cm"); // 1,415
+    expect(chooseBars(20)).toBeUndefined(); // más que Ø12 c/10
+  });
+
+  it("si la sección no alcanza lo dice en vez de dar una armadura", () => {
+    const x = designCantilever({ ...p, length: 6, edgeLoad: 2000, hTotal: 8 });
+    expect(x.sectionOk).toBe(false);
+    expect(x.bars).toBeUndefined();
+  });
+
+  it("límites de la ficha SHAP", () => {
+    expect(shapCantileverLimit("SHAP30", 9.5, 2)).toBe(1.2);
+    expect(shapCantileverLimit("LH12", 12, 2)).toBe(1.4);
+    expect(shapCantileverLimit("LH24", 24, 3)).toBe(1.0);
+    expect(shapCantileverLimit("LH30", 30, 1)).toBe(1.0);
+    expect(shapCantileverLimit("LH12", 12, 4)).toBe(0.4);
+    expect(shapCantileverLimit("LH12", 12, 3)).toBeUndefined(); // la ficha no lo da: consultar
+  });
+
+  it("losa SHAP: con capa verifica largo, flexión y corte; sin capa falla porque la ficha exige capa", () => {
+    const con = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.2, edgeLoad: 100 } });
+    const v = con.checks.filter((c) => c.label.startsWith("Voladizo"));
+    expect(v.map((c) => c.label)).toEqual([
+      "Voladizo: longitud (ficha SHAP)", "Voladizo: flexión negativa (Mu vs φMn)", "Voladizo: corte en el empotramiento (Vu vs φVc)",
+    ]);
+    expect(v.every((c) => c.passed)).toBe(true);
+    // carga muerta de la losa (pp + capa + adicional) = 180 + 120 + 150; viva 200
+    expect(con.cantilever!.design!.wDead).toBe(450);
+    const sin = calculateSlab({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: false }, cantilever: { length: 1.2, edgeLoad: 100 } });
+    expect(sin.checks.find((c) => c.label.startsWith("Voladizo: longitud"))!.info).toMatch(/capa/);
+    expect(sin.cantilever!.design).toBeUndefined();
+    const largo = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.5, edgeLoad: 100 } });
+    expect(largo.checks.find((c) => c.label.startsWith("Voladizo: longitud"))!.passed).toBe(false);
+  });
+
+  it("steel deck: compresión en los nervios (ancho medio) y corte con Ac del manual", () => {
+    const r = calculateSteelDeck({ ...DEFAULT_STEEL_DECK, cantilever: { length: 1.2, edgeLoad: 100 } });
+    const d = r.cantilever!.design;
+    cerca(d.b, r.deflection.ribRatio * 100);
+    cerca(d.d, 12.5 - 3);
+    cerca(d.phiVc, r.shear.phiVn);
+    cerca(d.wDead, r.systemWeight + 150);
+    expect(r.checks.filter((c) => c.label.startsWith("Voladizo")).every((c) => c.passed)).toBe(true);
+    expect(r.warnings.join(" ")).toMatch(/apuntalar/);
+  });
+});
+
+describe("vibraciones por caminata (AISC DG11)", () => {
+  const base: SteelDeckInputs = { ...DEFAULT_STEEL_DECK, span: 2.5, vibration: { ...DEFAULT_VIBRATION, beamSpan: 7, floorWidth: 15 } };
+
+  it("paño de losa: fn = 0,18·√(g/Δ) con E = 1,35·Ec y ap/g = P0·e^(−0,35·fn)/(β·W)", () => {
+    const r = calculateSteelDeck(base);
+    const v = r.vibration!;
+    const w = r.systemWeight + 150 + 50;
+    expect(v.weight).toBeCloseTo(w, 9);
+    const Ec = 4700 * Math.sqrt(21) * MPA;
+    cerca(v.slab.delta, (5 * (w / 100) * 250 ** 4) / (384 * 1.35 * Ec * v.IuDyn));
+    cerca(v.fn, 0.18 * Math.sqrt(980.665 / v.slab.delta));
+    // B = 2·(Ds/Dj)^¼·L, Ds = (5 + 3,75)³/12
+    cerca(v.Ds, 8.75 ** 3 / 12);
+    cerca(v.slab.B, Math.min(2 * (v.Ds / (v.IuDyn / 100)) ** 0.25 * 2.5, (2 / 3) * 7));
+    cerca(v.W, w * v.slab.B * 2.5);
+    cerca(v.ratio, ((0.29 / 0.00980665) * Math.exp(-0.35 * v.fn)) / (0.03 * v.W));
+    expect(r.warnings.join(" ")).toMatch(/solo el paño de losa/);
+  });
+
+  it("con la viga: Δ total = Δj + Δg y W ponderado por las flechas", () => {
+    const r = calculateSteelDeck({ ...base, vibration: { ...base.vibration!, beamInertia: 25000 } });
+    const v = r.vibration!;
+    const Es = 200000 * MPA;
+    cerca(v.beam!.delta, (5 * ((v.weight * 2.5) / 100) * 700 ** 4) / (384 * Es * 25000));
+    cerca(v.deltaTotal, v.slab.delta + v.beam!.delta);
+    cerca(v.W, (v.slab.delta * v.slab.W + v.beam!.delta * v.beam!.W) / v.deltaTotal);
+    expect(v.beam!.B).toBeLessThanOrEqual(10 + 1e-9); // ⅔ de 15 m
+    expect(v.fn).toBeLessThan(v.slab.fn);
+  });
+
+  it("vigas más rígidas o más amortiguamiento bajan la aceleración; el límite depende del uso", () => {
+    const acc = (I: number, beta = 0.03) => calculateSteelDeck({ ...base, vibration: { ...base.vibration!, beamInertia: I, damping: beta } }).vibration!.ratio;
+    expect(acc(40000)).toBeLessThan(acc(15000));
+    expect(acc(15000, 0.05)).toBeLessThan(acc(15000, 0.02));
+    const ofi = calculateSteelDeck({ ...base, vibration: { ...base.vibration!, beamInertia: 15000 } });
+    const com = calculateSteelDeck({ ...base, vibration: { ...base.vibration!, beamInertia: 15000, occupancy: "comercio" } });
+    expect(ofi.vibration!.limit).toBe(0.005);
+    expect(com.vibration!.limit).toBe(0.015);
+    const chk = (r: typeof ofi) => r.checks.find((c) => c.label.startsWith("Vibraciones"))!;
+    expect(chk(ofi).passed).toBe(ofi.vibration!.ratio <= 0.005);
+    expect(chk(com).passed).toBe(true);
+  });
+
+  it("sin el toggle no se verifica", () => {
+    expect(calculateSteelDeck(DEFAULT_STEEL_DECK).vibration).toBeUndefined();
+  });
+});
+
+describe("buscador y comparación", () => {
+  const all = searchAll(DEFAULT_SEARCH);
+
+  it("prueba todas las losas SHAP con y sin capa y todas las combinaciones tabuladas de steel deck", () => {
+    expect(all.shap).toHaveLength((3 + 21 + 13) * 2); // SHAP 30, 60 y 120
+    expect(all.deck).toHaveLength(3 * (6 + 5)); // sin conectores 6 espesores, con conectores 5
+  });
+
+  it("primero las que verifican, de la más liviana a la más pesada; la mejor de cada sistema verifica", () => {
+    for (const list of [all.shap, all.deck]) {
+      const ok = list.filter((c) => c.passed);
+      expect(list.slice(0, ok.length).every((c) => c.passed)).toBe(true);
+      ok.slice(1).forEach((c, i) => expect(c.weight).toBeGreaterThanOrEqual(ok[i].weight));
+    }
+    expect(all.bestShap?.passed).toBe(true);
+    expect(all.bestDeck?.passed).toBe(true);
+  });
+
+  it("cada opción reproduce el cálculo de su pestaña; steel deck entre ejes = luz libre + ancho de apoyo", () => {
+    const c = all.bestShap!;
+    const direct = calculateSlab(c.slabInputs as InputState);
+    expect(direct.checks.every((x) => x.passed)).toBe(true);
+    expect(c.slabInputs!.geometry.span).toBe(DEFAULT_SEARCH.clearSpan);
+    const d = all.bestDeck!;
+    expect(d.deckInputs!.span).toBeCloseTo(axisSpan(DEFAULT_SEARCH), 9);
+    expect(calculateSteelDeck(d.deckInputs!).checks.every((x) => x.passed)).toBe(true);
+    cerca(d.reaction, (d.weight + 150 + 300) * axisSpan(DEFAULT_SEARCH));
+  });
+
+  it("más carga nunca agrega opciones que verifiquen", () => {
+    const pasa = (live: number) => {
+      const s = { ...DEFAULT_SEARCH, liveLoad: live };
+      return [...shapCandidates(s), ...deckCandidates(s)].filter((c) => c.passed).length;
+    };
+    expect(pasa(600)).toBeLessThanOrEqual(pasa(300));
+    expect(pasa(300)).toBeLessThanOrEqual(pasa(150));
+  });
+
+  it("si nada verifica, ordena por relación de uso", () => {
+    const r = rankCandidates(deckCandidates({ ...DEFAULT_SEARCH, clearSpan: 6 }));
+    expect(r.every((c) => !c.passed)).toBe(true);
+    r.slice(1).forEach((c, i) => expect(c.ratio).toBeGreaterThanOrEqual(r[i].ratio));
+  });
+});
+
+describe("casos guardados", () => {
+  const state = {
+    system: "steeldeck" as const,
+    project: { ...EMPTY_PROJECT, obra: "Edificio Mitre 1234", profesional: "Ing. X", matricula: "123" },
+    losetas: { ...DEFAULT_INPUTS, selection: { line: "SHAP 120", type: "LH20", series: 3 }, cantilever: { length: 1, edgeLoad: 50 } },
+    steelDeck: { ...DEFAULT_STEEL_DECK, gauge: 18 as const, topping: 80, vibration: { ...DEFAULT_VIBRATION, beamInertia: 20000 } },
+    search: { ...DEFAULT_SEARCH, clearSpan: 5.2 },
+  };
+
+  it("guardar y abrir devuelve el mismo estado", () => {
+    const r = parseCase(serializeCase(state));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.state).toEqual(state);
+  });
+
+  it("los campos que faltan o tienen tipo incorrecto toman el valor por defecto", () => {
+    const r = parseCase(JSON.stringify({
+      app: CASE_APP, version: 1, system: "losetas",
+      losetas: { geometry: { span: 6 }, loads: { liveLoad: "mucho" } },
+      steelDeck: { gauge: 19, spans: 7, topping: 70 },
+    }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.losetas.geometry.span).toBe(6);
+    expect(r.state.losetas.loads.liveLoad).toBe(DEFAULT_INPUTS.loads.liveLoad);
+    expect(r.state.losetas.selection).toEqual(DEFAULT_INPUTS.selection);
+    expect(r.state.losetas.cantilever).toBeUndefined();
+    expect(r.state.steelDeck.gauge).toBe(DEFAULT_STEEL_DECK.gauge);
+    expect(r.state.steelDeck.spans).toBe(DEFAULT_STEEL_DECK.spans);
+    expect(r.state.steelDeck.topping).toBe(DEFAULT_STEEL_DECK.topping);
+    expect(r.state.project).toEqual(EMPTY_PROJECT);
+    expect(calculateSteelDeck(r.state.steelDeck).valid).toBe(true);
+  });
+
+  it("rechaza archivos que no son casos o de una versión más nueva", () => {
+    expect(parseCase("no es json").ok).toBe(false);
+    expect(parseCase(JSON.stringify({ app: "otra" })).ok).toBe(false);
+    expect(parseCase(JSON.stringify({ app: CASE_APP, version: 99 })).ok).toBe(false);
+  });
+
+  it("nombre de archivo a partir de la obra", () => {
+    expect(caseFileName({ ...EMPTY_PROJECT, obra: "Edificio Mitre 1234 / PB" })).toBe("Edificio_Mitre_1234_PB.entrepiso.json");
+    expect(caseFileName(EMPTY_PROJECT)).toBe("entrepiso.entrepiso.json");
+  });
+});
+
+it("el catálogo no cambió con las funciones nuevas", () => {
+  expect(SHAP_CATALOG).toHaveLength(24);
+});

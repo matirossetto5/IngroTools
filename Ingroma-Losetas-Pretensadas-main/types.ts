@@ -1,3 +1,4 @@
+import type { CantileverDesign, CantileverInputs } from "./utils/cantilever";
 
 export interface CatalogEntry {
   type: string;
@@ -47,6 +48,7 @@ export interface InputState {
   geometry: Geometry;
   materials: Materials;
   loads: Loads;
+  cantilever?: CantileverInputs; // voladizo en un extremo (opcional)
 }
 
 export interface VerificationCheck {
@@ -133,6 +135,7 @@ export interface CalculationResult {
   shearData: ShearResultPoint[];
   checks: VerificationCheck[];
   warnings: string[]; // recomendaciones de la ficha SHAP que no se cumplen (no son verificaciones de resistencia)
+  cantilever?: { inputs: CantileverInputs; limit?: number; design?: CantileverDesign };
   chartData: Array<{ x: number; moment: number; shear: number }>;
   details?: CalculationDetails; // Added for the report
 }

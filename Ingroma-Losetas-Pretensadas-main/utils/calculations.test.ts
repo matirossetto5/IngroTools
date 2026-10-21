@@ -83,7 +83,7 @@ describe("caso por defecto (SHAP LH12 serie 2, 4,5 m, capa de 5 cm H25)", () => 
 
   it("resultado coherente: aprueba las 6 verificaciones y no pide puntales", () => {
     expect(r.checks.map((c) => c.label)).toEqual([
-      "Flexión (Mu vs Mn)", "Corte Vertical (Vu vs φVn)", "Corte Horizontal (Rasante)", "Etapa Constructiva", "Flecha Activa",
+      "Flexión (Mu vs φMn)", "Corte Vertical (Vu vs φVn)", "Corte Horizontal (Rasante)", "Etapa Constructiva", "Flecha Activa",
       "Servicio (M vs Madm del catálogo)",
     ]);
     expect(r.checks.every((c) => c.passed)).toBe(true);
@@ -109,12 +109,14 @@ describe("combinación de cargas", () => {
 });
 
 describe("capacidad a flexión", () => {
-  it("sin capa de compresión: Mn = 1,6·Madm y φ = 1,0 (sin reducción, decisión documentada en el código)", () => {
+  it("sin capa de compresión: Mn = 1,6·Madm y φ = 0,9 (CIRSOC 201, sección controlada por tracción)", () => {
     const r = calculateSlab(sinCapa());
     cerca(r.capacity.baseMadm, BASE.madm);
     cerca(r.capacity.compositeMn, 1.6 * BASE.madm);
-    expect(r.capacity.phiMn).toBeCloseTo(r.capacity.compositeMn, 9);
-    expect(r.details!.coeffs.phi_flexure).toBe(1);
+    expect(r.capacity.phiMn).toBeCloseTo(0.9 * r.capacity.compositeMn, 9);
+    expect(r.details!.coeffs.phi_flexure).toBe(0.9);
+    const flex = r.checks.find((c) => c.label.startsWith("Flexión"))!;
+    expect(flex.limit).toBeCloseTo(r.capacity.phiMn, 9);
   });
 
   it("con capa: brazo interno aumentado, Mn = T·(h+t−0,03 − a/2) con a = T/(0,85·f'c·b)", () => {
@@ -259,17 +261,17 @@ describe("etapa constructiva", () => {
     return (w * Lc * Lc) / 8;
   };
 
-  it("momento de obra = (1,2·pp + 1,6·capa + 1,6·100 kg/m²)·L²/8 frente a 1,6·Madm", () => {
+  it("momento de obra = (1,2·pp + 1,6·capa + 1,6·100 kg/m²)·L²/8 frente a φ·1,6·Madm con φ = 0,9", () => {
     const r = calculateSlab(DEFAULT_INPUTS);
     const c = r.checks.find((x) => x.label === "Etapa Constructiva")!;
     cerca(c.value, momentoConst(4.5, 0.05));
-    cerca(c.limit, 1.6 * BASE.madm);
-    expect(c.passed).toBe(momentoConst(4.5, 0.05) <= 1.6 * BASE.madm);
+    cerca(c.limit, 0.9 * 1.6 * BASE.madm);
+    expect(c.passed).toBe(momentoConst(4.5, 0.05) <= 0.9 * 1.6 * BASE.madm);
   });
 
   it("pide puntales cuando el momento de obra supera la capacidad de la loseta sola, y avisa", () => {
     const i = con({ geometry: { span: 6.5 } });
-    expect(momentoConst(6.5, 0.05)).toBeGreaterThan(1.6 * BASE.madm); // premisa del caso
+    expect(momentoConst(6.5, 0.05)).toBeGreaterThan(0.9 * 1.6 * BASE.madm); // premisa del caso
     const r = calculateSlab(i);
     expect(r.composite.shoredRequired).toBe(true);
     const c = r.checks.find((x) => x.label === "Etapa Constructiva")!;
@@ -373,9 +375,9 @@ describe("robustez", () => {
     });
 
     it("falla apenas se supera el Madm aunque la flexión mayorada todavía pase", () => {
-      // LH12-2 (Madm 1424, peso 180): con q = 200 la luz libre máxima de la ficha es 5,38 m. A 5,60 m se pasa del Madm
-      // de servicio, pero 1,2D + 1,6L contra 1,6·Madm todavía da holgura: justo la diferencia que cubre este chequeo.
-      const r = calculateSlab(sinCapa({ geometry: { span: 5.6 }, loads: { deadLoad: 0, liveLoad: 200 } }));
+      // LH12-2 (Madm 1424, peso 180) con q = 100 y 6,40 m: M de servicio = 280·6,5²/8 = 1479 > 1424, pero
+      // Mu = 376·6,5²/8 = 1986 < φ·1,6·Madm = 2051. Con φ = 0,9 esa ventana existe solo si q < 1,5·peso propio.
+      const r = calculateSlab(sinCapa({ geometry: { span: 6.4 }, loads: { deadLoad: 0, liveLoad: 100 } }));
       expect(servicio(r).passed).toBe(false);
       expect(servicio(r).info).toMatch(/Madm/);
       expect(r.checks.find((x) => x.label.startsWith("Flexión"))!.passed).toBe(true);

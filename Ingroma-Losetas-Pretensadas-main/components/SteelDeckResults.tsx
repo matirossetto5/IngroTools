@@ -3,10 +3,14 @@ import { CheckCircle, XCircle, FileText, AlertTriangle, Construction, Layers, Ar
 import { SteelDeckInputs, SteelDeckResult } from '../utils/steelDeck';
 import { LOAD_SPANS, LOAD_NO_CONNECTORS, LOAD_WITH_CONNECTORS, DECK } from '../steelDeck/alcor75';
 import SteelDeckReport from './SteelDeckReport';
+import { CantileverCard } from './CantileverViews';
+import { fmt } from '../utils/format';
+import type { ProjectInfo } from '../utils/projectFile';
 
 interface Props {
   inputs: SteelDeckInputs;
   results: SteelDeckResult;
+  project?: ProjectInfo;
 }
 
 const StatCard = ({ label, value, sub, ok }: { label: string, value: string, sub?: string, ok?: boolean }) => {
@@ -22,7 +26,7 @@ const StatCard = ({ label, value, sub, ok }: { label: string, value: string, sub
   );
 };
 
-const SteelDeckResults: React.FC<Props> = ({ inputs, results: r }) => {
+const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project }) => {
   const [showReport, setShowReport] = useState(false);
 
   if (!r.valid) {
@@ -36,7 +40,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r }) => {
 
   return (
     <div className="space-y-6">
-      <SteelDeckReport isOpen={showReport} onClose={() => setShowReport(false)} inputs={inputs} results={r} />
+      <SteelDeckReport isOpen={showReport} onClose={() => setShowReport(false)} inputs={inputs} results={r} project={project} />
 
       <div className="flex justify-end">
         <button
@@ -70,8 +74,8 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r }) => {
               {c.info && <span className="text-xs font-semibold ml-8 px-2 py-0.5 rounded w-fit text-red-600 bg-red-50">{c.info}</span>}
             </div>
             <div className="text-right whitespace-nowrap">
-              <span className={`text-sm font-bold ${c.passed ? 'text-slate-700' : 'text-red-600'}`}>{c.value.toFixed(c.unit === 'cm' ? 3 : 0)}</span>
-              <span className="text-xs text-slate-400 ml-1">/ {c.limit.toFixed(c.unit === 'cm' ? 3 : 0)} {c.unit}</span>
+              <span className={`text-sm font-bold ${c.passed ? 'text-slate-700' : 'text-red-600'}`}>{c.value.toFixed(c.unit === 'cm' || c.unit === '% g' ? 3 : 0)}</span>
+              <span className="text-xs text-slate-400 ml-1">/ {c.limit.toFixed(c.unit === 'cm' || c.unit === '% g' ? 3 : 0)} {c.unit}</span>
             </div>
           </div>
         ))}
@@ -116,6 +120,32 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r }) => {
           </div>
         </div>
       </div>
+
+      {r.cantilever && <CantileverCard inputs={r.cantilever.inputs} design={r.cantilever.design} />}
+
+      {r.vibration && (
+        <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+          <h3 className="font-semibold text-slate-800 mb-4 border-b pb-2">Vibraciones por caminata (AISC DG11)</h3>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+            <div className="bg-slate-50 p-3 rounded border border-slate-100">
+              <p className="text-xs text-slate-500">Frecuencia {r.vibration.beam ? 'combinada' : 'del paño'}</p>
+              <p className="text-lg font-bold text-slate-800">{fmt(r.vibration.fn, 2)} Hz</p>
+            </div>
+            <div className="bg-slate-50 p-3 rounded border border-slate-100">
+              <p className="text-xs text-slate-500">Peso efectivo W</p>
+              <p className="text-lg font-bold text-slate-800">{fmt(r.vibration.W / 1000, 1)} t</p>
+            </div>
+            <div className="bg-slate-50 p-3 rounded border border-slate-100">
+              <p className="text-xs text-slate-500">Aceleración aₚ/g</p>
+              <p className={`text-lg font-bold ${r.vibration.ratio <= r.vibration.limit ? 'text-emerald-600' : 'text-red-600'}`}>{fmt(r.vibration.ratio * 100, 3)} %</p>
+            </div>
+            <div className="bg-slate-50 p-3 rounded border border-slate-100">
+              <p className="text-xs text-slate-500">Límite del uso</p>
+              <p className="text-lg font-bold text-slate-800">{fmt(r.vibration.limit * 100, 1)} %</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">

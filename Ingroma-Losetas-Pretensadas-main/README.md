@@ -7,7 +7,11 @@
   constructiva, flecha activa, longitudes estándar de SHAP 30 y recomendaciones de la ficha. Asistente de IA opcional.
 - **Placa colaborante (steel deck) Alcor 75** (manual técnico 2025): sobrecarga admisible de las tablas del fabricante
   (con y sin conectores), longitud sin apuntalar y líneas de puntales, más la justificación teórica para la memoria
-  (flexión de la sección compuesta, corte vertical y flecha según SDI C-2017 / CIRSOC 201) y las reacciones sobre vigas.
+  (flexión de la sección compuesta, corte vertical y flecha según SDI C-2017 / CIRSOC 201), las reacciones sobre vigas y,
+  opcional, vibraciones por caminata (AISC Design Guide 11).
+- **Voladizos** en los dos sistemas: armadura superior (ADN 420) y corte; en SHAP, el largo máximo de la ficha.
+- **Buscar y comparar**: prueba todas las opciones de los dos sistemas para una luz y cargas y las ordena por peso propio.
+- **Proyecto y casos**: datos de la obra y del profesional en las memorias (con firma) y guardar/abrir el caso en un archivo.
 
 La carpeta conserva el nombre `Ingroma-Losetas-Pretensadas-main` para no romper el shell ni los accesos existentes.
 

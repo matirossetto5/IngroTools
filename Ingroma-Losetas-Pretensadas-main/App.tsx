@@ -4,29 +4,85 @@ import ResultsDashboard from './components/ResultsDashboard';
 import AIAssistant from './components/AIAssistant';
 import SteelDeckForm from './components/SteelDeckForm';
 import SteelDeckResults from './components/SteelDeckResults';
+import SearchPanel, { SearchForm } from './components/SearchPanel';
+import ProjectDialog from './components/ProjectDialog';
 import { DEFAULT_INPUTS } from './constants';
 import { calculateSlab } from './utils/calculations';
 import { calculateSteelDeck, DEFAULT_STEEL_DECK } from './utils/steelDeck';
-import { Ruler, Activity, Info } from 'lucide-react';
-
-type System = 'losetas' | 'steeldeck';
+import { Candidate, DEFAULT_SEARCH } from './utils/optimizer';
+import { EMPTY_PROJECT, System, caseFileName, parseCase, serializeCase } from './utils/projectFile';
+import { analyzeStructureWithAI, analyzeSteelDeckWithAI } from './services/geminiService';
+import { Ruler, Info, FolderCog } from 'lucide-react';
 
 const SYSTEMS: { id: System; label: string }[] = [
   { id: 'losetas', label: 'Losas huecas SHAP' },
   { id: 'steeldeck', label: 'Steel deck Alcor 75' },
+  { id: 'buscar', label: 'Buscar y comparar' },
 ];
+
+const HINTS: Record<System, string> = {
+  losetas: 'Seleccione la línea SHAP, el espesor y la serie, y ajuste la capa de compresión para verificar si cumple con las cargas requeridas.',
+  steeldeck: 'Seleccione calibre, espesor de hormigón y conectores. Se verifica con las tablas del manual Alcor 75 y se justifica con el cálculo de la sección compuesta.',
+  buscar: 'Cargue luz y cargas: se prueban todas las losas SHAP (con y sin capa) y todas las combinaciones de steel deck, y se ordenan por peso propio.',
+};
 
 const App: React.FC = () => {
   const [system, setSystem] = useState<System>('losetas');
   const [inputs, setInputs] = useState(DEFAULT_INPUTS);
   const [deckInputs, setDeckInputs] = useState(DEFAULT_STEEL_DECK);
+  const [searchInputs, setSearchInputs] = useState(DEFAULT_SEARCH);
+  const [project, setProject] = useState(EMPTY_PROJECT);
+  const [showProject, setShowProject] = useState(false);
+  const [projectMsg, setProjectMsg] = useState<string>();
 
   // Memoize calculations
   const results = useMemo(() => calculateSlab(inputs), [inputs]);
   const deckResults = useMemo(() => calculateSteelDeck(deckInputs), [deckInputs]);
 
+  const saveCase = () => {
+    const text = serializeCase({ system, project, losetas: inputs, steelDeck: deckInputs, search: searchInputs });
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = caseFileName(project);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setProjectMsg('Caso guardado.');
+  };
+
+  const openCase = (text: string) => {
+    const parsed = parseCase(text);
+    if ('error' in parsed) { setProjectMsg(parsed.error); return; }
+    const s = parsed.state;
+    setSystem(s.system);
+    setProject(s.project);
+    setInputs(s.losetas);
+    setDeckInputs(s.steelDeck);
+    setSearchInputs(s.search);
+    setProjectMsg('Caso abierto.');
+  };
+
+  // Desde el buscador: abre la opción elegida en la pestaña de su sistema, con las cargas del buscador
+  const pickCandidate = (c: Candidate) => {
+    if (c.slabInputs) { setInputs({ ...c.slabInputs, cantilever: inputs.cantilever }); setSystem('losetas'); }
+    if (c.deckInputs) {
+      setDeckInputs({ ...c.deckInputs, cantilever: deckInputs.cantilever, vibration: deckInputs.vibration, pointLoads: deckInputs.pointLoads });
+      setSystem('steeldeck');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
+      <ProjectDialog
+        isOpen={showProject}
+        onClose={() => { setShowProject(false); setProjectMsg(undefined); }}
+        project={project}
+        onChange={setProject}
+        onSave={saveCase}
+        onOpen={openCase}
+        message={projectMsg}
+      />
+
       {/* Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
@@ -34,14 +90,14 @@ const App: React.FC = () => {
             <div className="bg-blue-600 p-2 rounded-lg">
               <Ruler className="text-white" size={20} />
             </div>
-            <h1 className="text-xl font-bold text-slate-800 tracking-tight">INGROMA <span className="text-blue-600">Entrepisos</span></h1>
+            <h1 className="text-xl font-bold text-slate-800 tracking-tight whitespace-nowrap">INGROMA <span className="text-blue-600">Entrepisos</span></h1>
           </div>
           <nav className="flex bg-slate-100 rounded-lg p-1 gap-1">
             {SYSTEMS.map(s => (
               <button
                 key={s.id}
                 onClick={() => setSystem(s.id)}
-                className={`px-3 py-1.5 text-sm rounded-md font-medium transition-colors ${
+                className={`px-3 py-1.5 text-sm rounded-md font-medium transition-colors whitespace-nowrap ${
                   system === s.id ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
@@ -49,9 +105,14 @@ const App: React.FC = () => {
               </button>
             ))}
           </nav>
-          <div className="hidden lg:flex items-center gap-4 text-sm font-medium text-slate-500">
-             <span className="flex items-center gap-1"><Activity size={16}/> Verificación en tiempo real</span>
-          </div>
+          <button
+            onClick={() => setShowProject(true)}
+            className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 max-w-[16rem]"
+            title="Datos del proyecto, guardar y abrir casos"
+          >
+            <FolderCog size={18} className="flex-none" />
+            <span className="truncate">{project.obra.trim() || 'Proyecto'}</span>
+          </button>
         </div>
       </header>
 
@@ -61,18 +122,14 @@ const App: React.FC = () => {
           {/* Left Column: Inputs (Sticky on desktop) */}
           <div className="xl:col-span-3">
             <div className="sticky top-24 space-y-6">
-              {system === 'losetas'
-                ? <InputForm data={inputs} onChange={setInputs} />
-                : <SteelDeckForm data={deckInputs} onChange={setDeckInputs} />}
+              {system === 'losetas' && <InputForm data={inputs} onChange={setInputs} />}
+              {system === 'steeldeck' && <SteelDeckForm data={deckInputs} onChange={setDeckInputs} />}
+              {system === 'buscar' && <SearchForm data={searchInputs} onChange={setSearchInputs} />}
 
               <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl">
                  <div className="flex gap-2 items-start">
                     <Info className="text-blue-600 mt-0.5" size={16} />
-                    <p className="text-xs text-blue-800 leading-relaxed">
-                        {system === 'losetas'
-                          ? 'Seleccione la línea SHAP, el espesor y la serie, y ajuste la capa de compresión para verificar si cumple con las cargas requeridas.'
-                          : 'Seleccione calibre, espesor de hormigón y conectores. Se verifica con las tablas del manual Alcor 75 y se justifica con el cálculo de la sección compuesta.'}
-                    </p>
+                    <p className="text-xs text-blue-800 leading-relaxed">{HINTS[system]}</p>
                  </div>
               </div>
             </div>
@@ -80,19 +137,19 @@ const App: React.FC = () => {
 
           {/* Right Column: Visualization & Results */}
           <div className="xl:col-span-9 space-y-6">
-            {system === 'losetas' ? (
+            {system === 'losetas' && (
               <>
-                {/* Top Row: AI */}
-                <div className="grid grid-cols-1 gap-6">
-                    <AIAssistant inputs={inputs} results={results} />
-                </div>
-
-                {/* Main Dashboard */}
-                <ResultsDashboard results={results} inputs={inputs} />
+                <AIAssistant subject="esta loseta" ask={(q) => analyzeStructureWithAI(inputs, results, q)} />
+                <ResultsDashboard results={results} inputs={inputs} project={project} />
               </>
-            ) : (
-              <SteelDeckResults inputs={deckInputs} results={deckResults} />
             )}
+            {system === 'steeldeck' && (
+              <>
+                <AIAssistant subject="esta losa con steel deck" ask={(q) => analyzeSteelDeckWithAI(deckInputs, deckResults, q)} />
+                <SteelDeckResults inputs={deckInputs} results={deckResults} project={project} />
+              </>
+            )}
+            {system === 'buscar' && <SearchPanel data={searchInputs} onChange={setSearchInputs} onPick={pickCandidate} />}
           </div>
         </div>
       </main>

@@ -3,6 +3,7 @@ import { InputState } from '../types';
 import { SHAP_LINES, catalogForLine } from '../constants';
 import { Box, Layers, Hammer, Database, BrickWall, ToggleRight, ToggleLeft, GripHorizontal, BookOpen } from 'lucide-react';
 import CatalogViewer from './CatalogViewer';
+import CantileverFields from './CantileverFields';
 
 interface Props {
   data: InputState;
@@ -319,6 +320,12 @@ const InputForm: React.FC<Props> = ({ data, onChange }) => {
              />
         </div>
       </div>
+
+      <CantileverFields
+        value={data.cantilever}
+        onChange={(cantilever) => onChange({ ...data, cantilever })}
+        hint="Ficha SHAP: siempre con capa de 4 a 6 cm armada; usa las cargas de la losa."
+      />
 
     </div>
   );
