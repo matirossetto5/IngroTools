@@ -13,7 +13,7 @@ from __future__ import annotations
 from ..edificio_sprfv.tipos import PlantaEdificio
 
 _MULTIPLICADOR_H_BASE = 0.4
-_MULTIPLICADOR_H_EXCEPCION = 0.8
+_TOPE_H_EXCEPCION = 0.8
 _DIMENSION_MINIMA_EXCEPCION_M = 90.0
 _THETA_MAXIMO_EXCEPCION = 7.0
 
@@ -36,15 +36,10 @@ def calcular_a(planta: PlantaEdificio) -> float:
 
     Excepción (misma figura): para edificios con theta entre 0° y 7° y
     una dimensión horizontal mínima superior a 90 m, la dimensión a se
-    limita a un máximo de 0,8h.
-
-    FLAG de interpretación: el reglamento no aclara si, en el caso de
-    excepción, el multiplicador de h en la fórmula base (0,4h) se
-    reemplaza por 0,8h, o si 0,8h actúa como un techo adicional aparte
-    del mínimo(10%B, 0,4h). Este módulo adopta la primera lectura
-    (reemplazar 0,4 por 0,8 en el mínimo), que es la única que hace que
-    la excepción tenga efecto real -- con la lectura alternativa la
-    excepción nunca podría activarse, porque 0,4h ya es siempre <= 0,8h.
+    limita a un máximo de 0,8h. Es un TOPE sobre el valor de la fórmula
+    base (incluido su piso de 4 % / 1 m), no un cambio del multiplicador
+    de h: como ASCE 7, la excepción acota a, nunca lo agranda. Solo tiene
+    efecto cuando el piso supera 0,8h (edificios grandes y bajos).
     """
 
     if planta.dimension_cumbrera <= 0 or planta.dimension_normal_cumbrera <= 0:
@@ -52,11 +47,10 @@ def calcular_a(planta: PlantaEdificio) -> float:
 
     menor_dimension = min(planta.dimension_cumbrera, planta.dimension_normal_cumbrera)
 
-    multiplicador_h = _MULTIPLICADOR_H_BASE
+    a = _calcular_a_generico(menor_dimension, planta.h, _MULTIPLICADOR_H_BASE)
     if planta.theta <= _THETA_MAXIMO_EXCEPCION and menor_dimension > _DIMENSION_MINIMA_EXCEPCION_M:
-        multiplicador_h = _MULTIPLICADOR_H_EXCEPCION
-
-    return _calcular_a_generico(menor_dimension, planta.h, multiplicador_h)
+        a = min(a, _TOPE_H_EXCEPCION * planta.h)
+    return a
 
 
 def calcular_a_dos_aguas_multiple(menor_dimension_modulo: float, h: float) -> float:

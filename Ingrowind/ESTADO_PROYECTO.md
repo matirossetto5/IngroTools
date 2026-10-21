@@ -226,12 +226,12 @@ Del núcleo de Edificio SPRFV (Bloques 1a-1f):
 
 Pendientes de decisión, detectados en la revisión del 2026-10-20 (requieren el PDF
 o al responsable técnico antes de tocar código):
-- **G sin verificar rigidez**: los runners usan G = 0,85 siempre; `calcular_gf_flexible`,
-  `datos_dinamicos_conservadores` y `calcular_g_rigido_completo` existen y están
-  verificados contra la Tabla C 1.9-1, pero no llegan a la interfaz.
-- **Excepción de la distancia `a` (Fig. 5.3-1)**: `zonificacion.calcular_a` reemplaza
-  0,4h por 0,8h, lo que *agranda* `a` (test: 4,0 m → 6,4 m). En ASCE 7 la excepción
-  *limita* `a` a 0,8h (acota el piso del 4 %). Verificar la redacción del CIRSOC.
+- **G sin verificar rigidez**: los runners usan G = 0,85; desde el 2026-10-21 el reporte del
+  edificio SPRFV avisa cuando h > 60 m o h > 4× la menor dimensión (criterio orientativo).
+  `calcular_gf_flexible`, `datos_dinamicos_conservadores` y `calcular_g_rigido_completo` siguen
+  sin llegar a la interfaz (faltan n1 y amortiguamiento como datos de entrada).
+- **Excepción de la distancia `a` (Fig. 5.3-1)**: corregida el 2026-10-21; ahora 0,8h es un
+  tope sobre `a` (como ASCE 7), no un nuevo multiplicador. Confirmar la redacción contra el PDF.
 - **Presión mínima de C&R (Art. 5.2.2)**: solo se aplica en edificios de h ≤ 20 m; no
   en la Parte 2, cubierta aislada, silos ni paneles. Confirmar si el artículo es
   general para todos los C&R.

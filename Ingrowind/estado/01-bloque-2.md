@@ -110,9 +110,8 @@ Notas de la Fase 2a-2:
 Decisiones de modelado documentadas como FLAG en el código (revisar si se
 necesita precisión mayor):
 - `zonificacion.calcular_a`: interpretación de la excepción de la Fig. 5.3-1
-  para edificios con dimensión mínima >90 m y theta<=7° (el reglamento no
-  aclara si 0,8h reemplaza a 0,4h en la fórmula base o actúa aparte; se
-  adoptó la lectura que hace que la excepción tenga efecto real).
+  para edificios con dimensión mínima >90 m y theta<=7° (desde 2026-10-21
+  0,8h es un tope sobre `a`, nunca lo agranda; antes reemplazaba a 0,4h).
 - `coeficientes_presion_cr.gcp_cubierta_cuatro_aguas_inclinada`: para
   27°<theta<45° (rango sin tabla propia, Fig. 5.3-2G es solo para 45°
   exacto), se interpola linealmente en theta entre los valores de la Fig.

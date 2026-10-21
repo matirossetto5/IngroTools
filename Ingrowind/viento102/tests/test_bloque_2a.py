@@ -246,11 +246,19 @@ def test_calcular_a_gobernada_por_piso_minimo():
     assert calcular_a(planta) == pytest.approx(1.0)
 
 
-def test_calcular_a_excepcion_edificio_grande_baja_pendiente():
-    # menor dim=100 m (>90), theta=5 (<=7): multiplicador pasa de 0,4h a 0,8h.
-    # 10%*100=10,0 ; 0,8*8=6,4 -> min=6,4.
+def test_calcular_a_excepcion_acota_a_0_8h_y_nunca_lo_agranda():
+    # menor dim=100 m (>90), theta=5 (<=7), h=8: base = max(min(10; 3,2); piso 4,0) = 4,0.
+    # Tope 0,8h = 6,4 -> no actúa: a = 4,0 (igual que con theta=10°).
     planta = PlantaEdificio(dimension_cumbrera=150.0, dimension_normal_cumbrera=100.0, h=8.0, theta=5.0)
-    assert calcular_a(planta) == pytest.approx(6.4)
+    assert calcular_a(planta) == pytest.approx(4.0)
+
+
+def test_calcular_a_excepcion_actua_cuando_el_piso_supera_0_8h():
+    # menor dim=100 m, h=4: piso 4% = 4,0 > 0,8h = 3,2 -> a = 3,2 (con theta>7 queda 4,0).
+    chica = PlantaEdificio(dimension_cumbrera=150.0, dimension_normal_cumbrera=100.0, h=4.0, theta=5.0)
+    assert calcular_a(chica) == pytest.approx(3.2)
+    empinada = PlantaEdificio(dimension_cumbrera=150.0, dimension_normal_cumbrera=100.0, h=4.0, theta=10.0)
+    assert calcular_a(empinada) == pytest.approx(4.0)
 
 
 def test_calcular_a_sin_excepcion_si_theta_mayor_a_7():

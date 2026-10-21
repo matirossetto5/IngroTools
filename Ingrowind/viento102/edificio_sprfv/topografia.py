@@ -35,8 +35,7 @@ reglamento entre sus dos tablas de la Figura 1.8-1:
 Esto es una inconsistencia interna del reglamento (la Nota 4 dice
 "cualquier exposición" pero el valor tabulado en realidad es
 específico de Exposición C). Ante esta ambigüedad, y siguiendo la
-instrucción del prompt de adoptar la interpretación más conservadora
-y marcarla como supuesto explícito: este módulo implementa el cálculo
+instrucción del prompt de marcar el supuesto explícitamente: este módulo implementa el cálculo
 por FÓRMULA usando el cociente K1/(H/Lh) específico de la categoría de
 exposición ingresada (columna B, C o D de la segunda tabla), en lugar
 de la tabla genérica de "cualquier exposición". Es la opción más

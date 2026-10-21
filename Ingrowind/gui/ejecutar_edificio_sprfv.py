@@ -128,6 +128,18 @@ class ErrorEntrada(ValueError):
         self.sugerencia = sugerencia
 
 
+def avisos_rigidez(h: float, menor_dimension: float) -> list[str]:
+    """G = 0,85 vale solo para edificios rígidos (n1 >= 1 Hz, Art. 1.9.1). Sin datos dinámicos no se
+    puede decidir; se avisa en los casos donde es probable que el edificio sea flexible (criterio
+    orientativo, no del reglamento)."""
+    if h > 60.0 or h > 4.0 * menor_dimension:
+        return [
+            f"G = 0,85 supone edificio rígido (n1 ≥ 1 Hz, Art. 1.9.1); con h = {h:.1f} m y menor dimensión "
+            f"{menor_dimension:.1f} m el edificio podría ser flexible. Verificar n1 y calcular G con Art. 1.9.2."
+        ]
+    return []
+
+
 def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     """Valida V y Kzt, comunes a todas las tipologías. Levanta ``ErrorEntrada`` si no tienen sentido
     físico (V <= 0; Kzt < 1, imposible con Kzt = (1 + K1·K2·K3)² de la Ec. 1.8-1) y devuelve como avisos
@@ -205,6 +217,8 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     kd = obtener_kd_edificio()
     ke = calcular_ke(args.altitud)
     g = args.g if args.g is not None else calcular_g_rigido()
+    if args.g is None:
+        avisos += avisos_rigidez(args.altura, min(args.cumbrera, args.normal_cumbrera))
 
     # De acá en más, cualquier ValueError (incluido el que levanta
     # calcular_kz/calcular_qz si z queda fuera de [0, 1000] m, Art.
