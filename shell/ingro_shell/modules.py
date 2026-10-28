@@ -37,6 +37,7 @@ class ModuleInfo:
     # Dependencias de terceros imprescindibles: pares (nombre de import, nombre
     # en pip). El shell las verifica con el intérprete del módulo ANTES de
     # lanzarlo, para avisar qué falta en vez de dejar que el módulo muera mudo.
+    # El nombre de import admite alternativas separadas por «|» ("pymupdf|fitz").
     requires: tuple[tuple[str, str], ...] = ()
 
 
@@ -67,7 +68,7 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingrowind",
         command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
         ready=True,
-        requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("fitz", "PyMuPDF")),
+        requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("pymupdf|fitz", "PyMuPDF")),
     ),
     ModuleInfo(
         id="fundar",

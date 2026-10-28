@@ -9,7 +9,6 @@ validaciones de geometría (número de columnas, columnas no alineadas).
 
 from __future__ import annotations
 
-import math
 
 import pytest
 
@@ -17,7 +16,6 @@ from fundar.core.geometria import Base, Columna
 from fundar.core.materiales import Hormigon, Acero
 from fundar.core.suelo import Suelo
 from fundar.core.solicitaciones import Combinacion, TipoCombinacion as TC
-from fundar.core.resultado import Estado
 from fundar.calculo.combinada import (
     calcular_base_combinada,
     trasladar_combinada,
@@ -31,7 +29,6 @@ from fundar.calculo.combinada import (
     momento_transversal,
     corte_transversal_Vu,
     _grilla,
-    MIN_COLUMNAS,
     MAX_COLUMNAS,
 )
 from fundar.calculo import estructural as est

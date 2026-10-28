@@ -3,7 +3,6 @@
 import pytest
 
 from fundar import controlador as ctrl
-from fundar.core.resultado import Estado
 
 
 def test_calculo_con_defaults_verifica():

@@ -1063,8 +1063,8 @@ def ld_traccion_con_pasos(
         f"λ = {LAMBDA_PESO_NORMAL:g}, √f'c = {raiz_fc:.3f} MPa (≤ 8.3, art. 25.4.1.4).",
         f"ld = [{fy:g}·{psi_t:g}·{psi_e:g}·{psi_g:g}/({C:g}·{LAMBDA_PESO_NORMAL:g}·"
         f"{raiz_fc:.3f})]·{db_mm:.0f} = {ld_mm:.0f} mm"
-        + (f" < 300 mm → se adopta el mínimo ld = 300 mm (art. 25.4.2.1(b))."
-           if ld_mm < _LD_MIN * 1000.0 else f" (≥ 300 mm, art. 25.4.2.1(b))."),
+        + (" < 300 mm → se adopta el mínimo ld = 300 mm (art. 25.4.2.1(b))."
+           if ld_mm < _LD_MIN * 1000.0 else " (≥ 300 mm, art. 25.4.2.1(b))."),
     ]
     return ld, pasos
 
@@ -1958,7 +1958,7 @@ def verif_esbeltez_pedestal_simple(tronco: Tronco, columna: Columna) -> Verifica
     menor_lado = min(columna.bx, columna.by)
     esbeltez = tronco.altura / menor_lado
     pasos = [
-        f"Tronco sin armadura longitudinal (n_barras_long=0): se verifica "
+        "Tronco sin armadura longitudinal (n_barras_long=0): se verifica "
         "como pedestal de hormigón SIMPLE (Cap. 14).",
         f"Esbeltez: altura/menor lado = {tronco.altura:g}/{menor_lado:g} = {esbeltez:.2f}.",
         f"Verificación: {esbeltez:.2f} {'≤' if esbeltez <= _ESBELTEZ_LIMITE_PEDESTAL_SIMPLE else '>'} "
@@ -2440,12 +2440,12 @@ def _mn0_tronco(
     def Pn_de(c: float) -> float:
         return _interaccion_tronco(c, direccion, columna, tronco, hormigon, acero)[0]
 
-    p_lo, p_hi = Pn_de(c_lo), Pn_de(c_hi)
+    p_lo = Pn_de(c_lo)
     for _ in range(60):
         c_mid = 0.5 * (c_lo + c_hi)
         p_mid = Pn_de(c_mid)
         if p_lo * p_mid <= 0:
-            c_hi, p_hi = c_mid, p_mid
+            c_hi = c_mid
         else:
             c_lo, p_lo = c_mid, p_mid
     c = 0.5 * (c_lo + c_hi)

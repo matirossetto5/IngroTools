@@ -224,7 +224,7 @@ class Scripts(_Box):
     def measure(self, fs):
         bw, bh, bd = self.base.measure(fs)
         ss = fs * SS
-        supw = suph = subw = subd = 0.0
+        supw = subw = 0.0
         alto, prof = bh, bd
         if self.sup is not None:
             supw, sh, _ = self.sup.measure(ss)

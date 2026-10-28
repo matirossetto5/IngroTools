@@ -1,0 +1,8 @@
+# Lint de la plataforma: solo errores reales (nombres no definidos, imports y variables sin usar,
+# f-strings sin campos, errores de sintaxis). No impone estilo.
+# Correr con:  ruff check --config ruff.toml .
+# (--config fuerza este archivo también en Ingroma Solar, cuyo pyproject.toml tiene su propia sección [tool.ruff]).
+extend-exclude = ["Ingrowind/Zonda", "node_modules", "www"]  # Zonda es código de terceros de referencia
+
+[lint]
+select = ["F", "E9"]

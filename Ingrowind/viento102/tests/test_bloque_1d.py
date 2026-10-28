@@ -9,7 +9,6 @@ PDF), transcripta directamente (no reconstruida de memoria).
 
 from __future__ import annotations
 
-import math
 
 import pytest
 

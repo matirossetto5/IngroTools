@@ -227,7 +227,6 @@ def pasos_traslado_combinada(
     combos: list[Combinacion], base: Base, columnas: list[Columna],
     suelo: Suelo, hormigon: Hormigon, esf: EsfuerzosFundacion,
 ) -> list[str]:
-    h = base.h
     W_base = base.volumen * hormigon.peso_especifico
     W_suelo = peso_relleno_combinada(base, columnas, suelo)
     pasos = [

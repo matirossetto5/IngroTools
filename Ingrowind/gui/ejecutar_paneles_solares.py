@@ -20,7 +20,6 @@ from dataclasses import dataclass, field
 
 from gui.ejecutar_edificio_cr import _gcp_cubierta, _zonas_cubierta
 from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
-from viento102.edificio_cr.coeficientes_presion_cr import ZonaCubierta
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.presion_dinamica import calcular_qh

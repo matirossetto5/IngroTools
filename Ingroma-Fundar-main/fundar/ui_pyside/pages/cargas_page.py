@@ -24,12 +24,10 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
-    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from ... import controlador as ctrl
 from ..esquema_cargas import EsquemaCargasWidget
 from ..estado import ERROR, FALLA, OK, EstadoFundacion
 

@@ -88,7 +88,6 @@ def test_flexion_dimensionado():
     base = _base()
     Mu = 128.0
     d = 0.34
-    b = base.L   # franja de ancho B=2 m
     rf = dimensionar_flexion(Mu, b=base.B, d=d, base=base, horm=HORM, acero=ACERO)
     # As_req ≈ 1010 mm² ; As_min = 0.0018·2000·400 = 1440 mm² -> gobierna mínimo
     assert math.isclose(rf.As_requerida, 1010.0, rel_tol=3e-2)

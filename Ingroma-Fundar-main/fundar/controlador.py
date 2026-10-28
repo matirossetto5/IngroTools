@@ -29,7 +29,7 @@ from .core.solicitaciones import Combinacion, TipoCombinacion
 from .core.acciones import (
     TipoAccion, Solicitacion, HipotesisCarga, OpcionesCombinacion,
 )
-from .core.unidades import a_canonico, desde_canonico
+from .core.unidades import a_canonico
 from .calculo.combinaciones import generar_todas
 from .calculo.pipeline import calcular_zapata, ResultadoZapata
 from .calculo.combinada import (
