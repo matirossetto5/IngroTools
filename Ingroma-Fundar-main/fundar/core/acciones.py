@@ -92,8 +92,15 @@ class OpcionesCombinacion:
         estacionamiento, L > 4.8 kN/m²).
     f2: factor de nieve en la combinación sísmica. 0.2 (habitual) ó 0.7 (cubiertas
         que no evacúan la nieve).
-    factor_viento: 1.6 (por defecto) ó 1.5 (admisible con las velocidades básicas
-        del CIRSOC 102/2005), según nota (*) de A.4.3.
+    factor_viento: factor de carga de W en las combinaciones últimas, según el NIVEL
+        con que se ingresó la carga de viento:
+          - 1.6 (por defecto) ó 1.5 (admisible con las velocidades básicas del
+            CIRSOC 102/2005, nota (*) de A.4.3): W a nivel de SERVICIO;
+          - 1.0: W a nivel ÚLTIMO (CIRSOC 102-25 con las combinaciones del
+            Apéndice B, factor de carga de viento = 1,0; es lo que entrega Ingrowind).
+        Con W último, las combinaciones de servicio usan 0,6·W (ASD, ASCE 7) y la W
+        que acompaña a otra acción variable (A.4.3-3 y A.4.3-7) es 0,5·W; con W de
+        servicio, 1,0·W y 0,8·W (ver `factor_viento_servicio` y `factor_viento_acompanante`).
     incluir_industrial: agrega la combinación A.4.3-7 (edificios industriales con
         puentes grúa / aporticados de hasta 4 plantas).
     """
@@ -102,3 +109,15 @@ class OpcionesCombinacion:
     f2: float = 0.2
     factor_viento: float = 1.6
     incluir_industrial: bool = False
+
+    @property
+    def factor_viento_servicio(self) -> float:
+        """Factor de W en las combinaciones de SERVICIO (ASD): 1,0 si W se ingresó
+        a nivel de servicio (factor de carga > 1), 0,6 si W es de nivel último."""
+        return 1.0 if self.factor_viento > 1.0 else 0.6
+
+    @property
+    def factor_viento_acompanante(self) -> float:
+        """Factor de W cuando acompaña a otra acción variable principal (A.4.3-3
+        y A.4.3-7): la mitad del factor de carga (0,8 con 1,6; 0,5 con 1,0)."""
+        return self.factor_viento / 2.0

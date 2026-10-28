@@ -115,3 +115,48 @@ def test_a6_despegue_no_verifica():
     v = verif_despegue(esf, base)
     # 6·0.45/2 + 6·0.15/3 = 1.35 + 0.30 = 1.65 > 1
     assert v.estado is Estado.NO_VERIFICA
+
+
+# --- Simetría: girar la base 90° (y las cargas) no cambia la capacidad ----
+def test_capacidad_invariante_al_girar_la_base_con_corte_horizontal():
+    """Una base L×B con corte Vx es la misma que la base B×L girada con corte Vy.
+    Antes el exponente m asignaba Vx siempre al lado 'L' aunque fuera el menor."""
+    suelo = Suelo(cohesion=10.0, phi=28.0, peso_especifico=18.0)
+    fp = FactoresProyecto()
+    base_a = Base(L=3.0, B=1.5, h=0.4, Df=1.0, recubrimiento=0.075)
+    base_b = Base(L=1.5, B=3.0, h=0.4, Df=1.0, recubrimiento=0.075)   # girada 90°
+    esf_a = EsfuerzosFundacion(N_total=600.0, e_x=0.0, e_y=0.0, Vx=150.0, Vy=0.0)
+    esf_b = EsfuerzosFundacion(N_total=600.0, e_x=0.0, e_y=0.0, Vx=0.0, Vy=150.0)
+    ra = capacidad_carga_ultima(esf_a, base_a, suelo, fp)
+    rb = capacidad_carga_ultima(esf_b, base_b, suelo, fp)
+    assert math.isclose(ra.q_ult, rb.q_ult, rel_tol=1e-9)
+    # y corte a lo largo del lado corto != corte a lo largo del lado largo (m distinto)
+    esf_c = EsfuerzosFundacion(N_total=600.0, e_x=0.0, e_y=0.0, Vx=0.0, Vy=150.0)
+    rc = capacidad_carga_ultima(esf_c, base_a, suelo, fp)
+    assert not math.isclose(ra.q_ult, rc.q_ult, rel_tol=1e-6)
+
+
+def test_capacidad_invariante_al_girar_la_base_con_excentricidad_que_invierte_lados():
+    suelo = Suelo(cohesion=5.0, phi=30.0, peso_especifico=18.0)
+    fp = FactoresProyecto()
+    # e_x grande: L' = 2.4 - 2*0.8 = 0.8 < B' = 1.6 (x pasa a ser el lado efectivo menor)
+    base_a = Base(L=2.4, B=1.6, h=0.4, Df=1.0, recubrimiento=0.075)
+    base_b = Base(L=1.6, B=2.4, h=0.4, Df=1.0, recubrimiento=0.075)
+    esf_a = EsfuerzosFundacion(N_total=500.0, e_x=0.8, e_y=0.0, Vx=80.0, Vy=0.0)
+    esf_b = EsfuerzosFundacion(N_total=500.0, e_x=0.0, e_y=0.8, Vx=0.0, Vy=80.0)
+    ra = capacidad_carga_ultima(esf_a, base_a, suelo, fp)
+    rb = capacidad_carga_ultima(esf_b, base_b, suelo, fp)
+    assert math.isclose(ra.q_ult, rb.q_ult, rel_tol=1e-9)
+
+
+def test_factor_de_profundidad_usa_el_ancho_real_no_el_efectivo():
+    suelo = Suelo(cohesion=10.0, phi=25.0, peso_especifico=18.0)
+    fp = FactoresProyecto()
+    base = Base(L=2.0, B=2.0, h=0.4, Df=1.0, recubrimiento=0.075)
+    r0 = capacidad_carga_ultima(
+        EsfuerzosFundacion(N_total=500.0, e_x=0.0, e_y=0.0, Vx=0.0, Vy=0.0), base, suelo, fp)
+    r1 = capacidad_carga_ultima(
+        EsfuerzosFundacion(N_total=500.0, e_x=0.4, e_y=0.0, Vx=0.0, Vy=0.0), base, suelo, fp)
+    # Df/B = 0.5 en ambos casos (B real = 2.0); con B' = 1.2 daría k = 0.83.
+    assert math.isclose(r0.factores["dc"], 1.0 + 0.4 * 0.5, rel_tol=1e-12)
+    assert math.isclose(r1.factores["dc"], r0.factores["dc"], rel_tol=1e-12)

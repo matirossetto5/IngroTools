@@ -56,7 +56,11 @@ DESCRIPCIONES: dict[str, str] = {'L': 'Largo de la base, en la dirección x (pla
                 'SUPERIOR de la base (cm). Vacío = barra recta sin gancho. Solo se '
                 'representa si se adoptó armadura superior (levantamiento, B.9).',
  'tipo_columna': 'Ubicación de la columna en la planta de la estructura '
-                 '(interior/borde/esquina), usada en el corte por punzonado.',
+                 '(interior/borde/esquina), usada en el corte por punzonado (αs). Es un '
+                 'mínimo: si la columna queda a menos de d/2 del borde de la base '
+                 '(medianera/lindero), el punzonado se calcula con el perímetro recortado '
+                 'por el borde y se usa la ubicación que deduce la geometría si es más '
+                 'desfavorable.',
  'superficie_junta': 'Rugosidad de la junta hormigón-hormigón entre la columna y la '
                      'base, usada en corte por fricción.',
  'f1': 'f₁: factor de la sobrecarga L en las combinaciones últimas (A.4.3). 0.5 en '
@@ -64,8 +68,11 @@ DESCRIPCIONES: dict[str, str] = {'L': 'Largo de la base, en la dirección x (pla
        'kg/m².',
  'f2': 'f₂: factor de la carga de nieve S en las combinaciones últimas (A.4.3). 0.2 en '
        'general; 0.7 en zonas de nieve intensa o techos que retienen agua.',
- 'fw': 'Factor de la carga de viento W en las combinaciones últimas (A.4.3): 1.6 (o '
-       '1.5, según criterio/edición).',
+ 'fw': 'Factor de la carga de viento W en las combinaciones últimas (A.4.3). Depende del '
+       'NIVEL con que cargaste W: 1.6 (o 1.5) si es viento de servicio (CIRSOC 102-2005); '
+       '1.0 si es viento a nivel último (CIRSOC 102-25 / Ingrowind, Apéndice B). Con 1.0 las '
+       'combinaciones de servicio usan 0,6·W y la W que acompaña a otra acción variable es '
+       '0,5·W.',
  'industrial': 'Agrega la combinación industrial (A.4.3-7), para estructuras con '
                'equipos u operaciones que generan cargas vivas sostenidas altas.',
  'tipo': 'Tipo de acción según CIRSOC 201: D=permanente, L=sobrecarga, Lr=sobrecarga '

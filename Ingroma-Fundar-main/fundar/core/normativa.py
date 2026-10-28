@@ -103,12 +103,12 @@ CATALOGO: dict[str, Referencia] = {
     ),
     "asentamiento_inmediato": Referencia(
         reglamento="Bibliografía geotécnica",
-        articulo="Solución elástica de Boussinesq/Schleicher (esquina) + superposición de 4 esquinas "
-                  "para el centro; ver Poulos & Davis (1974); Bowles; Das",
+        articulo="Solución elástica de Boussinesq/Schleicher (centro de un área rectangular flexible = "
+                  "4 esquinas de (B/2)×(L/2)); ver Poulos & Davis (1974); Bowles; Das",
         tema="Asentamiento inmediato (elástico) de la base",
-        expresion="Si = 2·Ip(m)·q·B·(1-ν²)/Es ; m=L/B",
+        expresion="Si = Ip(m)·q·B·(1-ν²)/Es ; m=L/B",
         expresion_tex=(
-            r"S_i = \dfrac{2 \cdot I_p(m) \cdot q \cdot B \cdot (1-\nu^2)}{E_s}",
+            r"S_i = \dfrac{I_p(m) \cdot q \cdot B \cdot (1-\nu^2)}{E_s}",
             r"m = \dfrac{L}{B}",
         ),
         estado=EstadoRef.CONFIRMADA,

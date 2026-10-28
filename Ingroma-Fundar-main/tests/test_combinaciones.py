@@ -80,9 +80,37 @@ def test_factor_viento_configurable():
 
 
 def test_f1_igual_1():
+    # f1 solo afecta al término L (A.4.3-3/-4/-5), nunca a Lr: en A.4.3-2 y A.4.3-4 el
+    # grupo (Lr ó S ó R) lleva el factor fijo 0.5 (mismo criterio que IngroCZ).
     combos = generar_ultimas(_base(), OpcionesCombinacion(f1=1.0))
-    # A.4.3-2: 1.2·100 + 1.6·50 + 1.0·20 = 220
-    assert _find_N(combos, 220.0) is not None
+    # A.4.3-2: 1.2·100 + 1.6·50 + 0.5·20 = 210   (no 220)
+    assert _find_N(combos, 210.0) is not None
+    assert _find_N(combos, 220.0) is None
+    # A.4.3-4 (fw=1.6): 1.2·100 + 1.6·(−30) + 1.0·50 + 0.5·20 = 132
+    assert _find_N(combos, 132.0) is not None
+
+
+def test_viento_acompanante_es_la_mitad_del_factor_de_carga():
+    hip = [_hip("PP", TipoAccion.D, N=100.0), _hip("Cub", TipoAccion.Lr, N=20.0),
+           _hip("V", TipoAccion.W, N=-30.0, Vx=40.0)]
+    # A.4.3-3 con W de servicio (fw=1.6): 1.2·100 + 1.6·20 + 0.8·(−30) = 128
+    assert _find_N(generar_ultimas(hip), 128.0) is not None
+    # con W último (fw=1.0): 1.2·100 + 1.6·20 + 0.5·(−30) = 137
+    assert _find_N(generar_ultimas(hip, OpcionesCombinacion(factor_viento=1.0)), 137.0) is not None
+
+
+def test_viento_ultimo_usa_0_6_en_servicio():
+    hip = [_hip("PP", TipoAccion.D, N=100.0), _hip("V", TipoAccion.W, N=-30.0, Vx=40.0)]
+    # W de servicio: Serv-5 = D + W = 70 ; Serv-7 = 0.6·D + W = 30
+    serv = generar_servicio(hip, OpcionesCombinacion(factor_viento=1.6))
+    assert _find_N(serv, 70.0) is not None and _find_N(serv, 30.0) is not None
+    # W último: Serv-5 = D + 0.6·W = 82 ; Serv-7 = 0.6·D + 0.6·W = 42 ; Vx = 0.6·40 = 24
+    serv = generar_servicio(hip, OpcionesCombinacion(factor_viento=1.0))
+    assert _find_N(serv, 82.0) is not None
+    c = _find_N(serv, 42.0)
+    assert c is not None and math.isclose(c.Vx, 24.0, abs_tol=1e-9)
+    # y las últimas con W último: A.4.3-6 = 0.9·100 + 1.0·(−30) = 60
+    assert _find_N(generar_ultimas(hip, OpcionesCombinacion(factor_viento=1.0)), 60.0) is not None
 
 
 def test_viento_y_sismo_por_separado():

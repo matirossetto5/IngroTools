@@ -14,7 +14,11 @@ según reglamentación **CIRSOC**, con fundamentación normativa trazable de cad
 - [x] Bloque B — estructurales (mayoradas), CIRSOC 201-2025:
   - B.1 altura útil (13.3.1.2) + recubrimiento mínimo (Tabla 20.5.1.3.1)
   - B.2 corte 1 dir (13.2.6.2a / 22.5)
-  - B.3 punzonado biaxial (22.6.5.2 con λs=1.0 / 13.2.6.2b; transferencia γv/Jc art. 8.4.4)
+  - B.3 punzonado biaxial (22.6.5.2 con λs=1.0 / 13.2.6.2b; transferencia γv/Jc art. 8.4.4);
+    el perímetro crítico se recorta por los bordes de la base, así que las columnas de
+    **medianera/lindero** (a menos de d/2 del borde) se calculan con 3 lados (borde) o
+    2 lados (esquina), con las expresiones de Jc del ACI 318 (Fig. R8.4.4.2.3) y el
+    momento por la excentricidad entre el centroide de la columna y el de la sección
   - B.4 flexión (22.3/22.2.2.4/13.2.7.1) + distribución en franja central para bases
     rectangulares (art. 13.3.3.3)
   - B.5 cuantía mínima (8.6.1.1)
@@ -48,13 +52,13 @@ según reglamentación **CIRSOC**, con fundamentación normativa trazable de cad
       la base, indicando el lado y la distancia al borde (`columna_excentrica` en
       `fundar/core/geometria.py`; selector "Excentricidad" en la UI)
 - [x] Proyectos con varias fundaciones, persistidos en JSON (`fundar/core/proyecto.py`,
-      pantallas `fundar/ui/proyectos.py`)
+      pantallas `fundar/ui_pyside/inicio.py` y `fundar/ui_pyside/ventana_proyecto.py`)
 - [x] **Plano de replanteo (grilla de ejes) por proyecto**: se ingresan las
       separaciones entre ejes en X e Y (luces, en metros; ejes rotulados
       A, B, C… en X y 1, 2, 3… en Y) y en cada intersección se asigna, con un
       clic, una de las fundaciones del proyecto (`Grilla` en
-      `fundar/core/proyecto.py`, panel "Plano de fundaciones" en
-      `fundar/ui/proyectos.py`). El plano se dibuja
+      `fundar/core/proyecto.py`, pestaña "Plano de fundaciones" en
+      `fundar/ui_pyside/pages/grilla_page.py`). El plano se dibuja
       (`fundar/reporte/grilla.py`) y se agrega al informe del proyecto
       (PDF/Word) junto con el cómputo (cantidad de cada fundación). El panel
       permite **zoom in/out y escalar la vista** (rueda del mouse centrada en

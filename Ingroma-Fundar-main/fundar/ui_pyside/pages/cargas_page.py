@@ -96,7 +96,7 @@ class CargasPage(QWidget):
         fila.addSpacing(16)
         fila.addWidget(QLabel("factor viento"))
         self._fw = QComboBox()
-        self._fw.addItems(["1.6", "1.5"])
+        self._fw.addItems(["1.6", "1.5", "1.0"])
         fila.addWidget(self._fw)
 
         fila.addSpacing(16)
