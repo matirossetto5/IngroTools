@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from engine.catalog.browse import ORIGIN_CUSTOM, inverter_table, panel_table
+from engine.catalog.panel import vmp_temperature_coefficient
 from engine.sizing.string_config import PanelInverterMismatchError, string_length_window
 
 DEFAULT_SUGGESTIONS = 5
@@ -57,8 +58,8 @@ def advise_panel_inverter_mismatch(
     panel, inverter = error.panel, error.inverter
     t_min, t_max = error.min_cell_temp_c, error.max_cell_temp_c
     voc_cold = panel.v_oc_ref + panel.beta_oc * (t_min - 25.0)
-    vmp_hot = panel.v_mp_ref + panel.beta_oc * (t_max - 25.0)
-    vmp_cold = panel.v_mp_ref + panel.beta_oc * (t_min - 25.0)
+    vmp_hot = panel.v_mp_ref + panel.beta_vmp * (t_max - 25.0)
+    vmp_cold = panel.v_mp_ref + panel.beta_vmp * (t_min - 25.0)
 
     advice = MismatchAdvice(diagnosis=_diagnosis(error, voc_cold, vmp_hot, vmp_cold))
     advice.tips = _tips(error, voc_cold, vmp_hot, vmp_cold)
@@ -152,8 +153,8 @@ def compatible_inverters(
     largo de string con `panel`, los más parecidos en potencia AC primero (los
     propios antes que los de la base CEC a igual cercanía)."""
     voc_cold = panel.v_oc_ref + panel.beta_oc * (min_cell_temp_c - 25.0)
-    vmp_hot = panel.v_mp_ref + panel.beta_oc * (max_cell_temp_c - 25.0)
-    vmp_cold = panel.v_mp_ref + panel.beta_oc * (min_cell_temp_c - 25.0)
+    vmp_hot = panel.v_mp_ref + panel.beta_vmp * (max_cell_temp_c - 25.0)
+    vmp_cold = panel.v_mp_ref + panel.beta_vmp * (min_cell_temp_c - 25.0)
     table = inverters[inverters["name"] != current_inverter.name]
     numeric = table[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "idc_max_a"]].apply(pd.to_numeric, errors="coerce")
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -194,10 +195,13 @@ def compatible_panels(
     """Paneles de `panels` (tabla de `panel_table`) que admiten algún largo de
     string con `inverter`, los más parecidos en potencia STC primero."""
     table = panels[panels["name"] != current_panel.name]
-    numeric = table[["stc_power_w", "v_oc", "v_mp", "i_sc", "beta_oc"]].apply(pd.to_numeric, errors="coerce")
+    numeric = table[["stc_power_w", "v_oc", "v_mp", "i_sc", "beta_oc", "alpha_sc", "gamma_pmp"]].apply(
+        pd.to_numeric, errors="coerce")
+    beta_vmp = vmp_temperature_coefficient(
+        numeric["v_mp"], numeric["i_sc"], numeric["alpha_sc"], numeric["gamma_pmp"], numeric["beta_oc"])
     voc_cold = numeric["v_oc"] + numeric["beta_oc"] * (min_cell_temp_c - 25.0)
-    vmp_hot = numeric["v_mp"] + numeric["beta_oc"] * (max_cell_temp_c - 25.0)
-    vmp_cold = numeric["v_mp"] + numeric["beta_oc"] * (min_cell_temp_c - 25.0)
+    vmp_hot = numeric["v_mp"] + beta_vmp * (max_cell_temp_c - 25.0)
+    vmp_cold = numeric["v_mp"] + beta_vmp * (min_cell_temp_c - 25.0)
     valid = (voc_cold > 0) & (vmp_hot > 0) & (vmp_cold > 0) & (numeric["stc_power_w"] > 0)
     with np.errstate(invalid="ignore", divide="ignore"):
         low, high = string_length_window(

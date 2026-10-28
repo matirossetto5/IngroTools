@@ -80,10 +80,11 @@ PANEL_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("origin", "Origen", "choice"),
 )
 
-PANEL_HIDDEN_COLUMNS = ("beta_oc",)
+PANEL_HIDDEN_COLUMNS = ("beta_oc", "alpha_sc")
 """Columnas de la tabla de paneles que no se muestran pero hacen falta para
 cálculos sobre todo el catálogo (p. ej. buscar paneles compatibles con un
-inversor): `beta_oc` es el coeficiente de temperatura de Voc [V/°C]."""
+inversor): `beta_oc` es el coeficiente de temperatura de Voc [V/°C] y `alpha_sc` el de Isc [A/°C]
+(con `gamma_pmp` permiten estimar el de Vmp)."""
 
 INVERTER_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("name", "Modelo"),
@@ -200,6 +201,7 @@ def _cec_panel_table(catalog) -> pd.DataFrame:
             "cells": pd.to_numeric(raw["N_s"], errors="coerce").to_numpy(),
             "gamma_pmp": pd.to_numeric(raw["gamma_r"], errors="coerce").to_numpy(),
             "beta_oc": pd.to_numeric(raw["beta_oc"], errors="coerce").to_numpy(),
+            "alpha_sc": pd.to_numeric(raw["alpha_sc"], errors="coerce").to_numpy(),
             "length_m": length.to_numpy(),
             "width_m": width.to_numpy(),
             "area_m2": area.to_numpy(),
@@ -229,6 +231,7 @@ def _custom_panel_table(items) -> pd.DataFrame:
                 "cells": p.cells_in_series,
                 "gamma_pmp": p.gamma_r,
                 "beta_oc": p.beta_oc,
+                "alpha_sc": p.alpha_sc,
                 "length_m": p.length_m if p.length_m is not None else float("nan"),
                 "width_m": p.width_m if p.width_m is not None else float("nan"),
                 "area_m2": area if area is not None else float("nan"),

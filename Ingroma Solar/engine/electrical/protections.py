@@ -9,6 +9,7 @@ de cada país se resuelve en la Etapa 8."""
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from engine.catalog.cabling import ProtectionDevice, ProtectionType
 from engine.electrical.standard_sizes import round_up_protection_rating
@@ -88,7 +89,11 @@ def select_protection_device(
 ) -> ProtectionDevice:
     """Elige, entre `candidates`, el dispositivo del tipo pedido con menor
     corriente nominal que cumpla los tres requisitos (corriente, tensión y
-    poder de corte). Lanza `ValueError` si ninguno alcanza."""
+    poder de corte). Si se pide tensión o poder de corte, los dispositivos sin ese
+    dato en el catálogo se descartan. Lanza `ValueError` si ninguno alcanza."""
+    # Un dato que falta en la ficha (tensión nominal o poder de corte en None) NO
+    # cumple un requisito que sí se pidió: un fusible sin tensión cargada no debe
+    # elegirse para un string de 1000 V solo porque no se sabe su tensión.
     matches = [
         device
         for device in candidates
@@ -97,13 +102,12 @@ def select_protection_device(
         and device.rated_current_a >= required_current_a
         and (
             required_voltage_v is None
-            or device.rated_voltage_v is None
-            or device.rated_voltage_v >= required_voltage_v
+            or (device.rated_voltage_v is not None and device.rated_voltage_v >= required_voltage_v)
         )
         and (
             required_breaking_capacity_ka is None
-            or device.breaking_capacity_ka is None
-            or device.breaking_capacity_ka >= required_breaking_capacity_ka
+            or (device.breaking_capacity_ka is not None
+                and device.breaking_capacity_ka >= required_breaking_capacity_ka)
         )
     ]
     if not matches:
@@ -112,3 +116,35 @@ def select_protection_device(
             f"I>={required_current_a}A, V>={required_voltage_v}, Icc>={required_breaking_capacity_ka}kA"
         )
     return min(matches, key=lambda device: device.rated_current_a)
+
+
+@dataclass(frozen=True)
+class ReferenceProtections:
+    """Valores de referencia de las protecciones de un grupo de inversores
+    (preliminar, buenas prácticas IEC 60364-7-712 / NEC 690)."""
+
+    string_fuse_a: float | None
+    """Fusible de string [A] (gPV, 1,56·Isc); `None` si no se requiere (≤ 2 strings)."""
+    max_dc_short_circuit_a: float
+    """Corriente de cortocircuito DC máxima por entrada MPPT [A] (1,25·Isc·strings)."""
+    ac_breaker_a: float
+    """Interruptor AC de salida [A] (1,25 × corriente nominal del inversor)."""
+    ac_nominal_current_a: float
+    ac_phases: int
+
+
+def recommend_reference_protections(
+    i_sc_module_a: float, strings_per_mppt: int, inverter_ac_power_w: float, inverter_ac_voltage_v: float,
+) -> ReferenceProtections:
+    """Calcula los valores de referencia a partir de datos que el diseño ya tiene.
+    La red AC se supone trifásica si la tensión nominal del inversor es de línea
+    (≥ 300 V) y monofásica en caso contrario."""
+    phases = 3 if inverter_ac_voltage_v >= 300.0 else 1
+    i_ac = inverter_ac_power_w / (math.sqrt(3) * inverter_ac_voltage_v if phases == 3 else inverter_ac_voltage_v)
+    return ReferenceProtections(
+        string_fuse_a=size_dc_string_fuse_a(i_sc_module_a) if requires_string_overcurrent_protection(strings_per_mppt) else None,
+        max_dc_short_circuit_a=max_dc_short_circuit_current_a(i_sc_module_a, strings_per_mppt),
+        ac_breaker_a=size_breaker_a(i_ac),
+        ac_nominal_current_a=i_ac,
+        ac_phases=phases,
+    )

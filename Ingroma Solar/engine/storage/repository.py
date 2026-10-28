@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Self
@@ -48,6 +49,20 @@ CREATE TABLE IF NOT EXISTS project_versions (
 """
 
 
+SCHEMA_VERSION = 1
+"""Versión del esquema (`PRAGMA user_version`). Subirla al cambiar tablas o el formato de lo
+guardado, y agregar el paso en `_MIGRATIONS` (versión anterior -> función que migra)."""
+
+_MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
+    # 0 -> 1: bases creadas antes de versionar el esquema; las tablas ya son las de la versión 1.
+    0: lambda conn: None,
+}
+
+
+class SchemaTooNewError(RuntimeError):
+    """La base fue creada por una versión más nueva de Ingroma Solar."""
+
+
 class ProjectRepository:
     """Repositorio SQLite de clientes/proyectos/versiones. Usar como
     context manager (`with ProjectRepository(path) as repo:`) o llamar a
@@ -58,7 +73,21 @@ class ProjectRepository:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            self._conn.close()
+            raise SchemaTooNewError(
+                f"La base de proyectos es de una versión más nueva (esquema {version}) que la "
+                f"que soporta esta Ingroma Solar (esquema {SCHEMA_VERSION}): actualizá el programa."
+            )
+        while version < SCHEMA_VERSION:
+            _MIGRATIONS[version](self._conn)
+            version += 1
+        self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def __enter__(self) -> Self:
         return self

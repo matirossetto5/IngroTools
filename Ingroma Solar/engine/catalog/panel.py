@@ -51,6 +51,12 @@ class PVModule(BaseModel):
     width_m: float | None = Field(default=None, gt=0)
 
     @property
+    def beta_vmp(self) -> float:
+        """Coef. de temperatura de Vmp [V/°C], estimado (ver `vmp_temperature_coefficient`)."""
+        return float(vmp_temperature_coefficient(
+            self.v_mp_ref, self.i_sc_ref, self.alpha_sc, self.gamma_r, self.beta_oc))
+
+    @property
     def area_m2(self) -> float | None:
         if self.length_m is None or self.width_m is None:
             return None
@@ -107,6 +113,19 @@ class PVModule(BaseModel):
             length_m=float(_get("Length")) if _get("Length") is not None else None,
             width_m=float(_get("Width")) if _get("Width") is not None else None,
         )
+
+
+def vmp_temperature_coefficient(v_mp_ref, i_sc_ref, alpha_sc, gamma_pmp_pct, beta_oc):
+    """Coeficiente de temperatura de Vmp [V/°C] (escalares, arrays o Series).
+
+    Las fichas rara vez lo traen. Como Pmp = Vmp·Imp, γ_Pmp ≈ β_Vmp/Vmp + α_Isc/Isc,
+    así que β_Vmp ≈ Vmp·(γ_Pmp/100 − α_Isc/Isc). En paneles de silicio es MÁS negativo
+    que β_Voc (p. ej. −0,50 vs −0,32 %/°C): usar β_Voc para Vmp subestima la caída de
+    Vmp en caliente (string demasiado corto para el piso MPPT) y la subida en frío.
+    Se toma el más negativo entre la estimación y β_Voc (conservador en ambos sentidos);
+    si faltan datos (NaN) se usa β_Voc."""
+    estimado = v_mp_ref * (gamma_pmp_pct / 100.0 - alpha_sc / i_sc_ref)
+    return np.fmin(estimado, beta_oc)
 
 
 def _map_cec_technology(value: str) -> CellTechnology:

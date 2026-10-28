@@ -79,13 +79,14 @@ def compute_string_limits(
     - `max_strings_per_mppt`: la corriente de cortocircuito combinada no debe
       superar la corriente DC máxima del inversor.
 
-    Se usa el coeficiente de temperatura de Voc (`beta_oc`) también para
-    corregir la Vmp, una aproximación conservadora estándar cuando no se
-    dispone de un coeficiente de Vmp separado.
+    Voc se corrige con `beta_oc`; Vmp con `panel.beta_vmp`, estimado desde γ_Pmp y
+    α_Isc (más negativo que `beta_oc` en silicio): corregir Vmp con el coeficiente
+    de Voc subestimaba su caída en caliente (string corto para el piso MPPT) y su
+    subida en frío.
     """
     voc_at_min_temp = panel.v_oc_ref + panel.beta_oc * (min_cell_temp_c - 25.0)
-    vmp_at_max_temp = panel.v_mp_ref + panel.beta_oc * (max_cell_temp_c - 25.0)
-    vmp_at_min_temp = panel.v_mp_ref + panel.beta_oc * (min_cell_temp_c - 25.0)
+    vmp_at_max_temp = panel.v_mp_ref + panel.beta_vmp * (max_cell_temp_c - 25.0)
+    vmp_at_min_temp = panel.v_mp_ref + panel.beta_vmp * (min_cell_temp_c - 25.0)
     if min(voc_at_min_temp, vmp_at_max_temp, vmp_at_min_temp) <= 0:
         raise ValueError(
             f"Los coeficientes de temperatura del panel '{panel.name}' dan tensiones no positivas "
