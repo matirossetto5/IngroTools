@@ -1,7 +1,6 @@
 """
 Tests de verif_flexion.py (CIRSOC 303 C.3.1.1, Procedimiento I).
 """
-import math
 import pytest
 
 from ingrocz.dominio import Acero, PerfilCZ

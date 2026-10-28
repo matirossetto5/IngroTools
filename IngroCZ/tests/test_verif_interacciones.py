@@ -3,7 +3,7 @@ Tests de verif_interacciones.py (CIRSOC 303 C.3.3 y C.3.5).
 """
 import pytest
 
-from ingrocz.dominio import Acero, PerfilCZ
+from ingrocz.dominio import Acero
 from ingrocz.catalogo import CATALOGO_C
 from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
 from ingrocz.seccion_efectiva_debil import propiedades_efectivas_flexion_debil

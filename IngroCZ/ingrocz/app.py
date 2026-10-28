@@ -31,15 +31,14 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from .dominio import (
-    Acero, PerfilCZ, GeometriaPortico, Solape, TipoAccion,
+    Acero, PerfilCZ, GeometriaPortico, TipoAccion,
     OpcionesCombinacion, ConfiguracionArmado, TipoArmado, perfil_con_espesor,
 )
 from .cargas import carga_correa_local, pasos_hipotesis, pasos_de_combinacion
 from .materiales import CATALOGO_ACEROS, acero as acero_por_nombre
 from .catalogo import CATALOGO_C, CATALOGO_Z, buscar_c, buscar_z
 from .main import (
-    calcular_correa, calcular_correa_dos_secciones, ReporteCorrea, ReporteCorreaDosSecciones,
-    calcular_correa_verificacion_empalmes, ReporteCorreaVerificacionEmpalmes,
+    calcular_correa, calcular_correa_dos_secciones, ReporteCorrea, calcular_correa_verificacion_empalmes,
 )
 from .seleccion_catalogo import proponer_perfil_catalogo, CandidatoCatalogo, ResultadoSeleccionCatalogo
 from .proyecto import (
@@ -55,10 +54,8 @@ from .ui_dibujos import (
     dibujar_diagrama_flecha,
 )
 from .entrada import (
-    caso_por_defecto as _caso_por_defecto,
     f_opt as _f_opt,
     solapes_automaticos as _solapes_automaticos,
-    armado_desde_perfil_dict as _armado_desde_perfil_dict,
     longitud_solape_de_geometria as _longitud_solape_de_geometria,
     SEPARACION_TORNILLOS_CM, CB_FIJO, opciones_combinacion_dict, configuracion_ltb_dict,
     FRACCION_EMPALME_Z_POR_LADO, longitud_empalme_z,
@@ -92,6 +89,42 @@ _ERRORES_DE_FORMULARIO = (ValueError, KeyError, tk.TclError)
 # ===========================================================================
 #  Helpers de layout
 # ===========================================================================
+class _DoubleVar(tk.DoubleVar):
+    """DoubleVar que acepta la COMA decimal (`6,5`) y, si el texto no es un número,
+    nombra el campo en el error (el de Tk dice solo «expected floating-point
+    number but got ""» y no dice qué campo)."""
+
+    def __init__(self, master=None, value=None, name=None, etiqueta: str = ""):
+        super().__init__(master, value, name)
+        self.etiqueta = etiqueta
+
+    def get(self) -> float:
+        crudo = self._tk.globalgetvar(self._name)
+        try:
+            return float(str(crudo).strip().replace(",", "."))
+        except ValueError:
+            campo = f" «{self.etiqueta}»" if self.etiqueta else ""
+            raise ValueError(
+                f"El campo{campo} no es un número válido: {str(crudo)!r} (ej.: 6,5 o 6.5).") from None
+
+
+class _IntVar(tk.IntVar):
+    """IntVar que nombra el campo en el error."""
+
+    def __init__(self, master=None, value=None, name=None, etiqueta: str = ""):
+        super().__init__(master, value, name)
+        self.etiqueta = etiqueta
+
+    def get(self) -> int:
+        crudo = self._tk.globalgetvar(self._name)
+        try:
+            return int(float(str(crudo).strip().replace(",", ".")))
+        except ValueError:
+            campo = f" «{self.etiqueta}»" if self.etiqueta else ""
+            raise ValueError(
+                f"El campo{campo} no es un número entero válido: {str(crudo)!r}.") from None
+
+
 def _fila(parent, r, etiqueta, widget_factory, **kw):
     """Etiqueta en columna 0 + widget (armado por `widget_factory`) en
     columna 1, en la fila `r` de `parent` (grid). Devuelve el widget."""
@@ -128,7 +161,7 @@ class DialogoHipotesis(tk.Toplevel):
         inicial = inicial or {"tipo": "D", "nombre": "", "valor_ton": 0.0, "es_valor_lineal": False}
         self.v_tipo = tk.StringVar(value=inicial["tipo"])
         self.v_nombre = tk.StringVar(value=inicial["nombre"])
-        self.v_valor = tk.DoubleVar(value=inicial["valor_ton"])
+        self.v_valor = _DoubleVar(value=inicial["valor_ton"], etiqueta="Valor de la hipótesis")
         self.v_lineal = tk.BooleanVar(value=inicial["es_valor_lineal"])
 
         frm = ttk.Frame(self, padding=12)
@@ -148,8 +181,8 @@ class DialogoHipotesis(tk.Toplevel):
     def _aceptar(self):
         try:
             valor = float(self.v_valor.get())
-        except (tk.TclError, ValueError):
-            messagebox.showerror("Dato inválido", "El valor debe ser numérico.", parent=self)
+        except (tk.TclError, ValueError) as exc:
+            messagebox.showerror("Dato inválido", str(exc) or "El valor debe ser numérico.", parent=self)
             return
         nombre = self.v_nombre.get().strip()
         if not nombre:
@@ -274,6 +307,14 @@ class DialogoPropuestaCatalogo(tk.Toplevel):
 #  EDITOR DE UNA CORREA — las pestañas Perfil/Geometría/Hipótesis/Opciones/
 #  Configuración/Resultado, para el caso de UNA correa del proyecto.
 # ===========================================================================
+# Nivel con que se cargó la acción de viento W (factor de carga en las combinaciones últimas).
+_ETIQUETA_VIENTO = {
+    "1.6": "1,6 — W de servicio (CIRSOC 102-2005)",
+    "1.5": "1,5 — W de servicio (admisible, nota (*) de A.4.3)",
+    "1": "1,0 — W último (CIRSOC 102-25 / Ingrowind)",
+}
+
+
 class EditorCorreaFrame(ttk.Frame):
     """Reproduce las mismas pestañas de entrada que antes tenía la
     ventana principal, ahora embebidas en un Frame para poder editar
@@ -471,12 +512,12 @@ class EditorCorreaFrame(ttk.Frame):
         self.frame_man = ttk.LabelFrame(f, text="Dimensiones manuales (mm, exteriores)", padding=8)
         self.frame_man.grid(row=2, column=0, columnspan=2, sticky="we", pady=4)
         self.v_p_tipo_man = tk.StringVar(value="C")
-        self.v_p_H = tk.DoubleVar(value=180.0)
-        self.v_p_B = tk.DoubleVar(value=100.0)
+        self.v_p_H = _DoubleVar(value=180.0, etiqueta="Altura H (mm)")
+        self.v_p_B = _DoubleVar(value=100.0, etiqueta="Ancho de ala B (mm)")
         self.v_p_B2 = tk.StringVar(value="")
-        self.v_p_D = tk.DoubleVar(value=30.0)
-        self.v_p_t = tk.DoubleVar(value=2.5)
-        self.v_p_R = tk.DoubleVar(value=2.5)
+        self.v_p_D = _DoubleVar(value=30.0, etiqueta="Labio D (mm)")
+        self.v_p_t = _DoubleVar(value=2.5, etiqueta="Espesor t (mm)")
+        self.v_p_R = _DoubleVar(value=2.5, etiqueta="Radio R (mm)")
         _fila(self.frame_man, 0, "Tipo (C/Z)", _combo(self.v_p_tipo_man, ["C", "Z"]))
         _fila(self.frame_man, 1, "H (altura alma) [mm]", _entry(self.v_p_H))
         _fila(self.frame_man, 2, "B (ancho ala sup.) [mm]", _entry(self.v_p_B))
@@ -498,8 +539,8 @@ class EditorCorreaFrame(ttk.Frame):
         self.v_a_nombre = tk.StringVar(value="F-24")
         self.combo_acero = _combo(self.v_a_nombre, sorted(CATALOGO_ACEROS))(self.frame_acero)
         self.combo_acero.grid(row=1, column=0, sticky="w", pady=4)
-        self.v_a_Fy = tk.DoubleVar(value=23.5)
-        self.v_a_Fu = tk.DoubleVar(value=41.0)
+        self.v_a_Fy = _DoubleVar(value=23.5, etiqueta="Fy")
+        self.v_a_Fu = _DoubleVar(value=41.0, etiqueta="Fu")
         self.frame_acero_manual = ttk.Frame(self.frame_acero)
         self.frame_acero_manual.grid(row=2, column=0, sticky="w")
         _fila(self.frame_acero_manual, 0, "Fy [kN/cm²]", _entry(self.v_a_Fy))
@@ -513,7 +554,7 @@ class EditorCorreaFrame(ttk.Frame):
             self.frame_armado, 0, "Armado",
             _combo(self.v_p_armado_tipo, ["simple", "espalda_espalda", "tubo"]))
         self.combo_armado.bind("<<ComboboxSelected>>", lambda e: self._on_armado_tipo())
-        self.v_p_armado_sep_mm = tk.DoubleVar(value=0.0)
+        self.v_p_armado_sep_mm = _DoubleVar(value=0.0, etiqueta="Separación entre almas (mm)")
         self.entry_armado_sep = _fila(
             self.frame_armado, 1, "Separación entre almas [mm]", _entry(self.v_p_armado_sep_mm))
         self.v_p_armado_nota = tk.StringVar()
@@ -595,15 +636,15 @@ class EditorCorreaFrame(ttk.Frame):
 
     # -- Bloque Geometría ------------------------------------------------------
     def _armar_bloque_geometria(self, f):
-        self.v_g_sep_porticos = tk.DoubleVar(value=6.0)
-        self.v_g_sep_correas = tk.DoubleVar(value=1.5)
-        self.v_g_n_tillas = tk.IntVar(value=0)
+        self.v_g_sep_porticos = _DoubleVar(value=6.0, etiqueta="Luz entre pórticos (m)")
+        self.v_g_sep_correas = _DoubleVar(value=1.5, etiqueta="Separación entre correas (m)")
+        self.v_g_n_tillas = _IntVar(value=0, etiqueta="Cantidad de tillas")
         self.v_g_condicion = tk.StringVar(value="simple")
         # n_porticos = n_luces + 1 (cada pórtico es un apoyo; en Z continua
         # cada pórtico ES apoyo). El caso/JSON sigue guardando n_luces, la UI
         # ahora pide n_porticos y se convierte al volcar/cargar widgets.
-        self.v_g_n_porticos = tk.IntVar(value=2)
-        self.v_g_pendiente = tk.DoubleVar(value=10.0)
+        self.v_g_n_porticos = _IntVar(value=2, etiqueta="Cantidad de pórticos")
+        self.v_g_pendiente = _DoubleVar(value=10.0, etiqueta="Pendiente de cubierta (°)")
         self.v_g_lu = tk.StringVar(value="—")
 
         _fila(f, 0, "Luz entre pórticos [m]", _entry(self.v_g_sep_porticos))
@@ -634,7 +675,7 @@ class EditorCorreaFrame(ttk.Frame):
         # el usuario solo indica la longitud de empalme. --
         self.frame_solapes = ttk.LabelFrame(f, text="Solape (solo Z continua)", padding=8)
         self.frame_solapes.grid(row=9, column=0, columnspan=2, sticky="we")
-        self.v_g_longitud_solape = tk.DoubleVar(value=0.0)
+        self.v_g_longitud_solape = _DoubleVar(value=0.0, etiqueta="Longitud de solape (m)")
         self.entry_longitud_solape = _fila(
             self.frame_solapes, 0, "Longitud de empalme [m]", _entry(self.v_g_longitud_solape))
         self.v_g_longitud_solape.trace_add("write", self._on_longitud_solape)
@@ -666,7 +707,7 @@ class EditorCorreaFrame(ttk.Frame):
             self.frame_dos_secciones, text="Usar espesor distinto en los vanos intermedios",
             variable=self.v_g_usar_t_intermedio, command=self._on_usar_t_intermedio)
         self.check_usar_t_intermedio.grid(row=0, column=0, columnspan=2, sticky="w")
-        self.v_g_t_intermedio_mm = tk.DoubleVar(value=2.5)
+        self.v_g_t_intermedio_mm = _DoubleVar(value=2.5, etiqueta="Espesor de vanos intermedios (mm)")
         self.entry_t_intermedio = _fila(
             self.frame_dos_secciones, 1, "Espesor vanos intermedios, t [mm]",
             _entry(self.v_g_t_intermedio_mm))
@@ -1093,21 +1134,37 @@ class EditorCorreaFrame(ttk.Frame):
 
     # -- Bloque Opciones de combinación (dentro de la pestaña Cargas) --------
     def _armar_bloque_opciones(self, contenedor):
-        # Fijas según CIRSOC 101 (no editables), ver `entrada.py` "Parámetros FIJOS".
-        f = ttk.LabelFrame(contenedor, text="Opciones de combinación (CIRSOC 101, fijas)", padding=8)
+        # f1, f2, industriales y sobrecarga alternada: fijos según CIRSOC 101 (ver
+        # `entrada.py` "Parámetros FIJOS"). Solo el NIVEL de la carga de viento es
+        # una elección: cambia el factor de W en las combinaciones últimas y en las
+        # de servicio.
+        f = ttk.LabelFrame(contenedor, text="Opciones de combinación (CIRSOC 101)", padding=8)
         f.pack(fill="x", pady=(14, 0))
 
         d = OpcionesCombinacion()
         filas = [
             ("f1 (sobrecarga L con W/E)", f"{d.f1:g}"),
             ("f2 (sobrecarga de cubierta Lr con W/E)", f"{d.f2:g}"),
-            ("factor_viento (W cargado en ASD → LRFD)", f"{d.factor_viento:g}"),
             ("Combinaciones industriales", "sí" if d.incluir_industrial else "no"),
             ("Sobrecarga de uso L alternada por vanos (continuas)", "sí" if d.sobrecarga_alternada else "no"),
         ]
         for i, (etq, valor) in enumerate(filas):
-            ttk.Label(f, text=etq + ":").grid(row=i, column=0, sticky="w", padx=(4, 8), pady=2)
+            ttk.Label(f, text=etq + " (fijo):").grid(row=i, column=0, sticky="w", padx=(4, 8), pady=2)
             ttk.Label(f, text=valor, font=("", 9, "bold")).grid(row=i, column=1, sticky="w", pady=2)
+
+        fila_w = len(filas)
+        ttk.Label(f, text="Nivel de la carga de viento W cargada:").grid(
+            row=fila_w, column=0, sticky="w", padx=(4, 8), pady=2)
+        self.v_o_viento = tk.StringVar(value=_ETIQUETA_VIENTO[f"{d.factor_viento:g}"])
+        ttk.Combobox(f, textvariable=self.v_o_viento, values=list(_ETIQUETA_VIENTO.values()),
+                     state="readonly", width=52).grid(row=fila_w, column=1, sticky="w", pady=2)
+        ttk.Label(f, text="Define el factor de W en las combinaciones últimas (1,6 ó 1,5 ó 1,0) y en las de "
+                          "servicio (1,0 con W de servicio; 0,6 con W último). Ingrowind entrega W a nivel "
+                          "último.", foreground="#666", wraplength=620, justify="left").grid(
+            row=fila_w + 1, column=0, columnspan=2, sticky="w", padx=4, pady=(0, 2))
+
+    def _factor_viento_actual(self) -> float:
+        return float(self.v_o_viento.get().split(" ")[0].replace(",", "."))
 
     # -- Bloque "combinación gobernante" (se completa después de Calcular) --
     def _armar_bloque_gobernantes(self, contenedor):
@@ -1183,11 +1240,11 @@ class EditorCorreaFrame(ttk.Frame):
                            "Requiere el detalle constructivo real del apoyo (no se puede derivar de la "
                            "geometría de la correa) — si no se completa, estas 2 verificaciones se omiten.",
                   foreground="#666", wraplength=330, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", padx=(8, 8), pady=(4, 4))
-        self.v_c_apoyo_N = tk.DoubleVar(value=10.0)
+        self.v_c_apoyo_N = _DoubleVar(value=10.0, etiqueta="Longitud de apoyo N (cm)")
         self.v_c_apoyo_union = tk.StringVar(value="sin_unir")
         self.v_c_apoyo_caso = tk.StringVar(value="un_ala")
         self.v_c_apoyo_pos = tk.StringVar(value="interior")
-        self.v_c_apoyo_theta = tk.DoubleVar(value=90.0)
+        self.v_c_apoyo_theta = _DoubleVar(value=90.0, etiqueta="Ángulo θ del apoyo (°)")
         self.frame_apoyo_detalle = ttk.Frame(fa)
         self.frame_apoyo_detalle.grid(row=2, column=0, columnspan=2, sticky="we")
         _fila(self.frame_apoyo_detalle, 0, "Longitud real de apoyo, N [cm]", _entry(self.v_c_apoyo_N))
@@ -1585,7 +1642,7 @@ class EditorCorreaFrame(ttk.Frame):
                 "tipo": tipo, "nombre": nombre, "valor_ton": float(valor),
                 "es_valor_lineal": str(lineal).strip().lower() in ("sí", "si", "true"),
             })
-        c["opciones"] = opciones_combinacion_dict()
+        c["opciones"] = opciones_combinacion_dict(self._factor_viento_actual())
         c["configuracion"] = {
             **configuracion_ltb_dict(),
             "tipo_elemento_flecha": self.v_c_tipo_flecha.get(),
@@ -1629,7 +1686,9 @@ class EditorCorreaFrame(ttk.Frame):
             self.tree_hip.insert("", "end", values=(h["tipo"], h["nombre"], h["valor_ton"],
                                                       "sí" if h["es_valor_lineal"] else "no"))
 
-        # Opciones de combinación y LTB: fijas, no se leen del caso.
+        # Opciones de combinación y LTB: fijas, salvo el nivel de viento (se lee del caso).
+        fw = (c.get("opciones") or {}).get("factor_viento", OpcionesCombinacion().factor_viento)
+        self.v_o_viento.set(_ETIQUETA_VIENTO.get(f"{float(fw):g}", _ETIQUETA_VIENTO["1.6"]))
         cf = c["configuracion"]
         self.v_c_tipo_flecha.set(cf["tipo_elemento_flecha"])
         self.v_c_Cb_calculado.set(bool(cf.get("ltb_Cb_calculado", False)))

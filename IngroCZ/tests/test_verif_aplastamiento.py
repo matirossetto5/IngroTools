@@ -7,7 +7,7 @@ import pytest
 from ingrocz.dominio import Acero, PerfilCZ
 from ingrocz.verif_aplastamiento import (
     altura_plana_alma, resistencia_nominal_aplastamiento, verificar_limites_aplastamiento,
-    verificar_aplastamiento, TABLA_C33_PERFIL_C, TABLA_C34_PERFIL_Z,
+    verificar_aplastamiento, TABLA_C33_PERFIL_C,
 )
 
 ACERO = Acero(Fy=25.0, Fu=37.0)  # kN/cm² (=250 MPa)

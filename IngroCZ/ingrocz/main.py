@@ -50,7 +50,7 @@ from .torsion_seccion import (
     propiedades_torsion_tubo,
 )
 from .cargas import generar_todas
-from .analisis_correa import EnvolventeCorrea, ResultadoCombinacionCorrea, envolvente_correa
+from .analisis_correa import EnvolventeCorrea, envolvente_correa
 from .seccion_efectiva import (
     propiedades_efectivas_flexion, ResultadoSeccionEfectiva,
     propiedades_efectivas_flexion_espalda_espalda, propiedades_efectivas_flexion_tubo,

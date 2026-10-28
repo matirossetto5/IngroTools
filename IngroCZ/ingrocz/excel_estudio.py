@@ -219,8 +219,11 @@ def _hoja_parametros(wb, p: ParametrosEstudio, referencias: list[dict], titulo: 
     par("Tipos de perfil", ", ".join(p.tipos))
 
     seccion("Criterios fijos (CIRSOC 303 / 101)")
-    o = opciones_combinacion_dict()
-    par("Combinaciones", f"f1={o['f1']:g}, f2={o['f2']:g}, viento ×{o['factor_viento']:g}, "
+    fw_ref = next((r["caso"].get("opciones", {}).get("factor_viento") for r in referencias
+                   if r["caso"].get("opciones", {}).get("factor_viento") is not None), None)
+    o = opciones_combinacion_dict(fw_ref)
+    par("Combinaciones", f"f1={o['f1']:g}, f2={o['f2']:g}, viento ×{o['factor_viento']:g} "
+        f"({'W de nivel último' if o['factor_viento'] <= 1.0 else 'W de servicio'}), "
         f"industriales: {'sí' if o['incluir_industrial'] else 'no'}")
     par("LTB gravedad", f"ala superior abulonada, tornillos cada {SEPARACION_TORNILLOS_CM:g} cm, Cb={CB_FIJO:g}")
     cb_calc = any(r["caso"].get("configuracion", {}).get("ltb_Cb_calculado") for r in referencias)

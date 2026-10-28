@@ -22,7 +22,7 @@ Convención de prioridad: 🔴 crítica (resultado no conservador) · 🟠 robus
 **Archivo:** [ingrocz/cargas.py](ingrocz/cargas.py) (líneas ~245, ~263).
 
 - [x] *(ya resuelto en `cargas.py`)* En A.4.3-2 y A.4.3-4, cambiar el término de `Lr` de `f1` a `0.5` fijo (el 0.5 es fijo para todo el grupo Lr/S/R, `f1` solo aplica al término `L`).
-- [ ] Corregir `test_f1_igual_1` en `tests/test_cargas.py`, que hoy fija el comportamiento incorrecto como esperado.
+- [x] Corregir `test_f1_igual_1` en `tests/test_cargas.py`, que hoy fija el comportamiento incorrecto como esperado. *(verificado 2026-10-28: ya corregido)*
 - [ ] *(BLOQUEADO: requiere el PDF de CIRSOC 101-2025)* Verificar A.4.3-5 (sismo) contra el texto exacto de **CIRSOC 101-2025** — el código incluye un término `Lr` que no está en la fórmula estándar ASCE7. Necesito que consigas el PDF de CIRSOC 101-2025 (no está en el repo) para confirmar si corresponde o hay que quitarlo.
 - [x] Agregar tests que hoy faltan: A.4.3-5 y A.4.3-7 (industrial). *(2026-10-07: 6 tests nuevos en `tests/test_cargas.py`; A.4.3-5 se prueba SIN el término Lr dudoso.)*
 - **Bloqueante:** el punto de A.4.3-5 depende de que consigas el texto de CIRSOC 101-2025.
@@ -96,7 +96,7 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 - [x] 🟢 **Interfaz:** indicador TUBO; propuestas en segundo plano con avance y Cancelar; aviso de cambios sin guardar (Salir/Nuevo/Abrir); una sola ventana por correa.
 - [x] 🟢 **Etiquetas de M−** por ala comprimida, no "succión" (en continuas suele ser gravedad sobre apoyo).
 - [x] 🟢 **Peso por metro único:** `geometria_seccion.peso_lineal_kg_m` (desarrollo exterior × t × ρ, criterio de la planilla de la empresa) en estudio y propuesta.
-- [ ] 🟡 **Factor de viento (CIRSOC 102-2025):** W acompañante de A.4.3-3/A.4.3-7 = `factor_viento`/2 (0,8 hoy). *Pendiente: confirmar si el viento de CIRSOC 102-2025 es de servicio (1,6W) o último (1,0W; en servicio 0,6W) y ajustar `OpcionesCombinacion`.*
+- [x] 🟡 **Factor de viento (CIRSOC 102-2025):** *(2026-10-28)* Ingrowind entrega W a nivel ÚLTIMO (Kd incluido, factor de carga 1,0, Apéndice B). Ahora el nivel de W es una opción del caso (pestaña Cargas → «Nivel de la carga de viento W cargada»: 1,6 / 1,5 = servicio, 1,0 = último). Con 1,0: A.4.3-4/-6 llevan 1,0·W, la W acompañante 0,5·W y las combinaciones de servicio 0,6·W. **El valor por defecto sigue siendo 1,6** (compatibilidad con casos guardados); decidir si pasa a 1,0.
 - [x] 🟢 **Cargas por m² de superficie de cubierta:** documentado (antes el texto decía proyección horizontal y el código no aplicaba cos θ).
 - [x] 🟡 **Corte del eje débil** por las alas (C.3.2.1 aplicado a cada ala, con advertencia de extensión).
 - [x] 🟡 **C.3.3 con M y V concurrentes** (misma combinación y sección), antes M máximo + V máximo.
@@ -120,3 +120,16 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 3. Fase B.3 y B.4 (excepciones + validación de entrada) — más extenso, tocar módulo por módulo con tests.
 4. Repasar juntos la Fase C antes de tocar código (son decisiones, no fixes mecánicos).
 5. Fase D al final, sin apuro.
+
+---
+
+## Fase F — Tercera revisión (2026-10-28)
+
+- [x] 🟠 Nivel del viento editable (ver Fase E, último ítem) con combinaciones de servicio coherentes (0,6·W con W último).
+- [x] 🟠 Coma decimal en los campos numéricos de la interfaz (`6,5`) y mensaje que nombra el campo.
+- [x] 🟡 `predefinidos.carpeta_predefinidos()` ya no crea la carpeta al listar/leer (solo al guardar).
+- [x] 🟡 `guardar_proyecto`: un fallo al borrar el temporal ya no tapa el error original.
+- [x] 🟡 Humo de la interfaz Tkinter (`tests/test_ui_humo.py`, corre con `xvfb-run -a python -m pytest`).
+- [x] 🟡 `requirements.txt` y `requirements-dev.txt`.
+- [ ] 🟠 **φv constante (0,95)** en `verif_corte.py`: AISI S100 distingue φv según h/t (0,95 / 0,97 / 0,90, según la edición). 98 de los 184 perfiles C del catálogo con F-24 tienen h/t > √(E·kv/Fy). *Pendiente: contrastar con el texto de CIRSOC 303 C.3.2.1.*
+- [ ] 🟡 Límite de flecha personalizado (hoy solo L/150 y L/300).

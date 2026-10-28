@@ -22,6 +22,7 @@ import logging
 import textwrap
 from datetime import date
 
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
@@ -47,7 +48,7 @@ _NARANJA = "#B06000"
 _A4 = (8.27, 11.69)
 
 
-def _pagina_texto() -> tuple[Figure, "Axes"]:
+def _pagina_texto() -> tuple[Figure, Axes]:
     fig = Figure(figsize=_A4, dpi=150)
     ax = fig.add_axes((0.08, 0.06, 0.84, 0.88))
     ax.axis("off")

@@ -140,5 +140,8 @@ def guardar_proyecto(proyecto: Proyecto, ruta: str) -> None:
             json.dump(proyecto.a_dict(), fh, ensure_ascii=False, indent=2)
         os.replace(ruta_temp, ruta)
     except BaseException:
-        os.remove(ruta_temp)
+        try:
+            os.remove(ruta_temp)
+        except OSError:
+            pass            # no tapar el error original con uno de limpieza
         raise

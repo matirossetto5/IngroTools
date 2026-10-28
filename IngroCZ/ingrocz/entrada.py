@@ -94,10 +94,32 @@ def config_ltb_succion_fija(Cb_calculado: bool = False) -> ConfigLTBSuccion:
                             Cb_calculado=Cb_calculado)
 
 
-def opciones_combinacion_dict() -> dict:
+# Niveles de viento admitidos (factor de carga de W en las combinaciones últimas):
+# W de servicio (CIRSOC 102-2005): 1,6 (o 1,5 admisible); W último (CIRSOC 102-25): 1,0.
+FACTORES_VIENTO_ADMITIDOS = (1.6, 1.5, 1.0)
+
+
+def opciones_combinacion_dict(factor_viento: float | None = None) -> dict:
     d = OpcionesCombinacion()
-    return {"f1": d.f1, "f2": d.f2, "factor_viento": d.factor_viento,
+    fw = d.factor_viento if factor_viento is None else float(factor_viento)
+    return {"f1": d.f1, "f2": d.f2, "factor_viento": fw,
             "incluir_industrial": d.incluir_industrial, "sobrecarga_alternada": d.sobrecarga_alternada}
+
+
+def opciones_desde_caso(caso: dict) -> OpcionesCombinacion:
+    """Opciones de combinación del caso. Solo el factor de viento (nivel con que
+    se cargó W) es una elección del usuario; f1, f2, industriales y sobrecarga
+    alternada son fijos (CIRSOC 101). Casos viejos sin la clave usan el default."""
+    por_defecto = OpcionesCombinacion().factor_viento
+    bruto = (caso.get("opciones") or {}).get("factor_viento", por_defecto)
+    try:
+        fw = float(str(bruto).replace(",", ".")) if bruto not in (None, "") else por_defecto
+    except ValueError:
+        raise ValueError(f"Factor de viento inválido: {bruto!r} (usar 1,6 / 1,5 / 1,0).") from None
+    if not any(abs(fw - ok) < 1e-9 for ok in FACTORES_VIENTO_ADMITIDOS):
+        raise ValueError(
+            f"Factor de viento {fw:g} no admitido: usar 1,6 o 1,5 (W de servicio) ó 1,0 (W último).")
+    return OpcionesCombinacion(factor_viento=fw)
 
 
 def configuracion_ltb_dict() -> dict:
@@ -228,9 +250,10 @@ def entrada_comun(caso: dict):
         for h in caso["hipotesis"]
     ]
 
-    # Opciones de combinación y LTB: valores fijos, ver "Parámetros FIJOS"
-    # arriba — `caso["opciones"]` y las claves `ltb_*` se ignoran.
-    opciones = OpcionesCombinacion()
+    # Opciones de combinación: f1/f2/industriales/alternada fijos (ver "Parámetros
+    # FIJOS" arriba); solo el factor de viento sale de `caso["opciones"]` (nivel con
+    # que se cargó W). Las claves `ltb_*` del caso se ignoran.
+    opciones = opciones_desde_caso(caso)
 
     c = caso["configuracion"]
     ltb_g = config_ltb_gravedad_fija()
