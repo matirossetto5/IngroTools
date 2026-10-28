@@ -72,6 +72,12 @@ class BajantesPage(QWidget):
         nota.setWordWrap(True)
         nota.setObjectName("pageSubheader")
         form.addRow(nota)
+        self.aviso_llenado = QLabel("")
+        self.aviso_llenado.setWordWrap(True)
+        self.aviso_llenado.setStyleSheet("color: #92400e; font-size: 12px;")
+        self.aviso_llenado.setVisible(False)
+        form.addRow(self.aviso_llenado)
+        self.factor_llenado.valueChanged.connect(self._actualizar_aviso_llenado)
         layout.addWidget(parametros)
 
         tabla_grupo = QGroupBox("Tramos (cada tramo = una bajada)")
@@ -130,6 +136,19 @@ class BajantesPage(QWidget):
         layout.addWidget(self.memoria_browser, 1)
         layout.addLayout(botones)
         return w
+
+    def _actualizar_aviso_llenado(self, f: float) -> None:
+        """EN 12056-3 recomienda f = 0,33 (bajante recta) como máximo; la capacidad crece con
+        f^(5/3): con f = 1,0 sería ~6 veces la de f = 0,33."""
+        if f > bajante_mod.FACTOR_LLENADO_DEFECTO + 1e-9:
+            mult = (f / bajante_mod.FACTOR_LLENADO_DEFECTO) ** (5.0 / 3.0)
+            self.aviso_llenado.setText(
+                f"⚠ f = {f:.2f} supera el máximo recomendado ({bajante_mod.FACTOR_LLENADO_DEFECTO:g}, EN 12056-3): "
+                f"la capacidad calculada es {mult:.1f} veces la de f = {bajante_mod.FACTOR_LLENADO_DEFECTO:g} y la "
+                "bajante podría sifonar. Usar solo si lo respalda un ensayo o la norma local.")
+            self.aviso_llenado.setVisible(True)
+        else:
+            self.aviso_llenado.setVisible(False)
 
     # -------------------------------------------------------------------- tabla
     def _agregar_fila(self, nombre: str = "", aporte_ls: float = 0.0) -> None:

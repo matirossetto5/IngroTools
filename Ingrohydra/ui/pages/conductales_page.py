@@ -129,6 +129,11 @@ class ConductalesPage(QWidget):
         self.resumen_costos.setObjectName("pageSubheader")
         self.resumen_costos.setWordWrap(True)
 
+        self.avisos_tramos = QLabel("")
+        self.avisos_tramos.setWordWrap(True)
+        self.avisos_tramos.setStyleSheet("color: #92400e; font-size: 12px;")
+        self.avisos_tramos.setVisible(False)
+
         tabs = QTabWidget()
         self.diagrama_perfil = DiagramaConductales(height=280)
         tabs.addTab(self.diagrama_perfil, "Perfil longitudinal")
@@ -148,6 +153,7 @@ class ConductalesPage(QWidget):
 
         layout.addWidget(self.tabla_resultado)
         layout.addWidget(self.resumen_costos)
+        layout.addWidget(self.avisos_tramos)
         layout.addWidget(tabs, 1)
         layout.addLayout(botones)
         return w
@@ -245,6 +251,10 @@ class ConductalesPage(QWidget):
             self.resumen_costos.setText(texto)
         else:
             self.resumen_costos.setText(f"Longitud total: {costos['longitud_total']:.1f} m")
+
+        avisos = [f"⚠ {r.nombre}: {a}" for r in resultados for a in r.avisos]
+        self.avisos_tramos.setText("\n".join(avisos))
+        self.avisos_tramos.setVisible(bool(avisos))
 
         segmentos = memoria_cond.memoria_conductales_segmentos(
             resultados, intensidad, self._identificacion())

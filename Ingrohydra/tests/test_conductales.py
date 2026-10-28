@@ -108,3 +108,31 @@ def test_resumen_costos_planilla():
     assert resumen["por_diametro"][200]["costo"] == pytest.approx(9210.0)
     assert resumen["costo_total"] == pytest.approx(14250.0)
     assert resumen["longitud_total"] == pytest.approx(60.0)
+
+
+# --- avisos por tramo (velocidad, tapada) ---------------------------------------
+def _tramo_de_prueba(**kw):
+    base = dict(nombre="T1", longitud=20.0, ancho_influencia=10.0, largo_influencia=20.0,
+                diametro_mm=200.0, pendiente=0.01, n=0.009, cantidad=1,
+                cota_proyecto=1.5, cota_inicial=0.0)
+    base.update(kw)
+    return proc.TramoConductal(**base)
+
+
+def test_aviso_de_velocidad_baja_y_alta():
+    lento = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.0005), 0.0, 100.0)
+    rapido = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.2), 0.0, 100.0)
+    ok = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.01), 0.0, 100.0)
+    assert any("sedimentacion" in a for a in lento.avisos)
+    assert any("erosion" in a for a in rapido.avisos)
+    assert not any("Velocidad" in a for a in ok.avisos)
+
+
+def test_aviso_de_tapada_negativa_y_minima():
+    negativa = proc.calcular_tramo(_tramo_de_prueba(cota_proyecto=0.1), 0.0, 100.0)
+    escasa = proc.calcular_tramo(_tramo_de_prueba(cota_proyecto=0.5), 0.0, 100.0)
+    buena = proc.calcular_tramo(_tramo_de_prueba(cota_proyecto=1.5), 0.0, 100.0)
+    assert any("negativa" in a for a in negativa.avisos)
+    assert any("menor que" in a and "Tapada" in a for a in escasa.avisos)
+    assert not any("Tapada" in a for a in buena.avisos)
+    assert buena.verifica == (buena.eficiencia >= 1.0)          # los avisos no cambian `verifica`

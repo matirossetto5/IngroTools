@@ -160,6 +160,8 @@ def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     else:
         add("nok", "      RESULTADO:  NO VERIFICA  (subir diametro/pendiente,")
         add("nota", "      agregar conductal en paralelo o desdoblar la red).")
+    for aviso in getattr(r, "avisos", []):
+        add("nota", f"      OBSERVACION: {aviso}")
 
 
 def _bloque_resumen(add, seccion, resultados):

@@ -42,6 +42,11 @@ from dataclasses import dataclass, field
 from ..core import conductal as _conductal
 from ..datos import conductales as _datos
 
+# Criterios habituales de colectores pluviales (orientativos; ajustar al proyecto):
+VELOCIDAD_MIN_MS = 0.6    # por debajo se depositan sedimentos (autolimpieza)
+VELOCIDAD_MAX_MS = 5.0    # por encima hay erosion/abrasion del cano
+TAPADA_MIN_M = 0.60       # recubrimiento minimo sobre el cano (sin transito pesado)
+
 
 @dataclass
 class TramoConductal:
@@ -82,6 +87,7 @@ class ResultadoTramo:
     desnivel: float                       # ds = Cp - Ci [m]
     tapada: float                         # t = Cp - Ci - d [m]
     detalle: dict = field(default_factory=dict)
+    avisos: list = field(default_factory=list)   # observaciones (velocidad, tapada); no cambian `verifica`
 
 
 def seleccionar_diametro(caudal_evacuar_m3s: float, pendiente: float, n: float,
@@ -138,6 +144,19 @@ def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
     d_m = d_mm / 1000.0
     tapada = tramo.cota_proyecto - ci - d_m
 
+    avisos = []
+    if v < VELOCIDAD_MIN_MS:
+        avisos.append(f"Velocidad {v:.2f} m/s menor que {VELOCIDAD_MIN_MS:g} m/s: riesgo de sedimentacion "
+                      "(aumentar la pendiente o reducir el diametro).")
+    if v > VELOCIDAD_MAX_MS:
+        avisos.append(f"Velocidad {v:.2f} m/s mayor que {VELOCIDAD_MAX_MS:g} m/s: riesgo de erosion "
+                      "(reducir la pendiente o prever disipacion).")
+    if tapada < 0:
+        avisos.append(f"Tapada negativa ({tapada:.2f} m): el cano queda por encima del terreno; revisar cotas.")
+    elif tapada < TAPADA_MIN_M:
+        avisos.append(f"Tapada {tapada:.2f} m menor que {TAPADA_MIN_M:g} m: recubrimiento insuficiente "
+                      "(verificar cargas sobre el cano).")
+
     return ResultadoTramo(
         nombre=tramo.nombre,
         longitud=tramo.longitud,
@@ -162,7 +181,8 @@ def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
         detalle={"ancho_influencia": tramo.ancho_influencia,
                  "largo_influencia": tramo.largo_influencia,
                  "intensidad_mmh": intensidad_mmh,
-                 "auto_diametro": tramo.diametro_mm is None})
+                 "auto_diametro": tramo.diametro_mm is None},
+        avisos=avisos)
 
 
 def calcular_red(tramos: list[TramoConductal], intensidad_mmh: float,
