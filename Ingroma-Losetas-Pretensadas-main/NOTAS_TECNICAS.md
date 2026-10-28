@@ -38,6 +38,8 @@ Luz de cálculo: luz libre + 0,10 m (así arma SHAP su tabla de luces).
    vacíos equivalente de 0,51 a 0,71) e inercia escalada con ese mismo factor, ancho de almas bw = 22 cm, excentricidad = h/2 − 3 cm y fuerza de
    pretensado efectiva Pe = 15 000 + 6 000·serie + 500·h [kg]. Sobre ellas se apoyan el corte vertical, la contraflecha y las
    flechas. **Reemplazar por los valores de la ficha técnica SHAP** antes de usar esos resultados.
+   Desde 2026-10-28 la pantalla (etiqueta «estimada» en la fila y aviso sobre los gráficos) y la memoria (secciones 5 y 6) marcan el
+   corte vertical y la flecha como **valores estimados, no para decidir** (`VerificationCheck.estimated`, `ESTIMATED_CHECKS_NOTE` en `constants.ts`).
 3. **Mn de la loseta = 1,6·Madm.** El momento nominal se estima a partir del momento admisible del catálogo con un factor fijo,
    no desde el área y la tensión de las armaduras. Con capa, el brazo interno se corrige con un bloque de compresión
    aproximado. Es una simplificación a validar.

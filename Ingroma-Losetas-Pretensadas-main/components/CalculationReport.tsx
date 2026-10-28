@@ -1,6 +1,6 @@
 import React from 'react';
 import { CalculationResult, InputState } from '../types';
-import { designation } from '../constants';
+import { designation, ESTIMATED_CHECKS_NOTE } from '../constants';
 import { fmt } from '../utils/format';
 import { CantileverReportSection } from './CantileverViews';
 import { TakeoffReportSection } from './TakeoffViews';
@@ -211,6 +211,9 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
             <section className="page-break-avoid">
                 <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">5. Verificación al Corte</h3>
                 <p className="text-sm mb-2">Se verifica el corte en la sección crítica (h/2) y en toda la longitud.</p>
+                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded p-2 mb-2">
+                    <strong>VALOR ESTIMADO — no usar para decidir.</strong> {ESTIMATED_CHECKS_NOTE}
+                </p>
                 <div className="flex justify-between text-sm border-b border-slate-200 pb-1 mb-2">
                     <span>Corte Último Crítico (V<sub>u</sub>)</span>
                     <span className="font-bold">{fmt(results.forces.shearUltimate, 0)} kg</span>
@@ -230,6 +233,9 @@ const CalculationReport: React.FC<Props> = ({ isOpen, onClose, results, inputs, 
             {/* 6. Deformaciones */}
             <section className="page-break-avoid">
                 <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">6. Verificación de Deformaciones (Flechas)</h3>
+                <p className="text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded p-2 mb-2">
+                    <strong>VALOR ESTIMADO — no usar para decidir.</strong> {ESTIMATED_CHECKS_NOTE}
+                </p>
                 <table className="w-full text-sm border-collapse">
                     <thead>
                         <tr className="bg-slate-100 border-b border-slate-300">

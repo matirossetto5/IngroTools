@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 WWW = HERE / "www"
 
 # Únicas variables de `.env.local` que se le entregan a la página: el resto no debe llegar al navegador.
-ENV_PERMITIDAS = frozenset({"GEMINI_API_KEY"})
+ENV_PERMITIDAS = frozenset({"GEMINI_API_KEY", "GEMINI_MODEL"})
 
 
 def _leer_env_local() -> dict[str, str]:

@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { CalculationResult, InputState } from "../types";
 import { designation } from "../constants";
 import { SteelDeckInputs, SteelDeckResult } from "../utils/steelDeck";
+import { entornoIA, mensajeErrorIA, modeloGemini, SIN_CLAVE } from "./aiConfig";
 
 export const analyzeStructureWithAI = async (
   inputs: InputState,
@@ -10,9 +11,9 @@ export const analyzeStructureWithAI = async (
 ): Promise<string> => {
   // La clave la inyecta el lanzador de escritorio (run_local.py) en runtime;
   // nunca queda dentro del bundle compilado.
-  const apiKey: string | undefined = (window as any).__INGRO_ENV__?.GEMINI_API_KEY;
+  const apiKey = entornoIA()?.GEMINI_API_KEY;
   if (!apiKey) {
-    return "Error: API Key no configurada.";
+    return SIN_CLAVE;
   }
   
   // Guard for safety if no slab selected
@@ -54,15 +55,13 @@ export const analyzeStructureWithAI = async (
 };
 
 const askGemini = async (ai: GoogleGenAI, context: string): Promise<string> => {
+  const model = modeloGemini();
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-flash-preview',
-      contents: context,
-    });
-    return response.text || "No response.";
+    const response = await ai.models.generateContent({ model, contents: context });
+    return response.text || "La IA no devolvió respuesta.";
   } catch (error) {
     console.error("Gemini API Error:", error);
-    return "Error de conexión con IA.";
+    return mensajeErrorIA(error, model);
   }
 };
 
@@ -71,9 +70,9 @@ export const analyzeSteelDeckWithAI = async (
   results: SteelDeckResult,
   userQuery?: string
 ): Promise<string> => {
-  const apiKey: string | undefined = (window as any).__INGRO_ENV__?.GEMINI_API_KEY;
+  const apiKey = entornoIA()?.GEMINI_API_KEY;
   if (!apiKey) {
-    return "Error: API Key no configurada.";
+    return SIN_CLAVE;
   }
   if (!results.valid) return results.error ?? "Datos inválidos.";
 

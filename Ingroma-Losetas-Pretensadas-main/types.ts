@@ -59,6 +59,7 @@ export interface VerificationCheck {
   passed: boolean;
   type: 'max' | 'min'; // value < limit (max) or value > limit (min)
   info?: string; // Additional info (e.g. "Requiere macizado")
+  estimated?: boolean; // depende de propiedades de sección estimadas (no de la ficha del fabricante): no usar solo para decidir
 }
 
 export interface DeflectionData {

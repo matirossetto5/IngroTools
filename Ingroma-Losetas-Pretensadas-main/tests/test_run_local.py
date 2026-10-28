@@ -128,13 +128,20 @@ def test_solo_se_entrega_a_la_pagina_la_clave_de_gemini(tmp_path, monkeypatch):
     assert run_local._leer_env_local() == {"GEMINI_API_KEY": "abc=123"}
 
 
+def test_el_modelo_de_ia_tambien_se_puede_elegir_desde_env_local(tmp_path, monkeypatch):
+    (tmp_path / ".env.local").write_text("GEMINI_API_KEY=k\nGEMINI_MODEL=gemini-otro\nSECRETO=x\n", encoding="utf-8")
+    monkeypatch.setattr(run_local, "HERE", tmp_path)
+    assert run_local._leer_env_local() == {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-otro"}
+
+
 def test_sin_env_local_no_hay_variables(tmp_path, monkeypatch):
     monkeypatch.setattr(run_local, "HERE", tmp_path)
     assert run_local._leer_env_local() == {}
 
 
 def test_el_servicio_de_ia_lee_la_clave_solo_del_entorno_inyectado():
-    codigo = (RAIZ / "services" / "geminiService.ts").read_text(encoding="utf-8")
+    codigo = "\n".join((RAIZ / "services" / n).read_text(encoding="utf-8")
+                       for n in ("geminiService.ts", "aiConfig.ts"))
     assert "__INGRO_ENV__" in codigo
     assert "process.env" not in codigo and "import.meta.env" not in codigo     # nunca se hornea en el bundle
     cfg = (RAIZ / "vite.config.ts").read_text(encoding="utf-8")
