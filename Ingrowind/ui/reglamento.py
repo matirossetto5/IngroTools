@@ -13,6 +13,17 @@ from .citas import Cita
 
 RUTA_REGLAMENTO = Path(__file__).resolve().parent.parent / "Reglamento-CIRSOC-102-25.pdf"
 
+
+def _pymupdf():
+    """PyMuPDF. El nombre actual del módulo es `pymupdf`; `fitz` es el alias viejo, que
+    avisa con un FutureWarning y se va a retirar, así que solo se usa si no hay otro."""
+    try:
+        import pymupdf
+        return pymupdf
+    except ImportError:
+        import fitz
+        return fitz
+
 # Página física del PDF (no la paginación impresa «Cap.1-N»), verificada renderizando cada
 # página e inspeccionando el pie de figura (Art. 1.5.1: Cat. II -> Fig. 1.5-1A, III/IV ->
 # 1.5-1B, I -> 1.5-1C; tabla de ciudades -> Fig. 1.5-1D).
@@ -28,8 +39,7 @@ def renderizar_pagina(pagina: int, dpi: int = 150, ruta: Path = RUTA_REGLAMENTO)
     """PNG de la página `pagina` (1-based). Levanta FileNotFoundError si falta el PDF."""
     if not ruta.exists():
         raise FileNotFoundError(f"No está el archivo:\n{ruta}")
-    import fitz  # PyMuPDF
-    doc = fitz.open(ruta)
+    doc = _pymupdf().open(ruta)
     try:
         return doc[pagina - 1].get_pixmap(dpi=dpi).tobytes("png")
     finally:
@@ -92,8 +102,7 @@ def construir_indice(ruta: Path = RUTA_REGLAMENTO, cache: Path | None = ARCHIVO_
                 return guardado["indice"]
         except (OSError, ValueError, KeyError):
             pass
-    import fitz  # PyMuPDF
-    doc = fitz.open(ruta)
+    doc = _pymupdf().open(ruta)
     try:
         indice = indexar_paginas([pagina.get_text() for pagina in doc])
     finally:
@@ -107,31 +116,30 @@ def construir_indice(ruta: Path = RUTA_REGLAMENTO, cache: Path | None = ARCHIVO_
     return indice
 
 
-_INDICE_EN_MEMORIA: dict[str, int] | None = None
+_INDICE_EN_MEMORIA: dict[Path, dict[str, int]] = {}
 
 
 def pagina_de_cita(cita: Cita, ruta: Path = RUTA_REGLAMENTO) -> int | None:
     """Página física del PDF donde está la cita, o None si no se pudo ubicar.
     Orden: páginas verificadas a mano > índice automático del PDF. Levanta FileNotFoundError si falta el PDF
     y la cita no está entre las verificadas."""
-    global _INDICE_EN_MEMORIA
     fija = semillas().get(cita.clave)
     if fija is not None:
         return fija
-    if _INDICE_EN_MEMORIA is None:
-        _INDICE_EN_MEMORIA = construir_indice(ruta)
-    return _INDICE_EN_MEMORIA.get(cita.clave)
+    clave = Path(ruta)
+    if clave not in _INDICE_EN_MEMORIA:
+        # un índice por PDF: antes el primero que se leía valía para cualquier otra ruta
+        _INDICE_EN_MEMORIA[clave] = construir_indice(ruta)
+    return _INDICE_EN_MEMORIA[clave].get(cita.clave)
 
 
 def olvidar_indice() -> None:
     """Descarta el índice en memoria (para releerlo, p. ej. tras reemplazar el PDF)."""
-    global _INDICE_EN_MEMORIA
-    _INDICE_EN_MEMORIA = None
+    _INDICE_EN_MEMORIA.clear()
 
 
 def total_paginas(ruta: Path = RUTA_REGLAMENTO) -> int:
-    import fitz
-    doc = fitz.open(ruta)
+    doc = _pymupdf().open(ruta)
     try:
         return doc.page_count
     finally:

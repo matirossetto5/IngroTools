@@ -15,6 +15,13 @@ Qué se guarda (por nombre de atributo, ignorando los que empiezan con `_`):
   - QPlainTextEdit / QTextEdit editables (no QTextBrowser) -> texto
   - QTableWidget EDITABLE (las tablas de resultados, con NoEditTriggers, no) -> texto de cada celda
 
+Si la página registra sus campos en un diccionario `_campos` {clave: widget} (como
+`FormularioBase` de Ingrowind), se guardan también, con el nombre `_campos.<clave>`.
+
+Al restaurar, primero se aplican los combos y casillas (cuyos manejadores pueden completar otros
+campos, p. ej. elegir una ciudad carga su velocidad de viento) y después el resto, así lo que
+el usuario escribió a mano gana sobre lo que completan esos manejadores.
+
 Los widgets de salida (etiquetas, navegadores de texto, tablas de resultados, dibujos) no se
 guardan: se recalculan con el botón "Calcular".
 """
@@ -80,28 +87,46 @@ def _valor_de(w: QWidget) -> tuple[bool, Any]:
     return False, None
 
 
+def _widgets_de_entrada(raiz: QWidget):
+    """(nombre, widget) de los atributos públicos y de los registrados en `_campos`."""
+    for nombre, w in vars(raiz).items():
+        if not nombre.startswith("_") and isinstance(w, QWidget):
+            yield nombre, w
+    campos = vars(raiz).get("_campos")
+    if isinstance(campos, dict):
+        for clave, w in campos.items():
+            if isinstance(w, QWidget):
+                yield f"_campos.{clave}", w
+
+
 def capturar_estado(raiz: QWidget) -> dict[str, Any]:
     """Valores de entrada de `raiz`: {nombre_de_atributo: valor}."""
     estado: dict[str, Any] = {}
-    for nombre, w in vars(raiz).items():
-        if nombre.startswith("_") or not isinstance(w, QWidget):
-            continue
+    for nombre, w in _widgets_de_entrada(raiz):
         es_entrada, valor = _valor_de(w)
         if es_entrada:
             estado[nombre] = valor
     return estado
 
 
+def _prioridad(w: QWidget) -> int:
+    return 0 if isinstance(w, (QComboBox, QCheckBox, QRadioButton)) else 1
+
+
 def aplicar_estado(raiz: QWidget, estado: dict[str, Any]) -> list[str]:
     """Restaura los valores en `raiz`. Devuelve los avisos de lo que no se pudo aplicar
     (campo que ya no existe, opción que ya no está en una lista, valor fuera de rango)."""
     avisos: list[str] = []
-    atributos = vars(raiz)
+    disponibles = dict(_widgets_de_entrada(raiz))
+    # los widgets que ya no están (o ya no son de entrada) se avisan; el resto, combos primero
+    pendientes = []
     for nombre, valor in estado.items():
-        w = atributos.get(nombre)
-        if not isinstance(w, QWidget):
+        w = disponibles.get(nombre)
+        if w is None:
             avisos.append(f"«{nombre}»: el campo ya no existe en esta versión.")
             continue
+        pendientes.append((_prioridad(w), nombre, w, valor))
+    for _prio, nombre, w, valor in sorted(pendientes, key=lambda t: t[0]):
         try:
             _aplicar(w, nombre, valor, avisos)
         except (TypeError, ValueError) as exc:

@@ -75,7 +75,8 @@ def test_todos_los_reportes_tienen_citas_detectables():
 
 # ------------------------------------------------------------------ índice del PDF
 def _pdf_sintetico(ruta: Path, paginas: list[str]) -> None:
-    import fitz
+    from ui.reglamento import _pymupdf
+    fitz = _pymupdf()
     doc = fitz.open()
     for texto in paginas:
         pagina = doc.new_page()
@@ -130,6 +131,22 @@ def test_pagina_de_cita_prioriza_las_semillas_y_cae_en_el_indice(tmp_path, monke
     assert rg.pagina_de_cita(Cita("fig", "5.3-1", 0, 1)) == 184       # semilla verificada, gana al índice (pág. 3)
     assert rg.pagina_de_cita(Cita("art", "5.3.2", 0, 1)) == 2         # índice
     assert rg.pagina_de_cita(Cita("fig", "7.7-7", 0, 1)) is None      # no ubicable
+    rg.olvidar_indice()
+
+
+def test_pagina_de_cita_usa_un_indice_por_pdf(tmp_path, monkeypatch):
+    """El índice en memoria dependía solo del primer PDF leído: con otra ruta devolvía las páginas del primero."""
+    a, b = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    _pdf_sintetico(a, ["portada", "Figura 7.7-7 en a"])
+    _pdf_sintetico(b, ["portada", "relleno", "relleno", "Figura 7.7-7 en b"])
+    monkeypatch.setattr(rg, "ARCHIVO_INDICE", tmp_path / "c.json")
+    monkeypatch.setattr(rg, "construir_indice",
+                        lambda ruta, cache=None: {"fig:7.7-7": 2 if Path(ruta) == a else 4})
+    rg.olvidar_indice()
+    cita = Cita("fig", "7.7-7", 0, 1)
+    assert rg.pagina_de_cita(cita, ruta=a) == 2
+    assert rg.pagina_de_cita(cita, ruta=b) == 4
+    assert rg.pagina_de_cita(cita, ruta=a) == 2
     rg.olvidar_indice()
 
 
@@ -242,7 +259,8 @@ def test_abrir_cita_ubicada_abre_el_visor_en_esa_pagina(qapp, monkeypatch):
 
 
 def test_visor_navega_entre_paginas_y_respeta_los_limites(qapp):
-    import fitz
+    from ui.reglamento import _pymupdf
+    fitz = _pymupdf()
     llamadas = []
 
     def renderizar(n):

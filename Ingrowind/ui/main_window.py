@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
 from ingro_brand import app_icon, wordmark_pixmap
+from ingro_brand.archivo_datos import GestorDatos
 
 from .pages.cartel_page import CartelPage
 from .pages.cubierta_aislada_page import CubiertaAisladaPage
@@ -47,6 +48,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._build_brand_bar())
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
+        self._build_menu()
+
+    def _build_menu(self) -> None:
+        """Archivo > Guardar/Abrir datos: los datos de entrada de las 7 pestañas en un solo archivo
+        (los resultados no se guardan: se recalculan con «Calcular»)."""
+        menu = self.menuBar().addMenu("Archivo")
+        self.gestor_datos = GestorDatos(
+            "Ingrowind",
+            lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())})
+        self.gestor_datos.instalar(self, menu)
 
     def _build_brand_bar(self) -> QWidget:
         bar = QWidget()
