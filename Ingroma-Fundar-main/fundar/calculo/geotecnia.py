@@ -110,8 +110,11 @@ def capacidad_carga_ultima(
     sq = 1.0 + r * math.tan(phi)
     sg = max(1.0 - 0.4 * r, 0.6)
 
-    # Factores de profundidad (Hansen/Vesić), con k = D/B_ef (o atan si D/B>1).
-    ratio = base.Df / B_ef
+    # Factores de profundidad (Hansen/Vesić), con k = Df/B (o atan si Df/B>1).
+    # B es el ancho REAL de la base (lado menor), no el efectivo B': Bowles usa
+    # B' solo en los factores de forma, inclinación y en el término de γ.
+    B_real = min(base.B, base.L)
+    ratio = base.Df / B_real
     k = ratio if ratio <= 1.0 else math.atan(ratio)
     dc = 1.0 + 0.4 * k
     dq = 1.0 + 2.0 * math.tan(phi) * (1.0 - math.sin(phi)) ** 2 * k
@@ -124,12 +127,18 @@ def capacidad_carga_ultima(
     if H <= 1e-12:
         ic = iq = ig = 1.0
     else:
-        # Exponente m combinando direcciones (Vx sobre L, Vy sobre B).
+        # Exponente m combinando direcciones. mB corresponde a H paralela al lado
+        # EFECTIVO MENOR (B_ef) y mL a H paralela al lado efectivo mayor (L_ef).
+        # Vx actúa según x (lado L' de la base) y Vy según y (lado B'): cuál de los
+        # dos es el menor depende de las dimensiones y de la excentricidad.
         mB = (2.0 + B_ef / L_ef) / (1.0 + B_ef / L_ef)
         mL = (2.0 + L_ef / B_ef) / (1.0 + L_ef / B_ef)
-        frac_L = (esf.Vx ** 2) / (H ** 2)
-        frac_B = (esf.Vy ** 2) / (H ** 2)
-        m = mL * frac_L + mB * frac_B
+        frac_x = (esf.Vx ** 2) / (H ** 2)
+        frac_y = (esf.Vy ** 2) / (H ** 2)
+        if L_prima >= B_prima:      # x es el lado efectivo mayor
+            m = mL * frac_x + mB * frac_y
+        else:                       # x es el lado efectivo menor
+            m = mB * frac_x + mL * frac_y
         if phi_g <= 0:
             iq = 1.0
             ig = 1.0
@@ -176,8 +185,9 @@ def capacidad_carga_ultima(
         "Factores de forma (Vesić), con r = B'/L' = "
         f"{r:.3f}: sc = 1 + (Nq/Nc)·r = {sc:.3f}; sq = 1 + r·tanφ = {sq:.3f}; "
         f"sγ = max(1 − 0.4·r; 0.6) = {sg:.3f}.",
-        f"Factores de profundidad (Hansen/Vesić), con k = Df/B' = {ratio:.3f}"
-        + (" (>1: se usa k = atan(Df/B'))" if ratio > 1.0 else "")
+        f"Factores de profundidad (Hansen/Vesić), con k = Df/B = {ratio:.3f} "
+        f"(B = {B_real:g} m, ancho real de la base)"
+        + (" (>1: se usa k = atan(Df/B))" if ratio > 1.0 else "")
         + f": dc = 1 + 0.4·k = {dc:.3f}; "
         f"dq = 1 + 2·tanφ·(1−sinφ)²·k = {dq:.3f}; dγ = 1.",
         (
@@ -368,6 +378,9 @@ def verif_deslizamiento(
         pasos = [
             f"Carga horizontal actuante (cortes de la combinación): "
             f"H = √(Vx²+Vy²) = √({esf.Vx:.2f}² + {esf.Vy:.2f}²) = {H:.2f} kN.",
+            *(["ATENCIÓN: no se informó el ángulo de fricción base-suelo δ; se adopta δ = 0° "
+               "(sin fricción, solo adherencia). Cargar δ (habitual 2/3·φ) para no "
+               "subestimar la resistencia al deslizamiento."] if suelo.delta is None else []),
             f"Fricción base-suelo: δ = {suelo.delta if suelo.delta is not None else 0:g}° "
             f"(dato del suelo); adherencia c_a = {suelo.adherencia:g} kPa.",
             f"Área en contacto (área comprimida de la distribución de presiones A.1): "
@@ -446,31 +459,39 @@ def verif_despegue(
 # ---------------------------------------------------------------------------
 # A.5 — Asentamientos
 # ---------------------------------------------------------------------------
-def _Ip_esquina(m: float) -> float:
-    """Factor de influencia elástico en la ESQUINA de un área rectangular
-    flexible uniformemente cargada, m = L/B (solución de Boussinesq/Schleicher).
+def _I_esquina(m: float) -> float:
+    """Coeficiente de influencia elástico en la ESQUINA de un área rectangular
+    flexible uniformemente cargada, m = L/B (B = lado corto), solución de
+    Boussinesq/Schleicher: w_esquina = q·B·(1-ν²)/Es · I_esquina(m).
 
-    Ip = (1/π)·[ln((√(1+m²)+m)/(√(1+m²)-m)) + m·ln((√(1+m²)+1)/(√(1+m²)-1))]
+    I_esquina = (1/π)·[asinh(m) + m·asinh(1/m)]
 
-    Verificado: Ip(m=1) = 1.122, coincide con el valor de tabla usual para la
-    esquina de un área cuadrada flexible (Poulos & Davis, 1974).
-    """
-    raiz = (1.0 + m**2) ** 0.5
-    t1 = math.log((raiz + m) / (raiz - m))
-    t2 = m * math.log((raiz + 1.0) / (raiz - 1.0))
-    return (t1 + t2) / math.pi
+    Para m = 1: I_esquina = 0,561 (la esquina de un cuadrado flexible asienta la
+    mitad que su centro, 0,561 vs 1,122; Poulos & Davis, 1974)."""
+    return (math.asinh(m) + m * math.asinh(1.0 / m)) / math.pi
+
+
+def _Ip_centro(m: float) -> float:
+    """Coeficiente de influencia elástico en el CENTRO de un área rectangular
+    flexible B×L uniformemente cargada: w_centro = q·B·(1-ν²)/Es · Ip(m).
+
+    Se obtiene por superposición de 4 rectángulos (B/2)×(L/2) que comparten el
+    centro como esquina común: w_centro = 4·q·(B/2)·(1-ν²)/Es · I_esquina(m),
+    es decir Ip(m) = 2·I_esquina(m).
+
+    Para m = 1: Ip = 1,122 (valor de tabla usual para el centro de un cuadrado
+    flexible; Poulos & Davis, 1974)."""
+    return 2.0 * _I_esquina(m)
 
 
 def asentamiento_inmediato(esf: EsfuerzosFundacion, base: Base, suelo: Suelo) -> float | None:
     """A.5 — Asentamiento inmediato (elástico) [m], o None si no hay Es.
 
-    Si en el CENTRO de un área rectangular flexible B×L, obtenido por
-    superposición de 4 rectángulos (B/2)×(L/2) que comparten ese punto como
-    esquina común (principio de superposición, elasticidad lineal):
+    Si en el CENTRO de un área rectangular flexible B×L:
 
-        Si_centro(B,L) = 4 · Si_esquina(B/2, L/2)
-                        = 4 · [q·(B/2)·(1-ν²)/Es] · Ip(m)      (m = L/B, invariante)
-                        = 2 · Ip(m) · q · B · (1-ν²) / Es
+        Si = Ip(m) · q · B · (1-ν²) / Es          (m = L/B, B = lado corto)
+
+    con Ip(m) = `_Ip_centro(m)` (1,122 para una base cuadrada).
 
     Con q = N_total/área (presión bruta promedio; no se resta el peso del
     suelo excavado, simplificación conservadora). No se aplica corrección de
@@ -478,9 +499,9 @@ def asentamiento_inmediato(esf: EsfuerzosFundacion, base: Base, suelo: Suelo) ->
     (Fox): ambas reducirían el asentamiento, así que omitirlas es del LADO
     CONSERVADOR (sobreestima el asentamiento).
 
-    Referencia: Poulos & Davis (1974); Bowles; Das. Ip(m) verificado
-    numéricamente contra el valor de tabla usual para esquina cuadrada
-    (m=1) ≈ 1.12/2 ... ver `normativa.ref("asentamiento_inmediato")`.
+    Referencia: Poulos & Davis (1974); Bowles; Das. Verificado por integración
+    numérica de Boussinesq (cuadrado: 1,122·q·B·(1-ν²)/Es; rectángulo 2:1:
+    1,532·q·B·(1-ν²)/Es); ver `normativa.ref("asentamiento_inmediato")`.
     """
     Si, _pasos = _inmediato_con_pasos(esf, base, suelo)
     return Si
@@ -496,8 +517,8 @@ def _inmediato_con_pasos(
     L, B, A = base.L, base.B, base.area
     q = esf.N_total / A                      # kPa
     m = max(L, B) / min(L, B)
-    Ip = _Ip_esquina(m)
-    Si_kPa_m_per_MPa = 2.0 * Ip * q * min(L, B) * (1.0 - suelo.nu ** 2)  # kPa·m
+    Ip = _Ip_centro(m)
+    Si_kPa_m_per_MPa = Ip * q * min(L, B) * (1.0 - suelo.nu ** 2)  # kPa·m
     Es_kPa = suelo.Es * 1000.0                # MPa -> kPa
     Si = Si_kPa_m_per_MPa / Es_kPa            # m
     pasos = [
@@ -506,11 +527,10 @@ def _inmediato_con_pasos(
         f"= {q:.1f} kPa (N_total del paso previo §4; presión bruta, no se "
         "descuenta el suelo excavado — simplificación conservadora).",
         f"Relación de lados: m = L/B = {max(L, B):g}/{min(L, B):g} = {m:.3f}; "
-        f"factor de influencia elástico en la esquina (Boussinesq/Schleicher): "
-        f"Ip(m) = {Ip:.4f}.",
-        "Asentamiento en el CENTRO por superposición de 4 rectángulos "
-        "(B/2)×(L/2): Si = 2·Ip·q·B·(1−ν²)/Es → "
-        f"Si = 2·{Ip:.4f}·{q:.1f}·{min(L, B):g}·(1−{suelo.nu:g}²)/{Es_kPa:.0f} "
+        f"factor de influencia elástico en el centro de un área flexible "
+        f"(Boussinesq/Schleicher, 4 esquinas de (B/2)×(L/2)): Ip(m) = {Ip:.4f}.",
+        "Asentamiento en el CENTRO del área cargada: Si = Ip·q·B·(1−ν²)/Es → "
+        f"Si = {Ip:.4f}·{q:.1f}·{min(L, B):g}·(1−{suelo.nu:g}²)/{Es_kPa:.0f} "
         f"= {Si*1000:.1f} mm "
         f"(Es = {suelo.Es:g} MPa = {Es_kPa:.0f} kPa, ν = {suelo.nu:g}, datos "
         "del suelo; sin correcciones de rigidez ni de empotramiento — ambas "

@@ -27,7 +27,6 @@ DE TEXTO, ajenos al método de coordenada sectorial implementado acá:
      simetría PUNTUAL coincide con el baricentro) + convergencia (subir
      la subdivisión no debe cambiar el resultado de forma apreciable).
 """
-import math
 import pytest
 
 from ingrocz.geometria_seccion import propiedades_desde_segmentos

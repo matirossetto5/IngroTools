@@ -8,6 +8,8 @@ que una dependencia rota de un módulo tumbe a los demás.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +22,9 @@ def _module_python(module_name: str, cwd: Path) -> str:
     """Intérprete propio del módulo si tiene un venv (`.venv`), para no
     forzarle las dependencias del shell (cada módulo instala las suyas).
     Sin venv propio, cae al `python`/`pythonw` del PATH — el mismo que usa el
-    usuario hoy para correr la herramienta a mano.
+    usuario hoy para correr la herramienta a mano — y, si el PATH no tiene ninguno
+    (Linux solo con `python3`, Windows sin `python` en el PATH), al intérprete que
+    está corriendo el shell.
 
     En Windows se prefiere `pythonw.exe`: es el mismo intérprete pero sin
     subsistema de consola, así no aparece una terminal negra detrás de la
@@ -40,11 +44,27 @@ def _module_python(module_name: str, cwd: Path) -> str:
                 f"intérprete esperado en: {venv_python}"
             )
         return str(venv_python)
-    return "pythonw" if sys.platform == "win32" else "python"
+    nombre = "pythonw" if sys.platform == "win32" else "python"
+    if shutil.which(nombre):
+        return nombre
+    return _python_del_shell()
+
+
+def _python_del_shell() -> str:
+    """`sys.executable`; en Windows, su `pythonw.exe` hermano si existe (sin consola)."""
+    actual = Path(sys.executable)
+    if sys.platform == "win32":
+        sin_consola = actual.with_name("pythonw.exe")
+        if sin_consola.exists():
+            return str(sin_consola)
+    return str(actual)
 
 
 class DependenciasFaltantes(OSError):
     """El intérprete del módulo no tiene instaladas dependencias imprescindibles."""
+
+
+_BITS_POR_CHEQUEO = 7  # el resultado viaja en el código de salida: 128 | máscara de 7 bits
 
 
 def faltantes(module: ModuleInfo, python_exe: str) -> list[tuple[str, str]]:
@@ -53,27 +73,33 @@ def faltantes(module: ModuleInfo, python_exe: str) -> list[tuple[str, str]]:
     Corre un chequeo corto con ese mismo intérprete (sin importar los
     paquetes, solo `find_spec`). El resultado viaja en el código de salida
     (128 | máscara de faltantes), así funciona también con `pythonw`, que no
-    tiene stdout. Si el chequeo no se puede hacer (intérprete roto, timeout),
-    devuelve [] y deja que el lanzamiento real informe el problema."""
-    if not module.requires:
-        return []
-    nombres = [imp for imp, _ in module.requires]
-    codigo = (
-        "import importlib.util as u, sys;"
-        f"n={nombres!r};"
-        "sys.exit(128 | sum(1 << i for i, m in enumerate(n) if u.find_spec(m) is None))"
-    )
-    try:
-        resultado = subprocess.run(
-            [python_exe, "-c", codigo], cwd=str(module.cwd), capture_output=True, timeout=30
+    tiene stdout; con más de 7 dependencias se hacen varios chequeos de a 7.
+    Un nombre de import con alternativas ("pymupdf|fitz") se considera
+    presente si está cualquiera de ellas. Si el chequeo no se puede hacer
+    (intérprete roto, timeout), devuelve [] y deja que el lanzamiento real
+    informe el problema."""
+    faltan: list[tuple[str, str]] = []
+    for i in range(0, len(module.requires), _BITS_POR_CHEQUEO):
+        bloque = module.requires[i:i + _BITS_POR_CHEQUEO]
+        nombres = [imp for imp, _ in bloque]
+        codigo = (
+            "import importlib.util as u, sys;"
+            f"n={nombres!r};"
+            "f=lambda m: any(u.find_spec(a) is not None for a in m.split('|'));"
+            "sys.exit(128 | sum(1 << i for i, m in enumerate(n) if not f(m)))"
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    rc = resultado.returncode
-    if rc < 128 or rc > 255:
-        return []
-    mascara = rc & 127
-    return [req for i, req in enumerate(module.requires) if mascara & (1 << i)]
+        try:
+            resultado = subprocess.run(
+                [python_exe, "-c", codigo], cwd=str(module.cwd), capture_output=True, timeout=30
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        rc = resultado.returncode
+        if rc < 128 or rc > 255:
+            return []
+        mascara = rc & 127
+        faltan += [req for j, req in enumerate(bloque) if mascara & (1 << j)]
+    return faltan
 
 
 def _mensaje_faltantes(module: ModuleInfo, python_exe: str, faltan: list[tuple[str, str]]) -> str:
@@ -101,6 +127,7 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
     log_path = log_path_for(module)
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
+        _guardar_log_anterior(log_path)
         log_file = open(log_path, "wb")
     except OSError:
         log_file = None
@@ -121,6 +148,16 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
             log_file.close()  # el hijo conserva su propia copia del descriptor
     process.log_path = log_path  # type: ignore[attr-defined]
     return process
+
+
+def _guardar_log_anterior(log_path: Path) -> None:
+    """Conserva el log de la corrida anterior como `<id>.prev.log` (al relanzar un módulo que
+    falló, el nuevo arranque no pisa el error original)."""
+    if log_path.exists():
+        try:
+            os.replace(log_path, log_path.with_suffix(".prev.log"))
+        except OSError:
+            pass
 
 
 def log_path_for(module: ModuleInfo) -> Path:

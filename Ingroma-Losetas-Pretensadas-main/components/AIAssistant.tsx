@@ -3,6 +3,16 @@ import { Bot, Loader2, Send } from 'lucide-react';
 
 // La respuesta se muestra como texto plano (whitespace-pre-wrap).
 
+// Aviso de privacidad: la consulta sale de la máquina. El consentimiento se recuerda en este equipo (si el
+// almacenamiento del navegador no está disponible, se vuelve a pedir en cada sesión).
+const CLAVE_CONSENTIMIENTO = 'ingro-ia-consentimiento';
+const leerConsentimiento = (): boolean => {
+  try { return window.localStorage.getItem(CLAVE_CONSENTIMIENTO) === '1'; } catch { return false; }
+};
+const guardarConsentimiento = (v: boolean) => {
+  try { window.localStorage.setItem(CLAVE_CONSENTIMIENTO, v ? '1' : '0'); } catch { /* sin almacenamiento */ }
+};
+
 interface Props {
   ask: (query: string) => Promise<string>; // arma el contexto del sistema que se está verificando y consulta a Gemini
   subject: string; // «esta loseta», «esta losa con steel deck»
@@ -12,8 +22,10 @@ const AIAssistant: React.FC<Props> = ({ ask, subject }) => {
   const [response, setResponse] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState('');
+  const [consent, setConsent] = useState<boolean>(leerConsentimiento);
 
   const handleConsult = async () => {
+    if (!consent || loading) return;
     setLoading(true);
     const result = await ask(query);
     setResponse(result);
@@ -31,7 +43,7 @@ const AIAssistant: React.FC<Props> = ({ ask, subject }) => {
           </div>
           <div>
             <h3 className="font-bold text-lg">Asistente de Ingeniería IA</h3>
-            <p className="text-indigo-200 text-xs">Potenciado por Gemini 3 Flash</p>
+            <p className="text-indigo-200 text-xs">Potenciado por Gemini (Google)</p>
           </div>
         </div>
 
@@ -40,6 +52,19 @@ const AIAssistant: React.FC<Props> = ({ ask, subject }) => {
                 <p className="text-slate-300 text-sm leading-relaxed">
                     ¿Tienes dudas sobre los resultados? Puedo analizar las fallas, sugerir optimizaciones de material o explicar el comportamiento estructural de {subject}.
                 </p>
+                <label className="flex items-start gap-2 text-xs text-indigo-200 leading-relaxed cursor-pointer">
+                    <input
+                        type="checkbox"
+                        className="mt-0.5"
+                        checked={consent}
+                        onChange={(e) => { setConsent(e.target.checked); guardarConsentimiento(e.target.checked); }}
+                    />
+                    <span>
+                        Entiendo que, al consultar, se envían a Google (servicio Gemini) los datos de este proyecto:
+                        geometría, cargas y resultados del cálculo. No ingresar información confidencial del cliente ni de la obra
+                        que no deba salir de esta computadora.
+                    </span>
+                </label>
                 <div className="flex gap-2">
                     <input 
                         type="text" 
@@ -51,7 +76,8 @@ const AIAssistant: React.FC<Props> = ({ ask, subject }) => {
                     />
                     <button
                         onClick={handleConsult}
-                        disabled={loading}
+                        disabled={loading || !consent}
+                        title={consent ? undefined : 'Aceptá el aviso de privacidad para consultar'}
                         className="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg font-medium text-sm transition-all flex items-center gap-2 disabled:opacity-50"
                     >
                         {loading ? <Loader2 className="animate-spin" size={16} /> : <Send size={16} />}

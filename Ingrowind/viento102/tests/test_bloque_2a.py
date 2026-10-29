@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from viento102.edificio_cr.coeficientes_presion_cr import (
-    FormaCubierta,
     ZonaCubierta,
     ZonaPared,
     gcp_cubierta_baja_pendiente,

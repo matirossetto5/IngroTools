@@ -109,6 +109,7 @@ def generar_ultimas(hipotesis: list[HipotesisCarga],
     R, listas = _agrupar(hipotesis)
     U = TipoCombinacion.ULTIMA
     fw = op.factor_viento
+    fw_acomp = op.factor_viento_acompanante
     f1, f2 = op.f1, op.f2
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
@@ -118,30 +119,31 @@ def generar_ultimas(hipotesis: list[HipotesisCarga],
                         [_Term(1.4, "D", R[TipoAccion.D]), _Term(1.4, "F", R[TipoAccion.F])],
                         [])
 
-    # A.4.3-2: 1.2(D+F+T) + 1.6(L+H) + (f1·Lr ó 0.5·S ó 0.5·R)
+    # A.4.3-2: 1.2(D+F+T) + 1.6(L+H) + 0.5·(Lr ó S ó R)
+    # (el 0.5 es fijo para todo el grupo (Lr,S,R); f1 solo afecta al término L)
     combos += _combinar("A.4.3-2", U,
         [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.2, "F", R[TipoAccion.F]),
          _Term(1.2, "T", R[TipoAccion.T]),
          _Term(1.6, "L", R[TipoAccion.L]), _Term(1.6, "H", R[TipoAccion.H])],
-        [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
+        [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
           _Term(0.5, "R", R[TipoAccion.R])]])
 
-    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)
+    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)   [0.8 = fw/2; 0.5 con W último]
     grupo_w = [_Term(f1, "L", R[TipoAccion.L])] + \
-              [_Term(0.8, f"W:{h.nombre}", h.solic) for h in W_list]
+              [_Term(fw_acomp, f"W:{h.nombre}", h.solic) for h in W_list]
     combos += _combinar("A.4.3-3", U,
         [_Term(1.2, "D", R[TipoAccion.D])],
         [[_Term(1.6, "Lr", R[TipoAccion.Lr]), _Term(1.6, "S", R[TipoAccion.S]),
           _Term(1.6, "R", R[TipoAccion.R])],
          grupo_w])
 
-    # A.4.3-4: 1.2D + fw·W + f1·L + (f1·Lr ó 0.5·S ó 0.5·R)   [una por hipótesis W]
+    # A.4.3-4: 1.2D + fw·W + f1·L + 0.5·(Lr ó S ó R)   [una por hipótesis W]
     for h in W_list:
         combos += _combinar("A.4.3-4", U,
             [_Term(1.2, "D", R[TipoAccion.D]),
              _Term(fw, f"W:{h.nombre}", h.solic),
              _Term(f1, "L", R[TipoAccion.L])],
-            [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
+            [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
               _Term(0.5, "R", R[TipoAccion.R])]])
 
     # A.4.3-5: 1.2D + 1.0E + f1·(L+Lr) + f2·S   [una por hipótesis E]
@@ -163,12 +165,12 @@ def generar_ultimas(hipotesis: list[HipotesisCarga],
             [_Term(0.9, "D", R[TipoAccion.D]), _Term(1.0, f"E:{h.nombre}", h.solic),
              _Term(1.6, "H", R[TipoAccion.H])], [])
 
-    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W
+    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W   [0.8 = fw/2]
     if op.incluir_industrial:
         for h in W_list:
             combos += _combinar("A.4.3-7", U,
                 [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.6, "L", R[TipoAccion.L]),
-                 _Term(0.8, f"W:{h.nombre}", h.solic)],
+                 _Term(fw_acomp, f"W:{h.nombre}", h.solic)],
                 [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
                   _Term(0.5, "R", R[TipoAccion.R])]])
 
@@ -184,6 +186,7 @@ def generar_servicio(hipotesis: list[HipotesisCarga],
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
     D = _Term(1.0, "D", R[TipoAccion.D])
+    fws = op.factor_viento_servicio   # 1.0 con W de servicio, 0.6 con W de nivel último
 
     # S-1: D
     combos += _combinar("Serv-1", SV, [D], [])
@@ -197,13 +200,13 @@ def generar_servicio(hipotesis: list[HipotesisCarga],
     combos += _combinar("Serv-4", SV, [D, _Term(0.75, "L", R[TipoAccion.L])],
         [[_Term(0.75, "Lr", R[TipoAccion.Lr]), _Term(0.75, "S", R[TipoAccion.S]),
           _Term(0.75, "R", R[TipoAccion.R])]])
-    # S-5: D + (W ó 0.7E)
-    grupo_we = [_Term(1.0, f"W:{h.nombre}", h.solic) for h in W_list] + \
+    # S-5: D + (W ó 0.7E)   [W × fws: 1.0 con W de servicio, 0.6 con W último]
+    grupo_we = [_Term(fws, f"W:{h.nombre}", h.solic) for h in W_list] + \
                [_Term(0.7, f"E:{h.nombre}", h.solic) for h in E_list]
     if grupo_we:
         combos += _combinar("Serv-5", SV, [D], [grupo_we])
     # S-6: D + 0.75L + 0.75(W ó 0.7E) + 0.75(Lr ó S ó R)
-    grupo_we_075 = [_Term(0.75, f"W:{h.nombre}", h.solic) for h in W_list] + \
+    grupo_we_075 = [_Term(0.75 * fws, f"W:{h.nombre}", h.solic) for h in W_list] + \
                    [_Term(0.75 * 0.7, f"E:{h.nombre}", h.solic) for h in E_list]
     if grupo_we_075:
         combos += _combinar("Serv-6", SV, [D, _Term(0.75, "L", R[TipoAccion.L])],
@@ -213,7 +216,7 @@ def generar_servicio(hipotesis: list[HipotesisCarga],
     # S-7: 0.6D + W   |   S-8: 0.6D + 0.7E   (control de vuelco/levantamiento)
     for h in W_list:
         combos += _combinar("Serv-7", SV,
-            [_Term(0.6, "D", R[TipoAccion.D]), _Term(1.0, f"W:{h.nombre}", h.solic)], [])
+            [_Term(0.6, "D", R[TipoAccion.D]), _Term(fws, f"W:{h.nombre}", h.solic)], [])
     for h in E_list:
         combos += _combinar("Serv-8", SV,
             [_Term(0.6, "D", R[TipoAccion.D]), _Term(0.7, f"E:{h.nombre}", h.solic)], [])

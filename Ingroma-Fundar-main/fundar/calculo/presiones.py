@@ -31,7 +31,7 @@ from enum import Enum
 
 import numpy as np
 
-from ..core.convencion import ESQUINAS, coordenadas_esquinas
+from ..core.convencion import ESQUINAS
 from ..core.geometria import Base
 from ..core.solicitaciones import EsfuerzosFundacion
 

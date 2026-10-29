@@ -21,7 +21,7 @@ referencia, no un plano de despiece.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from .estructural import area_barra
 

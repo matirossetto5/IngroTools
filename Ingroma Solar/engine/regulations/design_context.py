@@ -34,6 +34,11 @@ class DesignContext:
     ac_cable: CableSpec | None = None
     grounding_cable: CableSpec | None = None
     protections: list[ProtectionDevice] = field(default_factory=list)
+    protections_specified: bool = True
+    """True (por defecto): `protections` es la lista real de protecciones del diseño, y
+    que falte un fusible/seccionador es un incumplimiento. False: el diseño todavía no
+    tiene lista de protecciones (p. ej. la interfaz, que no las carga): en vez de marcar
+    «faltantes» se emite una única advertencia de que no se pudo verificar."""
     battery: Battery | None = None
     string_configurations: list[StringConfiguration] = field(default_factory=list)
     """Configuración de cada grupo de inversores distinto (si hay más de uno);

@@ -11,7 +11,6 @@ negociable 4 del prompt de arranque para el bloque más delicado (1c).
 
 from __future__ import annotations
 
-import math
 
 import pytest
 

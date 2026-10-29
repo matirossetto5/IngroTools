@@ -121,9 +121,31 @@ def test_c_no_se_fuerza_continua():
     assert geo.solapes == []
 
 
+def test_factor_de_viento_se_lee_del_caso_y_los_demas_factores_son_fijos():
+    caso = caso_por_defecto()
+    assert entrada_comun(caso)[2].factor_viento == 1.6          # default: W de servicio
+    caso["opciones"] = {"f1": 1.0, "f2": 1.0, "factor_viento": 1.0, "incluir_industrial": True}
+    op = entrada_comun(caso)[2]
+    assert op.factor_viento == 1.0                              # W último (CIRSOC 102-25)
+    assert (op.f1, op.f2, op.incluir_industrial) == (0.5, 0.2, False)
+    del caso["opciones"]["factor_viento"]                       # caso guardado antes de la opción
+    assert entrada_comun(caso)[2].factor_viento == 1.6
+    caso["opciones"]["factor_viento"] = "1,5"                   # coma decimal
+    assert entrada_comun(caso)[2].factor_viento == 1.5
+
+
+def test_factor_de_viento_invalido_se_rechaza_con_mensaje():
+    import pytest
+    caso = caso_por_defecto()
+    for malo in (0.0, 2.2, "abc", 1.3):
+        caso["opciones"] = {"factor_viento": malo}
+        with pytest.raises(ValueError, match="iento"):
+            entrada_comun(caso)
+
+
 def test_ltb_y_opciones_fijas_ignoran_el_caso():
     caso = caso_por_defecto()
-    caso["opciones"] = {"f1": 1.0, "f2": 1.0, "factor_viento": 1.0, "incluir_industrial": True}
+    caso["opciones"] = {"f1": 1.0, "f2": 1.0, "factor_viento": 1.6, "incluir_industrial": True}
     caso["configuracion"].update({
         "ltb_gravedad_metodo": "general", "ltb_gravedad_separacion_tornillos_cm": 99.0,
         "ltb_gravedad_Cb": 1.7, "ltb_succion_metodo": "factor_R",

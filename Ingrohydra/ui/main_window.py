@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from ingro_brand import app_icon, wordmark_pixmap
+from ingro_brand.archivo_datos import GestorDatos
 from ingrohydra.reporte import mathmarkup as mk
 from ingrohydra.reporte import memoria as memoria_mod
 from ingrohydra.reporte import word as word_mod
@@ -73,6 +74,12 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------- memoria completa (3 pestañas)
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("Archivo")
+        # Guardar/abrir los datos de entrada de las 4 pestañas (antes solo se exportaba la memoria).
+        self.gestor_datos = GestorDatos(
+            "Ingrohydra",
+            lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())},
+            self.identificacion)
+        self.gestor_datos.instalar(self, menu)
         accion_txt = QAction("Exportar memoria completa (.txt)…", self)
         accion_txt.triggered.connect(self._exportar_txt)
         accion_word = QAction("Exportar memoria completa (Word .docx)…", self)

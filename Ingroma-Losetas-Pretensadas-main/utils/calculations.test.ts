@@ -396,3 +396,12 @@ describe("robustez", () => {
     });
   });
 });
+
+describe("verificaciones estimadas", () => {
+  it("el corte vertical y la flecha se marcan como estimados; la flexión no", () => {
+    const r = calculateSlab(DEFAULT_INPUTS);
+    const marcadas = r.checks.filter((c) => c.estimated).map((c) => c.label);
+    expect(marcadas).toEqual(["Corte Vertical (Vu vs φVn)", "Flecha Activa"]);
+    expect(r.checks.find((c) => c.label.startsWith("Flexión"))!.estimated).toBeUndefined();
+  });
+});

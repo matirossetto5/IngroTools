@@ -56,6 +56,7 @@ from engine.diagrams import (
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.electrical import recommend_reference_protections
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
@@ -1743,6 +1744,7 @@ class DesignPage(QWidget):
             structure=structure,
             design_wind_speed_kmh=design_wind_speed_kmh,
             design_snow_load_kg_m2=design_snow_load_kg_m2,
+            protections_specified=False,   # esta pantalla todavía no carga protecciones ni cables
         )
         try:
             issues = get_regulation_package(project.site.country).check_compliance(context)
@@ -1758,6 +1760,32 @@ class DesignPage(QWidget):
             item = QListWidgetItem(f"[{issue.severity.upper()}] {issue.code}: {issue.message}")
             item.setForeground(QColor("#b91c1c" if issue.severity == "error" else "#b45309"))
             self.compliance_list.addItem(item)
+        for linea in self._reference_protection_lines(context):
+            self.compliance_list.addItem(QListWidgetItem(linea))
+
+    @staticmethod
+    def _reference_protection_lines(context: DesignContext) -> list[str]:
+        """Valores de referencia de las protecciones (fusible de string, Isc de DC y
+        interruptor AC) por configuración de string; preliminares, buenas prácticas
+        IEC 60364-7-712 / NEC 690. Vacío si faltan panel o inversor."""
+        panel, inverter = context.panel, context.inverter
+        if panel is None or inverter is None:
+            return []
+        lineas, vistos = [], set()
+        for cfg in context.all_string_configurations():
+            if cfg.strings_per_mppt in vistos:
+                continue
+            vistos.add(cfg.strings_per_mppt)
+            ref = recommend_reference_protections(
+                panel.i_sc_ref, cfg.strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v)
+            fusible = (f"fusible de string {ref.string_fuse_a:g} A" if ref.string_fuse_a is not None
+                       else "sin fusible de string (≤ 2 strings en paralelo)")
+            lineas.append(
+                f"[REFERENCIA] {cfg.strings_per_mppt} string(s) por MPPT: {fusible}; Isc DC máx. "
+                f"{ref.max_dc_short_circuit_a:.1f} A; interruptor AC {ref.ac_breaker_a:g} A "
+                f"({ref.ac_nominal_current_a:.1f} A nominales, {'trifásico' if ref.ac_phases == 3 else 'monofásico'})."
+            )
+        return lineas
 
     def _build_report_data(self):
         """Arma los datos del reporte a partir del estado actual del diseño.

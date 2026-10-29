@@ -92,6 +92,15 @@ const RAW_SHAP: Partial<CatalogEntry>[] = [
 
 export const SHAP_CATALOG: CatalogEntry[] = RAW_SHAP.map(enhanceEntry);
 
+// El corte vertical y la flecha dependen de propiedades de sección que NO vienen de la ficha del fabricante
+// (área e inercia por peso propio, bw = 22 cm, Pe y excentricidad estimadas; ver NOTAS_TECNICAS.md). En losetas finas
+// (10 a 12 cm) quedan del lado inseguro: se muestran, pero no alcanzan para decidir.
+export const ESTIMATED_CHECKS_TITLE = "Corte vertical y flecha: valores estimados";
+export const ESTIMATED_CHECKS_NOTE =
+  "Se calculan con propiedades de sección estimadas (área, inercia, ancho de almas, fuerza de pretensado y excentricidad), " +
+  "no con datos de la ficha del fabricante. En losetas finas (10 a 12 cm) pueden quedar del lado inseguro: " +
+  "no usar estas dos verificaciones para decidir; confirmar corte y flecha con SHAP/VIBROCOM.";
+
 export const SHAP_LINES = ["SHAP 30", "SHAP 60", "SHAP 120"];
 
 // Las losetas de una línea, en el orden de la ficha

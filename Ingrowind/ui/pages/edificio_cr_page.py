@@ -11,7 +11,7 @@ import html
 import logging
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QTableWidget,
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (
 )
 
 from gui.ejecutar_edificio_cr import (
-    AREAS_TABLA_M2,
     FORMAS_CUBIERTA,
     ErrorEntrada,
     FilaCR,

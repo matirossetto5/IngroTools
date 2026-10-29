@@ -99,7 +99,7 @@ def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     li = r.detalle["largo_influencia"]
     add("formula", "      " + mk.sub("S", "ti") + " = " + mk.sub("a", "i")
         + " · " + mk.sub("L", "i"))
-    add("calculo", f"      " + mk.sub("S", "ti") + f" = {num(ai)} · {num(li)}"
+    add("calculo", "      " + mk.sub("S", "ti") + f" = {num(ai)} · {num(li)}"
         f" = {num(r.superficie_tramo, 2)} " + U_M2)
     add("dato", f"      Superficie acumulada Sta = {num(r.superficie_acumulada, 2)} "
                 + "m²")
@@ -160,6 +160,8 @@ def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     else:
         add("nok", "      RESULTADO:  NO VERIFICA  (subir diametro/pendiente,")
         add("nota", "      agregar conductal en paralelo o desdoblar la red).")
+    for aviso in getattr(r, "avisos", []):
+        add("nota", f"      OBSERVACION: {aviso}")
 
 
 def _bloque_resumen(add, seccion, resultados):

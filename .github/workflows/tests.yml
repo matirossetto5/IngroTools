@@ -10,34 +10,60 @@ on:
 permissions:
   contents: read
 
+# Un push nuevo a la misma rama cancela la corrida anterior todavía en curso.
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   QT_QPA_PLATFORM: offscreen
   # Chromium (QtWebEngine) en runners sin sandbox de usuario ni GPU.
   QTWEBENGINE_CHROMIUM_FLAGS: "--no-sandbox --disable-gpu"
 
 jobs:
-  shell:
-    name: Shell
+  lint:
+    name: Lint (ruff)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      # Solo errores reales (F, E9): ver ruff.toml. --config lo fuerza también en Ingroma Solar.
+      - run: pip install ruff==0.16.9
+      - run: ruff check --config ruff.toml .
+
+  shell:
+    name: Shell y shared
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: shell/requirements.txt
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
-      - run: pip install PySide6 pytest
-      - run: python -m pytest -q shell/tests
+      - run: pip install -r shell/requirements.txt pytest
+      # shared/ingro_brand (tema, guardar/abrir datos) lo usan todos los módulos
+      - run: python -m pytest -q shell/tests shared/tests
 
   solar:
     name: Ingroma Solar
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: Ingroma Solar
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Ingroma Solar/pyproject.toml
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
       - run: pip install -e ".[ui,dev]"
@@ -46,13 +72,17 @@ jobs:
   hydra:
     name: Ingrohydra
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Ingrohydra
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Ingrohydra/pyproject.toml
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
       - run: pip install -e ".[dev,ui]"
@@ -61,28 +91,39 @@ jobs:
   wind:
     name: Ingrowind
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: Ingrowind
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            Ingrowind/requirements.txt
+            Ingrowind/requirements-dev.txt
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
-      - run: pip install matplotlib PyMuPDF PySide6 pytest
-      - run: python -m pytest -q viento102 gui/test_ejecutar_edificio_sprfv.py gui/test_ejecutar_edificio_cr.py gui/test_ejecutar_cartel.py gui/test_ejecutar_cubierta_aislada.py gui/test_ejecutar_silos.py gui/test_ejecutar_paneles_solares.py gui/test_ejecutar_otras_estructuras.py gui/test_citas_reglamento.py gui/test_ui_pyside_edificio.py
+      - run: pip install -r requirements-dev.txt
+      # Por descubrimiento (pytest.ini: viento102 y gui): un test nuevo corre solo, sin tocar esta lista.
+      - run: python -m pytest -q
 
   fundar:
     name: Ingroma Fundar
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Ingroma-Fundar-main
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: Ingroma-Fundar-main/requirements.txt
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
       - run: pip install -r requirements.txt
@@ -91,29 +132,44 @@ jobs:
   cz:
     name: IngroCZ
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: IngroCZ
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install numpy matplotlib openpyxl pypdf pytest
-      - run: python -m pytest -q
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            IngroCZ/requirements.txt
+            IngroCZ/requirements-dev.txt
+      # Tkinter + pantalla virtual: los tests de humo de la interfaz abren la ventana de verdad.
+      - name: Tkinter y pantalla virtual
+        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk
+      - run: pip install -r requirements-dev.txt
+      - run: xvfb-run -a python -m pytest -q
 
   losetas:
     name: Entrepisos (losas SHAP y steel deck)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: Ingroma-Losetas-Pretensadas-main
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: "22" }
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: Ingroma-Losetas-Pretensadas-main/package-lock.json
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: npm ci
+      - name: Tipos (tsc --noEmit, modo estricto)
+        run: npm run typecheck
       - name: Lógica de cálculo (vitest)
         run: npm test
       - name: La interfaz compilada (www/) está al día con el código fuente

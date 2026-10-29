@@ -291,9 +291,9 @@ def generar_ultimas(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
     # Factor de W cuando acompaña a otra acción variable principal (A.4.3-3 y
     # A.4.3-7): la MITAD de `fw` — 0,8·W con viento de servicio (fw=1,6,
     # CIRSOC 101-2005), 0,5·W con viento ya a nivel último (fw=1,0, criterio
-    # ASCE 7-10 en adelante). Pendiente: confirmar qué nivel de viento da
-    # CIRSOC 102-2025 y, con eso, `OpcionesCombinacion.factor_viento`.
-    fw_acomp = fw / 2.0
+    # ASCE 7-10 en adelante; es el nivel de CIRSOC 102-25 / Ingrowind). El
+    # usuario elige el nivel con que cargó W: `OpcionesCombinacion.factor_viento`.
+    fw_acomp = op.factor_viento_acompanante
     f1, f2 = op.f1, op.f2
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
@@ -375,6 +375,7 @@ def generar_servicio(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
     W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
     combos: list[Combinacion] = []
     D = _Term(1.0, "D", R[TipoAccion.D])
+    fws = op.factor_viento_servicio   # 1,0 con W de servicio; 0,6 con W de nivel último
 
     combos += _combinar("Serv-1", SV, [D], [])
     combos += _combinar("Serv-2", SV, [D, _Term(1.0, "L", R[TipoAccion.L])], [])
@@ -385,12 +386,12 @@ def generar_servicio(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
         [[_Term(0.75, "Lr", R[TipoAccion.Lr]), _Term(0.75, "S", R[TipoAccion.S]),
           _Term(0.75, "R", R[TipoAccion.R])]])
 
-    grupo_we = [_Term(1.0, f"W:{h.nombre}", s) for h, s in W_list] + \
+    grupo_we = [_Term(fws, f"W:{h.nombre}", s) for h, s in W_list] + \
                [_Term(0.7, f"E:{h.nombre}", s) for h, s in E_list]
     if grupo_we:
         combos += _combinar("Serv-5", SV, [D], [grupo_we])
 
-    grupo_we_075 = [_Term(0.75, f"W:{h.nombre}", s) for h, s in W_list] + \
+    grupo_we_075 = [_Term(0.75 * fws, f"W:{h.nombre}", s) for h, s in W_list] + \
                    [_Term(0.75 * 0.7, f"E:{h.nombre}", s) for h, s in E_list]
     if grupo_we_075:
         combos += _combinar("Serv-6", SV, [D, _Term(0.75, "L", R[TipoAccion.L])],
@@ -400,7 +401,7 @@ def generar_servicio(hipotesis: list[HipotesisDeCarga], geo: GeometriaPortico,
 
     for h, s in W_list:
         combos += _combinar("Serv-7", SV,
-            [_Term(0.6, "D", R[TipoAccion.D]), _Term(1.0, f"W:{h.nombre}", s)], [])
+            [_Term(0.6, "D", R[TipoAccion.D]), _Term(fws, f"W:{h.nombre}", s)], [])
     for h, s in E_list:
         combos += _combinar("Serv-8", SV,
             [_Term(0.6, "D", R[TipoAccion.D]), _Term(0.7, f"E:{h.nombre}", s)], [])

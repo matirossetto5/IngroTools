@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { CalculationResult, VerificationCheck, InputState } from '../types';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend, ReferenceLine, Cell } from 'recharts';
 import { CheckCircle, XCircle, TrendingDown, Scissors, Construction, Layers, FileText, AlertTriangle } from 'lucide-react';
-import { designation } from '../constants';
+import { designation, ESTIMATED_CHECKS_NOTE, ESTIMATED_CHECKS_TITLE } from '../constants';
 import type { ProjectInfo } from '../utils/projectFile';
 import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
@@ -41,6 +41,11 @@ const VerificationRow: React.FC<{ check: VerificationCheck }> = ({ check }) => (
           <span className="text-sm font-medium text-slate-700">
              {check.label.replace('Mu', 'Mᵤ').replace('Mn', 'Mₙ').replace('Vu', 'Vᵤ').replace('Vn', 'Vₙ').replace('phi', 'φ')}
           </span>
+          {check.estimated && (
+            <span title={ESTIMATED_CHECKS_NOTE} className="text-[10px] font-bold uppercase tracking-wide text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+              estimada
+            </span>
+          )}
         </div>
         {check.info && (
             <span className={`text-xs font-semibold ml-8 px-2 py-0.5 rounded w-fit ${check.passed ? 'text-slate-500 bg-slate-100' : 'text-red-600 bg-red-50'}`}>
@@ -141,6 +146,13 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
           ))}
         </div>
       </div>
+
+      {results.checks.some((c) => c.estimated) && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4" role="note">
+          <p className="text-xs font-semibold text-amber-900 flex gap-2"><AlertTriangle size={14} className="flex-none mt-0.5" />{ESTIMATED_CHECKS_TITLE}</p>
+          <p className="text-xs text-amber-800 mt-1 ml-6">{ESTIMATED_CHECKS_NOTE}</p>
+        </div>
+      )}
 
       {results.warnings.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">

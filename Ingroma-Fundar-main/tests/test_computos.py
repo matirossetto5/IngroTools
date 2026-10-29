@@ -204,6 +204,24 @@ def test_bloque_computo_total_obra_pdf():
     assert story  # no vacío
 
 
+def test_bloque_computo_total_obra_falla_deja_nota_explicita(monkeypatch):
+    """Si el cómputo falla, el informe lleva una nota (no un NameError): la
+    ruta de error usaba `Paragraph` sin importarlo."""
+    pytest = __import__("pytest")
+    pytest.importorskip("reportlab")
+    from fundar.calculo import computos
+    from fundar.reporte.memoria import _bloque_computo_total_obra, _estilos_parrafo
+
+    def _falla(*_a, **_k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(computos, "computar_materiales_proyecto", _falla)
+    proy, resultados = _proyecto_dos_zapatas()
+    story = _bloque_computo_total_obra(proy, resultados, _estilos_parrafo())
+    assert len(story) == 1
+    assert "no se pudo calcular" in story[0].text and "boom" in story[0].text
+
+
 def test_memoria_pdf_proyecto_incluye_computo(tmp_path):
     pytest = __import__("pytest")
     pytest.importorskip("reportlab")

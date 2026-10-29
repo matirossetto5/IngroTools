@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+pypdf>=4.0        # tests del informe PDF
+# Para correr los tests de la interfaz sin pantalla: xvfb-run -a python -m pytest

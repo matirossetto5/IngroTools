@@ -318,11 +318,28 @@ class OpcionesCombinacion:
     `sobrecarga_alternada` (propio de IngroCZ: correas continuas)."""
     f1: float = 0.5
     f2: float = 0.2
+    # Factor de carga de W en las combinaciones ÚLTIMAS, según el NIVEL con que el
+    # usuario cargó la carga de viento:
+    #   1,6 (o 1,5): W a nivel de SERVICIO (CIRSOC 102-2005);
+    #   1,0: W a nivel ÚLTIMO (CIRSOC 102-25 con las combinaciones del Apéndice B,
+    #        que es lo que entrega Ingrowind).
     factor_viento: float = 1.6
     incluir_industrial: bool = False
     # Sobrecarga de uso L alternada por luces en correas continuas (CIRSOC
     # 101 / ASCE 7 4.3.3): ver `cargas.con_sobrecarga_alternada`.
     sobrecarga_alternada: bool = True
+
+    @property
+    def factor_viento_servicio(self) -> float:
+        """Factor de W en las combinaciones de SERVICIO (ASD): 1,0 si W se cargó a
+        nivel de servicio (factor de carga > 1), 0,6 si W es de nivel último."""
+        return 1.0 if self.factor_viento > 1.0 else 0.6
+
+    @property
+    def factor_viento_acompanante(self) -> float:
+        """Factor de W cuando acompaña a otra acción variable principal (A.4.3-3 y
+        A.4.3-7): la mitad del factor de carga (0,8 con 1,6; 0,5 con 1,0)."""
+        return self.factor_viento / 2.0
 
 
 class TipoCombinacion(str, Enum):

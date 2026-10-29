@@ -16,7 +16,6 @@ resultados).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
 
 # --- Art. 4.5.2.1: paredes externas, aislado --------------------------

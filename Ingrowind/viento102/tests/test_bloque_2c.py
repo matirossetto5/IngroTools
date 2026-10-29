@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from viento102.edificio_cr.coeficientes_presion_cr import ZonaCubierta, ZonaPared, gcp_pared
+from viento102.edificio_cr.coeficientes_presion_cr import ZonaPared, gcp_pared
 from viento102.edificio_cr.parte4_accesorios import (
     calcular_gcp_voladizo,
     calcular_presion_cubierta_equipo_sobre_techo,

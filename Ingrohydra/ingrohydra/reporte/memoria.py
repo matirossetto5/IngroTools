@@ -419,7 +419,7 @@ def _bloque_verificacion(add, seccion, res, caudal_evacuar_tramo, n_tramos):
     seccion("VERIFICACION")
     ok = res.caudal >= caudal_evacuar_tramo
     ref = "por tramo" if n_tramos > 1 else "total"
-    add("nota", f"      El canal verifica si su capacidad supera al caudal a")
+    add("nota", "      El canal verifica si su capacidad supera al caudal a")
     add("nota", f"      evacuar ({ref}):  Q_canal >= Q_evacuar.")
     add("sep")
     add("calculo", "      " + mk.sub("Q", "canal")

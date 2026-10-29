@@ -1,9 +1,9 @@
-import time
 from pathlib import Path
 
 import pytest
 
-from ingro_shell.launcher import DependenciasFaltantes, faltantes, launch, read_log_tail
+from ingro_shell import launcher
+from ingro_shell.launcher import DependenciasFaltantes, _module_python, faltantes, launch, read_log_tail
 from ingro_shell.modules import MODULES, ModuleInfo
 
 
@@ -46,4 +46,46 @@ def test_todos_los_modulos_declaran_requisitos_validos():
     for m in MODULES:
         assert m.requires, f"{m.id} no declara dependencias"
         assert all(len(par) == 2 for par in m.requires)
-        assert len(m.requires) <= 7  # el chequeo usa una máscara de 7 bits
+
+
+def test_faltantes_con_mas_de_siete_dependencias_las_ve_todas():
+    # el resultado viaja en 7 bits del código de salida: con más hay que chequear por bloques
+    presentes = [(m, m) for m in ("sys", "os", "re", "json", "math", "time", "string", "types")]
+    ausentes = [("inexistente_9", "paquete-9"), ("inexistente_10", "paquete-10")]
+    m = _modulo(["python"], requires=tuple(presentes[:4] + ausentes[:1] + presentes[4:] + ausentes[1:]))
+    assert faltantes(m, "python") == ausentes
+
+
+def test_dependencia_con_alternativas_alcanza_con_una():
+    m = _modulo(["python"], requires=(("modulo_inexistente|sys", "paquete"),))
+    assert faltantes(m, "python") == []
+    m = _modulo(["python"], requires=(("inexistente_a|inexistente_b", "paquete"),))
+    assert faltantes(m, "python") == [("inexistente_a|inexistente_b", "paquete")]
+
+
+def test_ingrowind_acepta_pymupdf_o_fitz():
+    wind = next(m for m in MODULES if m.id == "ingrowind")
+    assert ("pymupdf|fitz", "PyMuPDF") in wind.requires
+
+
+def test_sin_python_en_el_path_usa_el_interprete_del_shell(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher.shutil, "which", lambda nombre: None)
+    assert _module_python("m", tmp_path) == str(Path(launcher.sys.executable))
+
+
+def test_con_python_en_el_path_se_sigue_usando_el_del_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher.shutil, "which", lambda nombre: "/usr/bin/" + nombre)
+    esperado = "pythonw" if launcher.sys.platform == "win32" else "python"
+    assert _module_python("m", tmp_path) == esperado
+
+
+def test_relanzar_conserva_el_log_de_la_corrida_anterior():
+    m = _modulo(["python", "-c", "import primer_error_inexistente"], id="prueba_log_previo")
+    primero = launch(m)
+    primero.wait(timeout=20)
+    m2 = _modulo(["python", "-c", "print('segunda corrida')"], id="prueba_log_previo")
+    segundo = launch(m2)
+    segundo.wait(timeout=20)
+    previo = segundo.log_path.with_suffix(".prev.log")
+    assert "primer_error_inexistente" in read_log_tail(previo)
+    assert "segunda corrida" in read_log_tail(segundo.log_path)

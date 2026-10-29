@@ -25,9 +25,10 @@ from engine.regulations.design_context import DesignContext
 from engine.sizing.string_config import DEFAULT_MAX_CELL_TEMP_C, DEFAULT_MIN_CELL_TEMP_C
 
 SIMPLIFIED_REGIME_MAX_KWP = 300.0
-"""Techo de potencia instalada para el régimen simplificado de generación
-distribuida a nivel nacional (Ley 27.424). Cada provincia puede fijar
-límites propios más restrictivos; validar contra el ente regulador local."""
+"""Umbral de potencia instalada que se usa como REFERENCIA del régimen simplificado de
+generación distribuida (Ley 27.424 y su reglamentación). Los topes y escalones de trámite
+cambian por decreto/resolución y cada provincia puede fijar los propios: el valor vigente
+hay que confirmarlo con el ente regulador y la distribuidora antes de tramitar."""
 
 RECOMMENDED_SURGE_PROTECTION_MIN_KWP = 10.0
 """A partir de este tamaño de arreglo se recomienda protección contra
@@ -41,6 +42,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         issues: list[ComplianceIssue] = []
         issues += self._check_string_electrical_limits(context)
         issues += self._check_grounding(context)
+        issues += self._check_protections_not_specified(context)
         issues += self._check_dc_string_protection(context)
         issues += self._check_disconnect_switch(context)
         issues += self._check_surge_protection(context)
@@ -77,8 +79,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
         t_min = DEFAULT_MIN_CELL_TEMP_C if context.min_cell_temp_c is None else context.min_cell_temp_c
         t_max = DEFAULT_MAX_CELL_TEMP_C if context.max_cell_temp_c is None else context.max_cell_temp_c
         voc_cold = panel.v_oc_ref + panel.beta_oc * (t_min - 25.0)
-        vmp_cold = panel.v_mp_ref + panel.beta_oc * (t_min - 25.0)
-        vmp_hot = panel.v_mp_ref + panel.beta_oc * (t_max - 25.0)
+        vmp_cold = panel.v_mp_ref + panel.beta_vmp * (t_min - 25.0)
+        vmp_hot = panel.v_mp_ref + panel.beta_vmp * (t_max - 25.0)
         issues: list[ComplianceIssue] = []
         seen: set[tuple[int, int]] = set()
         for cfg in context.all_string_configurations():
@@ -128,7 +130,31 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 ))
         return issues
 
+    def _check_protections_not_specified(self, context: DesignContext) -> list[ComplianceIssue]:
+        """Si el diseño todavía no tiene lista de protecciones (`protections_specified=False`,
+        como la interfaz) no se puede verificar fusible de string, seccionador ni DPS. Antes
+        se marcaba un ERROR falso ("falta fusible") aunque nadie hubiera tenido dónde cargarlos.
+        Ahora es UNA advertencia que lo dice y recuerda qué corresponde."""
+        if context.protections_specified:
+            return []
+        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        partes = ["seccionador DC/AC accesible entre el generador y la instalación (AEA 90364-7-712)"]
+        if requires_string_overcurrent_protection(parallel):
+            partes.insert(0, f"fusible por string ({parallel} strings en paralelo por MPPT)")
+        if context.array_kwp >= RECOMMENDED_SURGE_PROTECTION_MIN_KWP:
+            partes.append(f"DPS (arreglo de {context.array_kwp:.1f} kWp)")
+        return [ComplianceIssue(
+            code="ar_protections_not_specified",
+            message=(
+                "No se cargó la lista de protecciones: no se pudo verificar. Para este diseño "
+                "corresponde prever " + "; ".join(partes) + "."
+            ),
+            severity="warning",
+        )]
+
     def _check_dc_string_protection(self, context: DesignContext) -> list[ComplianceIssue]:
+        if not context.protections_specified:
+            return []          # lo cubre `_check_protections_not_specified`
         parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
         if not requires_string_overcurrent_protection(parallel):
             return []
@@ -148,8 +174,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
         return []
 
     def _check_disconnect_switch(self, context: DesignContext) -> list[ComplianceIssue]:
-        if not context.protections:
-            return []
+        if not context.protections_specified or not context.protections:
+            return []          # sin lista: lo cubre `_check_protections_not_specified`
         has_disconnect = any(
             p.protection_type == ProtectionType.DISCONNECT_SWITCH for p in context.protections
         )
@@ -168,7 +194,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
         return []
 
     def _check_surge_protection(self, context: DesignContext) -> list[ComplianceIssue]:
-        if context.array_kwp < RECOMMENDED_SURGE_PROTECTION_MIN_KWP or not context.protections:
+        if (context.array_kwp < RECOMMENDED_SURGE_PROTECTION_MIN_KWP or not context.protections_specified
+                or not context.protections):
             return []
         has_spd = any(
             p.protection_type == ProtectionType.SURGE_PROTECTOR for p in context.protections
@@ -204,10 +231,10 @@ class ArgentinaRegulationPackage(RegulationPackage):
             ComplianceIssue(
                 code="ar_exceeds_simplified_regime",
                 message=(
-                    f"La potencia instalada ({context.array_kwp:.1f} kWp) supera el techo nacional de "
-                    f"{SIMPLIFIED_REGIME_MAX_KWP:.0f} kWp de la Ley 27.424 para el régimen simplificado "
-                    "de generación distribuida; se requiere el procedimiento general y habilitaciones "
-                    "adicionales según el ente regulador provincial"
+                    f"La potencia instalada ({context.array_kwp:.1f} kWp) supera el umbral de referencia de "
+                    f"{SIMPLIFIED_REGIME_MAX_KWP:.0f} kWp del régimen simplificado de generación distribuida "
+                    "(Ley 27.424): probablemente se requiera el procedimiento general y habilitaciones "
+                    "adicionales. Confirmá el tope vigente con el ente regulador provincial y la distribuidora"
                 ),
                 severity="warning",
             )

@@ -368,3 +368,30 @@ def test_momento_positivo_maximo_con_L_en_un_solo_vano():
     env = envolvente_correa(combos, _geo_continua(2), EI_normal=1000.0, EI_solape=1000.0)
     M_max = max(float(r.resultado.M.max()) for r in env.resultados)
     assert M_max == pytest.approx(49 / 512 * 1.6 * q * 36.0, rel=1e-3)
+
+
+# --- Nivel del viento (W de servicio vs W último) -----------------------------
+def test_viento_de_servicio_y_ultimo_cambian_ultimas_y_servicio():
+    """Con W último (fw=1,0): A.4.3-6 lleva 1,0·W, la W acompañante 0,5·W y el
+    servicio 0,6·W. Con W de servicio (fw=1,6): 1,6·W, 0,8·W y 1,0·W."""
+    hip = [_hip("PP", TipoAccion.D, 100.0), _hip("Cub", TipoAccion.Lr, 40.0),
+           _hip("Succion", TipoAccion.W, -30.0)]
+    s16 = generar_todas(hip, GEO0, OpcionesCombinacion(factor_viento=1.6))
+    s10 = generar_todas(hip, GEO0, OpcionesCombinacion(factor_viento=1.0))
+    # A.4.3-6: 0.9·100 + fw·(−30)
+    assert _find_qf(s16, 42.0) is not None and _find_qf(s10, 60.0) is not None
+    # A.4.3-3 con W: 1.2·100 + 1.6·40 + fw/2·(−30)
+    assert "A.4.3-3" in _find_qf(s16, 160.0).nombre
+    assert "A.4.3-3" in _find_qf(s10, 169.0).nombre
+    # Servicio: Serv-5 = D + fws·W ; Serv-7 = 0.6·D + fws·W
+    assert _find_qf(s16, 70.0) is not None and _find_qf(s16, 30.0) is not None
+    assert _find_qf(s10, 82.0) is not None and _find_qf(s10, 42.0) is not None
+    assert all(c.tipo is TipoCombinacion.SERVICIO for c in s10 if c.nombre.startswith("Serv-"))
+
+
+def test_factor_viento_servicio_y_acompanante_en_opciones():
+    assert OpcionesCombinacion(factor_viento=1.6).factor_viento_servicio == 1.0
+    assert OpcionesCombinacion(factor_viento=1.5).factor_viento_servicio == 1.0
+    assert OpcionesCombinacion(factor_viento=1.0).factor_viento_servicio == 0.6
+    assert math.isclose(OpcionesCombinacion(factor_viento=1.6).factor_viento_acompanante, 0.8)
+    assert math.isclose(OpcionesCombinacion(factor_viento=1.0).factor_viento_acompanante, 0.5)

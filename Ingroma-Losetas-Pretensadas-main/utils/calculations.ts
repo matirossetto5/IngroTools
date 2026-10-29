@@ -364,6 +364,7 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       unit: "kg",
       passed: critical_phiVn_kg >= critical_Vu_kg,
       type: 'max',
+      estimated: true,
       info: critical_phiVn_kg < critical_Vu_kg ? "Requiere macizado" : undefined
     },
     {
@@ -390,7 +391,8 @@ export const calculateSlab = (inputs: InputState): CalculationResult => {
       limit: (L_def * 100) / 480,
       unit: "cm",
       passed: Math.abs(delta_active_m) <= L_def / 480, // Check magnitude vs limit
-      type: 'max'
+      type: 'max',
+      estimated: true
     },
     serviceCheck
   ];

@@ -19,7 +19,6 @@ igual que el resto de las verificaciones del proyecto.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
 
 from .dominio import PasoCalculo, ResultadoVerificacion
 

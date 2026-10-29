@@ -28,3 +28,8 @@ class IdentificacionBar(QWidget):
     def datos(self) -> dict[str, str]:
         """Etiqueta -> texto ingresado. Las memorias omiten los vacíos."""
         return {etiqueta: edit.text().strip() for etiqueta, edit in self._edits.items()}
+
+    def establecer(self, datos: dict[str, str]) -> None:
+        """Restaura los campos (al abrir un archivo de datos); lo que falta se vacía."""
+        for etiqueta, edit in self._edits.items():
+            edit.setText(str(datos.get(etiqueta, "")))

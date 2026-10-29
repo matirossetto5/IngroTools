@@ -659,6 +659,8 @@ def _bloque_computo_total_obra(proyecto, resultados, estilos):
     (excepción interna), el informe deja una nota explícita en vez de
     omitir la sección en silencio — así no se confunde con "no hay
     materiales que computar"."""
+    from reportlab.platypus import Paragraph
+
     items, conteo, error = _computo_total_obra(proyecto, resultados)
     if error is not None:
         return [Paragraph(

@@ -65,11 +65,14 @@ La integración continua lo verifica: falla si `www/` no coincide con lo que gen
 
 ## Asistente de IA (opcional) y la clave de Gemini
 
-El asistente (solo en la pestaña de losas SHAP) manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
-Necesita internet y una clave en `.env.local` (esa carpeta no se versiona):
+El asistente (en las pestañas de losas SHAP y steel deck) manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
+**Esos datos salen de la computadora**: antes de la primera consulta la aplicación pide aceptar un aviso de privacidad (el consentimiento se
+recuerda en ese equipo). Necesita internet y una clave en `.env.local` (ese archivo no se versiona):
 
 ```
 GEMINI_API_KEY=tu_clave
+# opcional: otro modelo, sin recompilar (por defecto gemini-3-flash-preview)
+GEMINI_MODEL=nombre-del-modelo
 ```
 
 - La clave **no está en el bundle compilado**: `run_local.py` la inyecta en la página en el momento de abrirla, y solo esa
@@ -78,7 +81,9 @@ GEMINI_API_KEY=tu_clave
   máquina de confianza. Si se distribuye a terceros, no incluir una clave propia**: cada usuario debe poner la suya, o hay que
   mover la llamada a un servidor intermedio (proxy) que guarde la clave y limite el uso. Con una clave compartida, cualquiera
   que tenga la aplicación puede extraerla.
-- El modelo configurado (`gemini-3-flash-preview`) es una versión de vista previa: puede cambiar o dejar de estar disponible.
+- El modelo por defecto (`gemini-3-flash-preview`) es una versión de vista previa: Google puede retirarlo. Si pasa, el asistente lo avisa
+  («el modelo … ya no está disponible») y alcanza con poner otro en `GEMINI_MODEL`, sin recompilar. Los demás fallos también se distinguen:
+  clave inválida o sin permiso, cuota agotada, servicio caído y sin conexión.
 
 ## Servidor local
 

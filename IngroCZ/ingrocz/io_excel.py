@@ -29,11 +29,10 @@ from __future__ import annotations
 
 import openpyxl
 from openpyxl.worksheet.worksheet import Worksheet
-from openpyxl.styles import Font, PatternFill, Alignment
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Font, PatternFill
 
 from .dominio import (
-    Acero, PerfilCZ, GeometriaPortico, Solape, HipotesisDeCarga, TipoAccion,
+    PerfilCZ, GeometriaPortico, Solape, HipotesisDeCarga, TipoAccion,
     OpcionesCombinacion, ResultadoVerificacion,
 )
 from .materiales import CATALOGO_ACEROS, acero as acero_por_nombre
@@ -43,7 +42,6 @@ from .main import (
     ReporteCorrea, calcular_correa,
     ReporteCorreaVerificacionEmpalmes, calcular_correa_verificacion_empalmes,
 )
-from .unidades import ton_a_kN
 from .entrada import (
     config_ltb_gravedad_fija, config_ltb_succion_fija, solapes_automaticos,
     longitud_empalme_z, FRACCION_EMPALME_Z_POR_LADO, SEPARACION_TORNILLOS_CM, CB_FIJO,

@@ -27,16 +27,20 @@ from .proyecto import Proyecto, cargar_proyecto, guardar_proyecto, TIPOS_CORREA,
 ARCHIVO_STOCK = "perfiles_stock.txt"
 
 
-def carpeta_predefinidos() -> Path:
+def carpeta_predefinidos(crear: bool = False) -> Path:
+    """Carpeta de predefinidos. Solo se CREA si se va a escribir (`crear=True`):
+    listar o leer no debe tocar el disco, así una instalación de solo lectura
+    (p. ej. en `Program Files`) puede listar y cargar predefinidos."""
     ruta = os.environ.get("INGROCZ_PREDEFINIDOS")
     carpeta = Path(ruta) if ruta else Path(__file__).resolve().parent.parent / "predefinidos"
-    carpeta.mkdir(parents=True, exist_ok=True)
+    if crear:
+        carpeta.mkdir(parents=True, exist_ok=True)
     return carpeta
 
 
 def _archivo(nombre: str) -> Path:
     seguro = re.sub(r'[<>:"/\\|?*]+', "_", nombre).strip(" .") or "predefinido"
-    return carpeta_predefinidos() / f"{seguro}.json"
+    return carpeta_predefinidos(crear=True) / f"{seguro}.json"
 
 
 def listar_predefinidos() -> list[str]:
@@ -93,4 +97,4 @@ def leer_stock_texto() -> str | None:
 
 
 def guardar_stock_texto(texto: str) -> None:
-    (carpeta_predefinidos() / ARCHIVO_STOCK).write_text(texto, encoding="utf-8")
+    (carpeta_predefinidos(crear=True) / ARCHIVO_STOCK).write_text(texto, encoding="utf-8")

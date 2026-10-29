@@ -692,6 +692,111 @@ def _jc_y_gamma(c1: float, c2: float, d: float):
     return Jc, c, gamma_v
 
 
+@dataclass(frozen=True)
+class SeccionCriticaPunzonado:
+    """Sección crítica de punzonado (a d/2 de las caras de la columna) RECORTADA
+    por los bordes de la base (art. 22.6.4.1: el perímetro crítico no se
+    prolonga más allá del borde libre).
+
+    `lados`: tramos del perímetro que SÍ existen, cada uno como
+    (orientación, coordenada, inicio, fin): "v" = tramo vertical en el plano
+    (paralelo a y) en x = coordenada, entre y = inicio y fin; "h" = tramo
+    horizontal (paralelo a x) en y = coordenada, entre x = inicio y fin.
+    (xa, xb, ya, yb): rectángulo recortado (zona de suelo dentro del perímetro).
+    """
+
+    xa: float
+    xb: float
+    ya: float
+    yb: float
+    lados: tuple
+
+    @property
+    def n_lados(self) -> int:
+        return len(self.lados)
+
+    @property
+    def bo(self) -> float:
+        return sum(fin - ini for _o, _c, ini, fin in self.lados)
+
+    @property
+    def tipo(self) -> str | None:
+        """Ubicación de la columna según el número de lados del perímetro
+        (art. 22.6.5.3: 4 lados = interior, 3 = borde, 2 = esquina)."""
+        return {4: "interior", 3: "borde", 2: "esquina"}.get(self.n_lados)
+
+    @property
+    def vertices(self) -> list[tuple[float, float]]:
+        pts = []
+        for o, c, ini, fin in self.lados:
+            pts += [(c, ini), (c, fin)] if o == "v" else [(ini, c), (fin, c)]
+        return pts
+
+
+def seccion_critica_punzonado(base: Base, columna: Columna, d: float) -> SeccionCriticaPunzonado:
+    """Perímetro crítico a d/2 de la cara de la columna, recortado por la base.
+    Un lado del rectángulo que cae FUERA de la base (columna a menos de d/2 del
+    borde) se elimina, y los lados contiguos se acortan hasta el borde."""
+    tol = 1e-9
+    L2, B2 = base.L / 2.0, base.B / 2.0
+    xa0, xb0 = columna.cara_x_neg - d / 2.0, columna.cara_x_pos + d / 2.0
+    ya0, yb0 = columna.cara_y_neg - d / 2.0, columna.cara_y_pos + d / 2.0
+    xa, xb = max(xa0, -L2), min(xb0, L2)
+    ya, yb = max(ya0, -B2), min(yb0, B2)
+    lados = []
+    if xa0 >= -L2 - tol:
+        lados.append(("v", xa0, ya, yb))
+    if xb0 <= L2 + tol:
+        lados.append(("v", xb0, ya, yb))
+    if ya0 >= -B2 - tol:
+        lados.append(("h", ya0, xa, xb))
+    if yb0 <= B2 + tol:
+        lados.append(("h", yb0, xa, xb))
+    return SeccionCriticaPunzonado(xa, xb, ya, yb, tuple(lados))
+
+
+@dataclass(frozen=True)
+class PropiedadesSeccionCritica:
+    Ac: float          # área de corte = bo·d [m²]
+    xc: float          # centroide del perímetro crítico [m]
+    yc: float
+    Jx: float          # Jc para momentos que varían según x (momento My) [m⁴]
+    Jy: float          # Jc para momentos que varían según y (momento Mx) [m⁴]
+
+
+def propiedades_seccion_critica(sec: SeccionCriticaPunzonado, d: float) -> PropiedadesSeccionCritica:
+    """Ac, centroide y Jc de la sección crítica, con la definición del ACI 318
+    (Fig. R8.4.4.2.3): para la dirección u de la excentricidad, cada tramo
+    PARALELO a u aporta l³·d/12 + l·d³/12 + l·d·r² y cada tramo PERPENDICULAR a u
+    aporta l·d·r², con r = distancia de su centroide al centroide de la sección.
+    Reproduce las expresiones del ACI para columna interior, de borde y de esquina.
+    """
+    L_total = sec.bo
+    Ac = L_total * d
+    sx = sy = 0.0
+    for o, c, ini, fin in sec.lados:
+        l = fin - ini
+        xm, ym = (c, (ini + fin) / 2.0) if o == "v" else ((ini + fin) / 2.0, c)
+        sx += l * xm
+        sy += l * ym
+    xc, yc = sx / L_total, sy / L_total
+    Jx = Jy = 0.0
+    for o, c, ini, fin in sec.lados:
+        l = fin - ini
+        xm, ym = (c, (ini + fin) / 2.0) if o == "v" else ((ini + fin) / 2.0, c)
+        propio = l ** 3 * d / 12.0 + l * d ** 3 / 12.0
+        if o == "h":      # corre según x: paralelo a la dirección x, perpendicular a y
+            Jx += propio + l * d * (xm - xc) ** 2
+            Jy += l * d * (ym - yc) ** 2
+        else:             # corre según y: perpendicular a x, paralelo a y
+            Jx += l * d * (xm - xc) ** 2
+            Jy += propio + l * d * (ym - yc) ** 2
+    return PropiedadesSeccionCritica(Ac, xc, yc, Jx, Jy)
+
+
+_ORDEN_TIPO_COLUMNA = {"interior": 0, "borde": 1, "esquina": 2}
+
+
 def verif_punzonado_biaxial(
     combo: Combinacion, base: Base, columna: Columna,
     d_x: float, d_y: float, horm: Hormigon,
@@ -701,9 +806,20 @@ def verif_punzonado_biaxial(
     """B.3 — Punzonado con transferencia de momento en dos direcciones.
 
     Sección crítica a d/2 de la cara (perímetro bo), d = promedio de d_x, d_y
-    (art. 22.6.2.1). Tensión combinada (art. 8.4.4.2):
-        vu = Vu/(bo·d) + γv,My·My·cx/Jc_x + γv,Mx·Mx·cy/Jc_y
-    con Vu = Nu − (reacción del suelo dentro de la sección crítica).
+    (art. 22.6.2.1), RECORTADA por los bordes de la base (art. 22.6.4.1): una
+    columna a menos de d/2 de un borde (medianera/lindero) tiene un perímetro de
+    3 lados (borde) o 2 lados (esquina), y la ubicación se deduce de la
+    geometría. `tipo_columna` es un mínimo declarado por el usuario: se usa la
+    más desfavorable (menos lados) entre la declarada y la geométrica para αs
+    (art. 22.6.5.3).
+
+    Tensión combinada (art. 8.4.4.2), con eje de momentos por el centroide de la
+    sección crítica:
+        v(P) = Vu/Ac + [γv,My·Msc,y + Vu·g_x]·(x_P − x_c)/Jc_x
+                     + [γv,Mx·Msc,x + Vu·g_y]·(y_P − y_c)/Jc_y
+    evaluada en los vértices del perímetro (g = corrimiento entre el centroide
+    de la columna y el de la sección crítica; 0 en columnas interiores). Con
+    Vu = Nu − (reacción del suelo dentro de la sección crítica).
 
     d_x, d_y en m (alturas útiles de cada capa). Devuelve la Verificación vu ≤ φ·vc.
 
@@ -721,41 +837,75 @@ def verif_punzonado_biaxial(
     """
     d = 0.5 * (d_x + d_y)
     bx, by = columna.bx, columna.by
-    b1x, b1y = bx + d, by + d            # lados de la sección crítica
-    bo = 2.0 * (b1x + b1y)
-    Ac = bo * d                          # m²
+    sec = seccion_critica_punzonado(base, columna, d)
 
-    # Corte directo Vu = Nu − reacción del suelo dentro de la sección crítica.
-    # El perímetro crítico está centrado en la columna (columna.pos_x/pos_y),
-    # no en el centro de la base.
+    # Ubicación efectiva: la más desfavorable entre la declarada y la geométrica.
+    tipo_geom = sec.tipo or "esquina"
+    tipo_efectivo = tipo_columna
+    if _ORDEN_TIPO_COLUMNA[tipo_geom] > _ORDEN_TIPO_COLUMNA[tipo_columna]:
+        tipo_efectivo = tipo_geom
+    recortada = sec.n_lados in (2, 3)
+
     if grilla is not None:
         XC, YC, dA, Q = grilla
     else:
         q = campo if campo is not None else _campo_presion_mayorada(combo, base, columna)
         XC, YC, dA = _grilla(base, n)
         Q = q(XC, YC)
-    dentro = (np.abs(XC - columna.pos_x) <= b1x / 2.0) & (np.abs(YC - columna.pos_y) <= b1y / 2.0)
-    reaccion_interna = float(np.sum(np.where(dentro, Q, 0.0)) * dA)
-    Vu = combo.N - reaccion_interna       # kN
 
-    # Momentos desbalanceados transferidos (en el plano de fundación).
     h = base.h
-    Msc_y = abs(combo.My + combo.Vx * h)  # momento sobre eje y -> excentricidad en x
-    Msc_x = abs(combo.Mx + combo.Vy * h)  # momento sobre eje x -> excentricidad en y
+    if recortada:
+        # Corte directo: reacción dentro del rectángulo recortado por la base.
+        dentro = (XC >= sec.xa) & (XC <= sec.xb) & (YC >= sec.ya) & (YC <= sec.yb)
+        reaccion_interna = float(np.sum(np.where(dentro, Q, 0.0)) * dA)
+        Vu = combo.N - reaccion_interna       # kN
+        props = propiedades_seccion_critica(sec, d)
+        bo, Ac = sec.bo, props.Ac
+        ext_x, ext_y = sec.xb - sec.xa, sec.yb - sec.ya
+        gv_My = 1.0 - 1.0 / (1.0 + (2.0 / 3.0) * (ext_x / ext_y) ** 0.5)
+        gv_Mx = 1.0 - 1.0 / (1.0 + (2.0 / 3.0) * (ext_y / ext_x) ** 0.5)
+        Msc_y = combo.My + combo.Vx * h        # con signo: + = carga hacia +x
+        Msc_x = combo.Mx + combo.Vy * h        # con signo: + = carga hacia +y
+        g_x, g_y = columna.pos_x - props.xc, columna.pos_y - props.yc
+        My_cort = gv_My * Msc_y + Vu * g_x     # momento resistido por corte, eje y
+        Mx_cort = gv_Mx * Msc_x + Vu * g_y
+        mejor = None
+        for (xp, yp) in sec.vertices:
+            v_kPa = (Vu / Ac + My_cort * (xp - props.xc) / props.Jx
+                     + Mx_cort * (yp - props.yc) / props.Jy)
+            if mejor is None or v_kPa > mejor[0]:
+                mejor = (v_kPa, xp, yp)
+        vu_kPa, x_crit, y_crit = mejor
+        b1x, b1y = ext_x, ext_y
+    else:
+        b1x, b1y = bx + d, by + d            # lados de la sección crítica
+        bo = 2.0 * (b1x + b1y)
+        Ac = bo * d                          # m²
 
-    Jc_x, cx, gv_y = _jc_y_gamma(bx, by, d)   # dirección x (luz = bx)
-    Jc_y, cy, gv_x = _jc_y_gamma(by, bx, d)   # dirección y (luz = by)
+        # Corte directo Vu = Nu − reacción del suelo dentro de la sección crítica.
+        # El perímetro crítico está centrado en la columna (columna.pos_x/pos_y),
+        # no en el centro de la base.
+        dentro = (np.abs(XC - columna.pos_x) <= b1x / 2.0) & (np.abs(YC - columna.pos_y) <= b1y / 2.0)
+        reaccion_interna = float(np.sum(np.where(dentro, Q, 0.0)) * dA)
+        Vu = combo.N - reaccion_interna       # kN
 
-    # Tensión combinada [kPa] -> MPa.
-    vu_kPa = (
-        Vu / Ac
-        + gv_y * Msc_y * cx / Jc_x
-        + gv_x * Msc_x * cy / Jc_y
-    )
+        # Momentos desbalanceados transferidos (en el plano de fundación).
+        Msc_y = abs(combo.My + combo.Vx * h)  # momento sobre eje y -> excentricidad en x
+        Msc_x = abs(combo.Mx + combo.Vy * h)  # momento sobre eje x -> excentricidad en y
+
+        Jc_x, cx, gv_My = _jc_y_gamma(bx, by, d)   # dirección x (luz = bx)
+        Jc_y, cy, gv_Mx = _jc_y_gamma(by, bx, d)   # dirección y (luz = by)
+
+        # Tensión combinada [kPa] -> MPa.
+        vu_kPa = (
+            Vu / Ac
+            + gv_My * Msc_y * cx / Jc_x
+            + gv_Mx * Msc_x * cy / Jc_y
+        )
     vu = vu_kPa / 1000.0                  # MPa
 
     beta_col = max(bx, by) / min(bx, by)
-    alfa_s = _ALFA_S[tipo_columna]
+    alfa_s = _ALFA_S[tipo_efectivo]
     vc = vc_punzonado(horm, beta_col, d, bo, alfa_s, lambda_s=1.0)
     phi_vc = PHI_CORTE * vc
 
@@ -763,38 +913,77 @@ def verif_punzonado_biaxial(
     vc_a = 0.33 * raiz_fc
     vc_b = 0.17 * (1.0 + 2.0 / beta_col) * raiz_fc
     vc_c = 0.083 * (2.0 + alfa_s * d / bo) * raiz_fc
-    pasos = [
-        "Sección crítica de punzonado a d/2 de cada cara de columna "
-        f"(art. 22.6.4.1), con d = (d_x + d_y)/2 = ({d_x*1000:.0f} + "
-        f"{d_y*1000:.0f})/2 = {d*1000:.0f} mm (art. 22.6.2.1): lados "
-        f"b1 = bx + d = {b1x:.3f} m, b2 = by + d = {b1y:.3f} m.",
-        f"Perímetro crítico: bo = 2·(b1 + b2) = 2·({b1x:.3f} + {b1y:.3f}) "
-        f"= {bo:.3f} m; área de corte Ac = bo·d = {bo:.3f}·{d:.3f} "
-        f"= {Ac:.4f} m².",
-        f"Corte directo: Vu = Nu − reacción del suelo dentro del perímetro "
-        f"crítico = {combo.N:.1f} − {reaccion_interna:.1f} = {Vu:.1f} kN "
-        "(Nu, axial mayorado de la combinación; la reacción interna se integra "
-        "del campo de presión mayorada q_u dentro de la sección crítica).",
-        "Momentos desbalanceados transferidos a la base, trasladados el canto h "
-        f"al plano de fundación: Msc,y = |My + Vx·h| = |{combo.My:.1f} + "
-        f"{combo.Vx:.1f}·{h:g}| = {Msc_y:.1f} kN·m; Msc,x = |Mx + Vy·h| = "
-        f"|{combo.Mx:.1f} + {combo.Vy:.1f}·{h:g}| = {Msc_x:.1f} kN·m.",
-        "Fracción transferida por excentricidad de corte (art. 8.4.4.2): "
-        "γv = 1 − 1/(1 + (2/3)·√(b1/b2)) → "
-        f"γv,My = {gv_y:.3f}, γv,Mx = {gv_x:.3f}; propiedades de la sección "
-        f"crítica: Jc,x = {Jc_x:.5f} m⁴ (cx = {cx:.3f} m), "
-        f"Jc,y = {Jc_y:.5f} m⁴ (cy = {cy:.3f} m).",
-        "Tensión máxima combinada: vu = Vu/Ac + γv,My·Msc,y·cx/Jc,x + "
-        f"γv,Mx·Msc,x·cy/Jc,y = {Vu/Ac:.1f} + "
-        f"{gv_y * Msc_y * cx / Jc_x:.1f} + {gv_x * Msc_x * cy / Jc_y:.1f} "
-        f"= {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
+    nota_tipo = ""
+    if tipo_efectivo != tipo_columna:
+        nota_tipo = (f" La ubicación declarada era «{tipo_columna}», pero la geometría la "
+                     f"convierte en «{tipo_efectivo}» ({sec.n_lados} lados): se usa la más "
+                     "desfavorable.")
+    if recortada:
+        pasos = [
+            f"Sección crítica de punzonado a d/2 de cada cara de columna (art. 22.6.4.1), con "
+            f"d = (d_x + d_y)/2 = ({d_x*1000:.0f} + {d_y*1000:.0f})/2 = {d*1000:.0f} mm "
+            f"(art. 22.6.2.1), RECORTADA por el borde de la base: la columna está a menos de "
+            f"d/2 del borde, así que el perímetro tiene {sec.n_lados} lados "
+            f"({'borde' if sec.n_lados == 3 else 'esquina'}) y no se prolonga más allá del "
+            f"borde libre. Lados del rectángulo recortado: {b1x:.3f} m (x) × {b1y:.3f} m (y)."
+            + nota_tipo,
+            f"Perímetro crítico: bo = {bo:.3f} m (suma de los {sec.n_lados} lados); área de "
+            f"corte Ac = bo·d = {bo:.3f}·{d:.3f} = {Ac:.4f} m². Centroide de la sección "
+            f"crítica: x_c = {props.xc:+.3f} m, y_c = {props.yc:+.3f} m (columna en "
+            f"({columna.pos_x:+.3f}; {columna.pos_y:+.3f}) m → g_x = {g_x:+.3f} m, "
+            f"g_y = {g_y:+.3f} m).",
+            f"Corte directo: Vu = Nu − reacción del suelo dentro del perímetro crítico "
+            f"= {combo.N:.1f} − {reaccion_interna:.1f} = {Vu:.1f} kN.",
+            "Momentos desbalanceados en el plano de fundación (con signo): "
+            f"Msc,y = My + Vx·h = {combo.My:.1f} + {combo.Vx:.1f}·{h:g} = {Msc_y:.1f} kN·m; "
+            f"Msc,x = Mx + Vy·h = {combo.Mx:.1f} + {combo.Vy:.1f}·{h:g} = {Msc_x:.1f} kN·m.",
+            "Fracción transferida por corte (art. 8.4.4.2): γv = 1 − 1/(1 + (2/3)·√(b1/b2)), "
+            "con b1 = lado del perímetro recortado en la dirección del momento y b2 el "
+            f"perpendicular → γv,My = {gv_My:.3f}, γv,Mx = {gv_Mx:.3f}. Momentos tomados por "
+            f"corte respecto del centroide de la sección crítica (incluye Vu·g): "
+            f"M'y = γv,My·Msc,y + Vu·g_x = {My_cort:.1f} kN·m; "
+            f"M'x = γv,Mx·Msc,x + Vu·g_y = {Mx_cort:.1f} kN·m. "
+            f"Jc,x = {props.Jx:.5f} m⁴, Jc,y = {props.Jy:.5f} m⁴ (definición del ACI 318, "
+            "Fig. R8.4.4.2.3).",
+            f"Tensión máxima: v = Vu/Ac + M'y·(x − x_c)/Jc,x + M'x·(y − y_c)/Jc,y, evaluada en "
+            f"los vértices del perímetro; gobierna el punto ({x_crit:+.3f}; {y_crit:+.3f}) m: "
+            f"vu = {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
+        ]
+    else:
+        pasos = [
+            "Sección crítica de punzonado a d/2 de cada cara de columna "
+            f"(art. 22.6.4.1), con d = (d_x + d_y)/2 = ({d_x*1000:.0f} + "
+            f"{d_y*1000:.0f})/2 = {d*1000:.0f} mm (art. 22.6.2.1): lados "
+            f"b1 = bx + d = {b1x:.3f} m, b2 = by + d = {b1y:.3f} m." + nota_tipo,
+            f"Perímetro crítico: bo = 2·(b1 + b2) = 2·({b1x:.3f} + {b1y:.3f}) "
+            f"= {bo:.3f} m; área de corte Ac = bo·d = {bo:.3f}·{d:.3f} "
+            f"= {Ac:.4f} m².",
+            f"Corte directo: Vu = Nu − reacción del suelo dentro del perímetro "
+            f"crítico = {combo.N:.1f} − {reaccion_interna:.1f} = {Vu:.1f} kN "
+            "(Nu, axial mayorado de la combinación; la reacción interna se integra "
+            "del campo de presión mayorada q_u dentro de la sección crítica).",
+            "Momentos desbalanceados transferidos a la base, trasladados el canto h "
+            f"al plano de fundación: Msc,y = |My + Vx·h| = |{combo.My:.1f} + "
+            f"{combo.Vx:.1f}·{h:g}| = {Msc_y:.1f} kN·m; Msc,x = |Mx + Vy·h| = "
+            f"|{combo.Mx:.1f} + {combo.Vy:.1f}·{h:g}| = {Msc_x:.1f} kN·m.",
+            "Fracción transferida por excentricidad de corte (art. 8.4.4.2): "
+            "γv = 1 − 1/(1 + (2/3)·√(b1/b2)) → "
+            f"γv,My = {gv_My:.3f}, γv,Mx = {gv_Mx:.3f}; propiedades de la sección "
+            f"crítica: Jc,x = {Jc_x:.5f} m⁴ (cx = {cx:.3f} m), "
+            f"Jc,y = {Jc_y:.5f} m⁴ (cy = {cy:.3f} m).",
+            "Tensión máxima combinada: vu = Vu/Ac + γv,My·Msc,y·cx/Jc,x + "
+            f"γv,Mx·Msc,x·cy/Jc,y = {Vu/Ac:.1f} + "
+            f"{gv_My * Msc_y * cx / Jc_x:.1f} + {gv_Mx * Msc_x * cy / Jc_y:.1f} "
+            f"= {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
+        ]
+    pasos += [
         "Resistencia del hormigón (Tabla 22.6.5.2, la menor de tres, con "
         f"λs = 1.0 para bases, art. 13.2.6.2(b), y √f'c = {raiz_fc:.3f} MPa): "
         f"(a) 0.33·λs·√f'c = {vc_a:.3f} MPa; "
         f"(b) 0.17·(1 + 2/β)·λs·√f'c = {vc_b:.3f} MPa (β = lado mayor/lado "
         f"menor de columna = {beta_col:.2f}); "
         f"(c) 0.083·(2 + αs·d/bo)·λs·√f'c = {vc_c:.3f} MPa (αs = {alfa_s:g}, "
-        f"columna {tipo_columna}, art. 22.6.5.3) → vc = {vc:.3f} MPa.",
+        f"columna {tipo_efectivo}, art. 22.6.5.3) → vc = {vc:.3f} MPa.",
         f"Resistencia de diseño: φ·vc = {PHI_CORTE:g}·{vc:.3f} = {phi_vc:.3f} MPa "
         f"(φ = {PHI_CORTE:g}, corte, Cap. 21).",
         f"Verificación: vu = {vu:.3f} MPa {'≤' if vu <= phi_vc else '>'} "
@@ -807,8 +996,8 @@ def verif_punzonado_biaxial(
         unidad="MPa",
         referencia=ref("corte_dos_direcciones"),
         detalle=(
-            f"bo={bo:.3f} m, d={d:.3f} m, Ac={Ac:.4f} m²; Vu={Vu:.1f} kN; "
-            f"γv,My={gv_y:.3f}, γv,Mx={gv_x:.3f}; vu={vu:.3f} MPa; "
+            f"bo={bo:.3f} m ({sec.n_lados} lados, {tipo_efectivo}), d={d:.3f} m, Ac={Ac:.4f} m²; "
+            f"Vu={Vu:.1f} kN; γv,My={gv_My:.3f}, γv,Mx={gv_Mx:.3f}; vu={vu:.3f} MPa; "
             f"vc=min(...)·λs(1.0)={vc:.3f} MPa (β={beta_col:.2f}, αs={alfa_s:g}); "
             f"φ·vc={phi_vc:.3f} MPa"
         ),
@@ -874,8 +1063,8 @@ def ld_traccion_con_pasos(
         f"λ = {LAMBDA_PESO_NORMAL:g}, √f'c = {raiz_fc:.3f} MPa (≤ 8.3, art. 25.4.1.4).",
         f"ld = [{fy:g}·{psi_t:g}·{psi_e:g}·{psi_g:g}/({C:g}·{LAMBDA_PESO_NORMAL:g}·"
         f"{raiz_fc:.3f})]·{db_mm:.0f} = {ld_mm:.0f} mm"
-        + (f" < 300 mm → se adopta el mínimo ld = 300 mm (art. 25.4.2.1(b))."
-           if ld_mm < _LD_MIN * 1000.0 else f" (≥ 300 mm, art. 25.4.2.1(b))."),
+        + (" < 300 mm → se adopta el mínimo ld = 300 mm (art. 25.4.2.1(b))."
+           if ld_mm < _LD_MIN * 1000.0 else " (≥ 300 mm, art. 25.4.2.1(b))."),
     ]
     return ld, pasos
 
@@ -1769,7 +1958,7 @@ def verif_esbeltez_pedestal_simple(tronco: Tronco, columna: Columna) -> Verifica
     menor_lado = min(columna.bx, columna.by)
     esbeltez = tronco.altura / menor_lado
     pasos = [
-        f"Tronco sin armadura longitudinal (n_barras_long=0): se verifica "
+        "Tronco sin armadura longitudinal (n_barras_long=0): se verifica "
         "como pedestal de hormigón SIMPLE (Cap. 14).",
         f"Esbeltez: altura/menor lado = {tronco.altura:g}/{menor_lado:g} = {esbeltez:.2f}.",
         f"Verificación: {esbeltez:.2f} {'≤' if esbeltez <= _ESBELTEZ_LIMITE_PEDESTAL_SIMPLE else '>'} "
@@ -2251,12 +2440,12 @@ def _mn0_tronco(
     def Pn_de(c: float) -> float:
         return _interaccion_tronco(c, direccion, columna, tronco, hormigon, acero)[0]
 
-    p_lo, p_hi = Pn_de(c_lo), Pn_de(c_hi)
+    p_lo = Pn_de(c_lo)
     for _ in range(60):
         c_mid = 0.5 * (c_lo + c_hi)
         p_mid = Pn_de(c_mid)
         if p_lo * p_mid <= 0:
-            c_hi, p_hi = c_mid, p_mid
+            c_hi = c_mid
         else:
             c_lo, p_lo = c_mid, p_mid
     c = 0.5 * (c_lo + c_hi)

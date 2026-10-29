@@ -45,19 +45,24 @@ def compute_irr(
 def compute_simple_payback_years(cash_flows: Sequence[float]) -> float | None:
     """Años hasta que el flujo de caja acumulado (sin descontar) se vuelve
     no negativo, interpolando dentro del año en que ocurre. `None` si nunca
-    se recupera la inversión dentro del horizonte dado."""
+    se recupera la inversión dentro del horizonte dado.
+
+    Cuenta desde que el acumulado se hizo NEGATIVO: con anticipo 0 % (todo
+    financiado) el año 0 es 0 y los primeros años de cuotas son negativos, así que
+    «acumulado >= 0 en el año 0» no es recuperar la inversión. Solo devuelve 0,0 si
+    el acumulado nunca es negativo (no hubo inversión que recuperar)."""
     cumulative = cash_flows[0]
-    if cumulative >= 0:
-        return 0.0
+    hubo_negativo = cumulative < 0
     for year in range(1, len(cash_flows)):
         previous_cumulative = cumulative
         cumulative += cash_flows[year]
-        if cumulative >= 0:
-            # `previous_cumulative` es siempre negativo acá (si no, ya se
-            # habría retornado en una iteración anterior o antes del loop),
-            # así que `cash_flows[year]` no puede ser 0 en esta rama.
+        if cumulative < 0:
+            hubo_negativo = True
+        elif hubo_negativo and cumulative >= 0:
+            # `previous_cumulative` es negativo acá (se retorna en el primer cruce
+            # posterior a un acumulado negativo), así que cash_flows[year] > 0.
             return (year - 1) + (-previous_cumulative / cash_flows[year])
-    return None
+    return None if hubo_negativo else 0.0
 
 
 def compute_discounted_payback_years(

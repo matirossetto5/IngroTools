@@ -1,7 +1,6 @@
 """Tests de `ingrocz/proyecto.py` — persistencia de Proyecto (.json)."""
 from __future__ import annotations
 
-import json
 import os
 
 import pytest

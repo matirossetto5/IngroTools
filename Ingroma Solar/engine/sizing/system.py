@@ -170,6 +170,11 @@ def size_system(
     omiten se usa la óptima del sitio: la de máxima irradiación anual o, en
     los sistemas aislados, la que maximiza el mes más desfavorable.
     """
+    if (tilt_deg is None) != (azimuth_deg is None):
+        raise ValueError(
+            "Indicá la inclinación y el azimut juntos (o ninguno para usar la orientación óptima): "
+            "con uno solo se ignoraba en silencio."
+        )
     fixed_orientation = tilt_deg is not None and azimuth_deg is not None
 
     if installation_type in (InstallationType.RESIDENTIAL, InstallationType.HYBRID):
