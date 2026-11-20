@@ -11,8 +11,19 @@ export const ReportPortal = ({ children }: { children: React.ReactNode }) => cre
 export const PRINT_STYLES = `
         @media print {
           /* 1. Global Page Settings */
-          @page { margin: 15mm; size: A4 portrait; }
-          
+          @page {
+            margin: 15mm;
+            size: A4 portrait;
+            @bottom-right {
+              content: "Página " counter(page) " de " counter(pages);
+              font-size: 8pt;
+              color: #64748b;
+            }
+          }
+
+          /* Fondos y colores de los recuadros (VERIFICA, fórmulas) también en papel */
+          * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
           html, body {
             height: auto !important;
             overflow: visible !important;
@@ -70,7 +81,11 @@ export const PRINT_STYLES = `
           .page-break-always { break-before: always; page-break-before: always; }
           
           /* Prevent cutting text in half */
-          p, h1, h2, h3, h4, li { break-inside: avoid; }
+          p, h1, h2, h3, h4, li, tr { break-inside: avoid; }
+
+          /* Un título nunca queda solo al pie de la hoja, separado de su contenido */
+          h1, h2, h3, h4 { break-after: avoid; page-break-after: avoid; }
+          p, li { orphans: 3; widows: 3; }
         }
 `;
 
