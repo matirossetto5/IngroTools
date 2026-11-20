@@ -114,7 +114,15 @@ def main() -> int:
         ruta, _ = QFileDialog.getSaveFileName(
             view, "Guardar informe", "memoria_entrepiso.pdf", "PDF (*.pdf)")
         if ruta:
-            view.page().printToPdf(ruta)
+            # Con el diseño por defecto Qt usa márgenes 0 e ignora el @page
+            # del CSS: el texto quedaba pegado al borde de la hoja.
+            from PySide6.QtCore import QMarginsF
+            from PySide6.QtGui import QPageLayout, QPageSize
+            hoja = QPageLayout(QPageSize(QPageSize.PageSizeId.A4),
+                               QPageLayout.Orientation.Portrait,
+                               QMarginsF(15, 15, 15, 15),
+                               QPageLayout.Unit.Millimeter)
+            view.page().printToPdf(ruta, hoja)
 
     if hasattr(view.page(), "printRequested"):
         view.page().printRequested.connect(guardar_pdf)
