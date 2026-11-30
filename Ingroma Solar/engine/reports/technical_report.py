@@ -78,6 +78,8 @@ class TechnicalReportData:
     wind_rows: dict[str, str] | None = None
     wind_warnings: list[str] = field(default_factory=list)
     loss_rows: list[list[str]] | None = None
+    sun_path_svg: str | None = None
+    """Recorrido del sol con los obstáculos cercanos (solo si se cargaron obstáculos)."""
     weather_source: str = ""
     """Origen de los datos climáticos de la simulación (p. ej. PVGIS TMY)."""
     weather_warning: str = ""
@@ -166,6 +168,10 @@ def _production_section(data: TechnicalReportData) -> str:
         )
     if data.loss_rows:
         body += "<h3>Pérdidas consideradas</h3>" + data_table(["Concepto", "Valor", "Efecto"], data.loss_rows)
+    if data.sun_path_svg:
+        body += "<h3>Recorrido del sol y obstáculos cercanos</h3>" + _chart(
+            data.sun_path_svg, "Donde una curva pasa por detrás de un obstáculo, ese día y a esa hora el sol queda tapado."
+        )
     if data.multi_year_production_kwh is not None:
         years = [int(y) for y in data.multi_year_production_kwh.index]
         values = [float(v) for v in data.multi_year_production_kwh.to_list()]

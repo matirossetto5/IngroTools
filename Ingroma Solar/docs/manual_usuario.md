@@ -96,7 +96,20 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    paneles: sobre techo con cámara de aire (por defecto en residencial,
    híbrido y C&I), estructura abierta (parques y aislados) o integrado sin
    ventilación; cuanto menos se ventila el panel, más se calienta y menos
-   produce (modelo térmico de PVsyst). Muestra producción, Performance
+   produce (modelo térmico de PVsyst).
+
+   **Sombras de obstáculos cercanos**: cargá en la tabla lo que puede tapar
+   el sol (edificios, árboles, tanques): azimut desde el norte (0° norte,
+   90° este, 180° sur, 270° oeste), altura por encima de los paneles,
+   distancia horizontal, ancho y qué parte del arreglo queda a la sombra
+   (100 % es lo más seguro). El diagrama de recorrido del sol (solsticios y
+   equinoccios, mirando al norte) se actualiza al cargar: donde una curva
+   pasa por detrás de un obstáculo, el sol queda tapado ese día a esa hora.
+   La simulación descuenta la directa tapada y la parte de cielo que ocultan
+   los obstáculos, y la tabla de pérdidas muestra cuánto restan las sombras.
+   El relieve y las montañas ya vienen en el clima de PVGIS.
+
+   Muestra producción, Performance
    Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
    de calor; con batería, la despacha hora a hora.
 6. **Economía**: costos, tarifa, financiamiento y, opcionalmente, el año de

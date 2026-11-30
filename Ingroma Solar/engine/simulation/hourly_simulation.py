@@ -26,6 +26,7 @@ from engine.simulation.cell_temperature import (
     compute_cell_temperature,
 )
 from engine.simulation.losses import LossParameters
+from engine.simulation.shading import NearShading
 from engine.sizing.string_config import StringConfiguration
 
 DEFAULT_ALBEDO = 0.2
@@ -64,13 +65,19 @@ def _effective_irradiance_w_m2(
     iam_b: float,
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
+    shading: NearShading | None = None,
 ) -> tuple[pd.Series, pd.Series]:
     poa = plane_of_array_irradiance(weather, tilt_deg, azimuth_deg, mounting_type, gcr, albedo=albedo)
     iam_factor = iam.ashrae(poa["aoi"], b=iam_b).clip(lower=0.0, upper=1.0)
 
     # Pérdida de reflexión (IAM) sobre la componente directa; la difusa se
     # aproxima sin corrección adicional (simplificación estándar).
-    poa_after_iam = poa["poa_direct"] * iam_factor + poa["poa_diffuse"]
+    direct = poa["poa_direct"] * iam_factor
+    diffuse = poa["poa_diffuse"]
+    if shading is not None:  # obstáculos cercanos (engine.simulation.shading)
+        direct = direct * shading.beam_factor
+        diffuse = diffuse * shading.diffuse_factor
+    poa_after_iam = direct + diffuse
     effective_irradiance = poa_after_iam * losses.irradiance_derate
 
     return poa["poa_global"], effective_irradiance.clip(lower=0.0)
@@ -94,9 +101,10 @@ def module_operating_point(
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
     thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
+    shading: NearShading | None = None,
 ) -> ModuleOperatingPoint:
     poa_global, effective_irradiance = _effective_irradiance_w_m2(
-        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr
+        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr, shading
     )
     cell_temperature = compute_cell_temperature(
         poa_global, weather.data["temp_air"], weather.data["wind_speed"], thermal_mounting,

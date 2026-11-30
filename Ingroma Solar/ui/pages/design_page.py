@@ -60,6 +60,7 @@ from engine.diagrams import (
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.diagrams.sun_path import sun_path_svg
 from engine.electrical import recommend_reference_protections
 from engine.electrical.system_design import WiringInputs, design_electrical_system
 from engine.financial import (
@@ -112,6 +113,7 @@ from ui.widgets.component_picker import ComponentPicker
 from ui.widgets.consumption_editor import ConsumptionEditor
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
+from ui.widgets.obstacle_editor import ObstacleEditor
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.status_banner import FRESH, PENDING, STALE, KpiRow, StatusBanner
 from ui.widgets.stepper import Stepper
@@ -479,6 +481,7 @@ class DesignPage(QWidget):
         thermal_form.addRow("Ventilación", self.thermal_mounting_combo)
         self.thermal_group = thermal_group
         layout.addWidget(thermal_group)
+        layout.addWidget(self._build_shading_group())
         layout.addWidget(self._build_losses_group())
         self.simulate_button = QPushButton("Simular producción")
         self.simulate_button.setObjectName("primaryButton")
@@ -521,6 +524,40 @@ class DesignPage(QWidget):
         self.balance_chart.setVisible(False)
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_shading_group(self) -> QGroupBox:
+        group = QGroupBox("Sombras de obstáculos cercanos")
+        self.shading_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Cargá lo que puede tapar el sol: edificios vecinos, árboles, tanques, chimeneas. Azimut medido desde "
+            "el norte (0° norte, 90° este, 180° sur, 270° oeste); altura por encima de los paneles; distancia "
+            "horizontal hasta el arreglo; «arreglo afectado» es qué parte de los paneles queda a la sombra (100 % "
+            "es lo más seguro). Las montañas y el relieve ya vienen en el clima de PVGIS."
+        ))
+        self.obstacle_editor = ObstacleEditor()
+        outer.addWidget(self.obstacle_editor)
+        self.sun_path_chart = SvgChart()
+        outer.addWidget(self.sun_path_chart)
+        self.shading_label = QLabel("")
+        self.shading_label.setWordWrap(True)
+        outer.addWidget(self.shading_label)
+        self.obstacle_editor.changed.connect(self._on_obstacles_changed)
+        self._shading_loss: float | None = None
+        return group
+
+    def _on_obstacles_changed(self) -> None:
+        self._refresh_sun_path()
+        if not self._restoring_inputs:
+            self._mark_inputs_changed("simulation")
+            self._schedule_inputs_save()
+
+    def _refresh_sun_path(self) -> None:
+        project = self._state.current_project
+        if project is None:
+            self.sun_path_chart.set_svg(None)
+            return
+        self.sun_path_chart.set_svg(sun_path_svg(project.site, self.obstacle_editor.obstacles()))
 
     def _build_losses_group(self) -> QGroupBox:
         group = QGroupBox("Pérdidas del sistema")
@@ -1392,6 +1429,7 @@ class DesignPage(QWidget):
             else:
                 values[name] = widget.value()
         values["panel_name"] = self.panel_combo.currentText()
+        values["obstacles"] = self.obstacle_editor.rows()
         values["inverter_name"] = self.inverter_combo.currentText()
         return values
 
@@ -1429,6 +1467,9 @@ class DesignPage(QWidget):
                 name = (project.design_inputs or {}).get(key)
                 if name:
                     picker.set_selected(name)
+            obstacles = values.get("obstacles")
+            self.obstacle_editor.set_rows(obstacles if isinstance(obstacles, list) else [])
+            self._refresh_sun_path()
         finally:
             self._restoring_inputs = False
 
@@ -1899,14 +1940,31 @@ class DesignPage(QWidget):
         self._losses = self._current_losses()
         try:
             self._thermal_used = ThermalMounting(self.thermal_mounting_combo.currentData())
+            obstacles = self.obstacle_editor.obstacles()
             simulation = simulate_system(
                 weather, design.sizing_result, panel, inverter, self._losses, thermal_mounting=self._thermal_used,
+                obstacles=obstacles,
             )
             summary = summarize_annual_production(simulation)
+            self._shading_loss = None
+            if obstacles:
+                unshaded = simulate_system(
+                    weather, design.sizing_result, panel, inverter, self._losses,
+                    thermal_mounting=self._thermal_used,
+                ).timeseries["ac_power_w"].sum()
+                shaded = simulation.timeseries["ac_power_w"].sum()
+                self._shading_loss = 1 - shaded / unshaded if unshaded > 0 else 0.0
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "No se pudo simular la producción", str(exc))
             return
         design.simulation_summary = summary
+        if self._shading_loss is not None:
+            self.shading_label.setText(
+                f"Las sombras de los obstáculos cargados restan {num(self._shading_loss * 100, 1)} % de la "
+                "producción anual (ya descontado en los resultados)."
+            )
+        else:
+            self.shading_label.setText("")
         design.economic_result = design.capex = None
 
         pr = summary.performance_ratio
@@ -1924,7 +1982,8 @@ class DesignPage(QWidget):
             ("Factor de capacidad", f"{num(summary.capacity_factor * 100, 1)} %"),
         ])
         self.loss_table.set_rows(
-            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used), align_right_from=None
+            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used, self._shading_loss),
+            align_right_from=None
         )
         for key in ("summary", "losses"):
             self._sim_titles[key].setVisible(True)
@@ -2344,7 +2403,7 @@ class DesignPage(QWidget):
                 design.simulation_summary.total_ac_energy_kwh, self._losses.annual_degradation,
                 int(self.lifetime_spin.value()),
             )
-            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used)
+            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used, self._shading_loss)
         tariff_rows = assumptions = None
         if design.economic_result is not None and design.tariff_structure is not None:
             t = design.tariff_structure
@@ -2391,6 +2450,10 @@ class DesignPage(QWidget):
             electrical_warnings=design.electrical.warnings if design.electrical is not None else [],
             wind_rows=wind.rows if wind is not None else None, wind_warnings=wind.warnings if wind is not None else [],
             loss_rows=losses_rows, multi_year_production_kwh=multi_year,
+            sun_path_svg=(
+                sun_path_svg(project.site, self.obstacle_editor.obstacles())
+                if self.obstacle_editor.obstacles() else None
+            ),
             weather_source=design.weather.source_label if design.weather is not None else "",
             weather_warning=_FALLBACK_WARNING if design.weather is not None and design.weather.is_fallback else "",
         )

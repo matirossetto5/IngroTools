@@ -22,6 +22,10 @@ class Obstacle(BaseModel):
     height_m: float = Field(gt=0, description="Altura del obstáculo sobre el plano de paneles")
     distance_m: float = Field(gt=0, description="Distancia horizontal al punto de medición")
     width_m: float | None = Field(default=None, gt=0)
+    affected_fraction: float = Field(default=1.0, gt=0, le=1)
+    """Parte del arreglo que queda en la sombra cuando el obstáculo tapa el sol
+    (1 = todo el arreglo, del lado seguro; un árbol al costado puede tapar solo
+    una fila)."""
 
 
 @dataclass

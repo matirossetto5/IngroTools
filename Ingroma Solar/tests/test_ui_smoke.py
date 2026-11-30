@@ -1447,3 +1447,46 @@ def test_scenarios_are_compared_and_reloaded_with_a_full_recalculation(
     page._delete_selected_scenario()
     assert [v.label for v in state.repository.list_versions(rosario_project.id)] == ["Grande"]
     assert page.scenario_selector.count() == 1
+
+
+# --- sombras ------------------------------------------------------------------------
+
+
+def test_obstacles_reduce_production_show_on_the_sun_path_and_are_saved(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._recalculate_all()
+    QTest.qWait(200)
+    clear = state.design.simulation_summary.total_ac_energy_kwh
+    assert page.sun_path_chart.svg().startswith("<svg") and "Obstáculos" not in page.sun_path_chart.svg()
+
+    page.obstacle_editor.add_row({"name": "Edificio vecino", "azimuth_deg": 10, "height_m": 9,
+                                  "distance_m": 10, "width_m": 20, "affected_pct": 100})
+    assert "Edificio vecino" in page.sun_path_chart.svg()           # el diagrama se actualiza al cargar
+    assert page._banners["simulation"].state == "stale"              # y la simulación queda desactualizada
+
+    page._recalculate_all()
+    QTest.qWait(200)
+    shaded = state.design.simulation_summary.total_ac_energy_kwh
+    assert shaded < clear * 0.95
+    assert page._shading_loss == pytest.approx(1 - shaded / clear, rel=0.05)
+    rows = [page.loss_table.item(r, 0).text() for r in range(page.loss_table.rowCount())]
+    assert "Sombras de obstáculos cercanos" in rows
+    assert "restan" in page.shading_label.text()
+    html = page._build_report_html()
+    assert "Recorrido del sol y obstáculos cercanos" in html and "Sombras de obstáculos cercanos" in html
+
+    # Una fila inválida se ignora (y se marca), no rompe el cálculo.
+    page.obstacle_editor.add_row({"name": "Mal cargado", "height_m": 0})
+    assert len(page.obstacle_editor.obstacles()) == 1
+
+    page.flush_design_inputs()
+    saved = state.repository.get_project(rosario_project.id).project
+    assert saved.design_inputs["obstacles"][0]["name"] == "Edificio vecino"
+    state.select_project(saved)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert [o.name for o in reopened.obstacle_editor.obstacles()] == ["Edificio vecino"]
+    assert "Edificio vecino" in reopened.sun_path_chart.svg()

@@ -101,6 +101,7 @@ def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[flo
 
 def loss_rows(
     losses: LossParameters, summary: AnnualProductionSummary, thermal_mounting: ThermalMounting | None = None,
+    shading_loss: float | None = None,
 ) -> list[list[str]]:
     """Tabla de pérdidas del sistema y el resultado global (Performance Ratio)."""
     items = [
@@ -112,6 +113,11 @@ def loss_rows(
         ("Indisponibilidad", losses.availability, "Reduce la potencia AC"),
     ]
     rows = [[name, f"{num(value * 100, 1)} %", effect] for name, value, effect in items]
+    if shading_loss is not None:
+        rows.insert(0, [
+            "Sombras de obstáculos cercanos", f"{num(shading_loss * 100, 1)} %",
+            "Producción anual que se pierde por los obstáculos cargados",
+        ])
     if thermal_mounting is not None:
         rows.append([
             "Montaje (temperatura de celda)", f"Uc = {num(thermal_mounting.u_c)} W/m²K",
