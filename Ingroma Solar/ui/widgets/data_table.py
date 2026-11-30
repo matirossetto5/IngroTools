@@ -28,6 +28,7 @@ class ResultsTable(QTableWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setVisible(False)
         self._fit_pending = False
+        self._fitted_widths: tuple[int, ...] = ()
         self.horizontalHeader().sectionResized.connect(self._schedule_fit)
 
     def set_rows(
@@ -66,15 +67,19 @@ class ResultsTable(QTableWidget):
     def _schedule_fit(self, *_args) -> None:
         # Con texto que se parte en renglones, la altura de cada fila depende del
         # ancho final de las columnas, que se conoce recién al mostrarse la tabla:
-        # se recalcula (una vez por ciclo) cada vez que cambia el ancho de una columna.
-        if self._fit_pending or not self.rowCount():
+        # se recalcula cuando cambia ese ancho (una vez por ciclo de eventos). El
+        # temporizador va atado a la tabla, así no corre si la tabla ya se destruyó.
+        if self._fit_pending or not self.rowCount() or not self.wordWrap():
             return
         self._fit_pending = True
-        QTimer.singleShot(0, self._run_fit)
+        QTimer.singleShot(0, self, self._run_fit)
 
     def _run_fit(self) -> None:
         self._fit_pending = False
-        self._fit_height()
+        widths = tuple(self.columnWidth(c) for c in range(self.columnCount()))
+        if widths != self._fitted_widths:
+            self._fitted_widths = widths
+            self._fit_height()
 
     def set_pairs(self, pairs: Sequence[tuple[str, str]], headers: Sequence[str] = ("Concepto", "Valor")) -> None:
         """Tabla concepto/valor: el valor va pegado al concepto, alineado a la

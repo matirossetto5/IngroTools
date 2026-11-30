@@ -60,7 +60,7 @@ def test_colder_site_raises_dc_equipment_voltage(sample_panel, sample_inverter):
         sample_panel, sample_inverter, [(StringConfiguration(8, 1, 8), 1)], min_cell_temp_c=-30
     ).groups[0]
     assert cold.string_voc_cold_v > mild.string_voc_cold_v
-    switch = lambda g: next(p.device for p in g.protections if p.device.protection_type == ProtectionType.DISCONNECT_SWITCH)  # noqa: E731
+    switch = lambda g: next(p.device for p in g.protections if p.device.protection_type == ProtectionType.DISCONNECT_SWITCH)
     assert switch(cold).rated_voltage_v >= cold.string_voc_cold_v > switch(mild).rated_voltage_v
 
 
