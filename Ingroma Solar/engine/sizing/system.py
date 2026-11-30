@@ -24,7 +24,14 @@ from engine.sizing.energy_yield import (
 )
 from engine.sizing.off_grid import size_off_grid
 from engine.sizing.residential import size_residential_on_grid
-from engine.sizing.string_config import StringConfiguration, split_panels_across_inverters
+from engine.sizing.string_config import (
+    DEFAULT_MAX_CELL_TEMP_C,
+    DEFAULT_MIN_CELL_TEMP_C,
+    TMY_MIN_TEMP_MARGIN_C,
+    StringConfiguration,
+    design_cell_temperatures,
+    split_panels_across_inverters,
+)
 from engine.sizing.utility_scale import (
     DEFAULT_GCR,
     UtilityScaleSizingResult,
@@ -71,6 +78,10 @@ class SystemSizing:
     """Seguidor de 1 o 2 ejes si corresponde; `None` (o fija) = inclinación y azimut constantes."""
     gcr: float = DEFAULT_GCR
     """Ground Coverage Ratio de las filas (backtracking del seguidor de 1 eje)."""
+    min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C
+    """Temperatura de celda mínima con la que se verificó la Voc de los strings."""
+    max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C
+    """Temperatura de celda máxima con la que se verificó el piso MPPT."""
 
     @property
     def n_inverters(self) -> int:
@@ -97,12 +108,15 @@ class SystemSizing:
 
 
 def group_panels_by_inverter(
-    n_panels: int, panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO
+    n_panels: int, panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
+    min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C, max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C,
 ) -> list[InverterGroup]:
     """Reparte `n_panels` entre inversores iguales respetando strings/MPPT y
     la relación DC/AC máxima; agrupa los inversores con igual configuración."""
     merged: dict[tuple[int, int], InverterGroup] = {}
-    for cfg in split_panels_across_inverters(n_panels, panel, inverter, max_dc_ac_ratio):
+    for cfg in split_panels_across_inverters(
+        n_panels, panel, inverter, max_dc_ac_ratio, min_cell_temp_c, max_cell_temp_c
+    ):
         key = (cfg.panels_per_string, cfg.strings_per_mppt)
         if key in merged:
             merged[key].count += 1
@@ -156,6 +170,7 @@ def size_system(
     max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
     tilt_deg: float | None = None,
     azimuth_deg: float | None = None,
+    min_cell_temp_c: float | None = None,
 ) -> SystemSizing:
     """Dimensiona según `installation_type`:
 
@@ -169,7 +184,37 @@ def size_system(
     `tilt_deg`/`azimuth_deg` fijan la orientación (p. ej. la del techo); si se
     omiten se usa la óptima del sitio: la de máxima irradiación anual o, en
     los sistemas aislados, la que maximiza el mes más desfavorable.
+
+    `min_cell_temp_c` fija la temperatura mínima de
+    diseño (p. ej. la mínima récord de la zona); si se omite sale del clima
+    del sitio (`design_cell_temperatures`). Las temperaturas usadas quedan
+    en el resultado para la normativa y la memoria.
     """
+    site_min, t_max = design_cell_temperatures(weather)
+    t_min = site_min if min_cell_temp_c is None else float(min_cell_temp_c)
+    out = _size_system(
+        installation_type, weather, panel, inverter, annual_consumption_kwh, target_coverage, target_kwp,
+        battery, autonomy_hours, autonomy_days, utility, performance_ratio, max_dc_ac_ratio, tilt_deg,
+        azimuth_deg, t_min, t_max,
+    )
+    out.min_cell_temp_c, out.max_cell_temp_c = t_min, t_max
+    if min_cell_temp_c is not None:
+        out.notes.append(f"Strings verificados con la temperatura mínima indicada: {t_min:.0f} °C")
+    elif t_min < DEFAULT_MIN_CELL_TEMP_C:
+        out.notes.append(
+            f"Strings verificados a {t_min:.0f} °C (mínima del año típico del sitio menos "
+            f"{TMY_MIN_TEMP_MARGIN_C:.0f} °C): sitio más frío que los {DEFAULT_MIN_CELL_TEMP_C:.0f} °C habituales; "
+            "si conocés la mínima récord de la zona, indicala."
+        )
+    return out
+
+
+def _size_system(
+    installation_type, weather, panel, inverter, annual_consumption_kwh, target_coverage, target_kwp,
+    battery, autonomy_hours, autonomy_days, utility, performance_ratio, max_dc_ac_ratio, tilt_deg,
+    azimuth_deg, t_min, t_max,
+) -> SystemSizing:
+    """Cuerpo de `size_system`, con las temperaturas de diseño ya resueltas."""
     if (tilt_deg is None) != (azimuth_deg is None):
         raise ValueError(
             "Indicá la inclinación y el azimut juntos (o ninguno para usar la orientación óptima): "
@@ -186,6 +231,7 @@ def size_system(
             tilt_deg=tilt_deg, azimuth_deg=azimuth_deg,
             performance_ratio=performance_ratio, max_dc_ac_ratio=max_dc_ac_ratio,
             battery=battery if use_battery else None, autonomy_hours=autonomy_hours if use_battery else None,
+            min_cell_temp_c=t_min, max_cell_temp_c=t_max,
         )
         group = InverterGroup(res.string_configuration, res.string_configuration.n_panels * panel.stc_power_w / 1000, res.n_inverters)
         notes = []
@@ -215,7 +261,7 @@ def size_system(
                 raise ValueError("Indicá el consumo anual o la potencia objetivo (kWp)")
             target_kwp = annual_consumption_kwh * target_coverage / fixed_yield
         n_target = max(1, round(target_kwp * 1000 / panel.stc_power_w))
-        groups = group_panels_by_inverter(n_target, panel, inverter, max_dc_ac_ratio)
+        groups = group_panels_by_inverter(n_target, panel, inverter, max_dc_ac_ratio, t_min, t_max)
         out = _finish(installation_type, groups, panel, tilt, azimuth, weather, performance_ratio,
                       annual_consumption_kwh)
         out.notes += _dc_ac_note(groups, panel, inverter, max_dc_ac_ratio)
@@ -232,7 +278,7 @@ def size_system(
             params.table_width_m, params.tables_per_row, params.mounting_type, params.gcr, performance_ratio,
             tilt_deg=tilt, azimuth_deg=azimuth,
         )
-        groups_list = group_panels_by_inverter(layout.n_panels, panel, inverter, max_dc_ac_ratio)
+        groups_list = group_panels_by_inverter(layout.n_panels, panel, inverter, max_dc_ac_ratio, t_min, t_max)
         tracker = params.mounting_type if params.mounting_type.is_tracker else None
         fixed_yield = estimate_specific_yield_kwh_per_kwp(weather, layout.tilt_deg, layout.azimuth_deg, performance_ratio)
         gain = layout.specific_yield_kwh_per_kwp / fixed_yield if tracker is not None and fixed_yield > 0 else 1.0
@@ -267,7 +313,7 @@ def size_system(
             raise ValueError("El sistema aislado necesita el consumo anual")
         og = size_off_grid(annual_consumption_kwh / 365, autonomy_days, weather, panel, battery,
                            tilt, azimuth, performance_ratio)
-        groups_list = group_panels_by_inverter(og.n_panels, panel, inverter, max_dc_ac_ratio)
+        groups_list = group_panels_by_inverter(og.n_panels, panel, inverter, max_dc_ac_ratio, t_min, t_max)
         out = _finish(installation_type, groups_list, panel, og.tilt_deg, og.azimuth_deg, weather,
                       performance_ratio, annual_consumption_kwh,
                       n_batteries=og.n_batteries, battery_bank_usable_kwh=og.battery_bank_usable_kwh)

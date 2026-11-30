@@ -113,6 +113,8 @@ _NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_
 _INPUTS_SAVE_DELAY_MS = 600
 # Tipo de cambio inicial ($ por US$); el usuario lo actualiza al del día.
 DEFAULT_EXCHANGE_RATE = 1450.0
+# Valor del campo de temperatura mínima que significa «tomarla del clima».
+_AUTO_MIN_TEMP = -41.0
 _CALC_STEP_INDEX = {"sizing": 3, "simulation": 4, "economics": 5}
 _CALC_NAMES = {"sizing": "el dimensionamiento", "simulation": "la simulación", "economics": "la economía"}
 _CALC_BUTTONS = {"sizing": "Calcular dimensionamiento", "simulation": "Simular producción", "economics": "Calcular economía"}
@@ -314,6 +316,19 @@ class DesignPage(QWidget):
         self.max_dcac_spin.setValue(1.3)
         self.max_dcac_spin.setToolTip("Relación máxima potencia DC / potencia AC por inversor; si el arreglo la supera se suman inversores.")
         add("dcac", "Relación DC/AC máxima por inversor", self.max_dcac_spin, everyone)
+
+        self.design_min_temp_spin = NoScrollDoubleSpinBox()
+        self.design_min_temp_spin.setRange(_AUTO_MIN_TEMP, 15)
+        self.design_min_temp_spin.setDecimals(0)
+        self.design_min_temp_spin.setSuffix(" °C")
+        self.design_min_temp_spin.setSpecialValueText("(del clima del sitio)")
+        self.design_min_temp_spin.setValue(_AUTO_MIN_TEMP)
+        self.design_min_temp_spin.setToolTip(
+            "Temperatura mínima con la que se verifica la Voc de los strings contra la tensión máxima del "
+            "inversor. Por defecto: la mínima del año típico del sitio menos 5 °C (nunca más templada que "
+            "-10 °C). Si conocés la mínima récord de la zona, cargala acá."
+        )
+        add("tmin", "Temperatura mínima de diseño", self.design_min_temp_spin, everyone)
 
         self.optimal_orientation_check = QCheckBox("Usar la orientación óptima del sitio")
         self.optimal_orientation_check.setChecked(True)
@@ -1433,6 +1448,9 @@ class DesignPage(QWidget):
                     mounting_type=MountingType(self.mounting_combo.currentData()), gcr=self.gcr_spin.value(),
                 ),
                 max_dc_ac_ratio=self.max_dcac_spin.value(),
+                min_cell_temp_c=(
+                    None if self.design_min_temp_spin.value() <= _AUTO_MIN_TEMP else self.design_min_temp_spin.value()
+                ),
                 **self._orientation_override(),
             )
         except PanelInverterMismatchError as exc:
@@ -1903,6 +1921,8 @@ class DesignPage(QWidget):
             design_wind_speed_kmh=design_wind_speed_kmh,
             design_snow_load_kg_m2=design_snow_load_kg_m2,
             protections_specified=False,   # esta pantalla todavía no carga protecciones ni cables
+            min_cell_temp_c=design.sizing_result.min_cell_temp_c,
+            max_cell_temp_c=design.sizing_result.max_cell_temp_c,
         )
         try:
             issues = get_regulation_package(project.site.country).check_compliance(context)

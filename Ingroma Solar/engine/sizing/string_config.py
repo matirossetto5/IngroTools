@@ -16,6 +16,36 @@ from engine.catalog.panel import PVModule
 
 DEFAULT_MIN_CELL_TEMP_C = -10.0
 DEFAULT_MAX_CELL_TEMP_C = 70.0
+"""Temperaturas de celda de diseño cuando no hay clima del sitio. Con clima,
+`design_cell_temperatures` nunca las hace menos exigentes, solo más."""
+
+TMY_MIN_TEMP_MARGIN_C = 5.0
+"""El año meteorológico típico (TMY) no trae la mínima récord: la mínima de
+diseño se toma esta cantidad de grados por debajo de la mínima del TMY."""
+
+CELL_ABOVE_AIR_AT_MAX_C = 30.0
+"""Calentamiento de la celda sobre el aire a pleno sol (≈ 1000 W/m², montaje
+sobre techo o estructura abierta): orden de magnitud habitual de NOCT."""
+
+
+def design_cell_temperatures(weather) -> tuple[float, float]:
+    """Temperaturas de celda mínima y máxima de diseño del sitio [°C].
+
+    - mínima: la Voc más alta se da al amanecer de los días más fríos, con la
+      celda a la temperatura del aire: mínima del TMY menos un margen, y nunca
+      más templada que `DEFAULT_MIN_CELL_TEMP_C`. Antes se usaba -10 °C fijo
+      en todo el país: en Patagonia, la Puna o la cordillera la Voc real del
+      string podía superar la tensión máxima del inversor.
+    - máxima: máxima del aire más el calentamiento a pleno sol, nunca menos
+      que `DEFAULT_MAX_CELL_TEMP_C`.
+    """
+    data = getattr(weather, "data", None)
+    if data is None or "temp_air" not in data or data["temp_air"].dropna().empty:
+        return DEFAULT_MIN_CELL_TEMP_C, DEFAULT_MAX_CELL_TEMP_C
+    temp = data["temp_air"].dropna()
+    t_min = min(DEFAULT_MIN_CELL_TEMP_C, float(math.floor(temp.min() - TMY_MIN_TEMP_MARGIN_C)))
+    t_max = max(DEFAULT_MAX_CELL_TEMP_C, float(math.ceil(temp.max() + CELL_ABOVE_AIR_AT_MAX_C)))
+    return t_min, t_max
 
 
 class PanelInverterMismatchError(ValueError):
@@ -182,7 +212,8 @@ def max_panels_per_inverter(
 
 
 def split_panels_across_inverters(
-    n_panels: int, panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO
+    n_panels: int, panel: PVModule, inverter: Inverter, max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
+    min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C, max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C,
 ) -> list[StringConfiguration]:
     """Reparte `n_panels` entre la menor cantidad de inversores iguales que
     respete strings/MPPT y la relación DC/AC máxima, lo más parejo posible.
@@ -191,7 +222,7 @@ def split_panels_across_inverters(
     reparto da menos, ese inversor completa su string mínimo)."""
     if n_panels <= 0:
         raise ValueError("La cantidad de paneles debe ser positiva")
-    limits = compute_string_limits(panel, inverter)
+    limits = compute_string_limits(panel, inverter, min_cell_temp_c, max_cell_temp_c)
     per_inverter_max = max_panels_per_inverter(panel, inverter, limits, max_dc_ac_ratio)
     n_inverters = max(1, math.ceil(n_panels / per_inverter_max))
     base, remainder = divmod(n_panels, n_inverters)

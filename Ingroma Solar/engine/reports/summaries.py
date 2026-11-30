@@ -41,6 +41,13 @@ def system_summary_rows(
         "Potencia AC total": f"{ac_kw:,.2f} kW",
         "Relación DC/AC": f"{sizing.array_kwp / ac_kw:.2f}" if ac_kw else "—",
         "Configuración de strings": "; ".join(cfg_lines),
+        "Temperaturas de celda de diseño": (
+            f"{sizing.min_cell_temp_c:.0f} °C (mínima, Voc) / {sizing.max_cell_temp_c:.0f} °C (máxima, piso MPPT)"
+        ),
+        "Tensión máxima del string (Voc en frío)": (
+            f"{_longest_string(sizing) * (panel.v_oc_ref + panel.beta_oc * (sizing.min_cell_temp_c - 25.0)):,.0f} V "
+            f"(máximo del inversor {inverter.vdc_max_v:,.0f} V)"
+        ),
         "Orientación (inclinación / azimut)": sizing.orientation_label,
         "Producción específica estimada": f"{sizing.specific_yield_kwh_per_kwp:,.0f} kWh/kWp/año",
         "Producción anual estimada": f"{sizing.estimated_annual_production_kwh:,.0f} kWh",
@@ -54,6 +61,10 @@ def system_summary_rows(
     for i, note in enumerate(sizing.notes, start=1):
         rows[f"Nota {i}" if len(sizing.notes) > 1 else "Nota"] = note
     return rows
+
+
+def _longest_string(sizing: SystemSizing) -> int:
+    return max(g.string_configuration.panels_per_string for g in sizing.inverter_groups)
 
 
 def _local_index(index: pd.DatetimeIndex, timezone: str) -> pd.DatetimeIndex:

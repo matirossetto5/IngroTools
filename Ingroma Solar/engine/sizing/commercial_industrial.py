@@ -14,7 +14,9 @@ from engine.sizing.energy_yield import (
     estimate_specific_yield_kwh_per_kwp,
 )
 from engine.sizing.string_config import (
+    DEFAULT_MAX_CELL_TEMP_C,
     DEFAULT_MAX_DC_AC_RATIO,
+    DEFAULT_MIN_CELL_TEMP_C,
     StringConfiguration,
     split_panels_across_inverters,
 )
@@ -56,6 +58,8 @@ def size_commercial_industrial(
     azimuth_deg: float | None = None,
     performance_ratio: float = DEFAULT_PERFORMANCE_RATIO,
     max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
+    min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C,
+    max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C,
 ) -> CommercialIndustrialSizingResult:
     """Dimensiona un sistema C&I para alcanzar `target_kwp` de potencia
     instalada, repartiendo los paneles entre tantos inversores del modelo
@@ -71,7 +75,9 @@ def size_commercial_industrial(
         azimuth_deg = optimal.azimuth_deg if azimuth_deg is None else azimuth_deg
 
     n_panels_target = max(1, round(target_kwp * 1000 / panel.stc_power_w))
-    configurations = split_panels_across_inverters(n_panels_target, panel, inverter, max_dc_ac_ratio)
+    configurations = split_panels_across_inverters(
+        n_panels_target, panel, inverter, max_dc_ac_ratio, min_cell_temp_c, max_cell_temp_c
+    )
     # Cantidad real cableada, no el reparto objetivo (puede diferir cuando
     # los paneles no dividen exacto en strings).
     inverter_groups = [InverterGroup(cfg, cfg.n_panels * panel.stc_power_w / 1000) for cfg in configurations]

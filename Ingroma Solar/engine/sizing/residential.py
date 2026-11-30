@@ -16,6 +16,8 @@ from engine.sizing.energy_yield import (
     estimate_specific_yield_kwh_per_kwp,
 )
 from engine.sizing.string_config import (
+    DEFAULT_MAX_CELL_TEMP_C,
+    DEFAULT_MIN_CELL_TEMP_C,
     StringConfiguration,
     compute_string_limits,
     max_panels_per_inverter,
@@ -55,6 +57,8 @@ def size_residential_on_grid(
     battery: Battery | None = None,
     autonomy_hours: float | None = None,
     max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
+    min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C,
+    max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C,
 ) -> ResidentialSizingResult:
     """Dimensiona un sistema residencial on-grid a partir del consumo anual
     y una fracción de cobertura objetivo (0-1). Si se pasan `battery` y
@@ -82,7 +86,7 @@ def size_residential_on_grid(
     target_kwp = annual_consumption_kwh * target_coverage / specific_yield
     n_panels_target = max(1, round(target_kwp * 1000 / panel.stc_power_w))
 
-    limits = compute_string_limits(panel, inverter)
+    limits = compute_string_limits(panel, inverter, min_cell_temp_c, max_cell_temp_c)
     # Si el arreglo supera lo que un inversor admite (relación DC/AC máxima y
     # strings por MPPT), se reparte entre varios inversores iguales en vez de
     # dejar un solo inversor recortando potencia.
