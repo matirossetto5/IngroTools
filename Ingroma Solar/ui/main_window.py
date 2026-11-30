@@ -8,6 +8,7 @@ from ui.pages.climate_page import ClimatePage
 from ui.pages.design_page import DesignPage
 from ui.pages.projects_page import ProjectsPage
 from ui.state import AppState
+from ui.widgets.forms import compact_forms
 
 
 class MainWindow(QMainWindow):
@@ -27,6 +28,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.design_page, "Diseño")
         self.tabs.addTab(self.climate_page, "Clima")
         self.tabs.addTab(self.catalog_page, "Catálogo")
+        for page in (self.projects_page, self.design_page, self.climate_page):
+            compact_forms(page)
 
         self.projects_page.project_opened.connect(self._on_project_opened)
         self.projects_page.project_edited.connect(self._on_project_edited)

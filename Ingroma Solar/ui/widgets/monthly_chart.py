@@ -7,6 +7,9 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from engine.diagrams.charts import nice_range
+from engine.formatting import num
+
 _MONTH_LABELS = ["E", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"]
 _COLORS = [QColor("#3d5a80"), QColor("#e0a526")]
 
@@ -15,7 +18,7 @@ class MonthlyBarChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._series: list[tuple[str, list[float]]] = []
-        self.setMinimumHeight(170)
+        self.setMinimumHeight(230)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
     def set_series(self, series: list[tuple[str, list[float]]]) -> None:
@@ -35,19 +38,22 @@ class MonthlyBarChart(QWidget):
         left, right, top, bottom = 44, 8, 22, 20
         plot = QRectF(left, top, max(1, w - left - right), max(1, h - top - bottom))
 
-        peak = max((max(v) for _, v in self._series if v), default=0.0)
-        if peak <= 0:
+        data_peak = max((max(v) for _, v in self._series if v), default=0.0)
+        if data_peak <= 0:
             painter.setPen(QColor("#64738a"))
             painter.drawText(self.rect(), Qt.AlignCenter, "Sin datos para graficar")
             return
 
-        painter.setFont(QFont(self.font().family(), 8))
+        # Escala «redonda» (0, 200, 400, 600) en vez de 0 / mitad / máximo.
+        _, peak, step = nice_range(0.0, data_peak, max_divisions=4)
+        painter.setFont(QFont(self.font().family(), 9))
         painter.setPen(QPen(QColor("#dde2e8")))
-        for frac in (0.0, 0.5, 1.0):
-            y = plot.bottom() - plot.height() * frac
+        for k in range(round(peak / step) + 1):
+            value = step * k
+            y = plot.bottom() - plot.height() * value / peak
             painter.drawLine(int(plot.left()), int(y), int(plot.right()), int(y))
             painter.setPen(QColor("#64738a"))
-            painter.drawText(QRectF(0, y - 8, left - 4, 16), Qt.AlignRight | Qt.AlignVCenter, f"{peak * frac:,.0f}")
+            painter.drawText(QRectF(0, y - 8, left - 4, 16), Qt.AlignRight | Qt.AlignVCenter, num(value))
             painter.setPen(QPen(QColor("#dde2e8")))
 
         group_w = plot.width() / 12

@@ -1,6 +1,10 @@
 """Muestra un SVG (gráfico o esquema) escalado al ancho disponible,
 conservando la proporción. Se usa con los mismos generadores SVG que arman
-la memoria técnica."""
+la memoria técnica.
+
+No se agranda más de `MAX_SCALE` veces su tamaño de diseño: en una ventana
+ancha un gráfico de 720 px estirado a 1.400 px dejaba las leyendas y los
+ejes al doble del tamaño del resto del texto de la pantalla."""
 
 from __future__ import annotations
 
@@ -8,6 +12,8 @@ from PySide6.QtCore import QByteArray, QRectF, QSize
 from PySide6.QtGui import QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QSizePolicy, QWidget
+
+MAX_SCALE = 1.25
 
 
 class SvgChart(QWidget):
@@ -42,8 +48,13 @@ class SvgChart(QWidget):
     def hasHeightForWidth(self) -> bool:
         return True
 
+    def _max_width(self) -> float:
+        if self._renderer is None:
+            return float("inf")
+        return self._renderer.defaultSize().width() * MAX_SCALE
+
     def heightForWidth(self, width: int) -> int:
-        return max(self._min_height, int(width * self._aspect()))
+        return max(self._min_height, int(min(width, self._max_width()) * self._aspect()))
 
     def sizeHint(self) -> QSize:
         return QSize(640, self.heightForWidth(640))
@@ -54,6 +65,6 @@ class SvgChart(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         aspect = self._aspect()
-        width = min(self.width(), self.height() / aspect if aspect else self.width())
+        width = min(self.width(), self._max_width(), self.height() / aspect if aspect else self.width())
         height = width * aspect
         self._renderer.render(painter, QRectF((self.width() - width) / 2, 0, width, height))

@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 
 from ingro_brand import apply_theme
+from PySide6.QtCore import QLocale
 from PySide6.QtWidgets import QApplication
 
 from ui.main_window import MainWindow
@@ -17,6 +18,8 @@ from ui.state import AppState
 
 def main() -> int:
     app = QApplication(sys.argv)
+    # Coma decimal en los campos numéricos, igual que en tablas y reportes.
+    QLocale.setDefault(QLocale(QLocale.Language.Spanish, QLocale.Country.Argentina))
     apply_theme(app)
     state = AppState.create()
     window = MainWindow(state)

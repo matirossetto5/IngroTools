@@ -53,9 +53,11 @@ class ResultsTable(QTableWidget):
         self.setVisible(bool(rows))
 
     def set_pairs(self, pairs: Sequence[tuple[str, str]], headers: Sequence[str] = ("Concepto", "Valor")) -> None:
-        self.set_rows(headers, pairs)
-        if pairs:
-            self.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        """Tabla concepto/valor: el valor va pegado al concepto, alineado a la
+        izquierda (en una ventana ancha, a la derecha quedaba lejos y costaba
+        seguir el renglón)."""
+        self.set_rows(headers, pairs, align_right_from=None)
+        self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
     def to_rows(self) -> list[list[str]]:
         return [[self.item(r, c).text() for c in range(self.columnCount())] for r in range(self.rowCount())]

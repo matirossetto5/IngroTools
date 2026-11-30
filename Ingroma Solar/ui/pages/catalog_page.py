@@ -40,6 +40,7 @@ from engine.diagrams.datasheet import (
     build_pv_module_datasheet,
     build_structure_datasheet,
 )
+from engine.formatting import num
 from ui.state import AppState
 from ui.widgets.catalog_editor import CatalogEditorWidget, FieldSpec
 from ui.widgets.component_browser import ComponentBrowser
@@ -261,7 +262,7 @@ def _readable_sheet(sheet: dict[str, str], row) -> dict[str, str]:
         sheet["Tipo"] = str(row["inverter_type"])
     if pd.notna(row.get("efficiency_pct")):
         label = "Eficiencia (STC)" if "technology" in row else "Pac/Pdc nominal"
-        sheet[label] = f"{row['efficiency_pct']:.1f} %"
+        sheet[label] = f"{num(row['efficiency_pct'], 1)} %"
     sheet["Origen"] = str(row.get("origin", ""))
     return sheet
 

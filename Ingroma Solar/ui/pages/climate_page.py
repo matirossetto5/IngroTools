@@ -31,6 +31,7 @@ from engine.climate import (
     summarize_climate,
 )
 from engine.diagrams.charts import MONTH_LABELS, bar_chart_svg, heatmap_svg, line_chart_svg
+from engine.formatting import num
 from engine.models.site import Site
 from ui.state import AppState, climate_key
 from ui.widgets.data_table import ResultsTable
@@ -145,7 +146,7 @@ class ClimatePage(QWidget):
         site = project.site
         self.project_label.setText(
             f"Sitio: {site.name}  |  Latitud {site.latitude:.4f}, longitud {site.longitude:.4f}  |  "
-            f"Altitud {site.altitude_m:.0f} m"
+            f"Altitud {num(site.altitude_m)} m"
         )
         if self._shown_key != climate_key(site):
             self._clear()
@@ -190,20 +191,20 @@ class ClimatePage(QWidget):
         hsp = monthly.ghi_kwh_m2_day
         best, worst = MONTH_NAMES[hsp.index(max(hsp))], MONTH_NAMES[hsp.index(min(hsp))]
         pairs = [
-            ("Irradiación global horizontal (GHI)", f"{summary.annual_ghi_kwh_m2:,.0f} kWh/m²/año"),
-            ("Irradiación directa normal (DNI)", f"{summary.annual_dni_kwh_m2:,.0f} kWh/m²/año"),
-            ("Irradiación difusa horizontal (DHI)", f"{summary.annual_dhi_kwh_m2:,.0f} kWh/m²/año"),
-            ("Horas sol pico (HSP) promedio", f"{ghi_day:.2f} h/día"),
-            ("Mes de mayor / menor HSP", f"{best} ({max(hsp):.1f}) / {worst} ({min(hsp):.1f}) kWh/m²/día"),
-            ("Temperatura media anual", f"{summary.avg_temp_c:.1f} °C"),
-            ("Temperatura mínima / máxima registrada", f"{summary.min_temp_c:.1f} °C / {summary.max_temp_c:.1f} °C"),
-            ("Viento medio", f"{summary.avg_wind_speed_ms:.1f} m/s"),
+            ("Irradiación global horizontal (GHI)", f"{num(summary.annual_ghi_kwh_m2)} kWh/m²/año"),
+            ("Irradiación directa normal (DNI)", f"{num(summary.annual_dni_kwh_m2)} kWh/m²/año"),
+            ("Irradiación difusa horizontal (DHI)", f"{num(summary.annual_dhi_kwh_m2)} kWh/m²/año"),
+            ("Horas sol pico (HSP) promedio", f"{num(ghi_day, 2)} h/día"),
+            ("Mes de mayor / menor HSP", f"{best} ({num(max(hsp), 1)}) / {worst} ({num(min(hsp), 1)}) kWh/m²/día"),
+            ("Temperatura media anual", f"{num(summary.avg_temp_c, 1)} °C"),
+            ("Temperatura mínima / máxima registrada", f"{num(summary.min_temp_c, 1)} °C / {num(summary.max_temp_c, 1)} °C"),
+            ("Viento medio", f"{num(summary.avg_wind_speed_ms, 1)} m/s"),
         ]
         if optimal is not None:
             pairs += [
-                ("Inclinación óptima", f"{optimal.tilt_deg:.0f}°"),
-                ("Azimut óptimo", f"{optimal.azimuth_deg:.0f}° (0° = norte, 180° = sur)"),
-                ("Irradiación anual sobre el plano óptimo", f"{optimal.annual_poa_kwh_m2:,.0f} kWh/m²/año"),
+                ("Inclinación óptima", f"{num(optimal.tilt_deg)}°"),
+                ("Azimut óptimo", f"{num(optimal.azimuth_deg)}° (0° = norte, 180° = sur)"),
+                ("Irradiación anual sobre el plano óptimo", f"{num(optimal.annual_poa_kwh_m2)} kWh/m²/año"),
             ]
         self.summary_table.set_pairs(pairs, headers=("Dato", "Valor"))
 

@@ -65,6 +65,7 @@ from engine.diagrams.charts import (
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.formatting import num
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
@@ -182,10 +183,10 @@ class ConsumptionEditor(QWidget):
         day = self._current_profile()
         ov = consumption_overview(monthly, day)
         self.overview_label.setText(
-            f"Consumo anual: {ov.annual_kwh:,.0f} kWh  ·  {ov.avg_daily_kwh:,.1f} kWh/día  ·  "
-            f"potencia media {ov.avg_power_kw:,.2f} kW  ·  pico horario típico {ov.peak_hour_power_kw:,.2f} kW\n"
-            f"Mes de mayor consumo: {_MONTHS[ov.peak_month]} ({monthly[ov.peak_month]:,.0f} kWh, {ov.seasonality_ratio:.2f}× el promedio)  ·  "
-            f"menor: {_MONTHS[ov.low_month]} ({monthly[ov.low_month]:,.0f} kWh)  ·  origen: {self._applied_source}"
+            f"Consumo anual: {num(ov.annual_kwh)} kWh  ·  {num(ov.avg_daily_kwh, 1)} kWh/día  ·  "
+            f"potencia media {num(ov.avg_power_kw, 2)} kW  ·  pico horario típico {num(ov.peak_hour_power_kw, 2)} kW\n"
+            f"Mes de mayor consumo: {_MONTHS[ov.peak_month]} ({num(monthly[ov.peak_month])} kWh, {num(ov.seasonality_ratio, 2)}× el promedio)  ·  "
+            f"menor: {_MONTHS[ov.low_month]} ({num(monthly[ov.low_month])} kWh)  ·  origen: {self._applied_source}"
         )
         self.monthly_chart.set_svg(bar_chart_svg(
             MONTH_LABELS, [("Consumo mensual", monthly)], title="Consumo mensual", unit="kWh", height=240))
@@ -214,7 +215,7 @@ class ConsumptionEditor(QWidget):
         self.appliance_chart.set_svg(stacked_bar_svg(shares, title="Consumo por artefacto", unit="kWh/año") if has_appliances else None)
         total = sum(v for _, v in shares) or 1.0
         self.appliance_share_table.set_rows(
-            ["Artefacto", "kWh/año", "% del total"], [[n, f"{v:,.0f}", f"{v / total * 100:.1f} %"] for n, v in shares]
+            ["Artefacto", "kWh/año", "% del total"], [[n, f"{num(v)}", f"{num(v / total * 100, 1)} %"] for n, v in shares]
         )
         self._analysis_titles["monthly"].setVisible(True)
 
@@ -505,10 +506,10 @@ class ConsumptionEditor(QWidget):
                 f"{bill.period_start:%d/%m/%Y}",
                 f"{bill.period_end:%d/%m/%Y}",
                 str(bill.days),
-                f"{bill.kwh:,.1f}",
-                f"$ {bill.amount:,.2f}" if bill.amount is not None else "—",
-                f"{price:,.2f}" if price is not None else "—",
-                f"{bill.injected_kwh:,.1f}" if bill.injected_kwh else "—",
+                f"{num(bill.kwh, 1)}",
+                f"$ {num(bill.amount, 2)}" if bill.amount is not None else "—",
+                f"{num(price, 2)}" if price is not None else "—",
+                f"{num(bill.injected_kwh, 1)}" if bill.injected_kwh else "—",
             ]
             for col, text in enumerate(values):
                 self.bill_table.setItem(row, col, QTableWidgetItem(text))
@@ -522,14 +523,14 @@ class ConsumptionEditor(QWidget):
         else:
             self._analysis = analysis = analyze_bills(self._bills)
             self.bills_chart.set_series([("Consumo mensual [kWh]", analysis.monthly_kwh)])
-            price = f"  ·  Precio medio: $ {analysis.avg_price_per_kwh:,.2f}/kWh" if analysis.avg_price_per_kwh else ""
+            price = f"  ·  Precio medio: $ {num(analysis.avg_price_per_kwh, 2)}/kWh" if analysis.avg_price_per_kwh else ""
             peak = max(range(12), key=lambda i: analysis.monthly_kwh[i])
             self.monthly_total_label.setText(
-                f"Consumo anual estimado: {analysis.annual_kwh:,.0f} kWh  ·  "
-                f"{analysis.avg_daily_kwh:,.1f} kWh/día  ·  {analysis.n_bills} facturas "
+                f"Consumo anual estimado: {num(analysis.annual_kwh)} kWh  ·  "
+                f"{num(analysis.avg_daily_kwh, 1)} kWh/día  ·  {analysis.n_bills} facturas "
                 f"({analysis.covered_days} días){price}\n"
                 f"Mes de mayor consumo: {_MONTHS[peak]} "
-                f"({analysis.monthly_kwh[peak]:,.0f} kWh, {analysis.seasonality_ratio:.2f}× el promedio)"
+                f"({num(analysis.monthly_kwh[peak])} kWh, {num(analysis.seasonality_ratio, 2)}× el promedio)"
             )
             self.bills_warning_label.setText("\n".join(analysis.warnings))
             self.use_bills_button.setEnabled(True)
@@ -619,8 +620,8 @@ class ConsumptionEditor(QWidget):
             self.use_curve_button.setEnabled(False)
             return
         self.curve_summary_label.setText(
-            f"Consumo anual estimado: {analysis.annual_kwh:,.0f} kWh  ·  {analysis.annual_kwh / 365:,.1f} kWh/día  ·  "
-            f"potencia máxima {analysis.peak_kw:,.2f} kW  ·  {analysis.covered_days} días con datos "
+            f"Consumo anual estimado: {num(analysis.annual_kwh)} kWh  ·  {num(analysis.annual_kwh / 365, 1)} kWh/día  ·  "
+            f"potencia máxima {num(analysis.peak_kw, 2)} kW  ·  {analysis.covered_days} días con datos "
             f"({len(analysis.measured_months)} meses)"
         )
         mean_day = [sum(analysis.profile_12x24[m][h] for m in range(12)) / 12 for h in range(24)]
@@ -747,7 +748,7 @@ class ConsumptionEditor(QWidget):
         self.appliance_table.setItem(row, 0, QTableWidgetItem(name))
         self.appliance_table.setItem(row, 1, QTableWidgetItem(f"{quantity:g}"))
         self.appliance_table.setItem(row, 2, QTableWidgetItem(f"{hours:g} h/día"))
-        self.appliance_table.setItem(row, 3, QTableWidgetItem(f"{annual_kwh:,.0f}"))
+        self.appliance_table.setItem(row, 3, QTableWidgetItem(f"{num(annual_kwh)}"))
         self._update_appliance_total()
 
     def _remove_appliance_row(self) -> None:
@@ -760,7 +761,7 @@ class ConsumptionEditor(QWidget):
 
     def _update_appliance_total(self) -> None:
         total = sum(self._appliance_annual_kwh)
-        self.appliance_total_label.setText(f"Total anual: {total:,.0f} kWh")
+        self.appliance_total_label.setText(f"Total anual: {num(total)} kWh")
         self._refresh_analysis()
 
     def _apply_appliance_total(self) -> None:

@@ -106,8 +106,10 @@ def test_el_cp_simplificado_viejo_subestima_paneles_en_terreno():
     el Cp simplificado anterior daba 2-4x menos presión que CIRSOC 102-25
     para paneles en terreno (no conservador)."""
     from engine.structural.wind_load import (
-        compute_design_wind_pressure_pa, compute_solar_array_pressure_coefficient,
-        compute_velocity_pressure_pa)
+        compute_design_wind_pressure_pa,
+        compute_solar_array_pressure_coefficient,
+        compute_velocity_pressure_pa,
+    )
 
     q = compute_velocity_pressure_pa(45.0, 2.0, "C")
     with warnings.catch_warnings():

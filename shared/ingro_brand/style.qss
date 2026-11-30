@@ -420,3 +420,16 @@ QScrollBar::handle:horizontal {
 #moduleCardLogButton:hover {
     color: #3d5a80;
 }
+
+/* Botón con aspecto de enlace (acciones secundarias, p. ej. mostrar un registro) */
+QPushButton#linkButton {
+    background: transparent;
+    border: none;
+    color: #2f4a6b;
+    font-weight: 600;
+    padding: 2px 4px;
+    text-decoration: underline;
+}
+QPushButton#linkButton:hover { color: #1f3550; }
+
+QLabel#mutedLabel { color: #64748b; }

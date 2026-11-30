@@ -15,6 +15,7 @@ from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.diagrams.charts import cashflow_chart_svg
 from engine.financial.cash_flow import EconomicResult
+from engine.formatting import num
 from engine.models.project import Project
 from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import esc
@@ -105,7 +106,7 @@ class ProposalData:
 
 def _money(value: float) -> str:
     """Importe sin decimales con separador de miles argentino (1.234.567)."""
-    return f"{value:,.0f}".replace(",", ".")
+    return f"{num(value)}".replace(",", ".")
 
 
 def _dec(value: float, decimals: int) -> str:
@@ -193,7 +194,7 @@ def _tiles(data: ProposalData) -> str:
     ]
     if data.annual_consumption_kwh:
         share = min(1.0, data.annual_production_kwh / data.annual_consumption_kwh)
-        tiles.append((f"{share * 100:.0f} %", "de tu consumo anual, generado por el sol"))
+        tiles.append((f"{num(share * 100)} %", "de tu consumo anual, generado por el sol"))
     else:
         tiles.append((f"{_money(data.annual_production_kwh / 12)} kWh", "por mes, en promedio"))
     tiles.append((
@@ -250,7 +251,7 @@ def _equipment(data: ProposalData) -> str:
     )
     rows = [
         ("Paneles solares", _pretty(data.panel.manufacturer + " " + data.panel.name),
-         f"{data.sizing.n_panels} × {data.panel.stc_power_w:.0f} W", panel_warranty),
+         f"{data.sizing.n_panels} × {num(data.panel.stc_power_w)} W", panel_warranty),
         ("Inversor", _pretty(data.inverter.manufacturer + " " + data.inverter.name),
          f"{data.sizing.n_inverters} × {_dec(data.inverter.pac_max_w / 1000, 1)} kW", _years(t.warranty_inverter_years)),
     ]
@@ -282,7 +283,7 @@ def _environment(data: ProposalData) -> str:
     return (
         f'<section><h2>Impacto ambiental</h2><div class="two">{kv}</div>'
         f'<p class="small">Estimado con un factor de emisión de la red de {_dec(GRID_EMISSION_FACTOR_KG_PER_KWH, 1)} kg '
-        f"de CO₂ por kWh, {CO2_PER_TREE_KG_YEAR:.0f} kg de CO₂ por árbol por año y {_dec(CO2_PER_CAR_KM_KG, 2)} kg por "
+        f"de CO₂ por kWh, {num(CO2_PER_TREE_KG_YEAR)} kg de CO₂ por árbol por año y {_dec(CO2_PER_CAR_KM_KG, 2)} kg por "
         "km en auto. Valores orientativos.</p></section>"
     )
 

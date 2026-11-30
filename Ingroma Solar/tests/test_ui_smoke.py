@@ -10,6 +10,8 @@ import os
 import pandas as pd
 import pytest
 
+from engine.formatting import num
+
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -874,7 +876,7 @@ def test_consumption_editor_shows_charts_and_tables(qapp, state):
     assert editor.appliance_chart.svg().startswith("<svg")
     assert editor.appliance_share_table.rowCount() == 1
     editor.total_spin.setValue(9000)
-    assert "9,000" in editor.overview_label.text()
+    assert "9.000" in editor.overview_label.text()
 
 
 # --- regresiones: datos del proyecto, clima compartido y nuevas opciones -------
@@ -1253,11 +1255,11 @@ def test_proposal_shows_the_sale_price_and_payback_with_that_price(
     page.margin_spin.setValue(30)
     fx = page.exchange_rate_spin.value()
     price = cost * 1.30
-    assert f"US$ {price / fx:,.0f}" in page.proposal_price_label.text()
+    assert f"US$ {num(price / fx)}" in page.proposal_price_label.text()
 
     html = page._build_proposal_html()
     assert "Propuesta de instalación solar" in html and "Familia Pérez" in html
-    assert f"US$ {price / fx:,.0f}".replace(",", ".") in html
+    assert f"US$ {num(price / fx)}" in html
     # El cliente no ve el desglose de costos internos.
     assert "BOS" not in html and "Mano de obra:" not in html
     for section in ("Tu ahorro", "Equipos y garantías", "Impacto ambiental", "Condiciones comerciales"):
@@ -1314,3 +1316,37 @@ def test_proposal_terms_are_saved_with_the_project(qapp, state, rosario_project)
     assert reopened.margin_spin.value() == pytest.approx(35)
     assert reopened.payment_terms_edit.text() == "Contado con 10 % de descuento"
     assert reopened._proposal_terms().includes == ["Paneles", "Inversor"]
+
+
+def test_spinboxes_accept_comma_and_point_with_argentine_locale(qapp):
+    from PySide6.QtCore import QLocale
+
+    from ui.widgets.spinboxes import NoScrollDoubleSpinBox
+
+    spin = NoScrollDoubleSpinBox()
+    spin.setLocale(QLocale(QLocale.Language.Spanish, QLocale.Country.Argentina))
+    spin.setRange(0, 10_000)
+    spin.setDecimals(2)
+    spin.setValue(1450.5)
+    assert spin.text() == "1450,50"
+    assert spin.valueFromText("120,25") == pytest.approx(120.25)
+    assert spin.valueFromText("120.25") == pytest.approx(120.25)
+
+
+def test_preliminary_and_detailed_sizing_share_the_coverage_target(qapp, state):
+    page = DesignPage(state)
+    page.prelim_coverage_spin.setValue(0.95)
+    assert page.coverage_spin.value() == pytest.approx(0.95)
+    page.coverage_spin.setValue(0.6)
+    assert page.prelim_coverage_spin.value() == pytest.approx(0.6)
+
+
+def test_results_log_is_folded_but_shows_the_last_message(qapp, state):
+    page = DesignPage(state)
+    page.show()
+    assert not page.results_text.isVisible()
+    page._append_result("--- Título ---\nAviso importante")
+    assert page.last_result_label.text() == "Aviso importante"
+    page.results_toggle.setChecked(True)
+    assert page.results_text.isVisible()
+    page.close()
