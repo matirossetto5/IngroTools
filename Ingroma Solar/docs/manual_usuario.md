@@ -85,6 +85,24 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    «Usar … y recalcular» (o hacé doble clic) para reemplazarlo y volver a
    dimensionar. El mismo detalle queda en el registro de resultados.
 
+   **La instalación** se dibuja sola al dimensionar, en tres vistas:
+   - **Vista 3D**: los paneles sobre el techo o en filas inclinadas sobre
+     techo plano o suelo, con la estructura, el norte y el sol. Se puede
+     **girar la vista** y elegir el **momento del sol** (invierno o verano;
+     9 h, mediodía o 15 h solar) para ver cómo se mueven las sombras de las
+     filas. Es la que va en la propuesta para el cliente.
+   - **Plano del arreglo**: cada panel con el color de su string y su número,
+     el recorrido del cableado con los bornes + y −, las medidas y, en filas
+     inclinadas, el pasillo necesario para que una fila no le haga sombra a
+     la siguiente al mediodía del 21 de junio.
+   - **Esquema unifilar** con símbolos: strings, fusibles, seccionador, DPS,
+     inversor, termomagnética, diferencial, medidor bidireccional y red, con
+     las secciones de cable, los calibres y la puesta a tierra (lado DC en
+     naranja, AC en azul).
+
+   Montaje, disposición de los paneles (vertical u horizontal) y paneles por
+   fila cambian el dibujo al instante, sin recalcular.
+
    Los strings se verifican con las **temperaturas del sitio**: la mínima
    del año típico menos 5 °C (nunca más templada que −10 °C) para la Voc en
    frío, y la máxima del aire + 30 °C (nunca menos de 70 °C) para el piso

@@ -81,6 +81,8 @@ class ProposalData:
     battery: Battery | None = None
     issue_date: dt.date = field(default_factory=dt.date.today)
     climate_is_estimate: bool = False
+    installation_svg: str | None = None
+    """Vista 3D de la instalación (engine.diagrams.installation_3d)."""
 
     @property
     def number(self) -> str:
@@ -152,7 +154,8 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
 th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 td.n { text-align: right; white-space: nowrap; }
-.chart svg { width: 100%; height: auto; }
+.chart svg, .view svg { width: 100%; height: auto; }
+.view svg { border-radius: 10px; }
 ul { margin: 4px 0; padding-left: 18px; }
 .small { font-size: 12px; color: var(--muted); }
 .warn { border-left: 3px solid var(--sun); background: #fdf3e4; padding: 8px 12px; font-size: 12px; margin-top: 12px; }
@@ -203,6 +206,12 @@ def _tiles(data: ProposalData) -> str:
     ))
     body = "".join(f'<div class="tile"><div class="v">{esc(v)}</div><div class="l">{esc(lbl)}</div></div>' for v, lbl in tiles)
     return f'<div class="tiles">{body}</div>'
+
+
+def _installation(data: ProposalData) -> str:
+    if not data.installation_svg:
+        return ""
+    return f'<section><h2>Así va a quedar</h2><div class="view">{data.installation_svg}</div></section>'
 
 
 def _price(data: ProposalData) -> str:
@@ -328,7 +337,7 @@ def _footer(data: ProposalData) -> str:
 def generate_proposal_html(data: ProposalData) -> str:
     body = (
         '<div class="page">'
-        + _header(data) + _title(data) + _tiles(data) + _price(data) + _savings(data)
+        + _header(data) + _title(data) + _tiles(data) + _installation(data) + _price(data) + _savings(data)
         + _equipment(data) + _environment(data) + _conditions(data) + _footer(data)
         + "</div>"
     )

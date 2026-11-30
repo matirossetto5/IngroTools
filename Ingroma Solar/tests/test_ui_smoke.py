@@ -1490,3 +1490,42 @@ def test_obstacles_reduce_production_show_on_the_sun_path_and_are_saved(
     reopened.load_project()
     assert [o.name for o in reopened.obstacle_editor.obstacles()] == ["Edificio vecino"]
     assert "Edificio vecino" in reopened.sun_path_chart.svg()
+
+
+def test_installation_drawings_redraw_live_and_reach_report_and_proposal(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._recalculate_all()
+    QTest.qWait(200)
+    # Residencial: por defecto sobre el techo.
+    assert page.drawing_mount_combo.currentData() == "flush"
+    assert "sobre el techo" in page.view3d_chart.svg()
+    assert "Seccionador DC" in page.unifilar_chart.svg() and "mm²" in page.unifilar_chart.svg()
+
+    page.drawing_mount_combo.setCurrentIndex(page.drawing_mount_combo.findData("racks"))
+    page.panels_per_row_spin.setValue(4)
+    assert "en filas inclinadas" in page.view3d_chart.svg()
+    assert "pasillo" in page.layout_chart.svg()
+    assert page._banners["sizing"].state == "fresh"  # el dibujo no desactualiza el cálculo
+
+    html = page._build_report_html()
+    assert "Vista de la instalación" in html and "Plano del arreglo" in html
+    proposal = page._build_proposal_html()
+    assert "Así va a quedar" in proposal and "Vista 3D de la instalación" in proposal
+
+
+def test_3d_view_rotates_and_moves_the_sun(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._recalculate_all()
+    QTest.qWait(200)
+    page.drawing_mount_combo.setCurrentIndex(page.drawing_mount_combo.findData("racks"))
+    winter = page.view3d_chart.svg()
+    page.sun_moment_combo.setCurrentIndex(page.sun_moment_combo.findData("summer_noon"))
+    summer = page.view3d_chart.svg()
+    assert "21 de diciembre al mediodía" in summer and summer != winter
+    page.view_yaw_slider.setValue(-40)
+    assert page.view3d_chart.svg() != summer
+    az, el, _ = page._sun_for_drawing()
+    assert 75 < el < 82  # Rosario, solsticio de verano al mediodía: ~80°

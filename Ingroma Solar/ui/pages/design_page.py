@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -41,6 +42,7 @@ from PySide6.QtWidgets import (
 from engine.catalog.browse import inverter_table, panel_table
 from engine.catalog.cabling import ProtectionType
 from engine.catalog.structure import MountingType
+from engine.climate.solar_position import compute_solar_position
 from engine.climate.weather import WeatherSeries, infer_step_hours, load_pvgis_tmy
 from engine.consumption import (
     build_load_series,
@@ -54,12 +56,14 @@ from engine.diagrams import (
     build_inverter_datasheet,
     build_pv_module_datasheet,
     cashflow_chart_svg,
-    generate_panel_layout_svg,
     generate_single_line_diagram_svg,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.diagrams.array_geometry import DrawingMount, build_array_layout
+from engine.diagrams.array_plan import array_plan_svg
+from engine.diagrams.installation_3d import installation_3d_svg
 from engine.diagrams.sun_path import sun_path_svg
 from engine.electrical import recommend_reference_protections
 from engine.electrical.system_design import WiringInputs, design_electrical_system
@@ -121,6 +125,10 @@ from ui.widgets.svg_chart import SvgChart
 
 # Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
 _CALC_ORDER = ("sizing", "simulation", "economics")
+_SUN_MOMENTS = (
+    ("winter_noon", "Invierno, mediodía"), ("winter_9", "Invierno, 9 h"), ("winter_15", "Invierno, 15 h"),
+    ("summer_noon", "Verano, mediodía"), ("summer_9", "Verano, 9 h"), ("summer_15", "Verano, 15 h"),
+)
 # Campos de Diseño que NO van en `Project.design_inputs`: el consumo ya se
 # guarda aparte (facturas, perfil, consumo adoptado) y los selectores de
 # panel/inversor se guardan por nombre de equipo.
@@ -325,15 +333,82 @@ class DesignPage(QWidget):
         self.sizing_warning_label.setStyleSheet("color: #b45309;")
         self.unifilar_title = _section_title("Esquema unifilar")
         self.unifilar_chart = SvgChart()
-        self.layout_title = _section_title("Layout del arreglo")
+        self.layout_title = _section_title("La instalación")
+        self.view3d_chart = SvgChart()
         self.layout_chart = SvgChart()
-        for widget in (self.sizing_table, self.sizing_warning_label, self.unifilar_title, self.unifilar_chart,
-                       self.layout_title, self.layout_chart):
+        self.drawing_controls = self._build_drawing_controls()
+        for widget in (self.sizing_table, self.sizing_warning_label, self.layout_title, self.drawing_controls,
+                       self.view3d_chart, self.layout_chart, self.unifilar_title, self.unifilar_chart):
             layout.addWidget(widget)
         self.unifilar_title.setVisible(False)
         self.layout_title.setVisible(False)
+        self.drawing_controls.setVisible(False)
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_drawing_controls(self) -> QWidget:
+        """Cómo se dibuja la instalación: cambia el dibujo al instante, no el cálculo."""
+        box = QWidget()
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        view_row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addLayout(view_row)
+        self.drawing_mount_combo = QComboBox()
+        self.drawing_mount_combo.addItem("Sobre el techo (paralelo a la cubierta)", DrawingMount.FLUSH.value)
+        self.drawing_mount_combo.addItem("Filas inclinadas (techo plano o suelo)", DrawingMount.RACKS.value)
+        self.panel_orientation_combo = QComboBox()
+        self.panel_orientation_combo.addItem("Paneles en vertical", "portrait")
+        self.panel_orientation_combo.addItem("Paneles en horizontal", "landscape")
+        self.panels_per_row_spin = _int_spin(0, 0, 200)
+        self.panels_per_row_spin.setSpecialValueText("automático")
+        self.panels_per_row_spin.setPrefix("")
+        self.panels_per_row_spin.setSuffix(" por fila")
+        self.panels_per_row_spin.setToolTip("Cuántos paneles entran a lo ancho del techo o de la fila.")
+        for label, widget in (("Montaje", self.drawing_mount_combo), ("Disposición", self.panel_orientation_combo),
+                              ("Paneles por fila", self.panels_per_row_spin)):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
+        row.addStretch()
+        self.view_yaw_slider = QSlider(Qt.Horizontal)
+        self.view_yaw_slider.setRange(-70, 70)
+        self.view_yaw_slider.setValue(28)
+        self.view_yaw_slider.setMaximumWidth(260)
+        self.view_yaw_slider.setToolTip("Gira la vista 3D alrededor de la instalación.")
+        self.sun_moment_combo = QComboBox()
+        for key, label in _SUN_MOMENTS:
+            self.sun_moment_combo.addItem(label, key)
+        self.sun_moment_combo.setToolTip("Dónde está el sol y qué sombras hacen las filas en ese momento.")
+        view_row.addWidget(QLabel("Girar la vista 3D"))
+        view_row.addWidget(self.view_yaw_slider)
+        view_row.addWidget(QLabel("Sol"))
+        view_row.addWidget(self.sun_moment_combo)
+        view_row.addStretch()
+        self.view_yaw_slider.valueChanged.connect(self._redraw_installation)
+        self.sun_moment_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.drawing_mount_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.panel_orientation_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.panels_per_row_spin.valueChanged.connect(self._redraw_installation)
+        return box
+
+    def _redraw_installation(self, *_args) -> None:
+        design = self._state.design
+        if self._restoring_inputs or design.sizing_result is None or not design.panel_name:
+            return
+        panel = self._state.catalog.panels.get(design.panel_name)
+        inverter = self._state.catalog.inverters.get(design.inverter_name)
+        if panel is not None and inverter is not None:
+            self._show_diagrams(design.sizing_result, panel, inverter)
+
+    def _set_default_drawing_mount(self, installation_type: InstallationType) -> None:
+        on_roof = installation_type in (InstallationType.RESIDENTIAL, InstallationType.HYBRID)
+        mount = DrawingMount.FLUSH if on_roof else DrawingMount.RACKS
+        self._restoring_inputs = True
+        try:
+            self.drawing_mount_combo.setCurrentIndex(self.drawing_mount_combo.findData(mount.value))
+        finally:
+            self._restoring_inputs = False
 
     def _build_sizing_params_group(self) -> QGroupBox:
         group = QGroupBox("Parámetros de dimensionamiento")
@@ -1206,6 +1281,8 @@ class DesignPage(QWidget):
         self._refresh_scenarios()
         if project is not None and "thermal_mounting_combo" not in (project.design_inputs or {}):
             self._set_default_thermal_mounting(project.installation_type)
+        if project is not None and "drawing_mount_combo" not in (project.design_inputs or {}):
+            self._set_default_drawing_mount(project.installation_type)
         self.stepper.go_to(0)
 
     # --- estado de los cálculos (sin calcular / vigente / desactualizado) ---
@@ -1882,41 +1959,101 @@ class DesignPage(QWidget):
             return None
         return self._state.catalog.batteries.get(name)
 
-    def _diagram_svgs(self, sizing, panel, inverter) -> tuple[str, str, str]:
-        """Unifilar y layout (de un inversor) y la leyenda que aclara cuántos hay."""
+    def _diagram_svgs(self, sizing, panel, inverter) -> tuple[str, str, str, str]:
+        """Unifilar, plano en planta y vista 3D (de un inversor) y la leyenda que aclara cuántos hay."""
         group = sizing.inverter_groups[0]
         cfg = group.string_configuration
-        electrical = self._state.design.electrical
-        fuse = breaker = None
-        if electrical is not None:
-            fuse = electrical.first(ProtectionType.FUSE)
-            breaker = electrical.first(ProtectionType.CIRCUIT_BREAKER, "Interruptor termo")
-        unifilar = generate_single_line_diagram_svg(
-            SingleLineDiagramData(
-                array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
-                panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
-                inverter_name=inverter.name, n_inverters=sizing.n_inverters,
-                dc_fuse_rating_a=fuse.rated_current_a if fuse is not None else None,
-                ac_breaker_rating_a=breaker.rated_current_a if breaker is not None else None,
-                has_surge_protection=electrical is not None,
-            )
+        unifilar = generate_single_line_diagram_svg(self._single_line_data(sizing, panel, inverter))
+        project = self._state.current_project
+        layout = build_array_layout(
+            cfg.strings_per_mppt, cfg.panels_per_string, panel.length_m or 1.9, panel.width_m or 1.0,
+            sizing.tilt_deg, sizing.azimuth_deg, project.site.latitude if project is not None else -33.0,
+            orientation=self.panel_orientation_combo.currentData() or "portrait",
+            panels_per_row=int(self.panels_per_row_spin.value()) or None,
+            mount=DrawingMount(self.drawing_mount_combo.currentData() or DrawingMount.FLUSH.value),
         )
-        layout = generate_panel_layout_svg(
-            cfg.strings_per_mppt, cfg.panels_per_string, panel.length_m or 1.9, panel.width_m or 1.0
+        plan = array_plan_svg(layout)
+        sun_az, sun_el, sun_label = self._sun_for_drawing()
+        view3d = installation_3d_svg(
+            layout, sun_azimuth_deg=sun_az, sun_elevation_deg=sun_el, sun_label=sun_label,
+            yaw_deg=self.view_yaw_slider.value(),
         )
         note = (
-            f"Layout de uno de los {sizing.n_inverters} inversores ({cfg.strings_per_mppt} string{'s' if cfg.strings_per_mppt != 1 else ''} × {cfg.panels_per_string} paneles)."
+            f"uno de los {sizing.n_inverters} inversores ({cfg.strings_per_mppt} string"
+            f"{'s' if cfg.strings_per_mppt != 1 else ''} × {cfg.panels_per_string} paneles)"
             if sizing.n_inverters > 1 else ""
         )
-        return unifilar, layout, note
+        return unifilar, plan, view3d, note
+
+    def _sun_for_drawing(self) -> tuple[float | None, float | None, str]:
+        """Posición del sol en el sitio para el momento elegido (hora solar)."""
+        project = self._state.current_project
+        key = self.sun_moment_combo.currentData() or "winter_noon"
+        if project is None:
+            return None, None, "sol del 21 de junio al mediodía"
+        site = project.site
+        south = site.latitude < 0
+        season, moment = key.split("_")
+        winter = season == "winter"
+        month_day = ("06-21" if winter else "12-21") if south else ("12-21" if winter else "06-21")
+        times = pd.date_range(f"2025-{month_day} 00:00", periods=288, freq="5min", tz=site.timezone)
+        pos = compute_solar_position(site, times)
+        noon = int(pos["apparent_elevation"].to_numpy().argmax())
+        offset = {"noon": 0, "9": -36, "15": 36}[moment]  # ±3 h de hora solar
+        row = pos.iloc[max(0, min(len(pos) - 1, noon + offset))]
+        day = "21 de junio" if month_day == "06-21" else "21 de diciembre"
+        when = {"noon": "al mediodía", "9": "a las 9 h solar", "15": "a las 15 h solar"}[moment]
+        return float(row["azimuth"]), float(max(row["apparent_elevation"], 1.0)), f"sol del {day} {when}"
+
+    def _single_line_data(self, sizing, panel, inverter) -> SingleLineDiagramData:
+        cfg = sizing.inverter_groups[0].string_configuration
+        electrical = self._state.design.electrical
+        phases = 3 if inverter.vac_nominal_v >= 300 else 1
+        data = SingleLineDiagramData(
+            array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
+            panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
+            inverter_name=inverter.name, n_inverters=sizing.n_inverters,
+            panel_power_w=panel.stc_power_w, inverter_power_kw=inverter.pac_max_w / 1000,
+            grid_text=f"Red {'trifásica' if phases == 3 else 'monofásica'} {num(inverter.vac_nominal_v)} V",
+        )
+        if electrical is None:
+            return data
+        group = electrical.groups[0]
+
+        def device(kind, prefix=""):
+            return next((p.device for p in group.protections
+                         if p.device.protection_type == kind and p.device.name.startswith(prefix)), None)
+
+        fuse = device(ProtectionType.FUSE)
+        breaker = device(ProtectionType.CIRCUIT_BREAKER, "Interruptor termo")
+        rcd = device(ProtectionType.CIRCUIT_BREAKER, "Interruptor diferencial")
+        switch = device(ProtectionType.DISCONNECT_SWITCH)
+        spd_dc = device(ProtectionType.SURGE_PROTECTOR, "DPS DC")
+        spd_ac = device(ProtectionType.SURGE_PROTECTOR, "DPS AC")
+        dc, ac = group.dc_cable, group.ac_cable
+        data.dc_fuse_rating_a = fuse.rated_current_a if fuse is not None else None
+        data.ac_breaker_rating_a = breaker.rated_current_a if breaker is not None else None
+        data.has_surge_protection = spd_dc is not None
+        data.string_voc_cold_v = group.string_voc_cold_v
+        data.dc_switch_text = f"{num(switch.rated_current_a)} A · {num(switch.rated_voltage_v)} V" if switch else None
+        data.rcd_text = rcd.name.removeprefix("Interruptor diferencial ") if rcd is not None else None
+        data.spd_dc_text = spd_dc.name.split(", ", 1)[-1] if spd_dc is not None else None
+        data.spd_ac_text = spd_ac.name.split(", ", 1)[-1] if spd_ac is not None else None
+        section = lambda value: num(value, 1).removesuffix(",0")
+        data.dc_cable_text = f"Cable solar {section(dc.section_mm2)} mm² · {num(dc.length_m)} m"
+        data.ac_cable_text = f"{4 if ac.phases == 3 else 2} × {section(ac.section_mm2)} mm² · {num(ac.length_m)} m"
+        data.pe_text = f"{section(electrical.pe_section_mm2)} mm²"
+        return data
 
     def _show_diagrams(self, sizing, panel, inverter) -> None:
-        unifilar, layout, note = self._diagram_svgs(sizing, panel, inverter)
+        unifilar, plan, view3d, note = self._diagram_svgs(sizing, panel, inverter)
         self.unifilar_chart.set_svg(unifilar)
-        self.layout_chart.set_svg(layout)
+        self.layout_chart.set_svg(plan)
+        self.view3d_chart.set_svg(view3d)
         self.unifilar_title.setVisible(True)
         self.layout_title.setVisible(True)
-        self.layout_title.setText("Layout del arreglo" + (f" — {note}" if note else ""))
+        self.drawing_controls.setVisible(True)
+        self.layout_title.setText("La instalación" + (f" — {note}" if note else ""))
 
     def _run_simulation(self) -> None:
         design = self._state.design
@@ -2379,7 +2516,7 @@ class DesignPage(QWidget):
         battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
         sizing = design.sizing_result
 
-        diagram_svg, layout_svg, _ = self._diagram_svgs(sizing, panel, inverter)
+        diagram_svg, layout_svg, view3d_svg, _ = self._diagram_svgs(sizing, panel, inverter)
 
         bom_items = []
         if design.capex is not None:
@@ -2437,7 +2574,7 @@ class DesignPage(QWidget):
             array_kwp=sizing.array_kwp, n_panels=sizing.n_panels,
             panel_datasheet=build_pv_module_datasheet(panel), inverter_datasheet=build_inverter_datasheet(inverter),
             battery_datasheet=build_battery_datasheet(battery) if battery is not None else None,
-            single_line_diagram_svg=diagram_svg, panel_layout_svg=layout_svg,
+            single_line_diagram_svg=diagram_svg, panel_layout_svg=layout_svg, installation_3d_svg=view3d_svg,
             production_summary=design.simulation_summary, economic_result=design.economic_result,
             energy_balance=design.energy_balance, consumption_source=design.consumption_source,
             compliance_issues=design.compliance_issues, bom_items=bom_items,
@@ -2532,6 +2669,8 @@ class DesignPage(QWidget):
         economics = self._evaluate_for_client(price_capex)
         balance = design.energy_balance
         battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
+        data_panel = self._state.catalog.panels.get(design.panel_name)
+        data_inverter = self._state.catalog.inverters.get(design.inverter_name)
         data = ProposalData(
             company=self._company_for_reports(), project=project,
             client_name=project.client_name or "", sizing=design.sizing_result,
@@ -2543,6 +2682,7 @@ class DesignPage(QWidget):
             economics=economics, terms=terms,
             annual_consumption_kwh=balance.consumption_kwh if balance is not None else None,
             climate_is_estimate=bool(design.weather is not None and design.weather.is_fallback),
+            installation_svg=self._diagram_svgs(design.sizing_result, data_panel, data_inverter)[2],
         )
         return generate_proposal_html(data)
 

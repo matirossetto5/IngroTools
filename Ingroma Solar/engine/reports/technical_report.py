@@ -50,6 +50,7 @@ class TechnicalReportData:
 
     single_line_diagram_svg: str | None = None
     panel_layout_svg: str | None = None
+    installation_3d_svg: str | None = None
 
     production_summary: AnnualProductionSummary | None = None
     multi_year_production_kwh: pd.Series | None = None
@@ -133,10 +134,12 @@ def _datasheets_section(data: TechnicalReportData) -> str:
 
 def _diagrams_section(data: TechnicalReportData) -> str:
     blocks = []
+    if data.installation_3d_svg:
+        blocks.append(f'<h3>Vista de la instalación</h3><div class="diagram">{data.installation_3d_svg}</div>')
+    if data.panel_layout_svg:
+        blocks.append(f'<h3>Plano del arreglo</h3><div class="diagram">{data.panel_layout_svg}</div>')
     if data.single_line_diagram_svg:
         blocks.append(f'<h3>Diagrama unifilar</h3><div class="diagram">{data.single_line_diagram_svg}</div>')
-    if data.panel_layout_svg:
-        blocks.append(f'<h3>Layout de paneles</h3><div class="diagram">{data.panel_layout_svg}</div>')
     if not blocks:
         return ""
     return section("Diagramas", "".join(blocks))
