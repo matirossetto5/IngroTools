@@ -105,6 +105,8 @@ from ui.widgets.svg_chart import SvgChart
 
 # Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
 _CALC_ORDER = ("sizing", "simulation", "economics")
+# Tipo de cambio inicial ($ por US$); el usuario lo actualiza al del día.
+DEFAULT_EXCHANGE_RATE = 1450.0
 _CALC_STEP_INDEX = {"sizing": 3, "simulation": 4, "economics": 5}
 _CALC_NAMES = {"sizing": "el dimensionamiento", "simulation": "la simulación", "economics": "la economía"}
 _CALC_BUTTONS = {"sizing": "Calcular dimensionamiento", "simulation": "Simular producción", "economics": "Calcular economía"}
@@ -476,7 +478,7 @@ class DesignPage(QWidget):
     def _build_economics_step(self) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
-        layout.addWidget(_step_intro("Cargá los costos del proyecto y la tarifa eléctrica para evaluar su rentabilidad. Usá la misma moneda en los costos y en la tarifa."))
+        layout.addWidget(_step_intro("Cargá los costos del proyecto y la tarifa eléctrica para evaluar su rentabilidad. La tarifa va en pesos; los costos pueden ir en dólares (se convierten con el tipo de cambio) o en pesos. Los resultados se muestran en pesos."))
         layout.addWidget(self._build_economic_group())
         self.economics_button = QPushButton("Calcular economía")
         self.economics_button.setObjectName("primaryButton")
@@ -718,6 +720,26 @@ class DesignPage(QWidget):
         self.economic_group = group
         form = QFormLayout(group)
 
+        # Los equipos se cotizan en dólares y la tarifa eléctrica en pesos: se
+        # elige la moneda de los costos y, si es US$, el tipo de cambio para
+        # pasar todo a pesos antes de compararlo con el ahorro en la factura.
+        self.cost_currency_combo = QComboBox()
+        self.cost_currency_combo.addItem("US$ (dólares)", "USD")
+        self.cost_currency_combo.addItem("$ (pesos)", "ARS")
+        self.cost_currency_combo.setToolTip(
+            "Moneda en la que cargás los costos de equipos, mano de obra y O&M. La tarifa eléctrica "
+            "siempre va en pesos; si los costos están en dólares se convierten con el tipo de cambio."
+        )
+        form.addRow("Moneda de los costos", self.cost_currency_combo)
+        self.exchange_rate_spin = NoScrollDoubleSpinBox()
+        self.exchange_rate_spin.setRange(1, 1_000_000)
+        self.exchange_rate_spin.setDecimals(2)
+        self.exchange_rate_spin.setValue(DEFAULT_EXCHANGE_RATE)
+        self.exchange_rate_spin.setSuffix(" $ por US$")
+        self.exchange_rate_spin.setToolTip("Tipo de cambio para pasar los costos en dólares a pesos (actualizalo al del día).")
+        self.exchange_rate_label = QLabel("Tipo de cambio")
+        form.addRow(self.exchange_rate_label, self.exchange_rate_spin)
+
         self.cost_per_panel_spin = _money_spin(180)
         self.cost_inverter_spin = _money_spin(900)
         self.cost_structure_per_panel_spin = _money_spin(35)
@@ -734,6 +756,12 @@ class DesignPage(QWidget):
 
         self.opex_spin = _money_spin(80)
         form.addRow("O&M anual", self.opex_spin)
+        self._cost_spins = (
+            self.cost_per_panel_spin, self.cost_inverter_spin, self.cost_structure_per_panel_spin,
+            self.cost_bos_spin, self.cost_labor_spin, self.cost_battery_spin, self.opex_spin,
+        )
+        self.cost_currency_combo.currentIndexChanged.connect(self._sync_cost_currency)
+        self._sync_cost_currency()
         self.inverter_replacement_spin = _int_spin(0, 0, 40)
         self.inverter_replacement_spin.setSpecialValueText("(sin reemplazo)")
         self.inverter_replacement_spin.setPrefix("año ")
@@ -899,6 +927,19 @@ class DesignPage(QWidget):
                     later, STALE,
                     f"Desactualizado: depende de {_CALC_NAMES[key]}, que tiene cambios sin recalcular.",
                 )
+
+    def _cost_to_local(self) -> float:
+        """Factor para pasar los costos cargados a la moneda de la tarifa (pesos)."""
+        if self.cost_currency_combo.currentData() == "USD":
+            return self.exchange_rate_spin.value()
+        return 1.0
+
+    def _sync_cost_currency(self, *_args) -> None:
+        usd = self.cost_currency_combo.currentData() == "USD"
+        self.exchange_rate_spin.setVisible(usd)
+        self.exchange_rate_label.setVisible(usd)
+        for spin in self._cost_spins:
+            spin.setPrefix("US$ " if usd else "$ ")
 
     def _watch_calc_inputs(self) -> None:
         """Conecta los campos de entrada de cada cálculo para avisar cuando
@@ -1171,7 +1212,7 @@ class DesignPage(QWidget):
             f"Producción anual estimada: {result.estimated_annual_production_kwh:,.0f} kWh   ·   "
             f"Cobertura estimada: {result.estimated_coverage_ratio * 100:.0f} %\n"
             f"Superficie aproximada: {result.estimated_area_m2:,.0f} m²\n"
-            f"Costo aproximado (orden de magnitud): $ {result.estimated_cost:,.0f}"
+            f"Costo aproximado (orden de magnitud): US$ {result.estimated_cost:,.0f}"
         )
 
     def _run_sizing(self) -> None:
@@ -1531,21 +1572,22 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta información", "Calculá dimensionamiento y simulación primero.")
             return
 
+        fx = self._cost_to_local()
         capex = CapexBreakdown(
-            modules=self.cost_per_panel_spin.value() * sizing.n_panels,
-            inverters=self.cost_inverter_spin.value() * sizing.n_inverters,
-            batteries=self.cost_battery_spin.value() * sizing.n_batteries,
-            structure=self.cost_structure_per_panel_spin.value() * sizing.n_panels,
-            electrical_bos=self.cost_bos_spin.value(),
-            installation_labor=self.cost_labor_spin.value(),
+            modules=self.cost_per_panel_spin.value() * fx * sizing.n_panels,
+            inverters=self.cost_inverter_spin.value() * fx * sizing.n_inverters,
+            batteries=self.cost_battery_spin.value() * fx * sizing.n_batteries,
+            structure=self.cost_structure_per_panel_spin.value() * fx * sizing.n_panels,
+            electrical_bos=self.cost_bos_spin.value() * fx,
+            installation_labor=self.cost_labor_spin.value() * fx,
         )
         replacement_year = int(self.inverter_replacement_spin.value())
         if replacement_year > int(self.lifetime_spin.value()):
             replacement_year = 0
         opex = OpexParameters(
-            annual_om_cost=self.opex_spin.value(),
+            annual_om_cost=self.opex_spin.value() * fx,
             inverter_replacement_year=replacement_year or None,
-            inverter_replacement_cost=self.cost_inverter_spin.value() * sizing.n_inverters if replacement_year else 0.0,
+            inverter_replacement_cost=self.cost_inverter_spin.value() * fx * sizing.n_inverters if replacement_year else 0.0,
         )
         utility = sizing.installation_type == InstallationType.UTILITY_SCALE
         scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
@@ -1804,15 +1846,18 @@ class DesignPage(QWidget):
 
         bom_items = []
         if design.capex is not None:
+            fx = self._cost_to_local()  # el cómputo va en pesos, igual que el CAPEX
             bom_items = [
-                BOMItem("Paneles", panel.name, sizing.n_panels, "u", self.cost_per_panel_spin.value()),
-                BOMItem("Inversor", inverter.name, sizing.n_inverters, "u", self.cost_inverter_spin.value()),
-                BOMItem("Estructura", "Estructura de montaje", sizing.n_panels, "u", self.cost_structure_per_panel_spin.value()),
-                BOMItem("Eléctrico", "Cableado, protecciones y tablero", 1, "gl", self.cost_bos_spin.value()),
-                BOMItem("Instalación", "Mano de obra", 1, "gl", self.cost_labor_spin.value()),
+                BOMItem("Paneles", panel.name, sizing.n_panels, "u", self.cost_per_panel_spin.value() * fx),
+                BOMItem("Inversor", inverter.name, sizing.n_inverters, "u", self.cost_inverter_spin.value() * fx),
+                BOMItem("Estructura", "Estructura de montaje", sizing.n_panels, "u",
+                        self.cost_structure_per_panel_spin.value() * fx),
+                BOMItem("Eléctrico", "Cableado, protecciones y tablero", 1, "gl", self.cost_bos_spin.value() * fx),
+                BOMItem("Instalación", "Mano de obra", 1, "gl", self.cost_labor_spin.value() * fx),
             ]
             if battery is not None:
-                bom_items.insert(2, BOMItem("Baterías", battery.name, sizing.n_batteries, "u", self.cost_battery_spin.value()))
+                bom_items.insert(2, BOMItem("Baterías", battery.name, sizing.n_batteries, "u",
+                                            self.cost_battery_spin.value() * fx))
 
         multi_year = None
         losses_rows = None

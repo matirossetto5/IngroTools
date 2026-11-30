@@ -1099,3 +1099,36 @@ def test_design_page_flags_stale_results(qapp, state, rosario_project, ui_test_i
     assert page._banners["sizing"].state == FRESH
     assert page._banners["simulation"].state == STALE and page._banners["economics"].state == STALE
     assert page.simulation_table.rowCount() == 0 and page.economics_table.rowCount() == 0
+
+
+def test_costs_in_dollars_are_converted_before_comparing_with_the_peso_tariff(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    """Los equipos se cotizan en US$ y la tarifa en $: sin convertir, un
+    CAPEX de miles de «dólares» contra un kWh de 120 «pesos» daba recupero
+    de 0 años y TIR inexistente."""
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+
+    assert page.cost_currency_combo.currentData() == "USD"
+    page.exchange_rate_spin.setValue(1000)
+    page._run_economics()
+    sizing = state.design.sizing_result
+    expected_usd = (
+        page.cost_per_panel_spin.value() * sizing.n_panels
+        + page.cost_inverter_spin.value() * sizing.n_inverters
+        + page.cost_structure_per_panel_spin.value() * sizing.n_panels
+        + page.cost_bos_spin.value() + page.cost_labor_spin.value()
+    )
+    result = state.design.economic_result
+    assert state.design.capex.total == pytest.approx(expected_usd * 1000)
+    assert result.simple_payback_years > 1
+    assert result.irr is not None
+
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))
+    assert page.exchange_rate_spin.isHidden()
+    page._run_economics()
+    assert state.design.capex.total == pytest.approx(expected_usd)
