@@ -1228,3 +1228,89 @@ def test_rooftop_panels_run_hotter_and_produce_less_than_open_rack(qapp, state, 
     open_rack = state.design.simulation_summary.total_ac_energy_kwh
     assert open_rack > roof * 1.01
     assert "Uc = 29" in page._build_report_html()
+
+
+# --- propuesta comercial ------------------------------------------------------
+
+
+def _priced_page(state, project, inverter, monkeypatch):
+    page = _prepared_page(state, project, inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.tariff_spin.setValue(180)
+    page._run_economics()
+    return page
+
+
+def test_proposal_shows_the_sale_price_and_payback_with_that_price(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _priced_page(state, rosario_project.model_copy(update={"client_name": "Familia Pérez"}),
+                        ui_test_inverter, monkeypatch)
+    cost = state.design.capex.total
+    page.margin_spin.setValue(30)
+    fx = page.exchange_rate_spin.value()
+    price = cost * 1.30
+    assert f"US$ {price / fx:,.0f}" in page.proposal_price_label.text()
+
+    html = page._build_proposal_html()
+    assert "Propuesta de instalación solar" in html and "Familia Pérez" in html
+    assert f"US$ {price / fx:,.0f}".replace(",", ".") in html
+    # El cliente no ve el desglose de costos internos.
+    assert "BOS" not in html and "Mano de obra:" not in html
+    for section in ("Tu ahorro", "Equipos y garantías", "Impacto ambiental", "Condiciones comerciales"):
+        assert section in html
+    # Con margen, el recupero del cliente es más largo que el del costo.
+    # Sin margen y al contado, la economía del cliente es la misma del paso Economía.
+    client = page._evaluate_for_client(state.design.capex)
+    assert client.simple_payback_years == pytest.approx(state.design.economic_result.simple_payback_years)
+    assert "clima estimado" in html  # el clima de prueba es la estimación sin PVGIS
+
+
+def test_proposal_needs_up_to_date_economics(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _priced_page(state, rosario_project, ui_test_inverter, monkeypatch)
+    page.tariff_spin.setValue(250)  # economía desactualizada
+    assert page._build_proposal_html() is None
+
+
+def test_company_data_is_saved_and_used_in_reports(qapp, state, rosario_project, ui_test_inverter, monkeypatch, tmp_path):
+    from engine.reports.company import CompanyProfile
+    from ui.dialogs.company_dialog import CompanyDialog
+
+    dialog = CompanyDialog(state.load_company())
+    assert dialog.name_edit.text() == "Ingroma Solar"
+    dialog.phone_edit.setText("341 555-0101")
+    dialog.tax_id_edit.setText("30-12345678-9")
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    assert dialog.set_logo_file(logo)
+    dialog._on_accept()
+    state.save_company(dialog.company)
+
+    loaded = CompanyProfile.load(state.company_path)
+    assert loaded.phone == "341 555-0101" and loaded.logo_data_uri.startswith("data:image/png;base64,")
+
+    page = _priced_page(state, rosario_project, ui_test_inverter, monkeypatch)
+    html = page._build_proposal_html()
+    assert "341 555-0101" in html and "CUIT 30-12345678-9" in html
+    assert "341 555-0101" in page._build_report_html()
+
+
+def test_proposal_terms_are_saved_with_the_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    page.margin_spin.setValue(35)
+    page.payment_terms_edit.setText("Contado con 10 % de descuento")
+    page.includes_text.setPlainText("Paneles\nInversor")
+    page.flush_design_inputs()
+
+    state.select_project(state.repository.get_project(rosario_project.id).project)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert reopened.margin_spin.value() == pytest.approx(35)
+    assert reopened.payment_terms_edit.text() == "Contado con 10 % de descuento"
+    assert reopened._proposal_terms().includes == ["Paneles", "Inversor"]

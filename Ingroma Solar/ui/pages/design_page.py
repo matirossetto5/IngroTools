@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -75,6 +76,7 @@ from engine.reports import (
     TechnicalReportData,
     generate_technical_report_html,
 )
+from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
 from engine.reports.summaries import (
     INSTALLATION_LABELS,
     daily_profile_kw,
@@ -94,6 +96,7 @@ from engine.sizing.compatibility import advise_panel_inverter_mismatch
 from engine.sizing.string_config import PanelInverterMismatchError
 from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
+from ui.dialogs.company_dialog import CompanyDialog
 from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
 from ui.state import AppState, climate_key
 from ui.widgets.component_picker import ComponentPicker
@@ -110,7 +113,7 @@ _CALC_ORDER = ("sizing", "simulation", "economics")
 # Campos de Diseño que NO van en `Project.design_inputs`: el consumo ya se
 # guarda aparte (facturas, perfil, consumo adoptado) y los selectores de
 # panel/inversor se guardan por nombre de equipo.
-_NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_combo"})
+_NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_combo", "results_text"})
 _INPUTS_SAVE_DELAY_MS = 600
 # Tipo de cambio inicial ($ por US$); el usuario lo actualiza al del día.
 DEFAULT_EXCHANGE_RATE = 1450.0
@@ -158,6 +161,8 @@ class DesignPage(QWidget):
         self._wind_result = None
         self._pdf_page = None
         self._thermal_used: ThermalMounting | None = None
+        self._evaluate_for_client = None
+        self._production_by_year = None
 
         header = QLabel("Diseño del proyecto")
         header.setObjectName("pageHeader")
@@ -665,8 +670,67 @@ class DesignPage(QWidget):
         buttons_row.addWidget(self.pdf_button)
         buttons_row.addWidget(self.save_version_button)
         layout.addLayout(buttons_row)
+        layout.addWidget(self._build_proposal_group())
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_proposal_group(self) -> QGroupBox:
+        group = QGroupBox("Propuesta comercial para el cliente")
+        self.proposal_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Un documento para el cliente: precio final, ahorro, equipos y garantías, impacto ambiental y "
+            "condiciones. Muestra el precio de venta (costo × (1 + margen)), no los costos, y el recupero se "
+            "calcula con ese precio. Necesita la economía calculada."
+        ))
+        form = QFormLayout()
+        terms = ProposalTerms()
+        self.margin_spin = _percent_spin(terms.margin * 100, maximum=300.0)
+        self.margin_spin.setToolTip("Margen sobre el costo total de la instalación (CAPEX del paso Economía).")
+        form.addRow("Margen sobre el costo", self.margin_spin)
+        self.proposal_price_label = QLabel("Calculá la economía para ver el precio.")
+        form.addRow("Precio al cliente", self.proposal_price_label)
+        self.validity_days_spin = _int_spin(terms.validity_days, 1, 180)
+        self.validity_days_spin.setSuffix(" días")
+        form.addRow("Validez de la oferta", self.validity_days_spin)
+        self.payment_terms_edit = QLineEdit(terms.payment_terms)
+        form.addRow("Forma de pago", self.payment_terms_edit)
+        self.installation_time_edit = QLineEdit(terms.installation_time)
+        form.addRow("Plazo de instalación", self.installation_time_edit)
+        self.includes_text = QPlainTextEdit("\n".join(terms.includes))
+        self.includes_text.setMaximumHeight(90)
+        form.addRow("Incluye (uno por línea)", self.includes_text)
+        self.excludes_text = QPlainTextEdit("\n".join(terms.excludes))
+        self.excludes_text.setMaximumHeight(70)
+        form.addRow("No incluye (uno por línea)", self.excludes_text)
+        for attr, label, value, maximum in (
+            ("warranty_panel_product_spin", "Garantía de producto de los paneles", terms.warranty_panel_product_years, 40),
+            ("warranty_panel_performance_spin", "Garantía de rendimiento de los paneles", terms.warranty_panel_performance_years, 40),
+            ("warranty_inverter_spin", "Garantía del inversor", terms.warranty_inverter_years, 30),
+            ("warranty_battery_spin", "Garantía de las baterías", terms.warranty_battery_years, 30),
+            ("warranty_installation_spin", "Garantía de la instalación", terms.warranty_installation_years, 20),
+        ):
+            spin = _int_spin(value, 0, maximum)
+            spin.setSuffix(" años")
+            setattr(self, attr, spin)
+            form.addRow(label, spin)
+        outer.addLayout(form)
+        self.margin_spin.valueChanged.connect(self._refresh_proposal_price)
+
+        row = QHBoxLayout()
+        self.company_button = QPushButton("Datos de la empresa…")
+        self.company_button.clicked.connect(self._edit_company)
+        self.proposal_button = QPushButton("Generar propuesta HTML")
+        self.proposal_button.setObjectName("primaryButton")
+        self.proposal_button.clicked.connect(self._generate_proposal)
+        self.proposal_pdf_button = QPushButton("Propuesta en PDF")
+        self.proposal_pdf_button.clicked.connect(self._export_proposal_pdf)
+        row.addWidget(self.company_button)
+        row.addStretch()
+        row.addWidget(self.proposal_button)
+        row.addWidget(self.proposal_pdf_button)
+        outer.addLayout(row)
+        return group
 
     # --- construcción de widgets -------------------------------------
 
@@ -1101,9 +1165,9 @@ class DesignPage(QWidget):
 
         widgets: dict[str, QWidget] = {}
         for name, widget in vars(self).items():
-            if name in _NOT_PERSISTED_INPUTS or not name.endswith(("_spin", "_combo", "_check")):
+            if name in _NOT_PERSISTED_INPUTS or not name.endswith(("_spin", "_combo", "_check", "_edit", "_text")):
                 continue
-            if isinstance(widget, (QAbstractSpinBox, QComboBox, QCheckBox)):
+            if isinstance(widget, (QAbstractSpinBox, QComboBox, QCheckBox, QLineEdit, QPlainTextEdit)):
                 widgets[name] = widget
         for name, spin in self.loss_spins.items():
             widgets[f"loss_{name}"] = spin
@@ -1117,6 +1181,10 @@ class DesignPage(QWidget):
                 values[name] = widget.currentText()
             elif isinstance(widget, (QCheckBox, QGroupBox)):
                 values[name] = widget.isChecked()
+            elif isinstance(widget, QLineEdit):
+                values[name] = widget.text()
+            elif isinstance(widget, QPlainTextEdit):
+                values[name] = widget.toPlainText()
             else:
                 values[name] = widget.value()
         values["panel_name"] = self.panel_combo.currentText()
@@ -1145,6 +1213,10 @@ class DesignPage(QWidget):
                             widget.setCurrentIndex(index)
                     elif isinstance(widget, (QCheckBox, QGroupBox)):
                         widget.setChecked(bool(value))
+                    elif isinstance(widget, QLineEdit):
+                        widget.setText(str(value))
+                    elif isinstance(widget, QPlainTextEdit):
+                        widget.setPlainText(str(value))
                     else:
                         widget.setValue(value)
                 except (TypeError, ValueError):
@@ -1162,6 +1234,8 @@ class DesignPage(QWidget):
                 widget.currentIndexChanged.connect(self._schedule_inputs_save)
             elif isinstance(widget, (QCheckBox, QGroupBox)):
                 widget.toggled.connect(self._schedule_inputs_save)
+            elif isinstance(widget, (QLineEdit, QPlainTextEdit)):
+                widget.textChanged.connect(self._schedule_inputs_save)
             else:
                 widget.valueChanged.connect(self._schedule_inputs_save)
 
@@ -1785,19 +1859,22 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "Tarifa inválida", str(exc))
             return
 
-        def evaluate(selected_scheme):
+        def evaluate(selected_scheme, capex_override=None, cash_purchase=False):
             tariff.compensation_scheme = selected_scheme
+            terms = dict(financing)
+            if cash_purchase:
+                terms.update(down_payment_fraction=1.0, loan_interest_rate=0.0, loan_term_years=0)
             value_fn = None
             if balance is not None:
                 value_fn = make_monthly_value_fn(
                     balance.monthly, structure, selected_scheme, self.export_price_spin.value(), escalation, growth,
                 )
             return evaluate_project_economics(
-                capex=capex, production_by_year_kwh=production,
+                capex=capex_override or capex, production_by_year_kwh=production,
                 annual_consumption_kwh=balance.consumption_kwh if balance is not None else 0.0,
                 tariff=tariff, opex=opex, discount_rate=self.discount_rate_spin.value() / 100,
                 self_consumption_ratio=0.0 if balance is None else None,
-                consumption_growth_rate=growth, annual_value_fn=value_fn, **financing,
+                consumption_growth_rate=growth, annual_value_fn=value_fn, **terms,
             )
 
         try:
@@ -1809,6 +1886,9 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "No se pudo calcular la economía del proyecto", str(exc))
             return
         tariff.compensation_scheme = scheme
+        # Para la propuesta: la misma economía con el precio de venta, al contado.
+        self._evaluate_for_client = lambda price_capex: evaluate(scheme, price_capex, cash_purchase=True)
+        self._production_by_year = production
         design.economic_result = result
         design.capex = capex
         design.tariff_structure = structure
@@ -1829,6 +1909,7 @@ class DesignPage(QWidget):
             ("LCOE", f"$ {result.lcoe_per_kwh:,.2f}/kWh", None),
         ])
         self._mark_calculated("economics")
+        self._refresh_proposal_price()
         self.economics_table.set_pairs([
             ("CAPEX total", f"$ {capex.total:,.0f}"), ("VAN", f"$ {result.npv:,.0f}"), ("TIR", irr_text),
             ("Payback simple", payback_text), ("Payback descontado", disc_text),
@@ -2066,7 +2147,7 @@ class DesignPage(QWidget):
             }
         wind = self._wind_result
         return TechnicalReportData(
-            company=CompanyProfile(name="Ingroma Solar", logo_data_uri=logo_data_uri()), project=project,
+            company=self._company_for_reports(), project=project,
             array_kwp=sizing.array_kwp, n_panels=sizing.n_panels,
             panel_datasheet=build_pv_module_datasheet(panel), inverter_datasheet=build_inverter_datasheet(inverter),
             battery_datasheet=build_battery_datasheet(battery) if battery is not None else None,
@@ -2082,6 +2163,134 @@ class DesignPage(QWidget):
             weather_source=design.weather.source_label if design.weather is not None else "",
             weather_warning=_FALLBACK_WARNING if design.weather is not None and design.weather.is_fallback else "",
         )
+
+    # --- propuesta comercial ---------------------------------------------
+
+    def _proposal_terms(self) -> ProposalTerms:
+        def lines(widget: QPlainTextEdit) -> list[str]:
+            return [line.strip() for line in widget.toPlainText().splitlines() if line.strip()]
+
+        return ProposalTerms(
+            margin=self.margin_spin.value() / 100,
+            validity_days=int(self.validity_days_spin.value()),
+            payment_terms=self.payment_terms_edit.text().strip(),
+            installation_time=self.installation_time_edit.text().strip(),
+            includes=lines(self.includes_text),
+            excludes=lines(self.excludes_text),
+            warranty_panel_product_years=int(self.warranty_panel_product_spin.value()),
+            warranty_panel_performance_years=int(self.warranty_panel_performance_spin.value()),
+            warranty_inverter_years=int(self.warranty_inverter_spin.value()),
+            warranty_battery_years=int(self.warranty_battery_spin.value()),
+            warranty_installation_years=int(self.warranty_installation_spin.value()),
+        )
+
+    def _client_price_local(self) -> float | None:
+        capex = self._state.design.capex
+        if capex is None:
+            return None
+        return capex.total * (1 + self.margin_spin.value() / 100)
+
+    def _refresh_proposal_price(self, *_args) -> None:
+        price = self._client_price_local()
+        if price is None:
+            self.proposal_price_label.setText("Calculá la economía para ver el precio.")
+            return
+        fx = self.exchange_rate_spin.value()
+        self.proposal_price_label.setText(f"US$ {price / fx:,.0f}  (≈ $ {price:,.0f})")
+
+    def _edit_company(self) -> None:
+        dialog = CompanyDialog(self._state.load_company(), self)
+        if dialog.exec() and dialog.company is not None:
+            try:
+                self._state.save_company(dialog.company)
+            except OSError as exc:
+                QMessageBox.critical(self, "No se pudieron guardar los datos", str(exc))
+                return
+            self._append_result("Datos de la empresa guardados.")
+
+    def _company_for_reports(self) -> CompanyProfile:
+        company = self._state.load_company()
+        if not company.logo_data_uri:
+            company.logo_data_uri = logo_data_uri()
+        return company
+
+    def _build_proposal_html(self) -> str | None:
+        """HTML de la propuesta, o `None` si falta la economía (se avisa)."""
+        project = self._state.current_project
+        design = self._state.design
+        if project is None or design.sizing_result is None or design.simulation_summary is None:
+            QMessageBox.warning(self, "Falta información", "Dimensioná y simulá el sistema primero.")
+            return None
+        if design.capex is None or self._evaluate_for_client is None or self._banners["economics"].state != FRESH:
+            QMessageBox.warning(
+                self, "Falta la economía",
+                "Calculá (o recalculá) la economía en el paso Economía: el precio y el ahorro salen de ahí.",
+            )
+            return None
+        terms = self._proposal_terms()
+        factor = 1 + terms.margin
+        capex = design.capex
+        price_capex = CapexBreakdown(
+            modules=capex.modules * factor, inverters=capex.inverters * factor, batteries=capex.batteries * factor,
+            structure=capex.structure * factor, electrical_bos=capex.electrical_bos * factor,
+            installation_labor=capex.installation_labor * factor,
+        )
+        economics = self._evaluate_for_client(price_capex)
+        balance = design.energy_balance
+        battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
+        data = ProposalData(
+            company=self._company_for_reports(), project=project,
+            client_name=project.client_name or "", sizing=design.sizing_result,
+            panel=self._state.catalog.panels.get(design.panel_name),
+            inverter=self._state.catalog.inverters.get(design.inverter_name), battery=battery,
+            annual_production_kwh=design.simulation_summary.total_ac_energy_kwh,
+            lifetime_production_kwh=float(self._production_by_year.sum()),
+            price_local=price_capex.total, exchange_rate=self.exchange_rate_spin.value(),
+            economics=economics, terms=terms,
+            annual_consumption_kwh=balance.consumption_kwh if balance is not None else None,
+            climate_is_estimate=bool(design.weather is not None and design.weather.is_fallback),
+        )
+        return generate_proposal_html(data)
+
+    def _proposal_file_stem(self) -> str:
+        project = self._state.current_project
+        return f"propuesta_{project.name.replace(' ', '_')}" if project else "propuesta"
+
+    def _generate_proposal(self) -> None:
+        try:
+            html = self._build_proposal_html()
+        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
+            QMessageBox.critical(self, "No se pudo generar la propuesta", str(exc))
+            return
+        if html is None:
+            return
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Guardar propuesta", f"{self._proposal_file_stem()}.html", "HTML (*.html)"
+        )
+        if not path_str:
+            return
+        path = Path(path_str)
+        try:
+            path.write_text(html, encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo guardar el archivo", str(exc))
+            return
+        self._append_result(f"\nPropuesta guardada en: {path}")
+        webbrowser.open(path.as_uri())
+
+    def _export_proposal_pdf(self) -> None:
+        try:
+            html = self._build_proposal_html()
+        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
+            QMessageBox.critical(self, "No se pudo generar la propuesta", str(exc))
+            return
+        if html is None:
+            return
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Propuesta en PDF", f"{self._proposal_file_stem()}.pdf", "PDF (*.pdf)"
+        )
+        if path_str:
+            self.export_pdf_to(html, Path(path_str))
 
     def _build_report_html(self):
         """HTML del reporte, o `None` si todavía no hay dimensionamiento.

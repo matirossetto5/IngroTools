@@ -110,6 +110,19 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
 8. **Reporte**: memoria técnica en HTML o PDF y **Guardar versión** del
    diseño para compararlo con otros.
 
+   **Propuesta comercial** para el cliente (HTML o PDF): precio final en
+   US$ con su equivalente en pesos, ahorro en la factura y años de recupero,
+   equipos y garantías, impacto ambiental (CO₂ evitado) y condiciones
+   (validez, forma de pago, plazo, qué incluye y qué no). El precio es el
+   costo del paso Economía × (1 + **margen**); el cliente no ve el desglose
+   de costos, y el recupero se calcula con el precio de venta y compra al
+   contado. Necesita la economía calculada y al día. Margen, condiciones y
+   garantías se guardan con el proyecto.
+
+   **Datos de la empresa…** abre la ficha con nombre, dirección, teléfono,
+   correo, web, CUIT, profesional y matrícula, y el logo propio. Valen para
+   todos los proyectos y aparecen en la propuesta y en la memoria técnica.
+
 ## 3. Actualizaciones
 
 Por ahora no hay actualización automática: para pasar a una versión nueva,
