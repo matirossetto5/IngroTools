@@ -12,9 +12,10 @@ from __future__ import annotations
 import datetime as dt
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -105,6 +106,11 @@ from ui.widgets.svg_chart import SvgChart
 
 # Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
 _CALC_ORDER = ("sizing", "simulation", "economics")
+# Campos de Diseño que NO van en `Project.design_inputs`: el consumo ya se
+# guarda aparte (facturas, perfil, consumo adoptado) y los selectores de
+# panel/inversor se guardan por nombre de equipo.
+_NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_combo"})
+_INPUTS_SAVE_DELAY_MS = 600
 # Tipo de cambio inicial ($ por US$); el usuario lo actualiza al del día.
 DEFAULT_EXCHANGE_RATE = 1450.0
 _CALC_STEP_INDEX = {"sizing": 3, "simulation": 4, "economics": 5}
@@ -187,6 +193,16 @@ class DesignPage(QWidget):
 
         self._weather: WeatherSeries | None = None
         self._weather_thread: _WeatherFetchWorker | None = None
+
+        # Datos de entrada que se guardan con el proyecto (ver `design_inputs`).
+        self._restoring_inputs = False
+        self._inputs_project = None
+        self._input_defaults = self._collect_design_inputs()
+        self._inputs_timer = QTimer(self)
+        self._inputs_timer.setSingleShot(True)
+        self._inputs_timer.setInterval(_INPUTS_SAVE_DELAY_MS)
+        self._inputs_timer.timeout.connect(self.flush_design_inputs)
+        self._watch_persisted_inputs()
 
     # --- pasos del asistente -------------------------------------------
 
@@ -838,6 +854,8 @@ class DesignPage(QWidget):
         self.cost_battery_spin.setVisible(visible)
 
     def load_project(self) -> None:
+        # Lo pendiente de guardar es del proyecto que se estaba viendo.
+        self.flush_design_inputs()
         project = self._state.current_project
         if project is None:
             self.project_label.setText("Ningún proyecto seleccionado. Abrilo desde la pestaña Proyectos.")
@@ -859,6 +877,7 @@ class DesignPage(QWidget):
                 1 if project.installation_type in (InstallationType.UTILITY_SCALE, InstallationType.OFF_GRID) else 0
             )
             self.wind_exposure_combo.setCurrentIndex(1)
+        self._restore_design_inputs(project)
         self.stepper.go_to(0)
 
     # --- estado de los cálculos (sin calcular / vigente / desactualizado) ---
@@ -1028,6 +1047,103 @@ class DesignPage(QWidget):
                     self.prelim_consumption_spin.setValue(project.annual_consumption_kwh)
         finally:
             self._loading_consumption = False
+
+    # --- datos de entrada guardados con el proyecto -------------------------
+
+    def _persisted_input_widgets(self) -> dict[str, QWidget]:
+        """Campos de los pasos de Diseño que se guardan con el proyecto, por
+        nombre de atributo (estable entre versiones de la app)."""
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        widgets: dict[str, QWidget] = {}
+        for name, widget in vars(self).items():
+            if name in _NOT_PERSISTED_INPUTS or not name.endswith(("_spin", "_combo", "_check")):
+                continue
+            if isinstance(widget, (QAbstractSpinBox, QComboBox, QCheckBox)):
+                widgets[name] = widget
+        for name, spin in self.loss_spins.items():
+            widgets[f"loss_{name}"] = spin
+        widgets["losses_group"] = self.losses_group
+        return widgets
+
+    def _collect_design_inputs(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        for name, widget in self._persisted_input_widgets().items():
+            if isinstance(widget, QComboBox):
+                values[name] = widget.currentText()
+            elif isinstance(widget, (QCheckBox, QGroupBox)):
+                values[name] = widget.isChecked()
+            else:
+                values[name] = widget.value()
+        values["panel_name"] = self.panel_combo.currentText()
+        values["inverter_name"] = self.inverter_combo.currentText()
+        return values
+
+    def _restore_design_inputs(self, project) -> None:
+        """Pone en los campos lo guardado en el proyecto; lo que no esté
+        guardado vuelve al valor inicial (no queda el del proyecto anterior)."""
+        self._inputs_timer.stop()
+        self._inputs_project = project
+        if project is None:
+            return
+        values = {**self._input_defaults, **(project.design_inputs or {})}
+        widgets = self._persisted_input_widgets()
+        self._restoring_inputs = True
+        try:
+            for name, value in values.items():
+                widget = widgets.get(name)
+                if widget is None or value is None:
+                    continue
+                try:
+                    if isinstance(widget, QComboBox):
+                        index = widget.findText(str(value))
+                        if index >= 0:
+                            widget.setCurrentIndex(index)
+                    elif isinstance(widget, (QCheckBox, QGroupBox)):
+                        widget.setChecked(bool(value))
+                    else:
+                        widget.setValue(value)
+                except (TypeError, ValueError):
+                    continue  # dato guardado por otra versión con otro tipo: se ignora
+            for key, picker in (("panel_name", self.panel_picker), ("inverter_name", self.inverter_picker)):
+                name = (project.design_inputs or {}).get(key)
+                if name:
+                    picker.set_selected(name)
+        finally:
+            self._restoring_inputs = False
+
+    def _watch_persisted_inputs(self) -> None:
+        for widget in [*self._persisted_input_widgets().values(), self.panel_combo, self.inverter_combo]:
+            if isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(self._schedule_inputs_save)
+            elif isinstance(widget, (QCheckBox, QGroupBox)):
+                widget.toggled.connect(self._schedule_inputs_save)
+            else:
+                widget.valueChanged.connect(self._schedule_inputs_save)
+
+    def _schedule_inputs_save(self, *_args) -> None:
+        if not self._restoring_inputs and self._inputs_project is not None:
+            self._inputs_timer.start()
+
+    def flush_design_inputs(self) -> None:
+        """Guarda ya lo pendiente (al cambiar de proyecto o cerrar la app)."""
+        pending = self._inputs_timer.isActive()
+        self._inputs_timer.stop()
+        target = self._inputs_project
+        if target is None or not pending:
+            return
+        current = self._state.current_project
+        if current is not None and current.id == target.id:
+            target = current  # pudo reemplazarse al editar nombre/sitio
+        try:
+            record = self._state.repository.get_project(target.id)
+        except KeyError:
+            return  # proyecto borrado: no hay que «resucitarlo»
+        target.design_inputs = self._collect_design_inputs()
+        try:
+            self._state.repository.save_project(target, record.client_id, record.status)
+        except Exception as exc:  # noqa: BLE001 - guardar no debe tirar abajo la UI
+            self._append_result(f"No se pudieron guardar los datos del diseño: {exc}")
 
     def _persist_consumption(self) -> None:
         """Guarda en el proyecto las facturas, el perfil y el consumo adoptado,

@@ -1132,3 +1132,80 @@ def test_costs_in_dollars_are_converted_before_comparing_with_the_peso_tariff(
     assert page.exchange_rate_spin.isHidden()
     page._run_economics()
     assert state.design.capex.total == pytest.approx(expected_usd)
+
+
+# --- datos de Diseño guardados con el proyecto ------------------------------
+
+
+def test_design_inputs_are_saved_with_the_project_and_restored_on_reopen(qapp, state, rosario_project, ui_test_inverter):
+    state.repository.save_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))
+    page.cost_per_panel_spin.setValue(250_000)
+    page.tariff_spin.setValue(185.5)
+    page.losses_group.setChecked(True)
+    page.loss_spins["soiling"].setValue(4.0)
+    page.wind_speed_ms_spin.setValue(47)
+    page.wind_exposure_combo.setCurrentIndex(2)
+    assert page._inputs_timer.isActive()  # se guarda solo, con una pequeña demora
+    page.flush_design_inputs()
+
+    # «Reabrir la app»: página nueva, proyecto leído de la base.
+    stored = state.repository.get_project(rosario_project.id).project
+    assert stored.design_inputs["tariff_spin"] == pytest.approx(185.5)
+    state.select_project(stored)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert reopened.cost_currency_combo.currentData() == "ARS"
+    assert reopened.exchange_rate_spin.isHidden()
+    assert reopened.cost_per_panel_spin.value() == pytest.approx(250_000)
+    assert reopened.tariff_spin.value() == pytest.approx(185.5)
+    assert reopened.losses_group.isChecked()
+    assert reopened.loss_spins["soiling"].value() == pytest.approx(4.0)
+    assert reopened.wind_speed_ms_spin.value() == pytest.approx(47)
+    assert reopened.wind_exposure_combo.currentIndex() == 2
+    assert reopened.panel_combo.currentText() == "Advance_Power_API_M310"
+    assert reopened.inverter_combo.currentText() == ui_test_inverter.name
+    assert not reopened._inputs_timer.isActive()  # restaurar no dispara otro guardado
+
+
+def test_switching_projects_does_not_carry_over_inputs(qapp, state, rosario_project):
+    other = Project(name="Otro", installation_type=InstallationType.RESIDENTIAL, site=rosario_project.site)
+    for project in (rosario_project, other):
+        state.repository.save_project(project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    default_tariff = page.tariff_spin.value()
+    page.tariff_spin.setValue(999)
+
+    state.select_project(other)
+    page.load_project()  # guarda lo pendiente en el primero y abre el segundo
+    assert page.tariff_spin.value() == pytest.approx(default_tariff)
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["tariff_spin"] == 999
+    assert state.repository.get_project(other.id).project.design_inputs == {}
+
+
+def test_pending_inputs_do_not_resurrect_a_deleted_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    window = MainWindow(state)
+    window._on_project_opened(rosario_project, None)
+    window.design_page.tariff_spin.setValue(321)
+    state.repository.delete_project(rosario_project.id)
+    window._on_project_deleted(rosario_project.id)
+    assert state.repository.list_projects() == []
+
+
+def test_closing_the_window_saves_pending_inputs(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    window = MainWindow(state)
+    window._on_project_opened(rosario_project, None)
+    window.design_page.opex_spin.setValue(123)
+    window.close()
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["opex_spin"] == 123

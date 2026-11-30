@@ -54,6 +54,12 @@ class MainWindow(QMainWindow):
         row.addStretch()
         return bar
 
+    def closeEvent(self, event) -> None:
+        # Los datos de Diseño se guardan con una pequeña demora después de cada
+        # cambio: lo último que se tocó no se pierde al cerrar la ventana.
+        self.design_page.flush_design_inputs()
+        super().closeEvent(event)
+
     def _on_project_opened(self, project, client_id) -> None:
         self._state.select_project(project, client_id)
         self.design_page.load_project()

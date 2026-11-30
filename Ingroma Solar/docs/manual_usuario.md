@@ -41,6 +41,14 @@ también en Diseño y Clima.
 
 Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
 
+Todo lo que cargás en los pasos (equipos elegidos, parámetros, pérdidas,
+costos, moneda y tipo de cambio, tarifa, viento) se guarda solo en el
+proyecto y vuelve a aparecer al reabrirlo. Los resultados no se guardan:
+al reabrir hay que presionar de nuevo los botones de cálculo.
+
+En **Economía** los costos se cargan en US$ (o en pesos, si lo elegís) y la
+tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
+
 1. **Predimensionado**: una idea rápida de potencia, paneles, superficie y
    costo con un panel genérico.
 2. **Catálogo**: panel e inversor (y batería en híbridos/aislados). La lista
