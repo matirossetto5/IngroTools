@@ -84,8 +84,19 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    compatibles con el inversor, de potencia parecida. Elegí uno y tocá
    «Usar … y recalcular» (o hacé doble clic) para reemplazarlo y volver a
    dimensionar. El mismo detalle queda en el registro de resultados.
+
+   Los strings se verifican con las **temperaturas del sitio**: la mínima
+   del año típico menos 5 °C (nunca más templada que −10 °C) para la Voc en
+   frío, y la máxima del aire + 30 °C (nunca menos de 70 °C) para el piso
+   MPPT. Si conocés la mínima récord de la zona, cargala en «Temperatura
+   mínima de diseño». La tabla muestra la Voc máxima del string frente al
+   máximo del inversor.
 5. **Simulación**: hora a hora (modelo de un diodo, temperatura de celda,
-   reflexión, inversor y pérdidas editables). Muestra producción, Performance
+   reflexión, inversor y pérdidas editables). Elegí el **montaje** de los
+   paneles: sobre techo con cámara de aire (por defecto en residencial,
+   híbrido y C&I), estructura abierta (parques y aislados) o integrado sin
+   ventilación; cuanto menos se ventila el panel, más se calienta y menos
+   produce (modelo térmico de PVsyst). Muestra producción, Performance
    Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
    de calor; con batería, la despacha hora a hora.
 6. **Economía**: costos, tarifa, financiamiento y, opcionalmente, el año de

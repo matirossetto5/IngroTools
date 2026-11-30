@@ -84,6 +84,7 @@ from engine.reports.summaries import (
 )
 from engine.simulation import (
     LossParameters,
+    ThermalMounting,
     project_multi_year_production,
     simulate_battery_dispatch,
     simulate_system,
@@ -156,6 +157,7 @@ class DesignPage(QWidget):
         self._losses = LossParameters()
         self._wind_result = None
         self._pdf_page = None
+        self._thermal_used: ThermalMounting | None = None
 
         header = QLabel("Diseño del proyecto")
         header.setObjectName("pageHeader")
@@ -430,6 +432,18 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Simulá la producción energética horaria a lo largo de un año típico."))
+        thermal_group = QGroupBox("Montaje de los paneles")
+        thermal_form = QFormLayout(thermal_group)
+        self.thermal_mounting_combo = QComboBox()
+        for mounting in ThermalMounting:
+            self.thermal_mounting_combo.addItem(mounting.label, mounting.value)
+        self.thermal_mounting_combo.setToolTip(
+            "Cuánto se ventila el panel: define su temperatura de trabajo. Sobre techo, pegado a la cubierta, "
+            "trabaja más caliente y produce menos que en una estructura abierta (modelo térmico de PVsyst)."
+        )
+        thermal_form.addRow("Ventilación", self.thermal_mounting_combo)
+        self.thermal_group = thermal_group
+        layout.addWidget(thermal_group)
         layout.addWidget(self._build_losses_group())
         self.simulate_button = QPushButton("Simular producción")
         self.simulate_button.setObjectName("primaryButton")
@@ -893,6 +907,8 @@ class DesignPage(QWidget):
             )
             self.wind_exposure_combo.setCurrentIndex(1)
         self._restore_design_inputs(project)
+        if project is not None and "thermal_mounting_combo" not in (project.design_inputs or {}):
+            self._set_default_thermal_mounting(project.installation_type)
         self.stepper.go_to(0)
 
     # --- estado de los cálculos (sin calcular / vigente / desactualizado) ---
@@ -962,6 +978,18 @@ class DesignPage(QWidget):
                     f"Desactualizado: depende de {_CALC_NAMES[key]}, que tiene cambios sin recalcular.",
                 )
 
+    def _set_default_thermal_mounting(self, installation_type: InstallationType) -> None:
+        """Residencial, híbrido y C&I suelen ir sobre techo; parques y aislados, en estructura abierta."""
+        on_roof = installation_type in (
+            InstallationType.RESIDENTIAL, InstallationType.HYBRID, InstallationType.COMMERCIAL_INDUSTRIAL,
+        )
+        mounting = ThermalMounting.ROOF_VENTILATED if on_roof else ThermalMounting.OPEN_RACK
+        self._restoring_inputs = True
+        try:
+            self.thermal_mounting_combo.setCurrentIndex(self.thermal_mounting_combo.findData(mounting.value))
+        finally:
+            self._restoring_inputs = False
+
     def _cost_to_local(self) -> float:
         """Factor para pasar los costos cargados a la moneda de la tarifa (pesos)."""
         if self.cost_currency_combo.currentData() == "USD":
@@ -997,6 +1025,7 @@ class DesignPage(QWidget):
         for widget in self.losses_group.findChildren(QWidget):
             watch(widget, "simulation")
         self.losses_group.toggled.connect(lambda *_: self._mark_inputs_changed("simulation"))
+        watch(self.thermal_mounting_combo, "simulation")
         for widget in self.economic_group.findChildren(QWidget):
             watch(widget, "economics")
 
@@ -1574,7 +1603,10 @@ class DesignPage(QWidget):
 
         self._losses = self._current_losses()
         try:
-            simulation = simulate_system(weather, design.sizing_result, panel, inverter, self._losses)
+            self._thermal_used = ThermalMounting(self.thermal_mounting_combo.currentData())
+            simulation = simulate_system(
+                weather, design.sizing_result, panel, inverter, self._losses, thermal_mounting=self._thermal_used,
+            )
             summary = summarize_annual_production(simulation)
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "No se pudo simular la producción", str(exc))
@@ -1596,7 +1628,9 @@ class DesignPage(QWidget):
             ("Performance Ratio", f"{summary.performance_ratio * 100:.1f} %"),
             ("Factor de capacidad", f"{summary.capacity_factor * 100:.1f} %"),
         ])
-        self.loss_table.set_rows(["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary), align_right_from=1)
+        self.loss_table.set_rows(
+            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used), align_right_from=1
+        )
         for key in ("summary", "losses"):
             self._sim_titles[key].setVisible(True)
 
@@ -2002,7 +2036,7 @@ class DesignPage(QWidget):
                 design.simulation_summary.total_ac_energy_kwh, self._losses.annual_degradation,
                 int(self.lifetime_spin.value()),
             )
-            losses_rows = loss_rows(self._losses, design.simulation_summary)
+            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used)
         tariff_rows = assumptions = None
         if design.economic_result is not None and design.tariff_structure is not None:
             t = design.tariff_structure

@@ -1209,3 +1209,22 @@ def test_closing_the_window_saves_pending_inputs(qapp, state, rosario_project):
     window.design_page.opex_spin.setValue(123)
     window.close()
     assert state.repository.get_project(rosario_project.id).project.design_inputs["opex_spin"] == 123
+
+
+def test_rooftop_panels_run_hotter_and_produce_less_than_open_rack(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    # Residencial: por defecto, sobre techo con cámara de aire.
+    assert page.thermal_mounting_combo.currentData() == "roof_ventilated"
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    roof = state.design.simulation_summary.total_ac_energy_kwh
+    assert any("Uc = 20" in page.loss_table.item(r, 1).text() for r in range(page.loss_table.rowCount()))
+
+    page.thermal_mounting_combo.setCurrentIndex(page.thermal_mounting_combo.findData("open_rack"))
+    assert page._banners["simulation"].state == "stale"
+    page._run_simulation()
+    open_rack = state.design.simulation_summary.total_ac_energy_kwh
+    assert open_rack > roof * 1.01
+    assert "Uc = 29" in page._build_report_html()

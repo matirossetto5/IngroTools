@@ -16,6 +16,7 @@ from engine.simulation.hourly_simulation import (
     module_operating_point,
     simulate_inverter_group,
 )
+from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.losses import LossParameters
 from engine.sizing.system import SystemSizing
 
@@ -26,11 +27,15 @@ def simulate_system(
     panel: PVModule,
     inverter: Inverter,
     losses: LossParameters | None = None,
+    thermal_mounting: ThermalMounting | None = None,
 ) -> HourlySimulationResult:
+    """`thermal_mounting` define cuánto se ventila el panel (temperatura de
+    celda); si se omite, estructura abierta."""
     losses = losses or LossParameters()
     point = module_operating_point(
         weather, sizing.tilt_deg, sizing.azimuth_deg, panel, losses,
         mounting_type=sizing.mounting_type, gcr=sizing.gcr,
+        thermal_mounting=thermal_mounting or ThermalMounting.OPEN_RACK,
     )
     dc_total = ac_total = None
     n_panels = n_inverters = 0

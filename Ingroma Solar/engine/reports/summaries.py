@@ -11,6 +11,7 @@ from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.weather import infer_step_hours
 from engine.models.enums import InstallationType
+from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.losses import LossParameters
 from engine.simulation.performance import AnnualProductionSummary
 from engine.sizing.system import SystemSizing
@@ -92,7 +93,9 @@ def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[flo
     return [[float(v) for v in row] for row in frame.to_numpy()]
 
 
-def loss_rows(losses: LossParameters, summary: AnnualProductionSummary) -> list[list[str]]:
+def loss_rows(
+    losses: LossParameters, summary: AnnualProductionSummary, thermal_mounting: ThermalMounting | None = None,
+) -> list[list[str]]:
     """Tabla de pérdidas del sistema y el resultado global (Performance Ratio)."""
     items = [
         ("Suciedad (soiling)", losses.soiling, "Reduce la irradiancia que llega a la celda"),
@@ -103,6 +106,11 @@ def loss_rows(losses: LossParameters, summary: AnnualProductionSummary) -> list[
         ("Indisponibilidad", losses.availability, "Reduce la potencia AC"),
     ]
     rows = [[name, f"{value * 100:.1f} %", effect] for name, value, effect in items]
+    if thermal_mounting is not None:
+        rows.append([
+            "Montaje (temperatura de celda)", f"Uc = {thermal_mounting.u_c:.0f} W/m²K",
+            f"{thermal_mounting.label}: cuanto menos se ventila, más se calienta y menos produce",
+        ])
     rows.append(["Degradación anual (desde el año 2)", f"{losses.annual_degradation * 100:.2f} %", "Reduce la producción cada año"])
     rows.append(["Performance Ratio resultante", f"{summary.performance_ratio * 100:.1f} %", "Incluye además temperatura, reflexión e inversor"])
     return rows

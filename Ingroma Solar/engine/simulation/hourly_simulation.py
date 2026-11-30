@@ -20,7 +20,7 @@ from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingType
 from engine.climate.plane_of_array import DEFAULT_TRACKER_GCR, plane_of_array_irradiance
 from engine.climate.weather import WeatherSeries
-from engine.simulation.cell_temperature import compute_cell_temperature
+from engine.simulation.cell_temperature import DEFAULT_THERMAL_MOUNTING, ThermalMounting, compute_cell_temperature
 from engine.simulation.losses import LossParameters
 from engine.sizing.string_config import StringConfiguration
 
@@ -72,6 +72,13 @@ def _effective_irradiance_w_m2(
     return poa["poa_global"], effective_irradiance.clip(lower=0.0)
 
 
+def _module_efficiency(panel: PVModule) -> float:
+    area = panel.area_m2
+    if area and area > 0:
+        return min(0.3, max(0.05, panel.stc_power_w / (1000 * area)))
+    return 0.2
+
+
 def module_operating_point(
     weather: WeatherSeries,
     tilt_deg: float,
@@ -82,12 +89,14 @@ def module_operating_point(
     iam_b: float = DEFAULT_IAM_B,
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
+    thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
 ) -> ModuleOperatingPoint:
     poa_global, effective_irradiance = _effective_irradiance_w_m2(
         weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr
     )
     cell_temperature = compute_cell_temperature(
-        poa_global, weather.data["temp_air"], weather.data["wind_speed"]
+        poa_global, weather.data["temp_air"], weather.data["wind_speed"], thermal_mounting,
+        module_efficiency=_module_efficiency(panel),
     )
     # Sin irradiancia el módulo no entrega potencia: la curva I-V (lo más
     # costoso de la simulación) sólo se resuelve en las horas con sol.
@@ -147,6 +156,7 @@ def run_hourly_simulation(
     iam_b: float = DEFAULT_IAM_B,
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
+    thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
 ) -> HourlySimulationResult:
     """Simula, hora a hora, la producción de un arreglo compuesto por
     `n_inverters` inversores, cada uno con la `string_configuration` dada
@@ -157,7 +167,7 @@ def run_hourly_simulation(
 
     losses = losses or LossParameters()
     point = module_operating_point(
-        weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr
+        weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr, thermal_mounting
     )
     dc_power_w, ac_power_w = simulate_inverter_group(point, inverter, string_configuration, n_inverters, losses)
     n_panels = string_configuration.panels_per_string * string_configuration.strings_per_mppt * n_inverters
