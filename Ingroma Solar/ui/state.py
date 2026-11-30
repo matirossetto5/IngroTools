@@ -37,6 +37,8 @@ class DesignSession:
     tariff_structure: Any = None
     economic_scheme: Any = None
     consumption_source: str = ""
+    electrical: Any = None
+    """Cables y protecciones (`ElectricalDesign`) del dimensionamiento vigente."""
     weather: Any = None
     """Serie de clima con la que se dimensionó (la simulación usa la misma)."""
 

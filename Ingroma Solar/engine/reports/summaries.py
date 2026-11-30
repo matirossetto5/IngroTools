@@ -10,6 +10,7 @@ from engine.catalog.battery import Battery
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.weather import infer_step_hours
+from engine.electrical.system_design import ElectricalDesign
 from engine.formatting import num
 from engine.models.enums import InstallationType
 from engine.simulation.cell_temperature import ThermalMounting
@@ -118,4 +119,36 @@ def loss_rows(
         ])
     rows.append(["Degradación anual (desde el año 2)", f"{num(losses.annual_degradation * 100, 2)} %", "Reduce la producción cada año"])
     rows.append(["Performance Ratio resultante", f"{num(summary.performance_ratio * 100, 1)} %", "Incluye además temperatura, reflexión e inversor"])
+    return rows
+
+
+CABLE_HEADERS = ["Circuito", "Cant.", "Corriente de diseño", "Sección", "Manda", "Ampacidad corregida", "Caída de tensión"]
+PROTECTION_HEADERS = ["Dispositivo", "Cant.", "Ubicación", "Tensión", "Observación"]
+
+
+def cable_rows(design: ElectricalDesign) -> list[list[str]]:
+    """Filas de la tabla de cables (una por circuito de cada grupo de inversores)."""
+    rows = []
+    for group in design.groups:
+        prefix = f"{group.title} · " if len(design.groups) > 1 else ""
+        for cable in (group.dc_cable, group.ac_cable):
+            rows.append([
+                prefix + cable.circuit + f" ({num(cable.length_m)} m)", str(cable.count),
+                f"{num(cable.design_current_a, 1)} A", f"{num(cable.section_mm2, 1).removesuffix(',0')} mm²",
+                cable.governed_by, f"{num(cable.ampacity_a, 1)} A", f"{num(cable.voltage_drop_pct, 2)} %",
+            ])
+    rows.append([
+        "Conductor de protección (PE) y equipotencialización de marcos", "—", "—",
+        f"{num(design.pe_section_mm2, 1).removesuffix(',0')} mm²", "IEC 60364-5-54 / IEC 62548", "—", "—",
+    ])
+    return rows
+
+
+def protection_rows(design: ElectricalDesign) -> list[list[str]]:
+    rows = []
+    for group in design.groups:
+        prefix = f"{group.title} · " if len(design.groups) > 1 else ""
+        for item in group.protections:
+            voltage = f"{num(item.device.rated_voltage_v)} V" if item.device.rated_voltage_v else "—"
+            rows.append([prefix + item.device.name, str(item.count), item.location, voltage, item.note])
     return rows

@@ -107,6 +107,27 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    ahora incluye los límites eléctricos de cada string: Voc en frío contra la
    tensión máxima del inversor (error) y Vmp contra el rango MPPT y la
    corriente de cortocircuito contra la del inversor (advertencias).
+
+   **Cables y protecciones** se calculan solos al dimensionar y se
+   actualizan en el momento al cambiar el largo de los cables (DC: string →
+   inversor; AC: inversor → tablero, en un sentido), la caída de tensión
+   admitida (1,5 % por defecto) o el factor de corrección por temperatura y
+   agrupamiento (0,8 sobre techo). Muestra:
+   - **cables**: sección del cable DC de cada string (1,25 × Isc o el fusible,
+     mínimo 4 mm²) y del cable AC de cada inversor (Ib ≤ In ≤ Iz, mínimo
+     2,5 mm²), qué criterio manda (ampacidad, caída de tensión o sección
+     mínima), la ampacidad corregida y la caída real; y el conductor de
+     protección (mínimo 6 mm² para los marcos);
+   - **protecciones**: fusibles gPV (desde 3 strings en paralelo),
+     seccionador DC bajo carga, DPS DC y AC, termomagnética y diferencial, con
+     su calibre y la tensión mínima (la Voc del string a la temperatura
+     mínima de diseño).
+
+   Con eso el chequeo de normativa verifica las protecciones en vez de
+   avisar que faltan, el unifilar muestra los calibres y la memoria técnica
+   suma la sección «Cables y protecciones». Es un predimensionado: el plano
+   eléctrico definitivo lo firma un profesional matriculado.
+
 8. **Reporte**: memoria técnica en HTML o PDF y **Guardar versión** del
    diseño para compararlo con otros.
 

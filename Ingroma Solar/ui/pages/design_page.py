@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import inverter_table, panel_table
+from engine.catalog.cabling import ProtectionType
 from engine.catalog.structure import MountingType
 from engine.climate.weather import WeatherSeries, infer_step_hours, load_pvgis_tmy
 from engine.consumption import (
@@ -60,6 +61,7 @@ from engine.diagrams import (
     stacked_bar_svg,
 )
 from engine.electrical import recommend_reference_protections
+from engine.electrical.system_design import WiringInputs, design_electrical_system
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
@@ -80,10 +82,14 @@ from engine.reports import (
 )
 from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
 from engine.reports.summaries import (
+    CABLE_HEADERS,
     INSTALLATION_LABELS,
+    PROTECTION_HEADERS,
+    cable_rows,
     daily_profile_kw,
     loss_rows,
     monthly_hourly_matrix,
+    protection_rows,
     system_summary_rows,
 )
 from engine.simulation import (
@@ -585,6 +591,7 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Revisá si el diseño cumple con la normativa vigente para el país del sitio."))
+        layout.addWidget(self._build_electrical_group())
         layout.addWidget(self._build_wind_group())
         layout.addWidget(self._build_structural_group())
         self.compliance_button = QPushButton("Chequear normativa")
@@ -595,6 +602,115 @@ class DesignPage(QWidget):
         layout.addWidget(QLabel("Cumplimiento normativo:"))
         layout.addWidget(self.compliance_list)
         return _wrap_scroll(container)
+
+    def _build_electrical_group(self) -> QGroupBox:
+        group = QGroupBox("Cables y protecciones")
+        self.electrical_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Se calculan solos al dimensionar y se actualizan al cambiar estos datos: sección del cable DC de cada "
+            "string y del cable AC de cada inversor (por ampacidad y por caída de tensión), conductor de protección "
+            "y protecciones. Los equipos DC se eligen para la Voc del string a la temperatura mínima de diseño."
+        ))
+        form = QFormLayout()
+        defaults = WiringInputs()
+        self.dc_length_spin = _metric_spin(defaults.dc_length_m, " m")
+        self.dc_length_spin.setToolTip("Distancia de un string al inversor, en un sentido (no ida y vuelta).")
+        form.addRow("Largo del cable DC (string → inversor)", self.dc_length_spin)
+        self.ac_length_spin = _metric_spin(defaults.ac_length_m, " m")
+        self.ac_length_spin.setToolTip("Distancia del inversor al tablero o punto de conexión, en un sentido.")
+        form.addRow("Largo del cable AC (inversor → tablero)", self.ac_length_spin)
+        self.dc_drop_spin = _percent_spin(defaults.dc_max_drop_pct, minimum=0.5, maximum=5.0)
+        form.addRow("Caída de tensión admitida DC", self.dc_drop_spin)
+        self.ac_drop_spin = _percent_spin(defaults.ac_max_drop_pct, minimum=0.5, maximum=5.0)
+        form.addRow("Caída de tensión admitida AC", self.ac_drop_spin)
+        self.derating_spin = NoScrollDoubleSpinBox()
+        self.derating_spin.setRange(0.3, 1.0)
+        self.derating_spin.setSingleStep(0.05)
+        self.derating_spin.setDecimals(2)
+        self.derating_spin.setValue(defaults.derating)
+        self.derating_spin.setToolTip(
+            "Corrige la corriente admisible de los cables por temperatura ambiente y agrupamiento. Sobre techo, "
+            "a pleno sol, 0,7 a 0,8; en interior ventilado, 0,9 a 1."
+        )
+        form.addRow("Factor de corrección (temperatura y agrupamiento)", self.derating_spin)
+        outer.addLayout(form)
+        self.electrical_status = QLabel("Dimensioná el sistema para calcular cables y protecciones.")
+        self.electrical_status.setObjectName("mutedLabel")
+        self.electrical_status.setWordWrap(True)
+        outer.addWidget(self.electrical_status)
+        self.cables_title = _section_title("Cables")
+        self.cables_table = ResultsTable()
+        self.protections_title = _section_title("Protecciones")
+        self.protections_table = ResultsTable()
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(False)
+            outer.addWidget(widget)
+        for spin in (self.dc_length_spin, self.ac_length_spin, self.dc_drop_spin, self.ac_drop_spin, self.derating_spin):
+            spin.valueChanged.connect(self._run_electrical)
+        return group
+
+    def _electrical_input_rows(self) -> dict[str, str]:
+        w = self._wiring_inputs()
+        return {
+            "Largo del cable DC (string → inversor, un sentido)": f"{num(w.dc_length_m)} m",
+            "Largo del cable AC (inversor → tablero, un sentido)": f"{num(w.ac_length_m)} m",
+            "Caída de tensión admitida DC / AC": f"{num(w.dc_max_drop_pct, 1)} % / {num(w.ac_max_drop_pct, 1)} %",
+            "Factor de corrección de la ampacidad": num(w.derating, 2),
+            "Temperatura mínima de diseño (Voc)": f"{num(self._state.design.sizing_result.min_cell_temp_c)} °C",
+        }
+
+    def _wiring_inputs(self) -> WiringInputs:
+        return WiringInputs(
+            dc_length_m=self.dc_length_spin.value(), ac_length_m=self.ac_length_spin.value(),
+            dc_max_drop_pct=self.dc_drop_spin.value(), ac_max_drop_pct=self.ac_drop_spin.value(),
+            derating=self.derating_spin.value(),
+        )
+
+    def _clear_electrical(self, message: str = "Dimensioná el sistema para calcular cables y protecciones.") -> None:
+        self._state.design.electrical = None
+        self.electrical_status.setText(message)
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(False)
+
+    def _run_electrical(self, *_args) -> None:
+        """Calcula cables y protecciones del dimensionamiento vigente (sin avisos
+        modales: corre solo al dimensionar y con cada cambio de los datos)."""
+        if self._restoring_inputs:
+            return
+        design = self._state.design
+        sizing = design.sizing_result
+        if sizing is None or not design.panel_name or not design.inverter_name:
+            self._clear_electrical()
+            return
+        panel = self._state.catalog.panels.get(design.panel_name)
+        inverter = self._state.catalog.inverters.get(design.inverter_name)
+        try:
+            electrical = design_electrical_system(
+                panel, inverter, [(g.string_configuration, g.count) for g in sizing.inverter_groups],
+                self._wiring_inputs(), min_cell_temp_c=sizing.min_cell_temp_c,
+            )
+        except ValueError as exc:
+            self._clear_electrical(f"No se pudieron dimensionar los cables: {exc}")
+            return
+        design.electrical = electrical
+        self.cables_table.set_rows(CABLE_HEADERS, cable_rows(electrical), align_right_from=None, stretch_last_only=True)
+        self.protections_table.set_rows(
+            PROTECTION_HEADERS, protection_rows(electrical), align_right_from=None, stretch_last_only=True
+        )
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(True)
+        dc, ac = electrical.groups[0].dc_cable, electrical.groups[0].ac_cable
+        status = (
+            f"Cable DC {num(dc.section_mm2, 1).removesuffix(',0')} mm² ({num(dc.voltage_drop_pct, 2)} % de caída) · "
+            f"cable AC {num(ac.section_mm2, 1).removesuffix(',0')} mm² ({num(ac.voltage_drop_pct, 2)} %) · "
+            f"PE {num(electrical.pe_section_mm2, 1).removesuffix(',0')} mm²"
+        )
+        if electrical.warnings:
+            status += "\nATENCIÓN: " + " · ".join(electrical.warnings)
+        self.electrical_status.setText(status)
+        if panel is not None and inverter is not None and not self.unifilar_chart.isHidden():
+            self._show_diagrams(sizing, panel, inverter)
 
     def _build_wind_group(self) -> QGroupBox:
         group = QGroupBox("Viento sobre los paneles (CIRSOC 102-25)")
@@ -993,6 +1109,7 @@ class DesignPage(QWidget):
         self._weather = None
         self.results_text.clear()
         self.last_result_label.setText("")
+        self._clear_electrical()
         self.compliance_list.clear()
         self._clear_results()
         self._refresh_structure_combo()
@@ -1659,6 +1776,7 @@ class DesignPage(QWidget):
         cards.append(("Relación DC/AC", f"{num(dc_ac, 2)}", dcac_tone))
         self.sizing_kpis.set_cards(cards)
         self._mark_calculated("sizing")
+        self._run_electrical()
 
     def _orientation_override(self) -> dict[str, float]:
         if self.optimal_orientation_check.isChecked():
@@ -1675,11 +1793,19 @@ class DesignPage(QWidget):
         """Unifilar y layout (de un inversor) y la leyenda que aclara cuántos hay."""
         group = sizing.inverter_groups[0]
         cfg = group.string_configuration
+        electrical = self._state.design.electrical
+        fuse = breaker = None
+        if electrical is not None:
+            fuse = electrical.first(ProtectionType.FUSE)
+            breaker = electrical.first(ProtectionType.CIRCUIT_BREAKER, "Interruptor termo")
         unifilar = generate_single_line_diagram_svg(
             SingleLineDiagramData(
                 array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
                 panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
                 inverter_name=inverter.name, n_inverters=sizing.n_inverters,
+                dc_fuse_rating_a=fuse.rated_current_a if fuse is not None else None,
+                ac_breaker_rating_a=breaker.rated_current_a if breaker is not None else None,
+                has_surge_protection=electrical is not None,
             )
         )
         layout = generate_panel_layout_svg(
@@ -2078,7 +2204,12 @@ class DesignPage(QWidget):
             structure=structure,
             design_wind_speed_kmh=design_wind_speed_kmh,
             design_snow_load_kg_m2=design_snow_load_kg_m2,
-            protections_specified=False,   # esta pantalla todavía no carga protecciones ni cables
+            # Con cables y protecciones calculados se verifican; sin ellos, un solo aviso.
+            protections_specified=design.electrical is not None,
+            dc_cable=design.electrical.dc_cable if design.electrical is not None else None,
+            ac_cable=design.electrical.ac_cable if design.electrical is not None else None,
+            grounding_cable=design.electrical.grounding_cable if design.electrical is not None else None,
+            protections=design.electrical.protection_devices if design.electrical is not None else [],
             min_cell_temp_c=design.sizing_result.min_cell_temp_c,
             max_cell_temp_c=design.sizing_result.max_cell_temp_c,
         )
@@ -2096,8 +2227,9 @@ class DesignPage(QWidget):
             item = QListWidgetItem(f"[{issue.severity.upper()}] {issue.code}: {issue.message}")
             item.setForeground(QColor("#b91c1c" if issue.severity == "error" else "#b45309"))
             self.compliance_list.addItem(item)
-        for linea in self._reference_protection_lines(context):
-            self.compliance_list.addItem(QListWidgetItem(linea))
+        if design.electrical is None:
+            for linea in self._reference_protection_lines(context):
+                self.compliance_list.addItem(QListWidgetItem(linea))
 
     @staticmethod
     def _reference_protection_lines(context: DesignContext) -> list[str]:
@@ -2201,6 +2333,10 @@ class DesignPage(QWidget):
             system_rows=system_summary_rows(sizing, panel, inverter, battery),
             daily_profile_kw=design.daily_profile, production_heatmap_kwh=design.heatmap,
             capex=design.capex, tariff_rows=tariff_rows, economic_assumptions=assumptions,
+            cable_rows=cable_rows(design.electrical) if design.electrical is not None else None,
+            protection_rows=protection_rows(design.electrical) if design.electrical is not None else None,
+            electrical_inputs=self._electrical_input_rows() if design.electrical is not None else None,
+            electrical_warnings=design.electrical.warnings if design.electrical is not None else [],
             wind_rows=wind.rows if wind is not None else None, wind_warnings=wind.warnings if wind is not None else [],
             loss_rows=losses_rows, multi_year_production_kwh=multi_year,
             weather_source=design.weather.source_label if design.weather is not None else "",

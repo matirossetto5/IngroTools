@@ -4,6 +4,7 @@ capacidad admisible declarada por el fabricante de la estructura (Etapa 2)."""
 from __future__ import annotations
 
 from engine.catalog.structure import MountingStructure
+from engine.formatting import num
 from engine.regulations.base import ComplianceIssue
 
 
@@ -22,9 +23,9 @@ def check_structure_against_design_loads(
             ComplianceIssue(
                 code="wind_exceeds_structure_rating",
                 message=(
-                    f"Velocidad de viento de diseño ({design_wind_speed_kmh:.0f} km/h) supera "
+                    f"Velocidad de viento de diseño ({num(design_wind_speed_kmh)} km/h) supera "
                     f"el máximo admisible de la estructura '{structure.name}' "
-                    f"({structure.max_wind_speed_kmh:.0f} km/h)"
+                    f"({num(structure.max_wind_speed_kmh)} km/h)"
                 ),
                 severity="error",
             )
@@ -39,9 +40,9 @@ def check_structure_against_design_loads(
             ComplianceIssue(
                 code="snow_exceeds_structure_rating",
                 message=(
-                    f"Carga de nieve de diseño ({design_snow_load_kg_m2:.1f} kg/m2) supera "
+                    f"Carga de nieve de diseño ({num(design_snow_load_kg_m2, 1)} kg/m2) supera "
                     f"el máximo admisible de la estructura '{structure.name}' "
-                    f"({structure.max_snow_load_kg_m2:.1f} kg/m2)"
+                    f"({num(structure.max_snow_load_kg_m2, 1)} kg/m2)"
                 ),
                 severity="error",
             )

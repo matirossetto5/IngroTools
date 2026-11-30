@@ -1350,3 +1350,51 @@ def test_results_log_is_folded_but_shows_the_last_message(qapp, state):
     page.results_toggle.setChecked(True)
     assert page.results_text.isVisible()
     page.close()
+
+
+# --- cables y protecciones ------------------------------------------------------
+
+
+def test_cables_and_protections_follow_the_sizing_and_feed_compliance_and_report(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+
+    electrical = state.design.electrical
+    assert electrical is not None
+    assert page.cables_table.rowCount() == 3  # DC, AC y PE
+    assert page.protections_table.rowCount() >= 4
+    assert "Protección AC" in page.unifilar_chart.svg()
+
+    # En vivo: un tendido DC muy largo engrosa el cable.
+    section = electrical.groups[0].dc_cable.section_mm2
+    page.dc_length_spin.setValue(180)
+    assert state.design.electrical.groups[0].dc_cable.section_mm2 > section
+    assert state.design.electrical.groups[0].dc_cable.governed_by == "caída de tensión"
+
+    page._run_compliance()
+    codes = {issue.code for issue in state.design.compliance_issues}
+    assert "ar_protections_not_specified" not in codes
+    assert "ar_missing_disconnect_switch" not in codes
+    items = [page.compliance_list.item(i).text() for i in range(page.compliance_list.count())]
+    assert not any("[REFERENCIA]" in text for text in items)
+
+    html = page._build_report_html()
+    assert "Cables y protecciones" in html and "Seccionador DC bajo carga" in html
+    assert "180 m" in html
+
+
+def test_wiring_inputs_are_saved_and_electrical_clears_on_project_change(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page.ac_length_spin.setValue(42)
+    page.flush_design_inputs()
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["ac_length_spin"] == 42
+
+    page.load_project()
+    assert state.design.electrical is None and not page.cables_table.isVisibleTo(page)
+    assert page.ac_length_spin.value() == pytest.approx(42)

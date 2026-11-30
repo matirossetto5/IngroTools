@@ -32,7 +32,7 @@ from engine.regulations.base import ComplianceIssue
 from engine.reports.bom import BOMItem, total_bom_cost
 from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import data_table, esc, html_document, key_value_table, section
-from engine.reports.summaries import INSTALLATION_LABELS
+from engine.reports.summaries import CABLE_HEADERS, INSTALLATION_LABELS, PROTECTION_HEADERS
 from engine.simulation.performance import AnnualProductionSummary
 
 
@@ -71,6 +71,10 @@ class TechnicalReportData:
     capex: CapexBreakdown | None = None
     tariff_rows: dict[str, str] | None = None
     economic_assumptions: dict[str, str] | None = None
+    cable_rows: list[list[str]] | None = None
+    protection_rows: list[list[str]] | None = None
+    electrical_inputs: dict[str, str] | None = None
+    electrical_warnings: list[str] = field(default_factory=list)
     wind_rows: dict[str, str] | None = None
     wind_warnings: list[str] = field(default_factory=list)
     loss_rows: list[list[str]] | None = None
@@ -285,6 +289,25 @@ def _wind_section(data: TechnicalReportData) -> str:
     return section("Cargas de viento sobre los paneles (CIRSOC 102-25)", body)
 
 
+def _electrical_section(data: TechnicalReportData) -> str:
+    if not data.cable_rows:
+        return ""
+    body = ""
+    if data.electrical_inputs:
+        body += key_value_table(data.electrical_inputs)
+    body += "<h3>Cables</h3>" + data_table(CABLE_HEADERS, data.cable_rows)
+    if data.protection_rows:
+        body += "<h3>Protecciones</h3>" + data_table(PROTECTION_HEADERS, data.protection_rows)
+    for warning in data.electrical_warnings:
+        body += f'<p class="severity-warning">{esc(warning)}</p>'
+    body += (
+        '<p class="note">Predimensionado según IEC 62548 / IEC 60364-7-712 (AEA 90364-7-712): cable DC a 1,25 × Isc '
+        "y caída a Imp; cable AC con Ib ≤ In ≤ Iz (IEC 60364-5-52, método B1). El plano eléctrico definitivo lo "
+        "firma un profesional matriculado con los recorridos y la canalización reales.</p>"
+    )
+    return section("Cables y protecciones", body)
+
+
 def _compliance_section(data: TechnicalReportData) -> str:
     if not data.compliance_issues:
         return section(
@@ -355,6 +378,7 @@ def generate_technical_report_html(data: TechnicalReportData) -> str:
         + _production_section(data)
         + _consumption_section(data)
         + _economic_section(data)
+        + _electrical_section(data)
         + _wind_section(data)
         + _compliance_section(data)
         + _bom_section(data)
