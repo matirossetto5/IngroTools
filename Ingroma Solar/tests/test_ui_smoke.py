@@ -227,8 +227,8 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
     page.prelim_consumption_spin.setValue(6000)
     page._run_preliminary_sizing()
     QTest.qWait(200)
-    assert "Potencia estimada" in page.prelim_result_label.text()
-    assert "estimación de cielo despejado" in page.prelim_result_label.text()
+    assert page.prelim_cards["power"][0].text().endswith("kWp")
+    assert "estimación de cielo despejado" in page.prelim_warning_label.text()
     assert state.design.sizing_result is None  # el predimensionado no toca el dimensionamiento detallado
 
     page._run_sizing()
@@ -1341,6 +1341,16 @@ def test_preliminary_and_detailed_sizing_share_the_coverage_target(qapp, state):
     assert page.prelim_coverage_spin.value() == pytest.approx(0.6)
 
 
+def test_stepper_steps_are_clickable(qapp, state):
+    page = DesignPage(state)
+    stepper = page.stepper
+    item = stepper._dots[4].parentWidget()
+    QTest.mouseClick(item, Qt.LeftButton)
+    assert stepper.current_index() == 4
+    QTest.mouseClick(stepper._dots[1].parentWidget(), Qt.LeftButton)
+    assert stepper.current_index() == 1
+
+
 def test_results_log_is_folded_but_shows_the_last_message(qapp, state):
     page = DesignPage(state)
     page.show()
@@ -1543,3 +1553,24 @@ def test_multi_inverter_installation_is_drawn_whole(qapp, state, rosario_project
     assert f"Inversor {sizing.n_inverters}" in page.layout_chart.svg() or f">{sizing.n_inverters}<" in page.layout_chart.svg()
     assert "Tablero general" in page.unifilar_chart.svg()
     assert "Seccionador DC" in page.unifilar_chart.svg()
+
+
+def test_catalog_recommendations_filter_the_pickers(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    page.rec_target_kwp_spin.setValue(2.75)
+    page.rec_grid_combo.setCurrentIndex(page.rec_grid_combo.findData("single"))
+    page._apply_recommendations()
+    assert page.inverter_picker.recommending() and page.panel_picker.recommending()
+    assert 0 < page.inverter_picker.match_count() < len(page.inverter_picker._table)
+    assert 0 < page.panel_picker.match_count() < len(page.panel_picker._table)
+    assert "Recomendado" in page.inverter_picker.recommend_label.text()
+    assert "DC/AC" in page.inverter_picker.recommend_label.text()
+    assert "Recomendado" in page.panel_picker.recommend_label.text()
+    assert "Relación DC/AC" in page.rec_inverter_criteria_label.text()
+    # Destildar vuelve a la lista completa.
+    page.panel_picker.recommend_check.setChecked(False)
+    page.panel_picker.apply_filters()
+    assert page.panel_picker.match_count() == len(page.panel_picker._table)

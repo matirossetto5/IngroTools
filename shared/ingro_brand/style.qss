@@ -353,6 +353,87 @@ QScrollBar::handle:horizontal {
     color: #c7cfd9;
 }
 
+#stepItem {
+    border-radius: 6px;
+}
+
+#stepItem:hover {
+    background-color: #e3e7ed;
+}
+
+/* --- predimensionado ------------------------------------------------- */
+
+#prelimCard {
+    background-color: #ffffff;
+    border: 1px solid #dde2e8;
+    border-radius: 8px;
+}
+
+#prelimCard QLabel {
+    background: transparent;
+    border: none;
+}
+
+#prelimCardValue {
+    color: #1c2531;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+#prelimCardValue[accent="true"] {
+    color: #3d5a80;
+}
+
+#prelimCardCaption {
+    color: #64738a;
+    font-size: 11px;
+}
+
+#prelimCardDetail {
+    color: #8a94a6;
+    font-size: 11px;
+}
+
+#prelimNote {
+    background-color: #f4f6f8;
+    border: 1px solid #dde2e8;
+    border-left: 3px solid #3d5a80;
+    border-radius: 6px;
+    color: #55637a;
+    padding: 8px 10px;
+}
+
+#prelimWarning {
+    background-color: #fbf3e4;
+    border: 1px solid #ecd3a3;
+    border-left: 3px solid #d98a0b;
+    border-radius: 6px;
+    color: #7a5310;
+    padding: 8px 10px;
+}
+
+#recommendCriteria {
+    color: #55637a;
+    font-size: 12px;
+    padding: 6px 2px 0 2px;
+}
+
+#recommendReason {
+    color: #1f7a48;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#fieldHint {
+    color: #8a94a6;
+    font-size: 11px;
+}
+
+#prelimEmpty {
+    color: #8a94a6;
+    padding: 18px 0;
+}
+
 /* --- shell de la plataforma: tablero de módulos ---------------------- */
 
 #moduleCard {
