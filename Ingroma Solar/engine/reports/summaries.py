@@ -10,7 +10,10 @@ from engine.catalog.battery import Battery
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.weather import infer_step_hours
+from engine.electrical.system_design import ElectricalDesign
+from engine.formatting import num
 from engine.models.enums import InstallationType
+from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.losses import LossParameters
 from engine.simulation.performance import AnnualProductionSummary
 from engine.sizing.system import SystemSizing
@@ -28,32 +31,47 @@ def system_summary_rows(
     sizing: SystemSizing, panel: PVModule, inverter: Inverter, battery: Battery | None = None
 ) -> dict[str, str]:
     cfg_lines = [
-        f"{g.count} × inversor con {g.string_configuration.strings_per_mppt} strings × "
+        f"{g.count} × inversor con {_strings(g.string_configuration.strings_per_mppt)} × "
         f"{g.string_configuration.panels_per_string} paneles"
         for g in sizing.inverter_groups
     ]
     ac_kw = sizing.n_inverters * inverter.pac_max_w / 1000
     rows = {
         "Tipo de instalación": INSTALLATION_LABELS.get(sizing.installation_type, sizing.installation_type.value),
-        "Paneles": f"{sizing.n_panels} × {panel.name} ({panel.stc_power_w:.0f} Wp)",
-        "Potencia instalada (DC)": f"{sizing.array_kwp:,.2f} kWp",
-        "Inversores": f"{sizing.n_inverters} × {inverter.name} ({inverter.pac_max_w / 1000:.1f} kW)",
-        "Potencia AC total": f"{ac_kw:,.2f} kW",
-        "Relación DC/AC": f"{sizing.array_kwp / ac_kw:.2f}" if ac_kw else "—",
+        "Paneles": f"{sizing.n_panels} × {panel.name} ({num(panel.stc_power_w)} Wp)",
+        "Potencia instalada (DC)": f"{num(sizing.array_kwp, 2)} kWp",
+        "Inversores": f"{sizing.n_inverters} × {inverter.name} ({num(inverter.pac_max_w / 1000, 1)} kW)",
+        "Potencia AC total": f"{num(ac_kw, 2)} kW",
+        "Relación DC/AC": f"{num(sizing.array_kwp / ac_kw, 2)}" if ac_kw else "—",
         "Configuración de strings": "; ".join(cfg_lines),
+        "Temperaturas de celda de diseño": (
+            f"{num(sizing.min_cell_temp_c)} °C (mínima, Voc) / {num(sizing.max_cell_temp_c)} °C (máxima, piso MPPT)"
+        ),
+        "Tensión máxima del string (Voc en frío)": (
+            f"{num(_longest_string(sizing) * (panel.v_oc_ref + panel.beta_oc * (sizing.min_cell_temp_c - 25.0)))} V "
+            f"(máximo del inversor {num(inverter.vdc_max_v)} V)"
+        ),
         "Orientación (inclinación / azimut)": sizing.orientation_label,
-        "Producción específica estimada": f"{sizing.specific_yield_kwh_per_kwp:,.0f} kWh/kWp/año",
-        "Producción anual estimada": f"{sizing.estimated_annual_production_kwh:,.0f} kWh",
+        "Producción específica estimada": f"{num(sizing.specific_yield_kwh_per_kwp)} kWh/kWp/año",
+        "Producción anual estimada": f"{num(sizing.estimated_annual_production_kwh)} kWh",
     }
     if sizing.installation_type != InstallationType.UTILITY_SCALE:
-        rows["Cobertura estimada del consumo"] = f"{sizing.estimated_coverage_ratio * 100:.0f} %"
+        rows["Cobertura estimada del consumo"] = f"{num(sizing.estimated_coverage_ratio * 100)} %"
     if sizing.n_batteries and battery is not None:
         rows["Baterías"] = (
-            f"{sizing.n_batteries} × {battery.name} ({sizing.battery_bank_usable_kwh:,.1f} kWh útiles en total)"
+            f"{sizing.n_batteries} × {battery.name} ({num(sizing.battery_bank_usable_kwh, 1)} kWh útiles en total)"
         )
     for i, note in enumerate(sizing.notes, start=1):
         rows[f"Nota {i}" if len(sizing.notes) > 1 else "Nota"] = note
     return rows
+
+
+def _strings(n: int) -> str:
+    return f"{n} string" if n == 1 else f"{n} strings"
+
+
+def _longest_string(sizing: SystemSizing) -> int:
+    return max(g.string_configuration.panels_per_string for g in sizing.inverter_groups)
 
 
 def _local_index(index: pd.DatetimeIndex, timezone: str) -> pd.DatetimeIndex:
@@ -81,7 +99,10 @@ def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[flo
     return [[float(v) for v in row] for row in frame.to_numpy()]
 
 
-def loss_rows(losses: LossParameters, summary: AnnualProductionSummary) -> list[list[str]]:
+def loss_rows(
+    losses: LossParameters, summary: AnnualProductionSummary, thermal_mounting: ThermalMounting | None = None,
+    shading_loss: float | None = None,
+) -> list[list[str]]:
     """Tabla de pérdidas del sistema y el resultado global (Performance Ratio)."""
     items = [
         ("Suciedad (soiling)", losses.soiling, "Reduce la irradiancia que llega a la celda"),
@@ -91,7 +112,49 @@ def loss_rows(losses: LossParameters, summary: AnnualProductionSummary) -> list[
         ("Cableado AC", losses.ac_wiring, "Reduce la potencia AC"),
         ("Indisponibilidad", losses.availability, "Reduce la potencia AC"),
     ]
-    rows = [[name, f"{value * 100:.1f} %", effect] for name, value, effect in items]
-    rows.append(["Degradación anual (desde el año 2)", f"{losses.annual_degradation * 100:.2f} %", "Reduce la producción cada año"])
-    rows.append(["Performance Ratio resultante", f"{summary.performance_ratio * 100:.1f} %", "Incluye además temperatura, reflexión e inversor"])
+    rows = [[name, f"{num(value * 100, 1)} %", effect] for name, value, effect in items]
+    if shading_loss is not None:
+        rows.insert(0, [
+            "Sombras de obstáculos cercanos", f"{num(shading_loss * 100, 1)} %",
+            "Producción anual que se pierde por los obstáculos cargados",
+        ])
+    if thermal_mounting is not None:
+        rows.append([
+            "Montaje (temperatura de celda)", f"Uc = {num(thermal_mounting.u_c)} W/m²K",
+            f"{thermal_mounting.label}: cuanto menos se ventila, más se calienta y menos produce",
+        ])
+    rows.append(["Degradación anual (desde el año 2)", f"{num(losses.annual_degradation * 100, 2)} %", "Reduce la producción cada año"])
+    rows.append(["Performance Ratio resultante", f"{num(summary.performance_ratio * 100, 1)} %", "Incluye además temperatura, reflexión e inversor"])
+    return rows
+
+
+CABLE_HEADERS = ["Circuito", "Cant.", "Corriente de diseño", "Sección", "Manda", "Ampacidad corregida", "Caída de tensión"]
+PROTECTION_HEADERS = ["Dispositivo", "Cant.", "Ubicación", "Tensión", "Observación"]
+
+
+def cable_rows(design: ElectricalDesign) -> list[list[str]]:
+    """Filas de la tabla de cables (una por circuito de cada grupo de inversores)."""
+    rows = []
+    for group in design.groups:
+        prefix = f"{group.title} · " if len(design.groups) > 1 else ""
+        for cable in (group.dc_cable, group.ac_cable):
+            rows.append([
+                prefix + cable.circuit + f" ({num(cable.length_m)} m)", str(cable.count),
+                f"{num(cable.design_current_a, 1)} A", f"{num(cable.section_mm2, 1).removesuffix(',0')} mm²",
+                cable.governed_by, f"{num(cable.ampacity_a, 1)} A", f"{num(cable.voltage_drop_pct, 2)} %",
+            ])
+    rows.append([
+        "Conductor de protección (PE) y equipotencialización de marcos", "—", "—",
+        f"{num(design.pe_section_mm2, 1).removesuffix(',0')} mm²", "IEC 60364-5-54 / IEC 62548", "—", "—",
+    ])
+    return rows
+
+
+def protection_rows(design: ElectricalDesign) -> list[list[str]]:
+    rows = []
+    for group in design.groups:
+        prefix = f"{group.title} · " if len(design.groups) > 1 else ""
+        for item in group.protections:
+            voltage = f"{num(item.device.rated_voltage_v)} V" if item.device.rated_voltage_v else "—"
+            rows.append([prefix + item.device.name, str(item.count), item.location, voltage, item.note])
     return rows

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import filter_table
+from engine.formatting import num
 
 _ALL_BRANDS = "Todas las marcas"
 MAX_ITEMS = 300
@@ -191,10 +192,10 @@ class ComponentPicker(QWidget):
             self.count_label.setText("Ninguna coincidencia: probá con menos filtros.")
         elif count > MAX_ITEMS:
             self.count_label.setText(
-                f"{count:,} coinciden de {total:,}; se listan los primeros {MAX_ITEMS}. Escribí más o filtrá por marca/potencia."
+                f"{num(count)} coinciden de {num(total)}; se listan los primeros {MAX_ITEMS}. Escribí más o filtrá por marca/potencia."
             )
         else:
-            self.count_label.setText(f"{count:,} coinciden de {total:,}.")
+            self.count_label.setText(f"{num(count)} coinciden de {num(total)}.")
         self._on_selected(self.combo.currentText())
 
     def _on_selected(self, name: str) -> None:

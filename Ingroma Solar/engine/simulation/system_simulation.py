@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
-from engine.climate.weather import WeatherSeries
+from engine.climate.horizon import Obstacle
+from engine.climate.weather import WeatherSeries, infer_step_hours
+from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.hourly_simulation import (
     HourlySimulationResult,
     build_timeseries,
@@ -17,6 +19,7 @@ from engine.simulation.hourly_simulation import (
     simulate_inverter_group,
 )
 from engine.simulation.losses import LossParameters
+from engine.simulation.shading import compute_near_shading
 from engine.sizing.system import SystemSizing
 
 
@@ -26,11 +29,21 @@ def simulate_system(
     panel: PVModule,
     inverter: Inverter,
     losses: LossParameters | None = None,
+    thermal_mounting: ThermalMounting | None = None,
+    obstacles: list[Obstacle] | None = None,
 ) -> HourlySimulationResult:
+    """`thermal_mounting` define cuánto se ventila el panel (temperatura de
+    celda); si se omite, estructura abierta. `obstacles`: sombras cercanas
+    (ver `engine.simulation.shading`)."""
     losses = losses or LossParameters()
+    shading = (
+        compute_near_shading(weather.solar_position(), obstacles, infer_step_hours(weather.data.index))
+        if obstacles else None
+    )
     point = module_operating_point(
         weather, sizing.tilt_deg, sizing.azimuth_deg, panel, losses,
         mounting_type=sizing.mounting_type, gcr=sizing.gcr,
+        thermal_mounting=thermal_mounting or ThermalMounting.OPEN_RACK, shading=shading,
     )
     dc_total = ac_total = None
     n_panels = n_inverters = 0

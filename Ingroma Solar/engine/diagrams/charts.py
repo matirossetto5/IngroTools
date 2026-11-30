@@ -5,8 +5,11 @@ ve en pantalla es exactamente lo que sale en el reporte."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from xml.sax.saxutils import escape
+
+from engine.formatting import num
 
 PALETTE = ["#3d5a80", "#e0a526", "#2e9e6b", "#c8553d", "#7a5195", "#5b8c99"]
 _TEXT = "#212a35"
@@ -23,24 +26,46 @@ def _svg(width: int, height: int, body: str, title: str) -> str:
     )
 
 
-def _nice_ceiling(value: float) -> float:
-    if value <= 0:
-        return 1.0
-    magnitude = 10 ** (len(str(int(value))) - 1) if value >= 1 else 10 ** (-1)
-    for step in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
-        if value <= step * magnitude:
-            return step * magnitude
-    return 10 * magnitude
+def nice_range(lo_value: float, hi_value: float, max_divisions: int = 6) -> tuple[float, float, float]:
+    """Rango y paso «redondos» (1, 2, 2,5 o 5 × 10^n) que incluyen el cero y
+    los datos, con el paso más chico que deja a lo sumo `max_divisions`
+    divisiones: las marcas del eje quedan en valores legibles (0, 5 M, 10 M)
+    en vez de cuartos del máximo (2,5 M, 8,8 M...)."""
+    lo_value, hi_value = min(lo_value, 0.0), max(hi_value, 0.0)
+    span = hi_value - lo_value
+    if span <= 0:
+        return 0.0, 1.0, 0.5
+    magnitude = 10 ** math.floor(math.log10(span / (max_divisions * 2)))
+    for exponent in range(4):
+        for m in (1, 2, 2.5, 5):
+            step = m * magnitude * 10 ** exponent
+            lo = math.floor(lo_value / step + 1e-9) * step
+            hi = math.ceil(hi_value / step - 1e-9) * step
+            if round((hi - lo) / step) <= max_divisions:
+                return lo, hi, step
+    return lo_value, hi_value, span / 4
+
+
+def _amount(value: float, unit: str) -> str:
+    """Monto con su unidad: las monedas van antes ($ 1.234), el resto después (1.234 kWh)."""
+    if unit in ("$", "US$"):
+        return f"{unit} {num(value)}"
+    return f"{num(value)} {unit}".strip()
 
 
 def _fmt(value: float) -> str:
+    """Valor de eje abreviado con coma decimal (2,5 M · 750 k · 1,2 k · 0,5)."""
+    def short(x: float, unit: str) -> str:
+        text = f"{x:.2f}".rstrip("0").rstrip(".")
+        return f"{text.replace('.', ',')}{unit}"
+
     if abs(value) >= 1_000_000:
-        return f"{value / 1_000_000:.1f} M"
-    if abs(value) >= 10_000:
-        return f"{value / 1000:.0f} k"
+        return short(value / 1_000_000, " M")
     if abs(value) >= 1000:
-        return f"{value / 1000:.1f} k"
-    return f"{value:.0f}" if abs(value) >= 10 else f"{value:.1f}"
+        return short(value / 1000, " k")
+    if abs(value) >= 10 or value == 0:
+        return f"{value:.0f}"
+    return short(value, "")
 
 
 def _legend(names: Sequence[str], x: float, y: float) -> str:
@@ -53,15 +78,18 @@ def _legend(names: Sequence[str], x: float, y: float) -> str:
     return "".join(out)
 
 
-def _axes(left, top, plot_w, plot_h, lo, hi, unit) -> str:
+def _axes(left, top, plot_w, plot_h, lo, hi, unit, step=None) -> str:
     parts = []
-    for i in range(5):
-        frac = i / 4
-        y = top + plot_h - plot_h * frac
+    span = (hi - lo) or 1.0
+    step = step or span / 4
+    n = round(span / step)
+    for i in range(n + 1):
+        value = lo + step * i
+        y = top + plot_h - plot_h * (value - lo) / span
         parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left + plot_w}" y2="{y:.1f}" stroke="{_GRID}"/>')
         parts.append(
             f'<text x="{left - 6}" y="{y + 4:.1f}" font-size="11" text-anchor="end" fill="{_MUTED}">'
-            f"{_fmt(lo + (hi - lo) * frac)}</text>"
+            f"{_fmt(value)}</text>"
         )
     if unit:
         parts.append(f'<text x="4" y="14" font-size="11" fill="{_MUTED}">{escape(unit)}</text>')
@@ -84,12 +112,11 @@ def bar_chart_svg(
             else:
                 totals_pos[i] = max(totals_pos[i], v)
                 totals_neg[i] = min(totals_neg[i], v)
-    hi = _nice_ceiling(max(totals_pos + [0.0]))
-    lo = -_nice_ceiling(-min(totals_neg + [0.0])) if min(totals_neg + [0.0]) < 0 else 0.0
+    lo, hi, step = nice_range(min(totals_neg + [0.0]), max(totals_pos + [0.0]))
     span = (hi - lo) or 1.0
     y_of = lambda v: top + plot_h - (v - lo) / span * plot_h
 
-    body = [_axes(left, top, plot_w, plot_h, lo, hi, unit)]
+    body = [_axes(left, top, plot_w, plot_h, lo, hi, unit, step)]
     if lo < 0:
         body.append(f'<line x1="{left}" y1="{y_of(0):.1f}" x2="{left + plot_w}" y2="{y_of(0):.1f}" stroke="{_MUTED}"/>')
     group_w = plot_w / max(len(categories), 1)
@@ -114,7 +141,7 @@ def bar_chart_svg(
                 x = x0 + si * bar_w
             body.append(
                 f'<rect x="{x:.1f}" y="{min(y1, y2):.1f}" width="{max(bar_w - 1, 1):.1f}" '
-                f'height="{abs(y2 - y1):.1f}" fill="{color}"><title>{escape(name)} — {escape(cat)}: {v:,.1f}</title></rect>'
+                f'height="{abs(y2 - y1):.1f}" fill="{color}"><title>{escape(name)} — {escape(cat)}: {num(v, 1)}</title></rect>'
             )
         body.append(
             f'<text x="{left + ci * group_w + group_w / 2:.1f}" y="{height - 10}" font-size="11" '
@@ -131,14 +158,13 @@ def line_chart_svg(
     left, right, top, bottom = 56, 14, 34, 30
     plot_w, plot_h = width - left - right, height - top - bottom
     all_values = [v for _, vals in series for v in vals]
-    hi = _nice_ceiling(max(all_values + [0.0]))
-    lo = -_nice_ceiling(-min(all_values + [0.0])) if min(all_values + [0.0]) < 0 else 0.0
+    lo, hi, step = nice_range(min(all_values + [0.0]), max(all_values + [0.0]))
     span = (hi - lo) or 1.0
     n = max(len(x_labels), 2)
     x_of = lambda i: left + plot_w * i / (n - 1)
     y_of = lambda v: top + plot_h - (v - lo) / span * plot_h
 
-    body = [_axes(left, top, plot_w, plot_h, lo, hi, unit)]
+    body = [_axes(left, top, plot_w, plot_h, lo, hi, unit, step)]
     for i, label in enumerate(x_labels):
         if i % label_every == 0:
             body.append(
@@ -171,7 +197,7 @@ def heatmap_svg(
             body.append(
                 f'<rect x="{left + c * cell_w:.1f}" y="{top + r * cell_h:.1f}" width="{cell_w + 0.5:.1f}" '
                 f'height="{cell_h + 0.5:.1f}" fill="rgb({red},{green},{blue})">'
-                f"<title>{escape(str(row_labels[r]))} {escape(str(col_labels[c]))}: {v:,.2f}</title></rect>"
+                f"<title>{escape(str(row_labels[r]))} {escape(str(col_labels[c]))}: {num(v, 2)}</title></rect>"
             )
     for r, label in enumerate(row_labels):
         body.append(
@@ -190,7 +216,7 @@ def heatmap_svg(
         red, green, blue = (round(238 + (61 - 238) * t), round(241 + (90 - 241) * t), round(245 + (128 - 245) * t))
         y = top + plot_h - (i + 1) * plot_h / 10
         body.append(f'<rect x="{width - 58}" y="{y:.1f}" width="14" height="{plot_h / 10 + 0.5:.1f}" fill="rgb({red},{green},{blue})"/>')
-    body.append(f'<text x="{width - 40}" y="{top + 8}" font-size="11" fill="{_MUTED}">{peak:,.1f}</text>')
+    body.append(f'<text x="{width - 40}" y="{top + 8}" font-size="11" fill="{_MUTED}">{num(peak, 1)}</text>')
     body.append(f'<text x="{width - 40}" y="{top + plot_h}" font-size="11" fill="{_MUTED}">0</text>')
     if unit:
         body.append(f'<text x="{width - 58}" y="14" font-size="11" fill="{_MUTED}">{escape(unit)}</text>')
@@ -209,7 +235,7 @@ def stacked_bar_svg(
         color = PALETTE[i % len(PALETTE)]
         body.append(
             f'<rect x="{x:.1f}" y="{y}" width="{max(w, 0):.1f}" height="26" fill="{color}">'
-            f"<title>{escape(name)}: {value:,.0f} {escape(unit)} ({value / total * 100:.0f} %)</title></rect>"
+            f"<title>{escape(name)}: {escape(_amount(value, unit))} ({value / total * 100:.0f} %)</title></rect>"
         )
         if w > 38:
             body.append(
@@ -219,7 +245,7 @@ def stacked_bar_svg(
         x += w
     cursor, row_y = float(left), 65
     for i, (name, value) in enumerate(parts):
-        label = f"{name}: {value:,.0f} {unit}"
+        label = f"{name}: {_amount(value, unit)}"
         item_w = 16 + 7 * len(label) + 18
         if cursor + item_w > width and cursor > left:
             cursor, row_y = float(left), row_y + 20
@@ -239,21 +265,20 @@ def cashflow_chart_svg(
     left, right, top, bottom = 62, 14, 34, 30
     plot_w, plot_h = width - left - right, height - top - bottom
     values = list(annual) + list(cumulative)
-    hi = _nice_ceiling(max(values + [0.0]))
-    lo = -_nice_ceiling(-min(values + [0.0])) if min(values + [0.0]) < 0 else 0.0
+    lo, hi, step = nice_range(min(values + [0.0]), max(values + [0.0]))
     span = (hi - lo) or 1.0
     y_of = lambda v: top + plot_h - (v - lo) / span * plot_h
     n = max(len(years), 1)
     group_w = plot_w / n
     x_center = lambda i: left + group_w * i + group_w / 2
 
-    body = [_axes(left, top, plot_w, plot_h, lo, hi, currency), f'<line x1="{left}" y1="{y_of(0):.1f}" x2="{left + plot_w}" y2="{y_of(0):.1f}" stroke="{_MUTED}"/>']
+    body = [_axes(left, top, plot_w, plot_h, lo, hi, currency, step), f'<line x1="{left}" y1="{y_of(0):.1f}" x2="{left + plot_w}" y2="{y_of(0):.1f}" stroke="{_MUTED}"/>']
     for i, v in enumerate(annual):
         y1, y2 = y_of(max(v, 0)), y_of(min(v, 0))
         color = PALETTE[2] if v >= 0 else PALETTE[3]
         body.append(
             f'<rect x="{x_center(i) - group_w * 0.35:.1f}" y="{y1:.1f}" width="{group_w * 0.7:.1f}" height="{abs(y2 - y1):.1f}" '
-            f'fill="{color}" opacity="0.75"><title>Año {years[i]}: {currency} {v:,.0f}</title></rect>'
+            f'fill="{color}" opacity="0.75"><title>Año {years[i]}: {escape(_amount(v, currency))}</title></rect>'
         )
     points = " ".join(f"{x_center(i):.1f},{y_of(v):.1f}" for i, v in enumerate(cumulative))
     body.append(f'<polyline points="{points}" fill="none" stroke="{PALETTE[0]}" stroke-width="2.5"/>')

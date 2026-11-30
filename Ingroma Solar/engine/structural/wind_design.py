@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from engine.formatting import num
 from engine.structural import wind_cirsoc102 as wind
 
 
@@ -67,20 +68,20 @@ def evaluate_panel_wind(inputs: WindInputs) -> WindDesignResult:
     panel_area = inputs.panel_length_m * inputs.panel_width_m
     rows = {
         "Tipo de montaje": kind,
-        "Velocidad básica de viento": f"{inputs.basic_speed_ms:.1f} m/s ({inputs.basic_speed_ms * 3.6:.0f} km/h)",
-        "Exposición / altura de referencia": f"{inputs.exposure.upper()} / {inputs.height_m:.1f} m",
-        "Presión dinámica qh": f"{qh:,.0f} Pa",
+        "Velocidad básica de viento": f"{num(inputs.basic_speed_ms, 1)} m/s ({num(inputs.basic_speed_ms * 3.6)} km/h)",
+        "Exposición / altura de referencia": f"{inputs.exposure.upper()} / {num(inputs.height_m, 1)} m",
+        "Presión dinámica qh": f"{num(qh)} Pa",
         "Zona": str(inputs.zone),
-        "Área efectiva evaluada": f"{area:.2f} m² ({inputs.panels_in_area} panel/es)",
-        "Coeficiente de succión": f"{result.uplift_coefficient:.2f}",
-        "Succión de diseño (levantamiento)": f"{result.uplift_pa:,.0f} Pa  =  {result.uplift_pa / 9.80665:,.0f} kgf/m²",
-        "Presión de diseño hacia el soporte": f"{result.downward_pa:,.0f} Pa",
-        "Succión por panel": f"{result.uplift_pa * panel_area / 1000:.2f} kN",
+        "Área efectiva evaluada": f"{num(area, 2)} m² ({inputs.panels_in_area} panel/es)",
+        "Coeficiente de succión": f"{num(result.uplift_coefficient, 2)}",
+        "Succión de diseño (levantamiento)": f"{num(result.uplift_pa)} Pa  =  {num(result.uplift_pa / 9.80665)} kgf/m²",
+        "Presión de diseño hacia el soporte": f"{num(result.downward_pa)} Pa",
+        "Succión por panel": f"{num(result.uplift_pa * panel_area / 1000, 2)} kN",
         "Referencia": result.reference,
     }
     if isinstance(result, wind.GroundPanelWindLoad):
-        rows["Fuerza normal Fn (estática)"] = f"{result.normal_force_n / 1000:.2f} kN"
-        rows["Momento Mc (estático)"] = f"{result.moment_nm / 1000:.2f} kN·m"
+        rows["Fuerza normal Fn (estática)"] = f"{num(result.normal_force_n / 1000, 2)} kN"
+        rows["Momento Mc (estático)"] = f"{num(result.moment_nm / 1000, 2)} kN·m"
     return WindDesignResult(
         qh_pa=qh, uplift_pa=result.uplift_pa, downward_pa=result.downward_pa,
         uplift_kn_per_panel=result.uplift_pa * panel_area / 1000,

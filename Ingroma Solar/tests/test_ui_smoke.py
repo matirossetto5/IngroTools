@@ -10,6 +10,8 @@ import os
 import pandas as pd
 import pytest
 
+from engine.formatting import num
+
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -874,7 +876,7 @@ def test_consumption_editor_shows_charts_and_tables(qapp, state):
     assert editor.appliance_chart.svg().startswith("<svg")
     assert editor.appliance_share_table.rowCount() == 1
     editor.total_spin.setValue(9000)
-    assert "9,000" in editor.overview_label.text()
+    assert "9.000" in editor.overview_label.text()
 
 
 # --- regresiones: datos del proyecto, clima compartido y nuevas opciones -------
@@ -1099,3 +1101,445 @@ def test_design_page_flags_stale_results(qapp, state, rosario_project, ui_test_i
     assert page._banners["sizing"].state == FRESH
     assert page._banners["simulation"].state == STALE and page._banners["economics"].state == STALE
     assert page.simulation_table.rowCount() == 0 and page.economics_table.rowCount() == 0
+
+
+def test_costs_in_dollars_are_converted_before_comparing_with_the_peso_tariff(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    """Los equipos se cotizan en US$ y la tarifa en $: sin convertir, un
+    CAPEX de miles de «dólares» contra un kWh de 120 «pesos» daba recupero
+    de 0 años y TIR inexistente."""
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+
+    assert page.cost_currency_combo.currentData() == "USD"
+    page.exchange_rate_spin.setValue(1000)
+    page._run_economics()
+    sizing = state.design.sizing_result
+    expected_usd = (
+        page.cost_per_panel_spin.value() * sizing.n_panels
+        + page.cost_inverter_spin.value() * sizing.n_inverters
+        + page.cost_structure_per_panel_spin.value() * sizing.n_panels
+        + page.cost_bos_spin.value() + page.cost_labor_spin.value()
+    )
+    result = state.design.economic_result
+    assert state.design.capex.total == pytest.approx(expected_usd * 1000)
+    assert result.simple_payback_years > 1
+    assert result.irr is not None
+
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))
+    assert page.exchange_rate_spin.isHidden()
+    page._run_economics()
+    assert state.design.capex.total == pytest.approx(expected_usd)
+
+
+# --- datos de Diseño guardados con el proyecto ------------------------------
+
+
+def test_design_inputs_are_saved_with_the_project_and_restored_on_reopen(qapp, state, rosario_project, ui_test_inverter):
+    state.repository.save_project(rosario_project)
+    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))
+    page.cost_per_panel_spin.setValue(250_000)
+    page.tariff_spin.setValue(185.5)
+    page.losses_group.setChecked(True)
+    page.loss_spins["soiling"].setValue(4.0)
+    page.wind_speed_ms_spin.setValue(47)
+    page.wind_exposure_combo.setCurrentIndex(2)
+    assert page._inputs_timer.isActive()  # se guarda solo, con una pequeña demora
+    page.flush_design_inputs()
+
+    # «Reabrir la app»: página nueva, proyecto leído de la base.
+    stored = state.repository.get_project(rosario_project.id).project
+    assert stored.design_inputs["tariff_spin"] == pytest.approx(185.5)
+    state.select_project(stored)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert reopened.cost_currency_combo.currentData() == "ARS"
+    assert reopened.exchange_rate_spin.isHidden()
+    assert reopened.cost_per_panel_spin.value() == pytest.approx(250_000)
+    assert reopened.tariff_spin.value() == pytest.approx(185.5)
+    assert reopened.losses_group.isChecked()
+    assert reopened.loss_spins["soiling"].value() == pytest.approx(4.0)
+    assert reopened.wind_speed_ms_spin.value() == pytest.approx(47)
+    assert reopened.wind_exposure_combo.currentIndex() == 2
+    assert reopened.panel_combo.currentText() == "Advance_Power_API_M310"
+    assert reopened.inverter_combo.currentText() == ui_test_inverter.name
+    assert not reopened._inputs_timer.isActive()  # restaurar no dispara otro guardado
+
+
+def test_switching_projects_does_not_carry_over_inputs(qapp, state, rosario_project):
+    other = Project(name="Otro", installation_type=InstallationType.RESIDENTIAL, site=rosario_project.site)
+    for project in (rosario_project, other):
+        state.repository.save_project(project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    default_tariff = page.tariff_spin.value()
+    page.tariff_spin.setValue(999)
+
+    state.select_project(other)
+    page.load_project()  # guarda lo pendiente en el primero y abre el segundo
+    assert page.tariff_spin.value() == pytest.approx(default_tariff)
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["tariff_spin"] == 999
+    assert state.repository.get_project(other.id).project.design_inputs == {}
+
+
+def test_pending_inputs_do_not_resurrect_a_deleted_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    window = MainWindow(state)
+    window._on_project_opened(rosario_project, None)
+    window.design_page.tariff_spin.setValue(321)
+    state.repository.delete_project(rosario_project.id)
+    window._on_project_deleted(rosario_project.id)
+    assert state.repository.list_projects() == []
+
+
+def test_closing_the_window_saves_pending_inputs(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    window = MainWindow(state)
+    window._on_project_opened(rosario_project, None)
+    window.design_page.opex_spin.setValue(123)
+    window.close()
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["opex_spin"] == 123
+
+
+def test_rooftop_panels_run_hotter_and_produce_less_than_open_rack(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    # Residencial: por defecto, sobre techo con cámara de aire.
+    assert page.thermal_mounting_combo.currentData() == "roof_ventilated"
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    roof = state.design.simulation_summary.total_ac_energy_kwh
+    assert any("Uc = 20" in page.loss_table.item(r, 1).text() for r in range(page.loss_table.rowCount()))
+
+    page.thermal_mounting_combo.setCurrentIndex(page.thermal_mounting_combo.findData("open_rack"))
+    assert page._banners["simulation"].state == "stale"
+    page._run_simulation()
+    open_rack = state.design.simulation_summary.total_ac_energy_kwh
+    assert open_rack > roof * 1.01
+    assert "Uc = 29" in page._build_report_html()
+
+
+# --- propuesta comercial ------------------------------------------------------
+
+
+def _priced_page(state, project, inverter, monkeypatch):
+    page = _prepared_page(state, project, inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.tariff_spin.setValue(180)
+    page._run_economics()
+    return page
+
+
+def test_proposal_shows_the_sale_price_and_payback_with_that_price(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _priced_page(state, rosario_project.model_copy(update={"client_name": "Familia Pérez"}),
+                        ui_test_inverter, monkeypatch)
+    cost = state.design.capex.total
+    page.margin_spin.setValue(30)
+    fx = page.exchange_rate_spin.value()
+    price = cost * 1.30
+    assert f"US$ {num(price / fx)}" in page.proposal_price_label.text()
+
+    html = page._build_proposal_html()
+    assert "Propuesta de instalación solar" in html and "Familia Pérez" in html
+    assert f"US$ {num(price / fx)}" in html
+    # El cliente no ve el desglose de costos internos.
+    assert "BOS" not in html and "Mano de obra:" not in html
+    for section in ("Tu ahorro", "Equipos y garantías", "Impacto ambiental", "Condiciones comerciales"):
+        assert section in html
+    # Con margen, el recupero del cliente es más largo que el del costo.
+    # Sin margen y al contado, la economía del cliente es la misma del paso Economía.
+    client = page._evaluate_for_client(state.design.capex)
+    assert client.simple_payback_years == pytest.approx(state.design.economic_result.simple_payback_years)
+    assert "clima estimado" in html  # el clima de prueba es la estimación sin PVGIS
+
+
+def test_proposal_needs_up_to_date_economics(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _priced_page(state, rosario_project, ui_test_inverter, monkeypatch)
+    page.tariff_spin.setValue(250)  # economía desactualizada
+    assert page._build_proposal_html() is None
+
+
+def test_company_data_is_saved_and_used_in_reports(qapp, state, rosario_project, ui_test_inverter, monkeypatch, tmp_path):
+    from engine.reports.company import CompanyProfile
+    from ui.dialogs.company_dialog import CompanyDialog
+
+    dialog = CompanyDialog(state.load_company())
+    assert dialog.name_edit.text() == "Ingroma Solar"
+    dialog.phone_edit.setText("341 555-0101")
+    dialog.tax_id_edit.setText("30-12345678-9")
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    assert dialog.set_logo_file(logo)
+    dialog._on_accept()
+    state.save_company(dialog.company)
+
+    loaded = CompanyProfile.load(state.company_path)
+    assert loaded.phone == "341 555-0101" and loaded.logo_data_uri.startswith("data:image/png;base64,")
+
+    page = _priced_page(state, rosario_project, ui_test_inverter, monkeypatch)
+    html = page._build_proposal_html()
+    assert "341 555-0101" in html and "CUIT 30-12345678-9" in html
+    assert "341 555-0101" in page._build_report_html()
+
+
+def test_proposal_terms_are_saved_with_the_project(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    page.margin_spin.setValue(35)
+    page.payment_terms_edit.setText("Contado con 10 % de descuento")
+    page.includes_text.setPlainText("Paneles\nInversor")
+    page.flush_design_inputs()
+
+    state.select_project(state.repository.get_project(rosario_project.id).project)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert reopened.margin_spin.value() == pytest.approx(35)
+    assert reopened.payment_terms_edit.text() == "Contado con 10 % de descuento"
+    assert reopened._proposal_terms().includes == ["Paneles", "Inversor"]
+
+
+def test_spinboxes_accept_comma_and_point_with_argentine_locale(qapp):
+    from PySide6.QtCore import QLocale
+
+    from ui.widgets.spinboxes import NoScrollDoubleSpinBox
+
+    spin = NoScrollDoubleSpinBox()
+    spin.setLocale(QLocale(QLocale.Language.Spanish, QLocale.Country.Argentina))
+    spin.setRange(0, 10_000)
+    spin.setDecimals(2)
+    spin.setValue(1450.5)
+    assert spin.text() == "1450,50"
+    assert spin.valueFromText("120,25") == pytest.approx(120.25)
+    assert spin.valueFromText("120.25") == pytest.approx(120.25)
+
+
+def test_preliminary_and_detailed_sizing_share_the_coverage_target(qapp, state):
+    page = DesignPage(state)
+    page.prelim_coverage_spin.setValue(0.95)
+    assert page.coverage_spin.value() == pytest.approx(0.95)
+    page.coverage_spin.setValue(0.6)
+    assert page.prelim_coverage_spin.value() == pytest.approx(0.6)
+
+
+def test_results_log_is_folded_but_shows_the_last_message(qapp, state):
+    page = DesignPage(state)
+    page.show()
+    assert not page.results_text.isVisible()
+    page._append_result("--- Título ---\nAviso importante")
+    assert page.last_result_label.text() == "Aviso importante"
+    page.results_toggle.setChecked(True)
+    assert page.results_text.isVisible()
+    page.close()
+
+
+# --- cables y protecciones ------------------------------------------------------
+
+
+def test_cables_and_protections_follow_the_sizing_and_feed_compliance_and_report(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._run_sizing()
+    QTest.qWait(200)
+
+    electrical = state.design.electrical
+    assert electrical is not None
+    assert page.cables_table.rowCount() == 3  # DC, AC y PE
+    assert page.protections_table.rowCount() >= 4
+    assert "Protección AC" in page.unifilar_chart.svg()
+
+    # En vivo: un tendido DC muy largo engrosa el cable.
+    section = electrical.groups[0].dc_cable.section_mm2
+    page.dc_length_spin.setValue(180)
+    assert state.design.electrical.groups[0].dc_cable.section_mm2 > section
+    assert state.design.electrical.groups[0].dc_cable.governed_by == "caída de tensión"
+
+    page._run_compliance()
+    codes = {issue.code for issue in state.design.compliance_issues}
+    assert "ar_protections_not_specified" not in codes
+    assert "ar_missing_disconnect_switch" not in codes
+    items = [page.compliance_list.item(i).text() for i in range(page.compliance_list.count())]
+    assert not any("[REFERENCIA]" in text for text in items)
+
+    html = page._build_report_html()
+    assert "Cables y protecciones" in html and "Seccionador DC bajo carga" in html
+    assert "180 m" in html
+
+
+def test_wiring_inputs_are_saved_and_electrical_clears_on_project_change(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page.ac_length_spin.setValue(42)
+    page.flush_design_inputs()
+    assert state.repository.get_project(rosario_project.id).project.design_inputs["ac_length_spin"] == 42
+
+    page.load_project()
+    assert state.design.electrical is None and not page.cables_table.isVisibleTo(page)
+    assert page.ac_length_spin.value() == pytest.approx(42)
+
+
+# --- escenarios -------------------------------------------------------------------
+
+
+def test_scenarios_are_compared_and_reloaded_with_a_full_recalculation(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page.coverage_spin.setValue(0.6)
+    page._recalculate_all()
+    QTest.qWait(200)
+    assert state.design.economic_result is not None  # dimensionamiento, simulación y economía seguidos
+    page.scenario_name_input.setText("Chico")
+    page._save_version()
+
+    page.coverage_spin.setValue(1.0)
+    page._save_version()  # cambios sin recalcular: no guarda cifras viejas
+    assert len(state.repository.list_versions(rosario_project.id)) == 1
+
+    page._recalculate_all()
+    QTest.qWait(200)
+    page.scenario_name_input.setText("Grande")
+    page._save_version()
+
+    versions = state.repository.list_versions(rosario_project.id)
+    assert [v.label for v in versions] == ["Chico", "Grande"]
+    assert versions[0].design_snapshot["inputs"]["coverage_spin"] == pytest.approx(0.6)
+    table = page.scenarios_table
+    assert [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())] == ["Concepto", "Chico", "Grande"]
+    labels = [table.item(r, 0).text() for r in range(table.rowCount())]
+    production_row = labels.index("Producción año 1")
+    assert table.item(production_row, 2).font().bold()       # el grande produce más
+    assert not table.item(production_row, 1).font().bold()
+    assert "Inversión (costo)" in labels and "Recupero simple" in labels
+
+    # Cargar «Chico» vuelve a poner sus datos y recalcula todo.
+    big_kwp = state.design.sizing_result.array_kwp
+    page.scenario_selector.setCurrentIndex(page.scenario_selector.findText("Chico"))
+    page._load_selected_scenario()
+    QTest.qWait(200)
+    assert page.coverage_spin.value() == pytest.approx(0.6)
+    assert state.design.sizing_result.array_kwp < big_kwp
+    assert state.design.economic_result is not None
+
+    page._delete_selected_scenario()
+    assert [v.label for v in state.repository.list_versions(rosario_project.id)] == ["Grande"]
+    assert page.scenario_selector.count() == 1
+
+
+# --- sombras ------------------------------------------------------------------------
+
+
+def test_obstacles_reduce_production_show_on_the_sun_path_and_are_saved(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._recalculate_all()
+    QTest.qWait(200)
+    clear = state.design.simulation_summary.total_ac_energy_kwh
+    assert page.sun_path_chart.svg().startswith("<svg") and "Obstáculos" not in page.sun_path_chart.svg()
+
+    page.obstacle_editor.add_row({"name": "Edificio vecino", "azimuth_deg": 10, "height_m": 9,
+                                  "distance_m": 10, "width_m": 20, "affected_pct": 100})
+    assert "Edificio vecino" in page.sun_path_chart.svg()           # el diagrama se actualiza al cargar
+    assert page._banners["simulation"].state == "stale"              # y la simulación queda desactualizada
+
+    page._recalculate_all()
+    QTest.qWait(200)
+    shaded = state.design.simulation_summary.total_ac_energy_kwh
+    assert shaded < clear * 0.95
+    assert page._shading_loss == pytest.approx(1 - shaded / clear, rel=0.05)
+    rows = [page.loss_table.item(r, 0).text() for r in range(page.loss_table.rowCount())]
+    assert "Sombras de obstáculos cercanos" in rows
+    assert "restan" in page.shading_label.text()
+    html = page._build_report_html()
+    assert "Recorrido del sol y obstáculos cercanos" in html and "Sombras de obstáculos cercanos" in html
+
+    # Una fila inválida se ignora (y se marca), no rompe el cálculo.
+    page.obstacle_editor.add_row({"name": "Mal cargado", "height_m": 0})
+    assert len(page.obstacle_editor.obstacles()) == 1
+
+    page.flush_design_inputs()
+    saved = state.repository.get_project(rosario_project.id).project
+    assert saved.design_inputs["obstacles"][0]["name"] == "Edificio vecino"
+    state.select_project(saved)
+    reopened = DesignPage(state)
+    reopened.load_project()
+    assert [o.name for o in reopened.obstacle_editor.obstacles()] == ["Edificio vecino"]
+    assert "Edificio vecino" in reopened.sun_path_chart.svg()
+
+
+def test_installation_drawings_redraw_live_and_reach_report_and_proposal(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page._recalculate_all()
+    QTest.qWait(200)
+    # Residencial: por defecto sobre el techo.
+    assert page.drawing_mount_combo.currentData() == "flush"
+    assert "sobre el techo" in page.view3d_chart.svg()
+    assert "Seccionador DC" in page.unifilar_chart.svg() and "mm²" in page.unifilar_chart.svg()
+
+    page.drawing_mount_combo.setCurrentIndex(page.drawing_mount_combo.findData("racks"))
+    page.panels_per_row_spin.setValue(4)
+    assert "en filas inclinadas" in page.view3d_chart.svg()
+    assert "pasillo" in page.layout_chart.svg()
+    assert page._banners["sizing"].state == "fresh"  # el dibujo no desactualiza el cálculo
+
+    html = page._build_report_html()
+    assert "Vista de la instalación" in html and "Plano del arreglo" in html
+    proposal = page._build_proposal_html()
+    assert "Así va a quedar" in proposal and "Vista 3D de la instalación" in proposal
+
+
+def test_3d_view_rotates_and_moves_the_sun(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._recalculate_all()
+    QTest.qWait(200)
+    page.drawing_mount_combo.setCurrentIndex(page.drawing_mount_combo.findData("racks"))
+    winter = page.view3d_chart.svg()
+    page.sun_moment_combo.setCurrentIndex(page.sun_moment_combo.findData("summer_noon"))
+    summer = page.view3d_chart.svg()
+    assert "21 de diciembre al mediodía" in summer and summer != winter
+    page.view_yaw_slider.setValue(-40)
+    assert page.view3d_chart.svg() != summer
+    az, el, _ = page._sun_for_drawing()
+    assert 75 < el < 82  # Rosario, solsticio de verano al mediodía: ~80°
+
+
+def test_multi_inverter_installation_is_drawn_whole(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    project = rosario_project.model_copy(update={"installation_type": InstallationType.COMMERCIAL_INDUSTRIAL})
+    page = _prepared_page(state, project, ui_test_inverter, monkeypatch, battery=False)
+    page.target_kwp_spin.setValue(25)
+    page._recalculate_all()
+    QTest.qWait(200)
+    sizing = state.design.sizing_result
+    assert sizing.n_inverters > 1
+    assert f"{sizing.n_inverters} inversores" in page.view3d_chart.svg()
+    assert f"Inversor {sizing.n_inverters}" in page.layout_chart.svg() or f">{sizing.n_inverters}<" in page.layout_chart.svg()
+    assert "Tablero general" in page.unifilar_chart.svg()
+    assert "Seccionador DC" in page.unifilar_chart.svg()

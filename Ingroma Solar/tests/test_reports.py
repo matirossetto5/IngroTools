@@ -14,6 +14,7 @@ from engine.financial import (
     OpexParameters,
     evaluate_project_economics,
 )
+from engine.formatting import num
 from engine.models import InstallationType, Project
 from engine.regulations.base import ComplianceIssue
 from engine.reports import (
@@ -111,7 +112,7 @@ def test_report_includes_production_summary(minimal_report_data):
     minimal_report_data.multi_year_production_kwh = pd.Series([7500, 7462, 7425], index=[1, 2, 3])
     html = generate_technical_report_html(minimal_report_data)
     assert "Producción energética" in html
-    assert "83.0" in html
+    assert "83,0" in html
     assert "Producción proyectada" in html
 
 
@@ -158,7 +159,7 @@ def test_report_includes_bom_and_total(minimal_report_data):
     html = generate_technical_report_html(minimal_report_data)
     assert "Cómputo y presupuesto" in html
     expected_total = 16 * 150 + 800
-    assert f"{expected_total:,.2f}" in html
+    assert num(expected_total, 2) in html
 
 
 def test_report_footer_includes_contact_info(minimal_report_data):

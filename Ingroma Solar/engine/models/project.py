@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -27,3 +28,7 @@ class Project(BaseModel):
     """Perfil horario medido (12 meses x 24 h) si se importó una curva de medidor."""
     load_shape: str = "residential"
     """Forma diaria del consumo (ver `engine.consumption.LOAD_SHAPES`)."""
+    design_inputs: dict[str, Any] = Field(default_factory=dict)
+    """Datos cargados en los pasos de Diseño (equipos elegidos, parámetros,
+    pérdidas, costos, tarifa, viento...), para recuperarlos al reabrir el
+    proyecto. Lo escribe y lo lee la interfaz; el motor no lo usa."""

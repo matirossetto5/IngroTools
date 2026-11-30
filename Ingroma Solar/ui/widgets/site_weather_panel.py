@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from engine.climate.optimal_angle import find_optimal_tilt_azimuth
 from engine.climate.weather import load_pvgis_tmy, summarize_climate
+from engine.formatting import num
 from engine.models.site import Site
 from ui.state import climate_key
 
@@ -121,14 +122,14 @@ class SiteWeatherPanel(QWidget):
         peak_sun_hours = summary.annual_ghi_kwh_m2 / 365.0
         self.status_label.setText(f"Datos climáticos del sitio ({weather.source_label}):")
         self.stats_label.setText(
-            f"Irradiación global horizontal: {summary.annual_ghi_kwh_m2:,.0f} kWh/m²/año   ·   "
-            f"Directa normal: {summary.annual_dni_kwh_m2:,.0f} kWh/m²/año\n"
-            f"Horas sol pico (HSP): {peak_sun_hours:.1f} h/día promedio\n"
-            f"Inclinación/azimut óptimos: {optimal.tilt_deg:.0f}° / {optimal.azimuth_deg:.0f}°   "
-            f"(irradiación sobre el plano: {optimal.annual_poa_kwh_m2:,.0f} kWh/m²/año)\n"
-            f"Temperatura media: {summary.avg_temp_c:.1f} °C   "
-            f"(mín {summary.min_temp_c:.1f} °C / máx {summary.max_temp_c:.1f} °C)\n"
-            f"Viento medio: {summary.avg_wind_speed_ms:.1f} m/s"
+            f"Irradiación global horizontal: {num(summary.annual_ghi_kwh_m2)} kWh/m²/año   ·   "
+            f"Directa normal: {num(summary.annual_dni_kwh_m2)} kWh/m²/año\n"
+            f"Horas sol pico (HSP): {num(peak_sun_hours, 1)} h/día promedio\n"
+            f"Inclinación/azimut óptimos: {num(optimal.tilt_deg)}° / {num(optimal.azimuth_deg)}°   "
+            f"(irradiación sobre el plano: {num(optimal.annual_poa_kwh_m2)} kWh/m²/año)\n"
+            f"Temperatura media: {num(summary.avg_temp_c, 1)} °C   "
+            f"(mín {num(summary.min_temp_c, 1)} °C / máx {num(summary.max_temp_c, 1)} °C)\n"
+            f"Viento medio: {num(summary.avg_wind_speed_ms, 1)} m/s"
         )
 
     def _on_failed(self, message: str, generation: int) -> None:

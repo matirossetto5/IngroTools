@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import ColumnSpec, filter_table
+from engine.formatting import num
 from ui.widgets.data_table import ResultsTable
 
 _ALL = "Todos"
@@ -343,7 +344,7 @@ class ComponentBrowser(QWidget):
             self.model.sort(header.sortIndicatorSection(), header.sortIndicatorOrder())
         total = len(self._source)
         self.count_label.setText(
-            f"Mostrando {len(result):,} de {total:,}" if len(result) != total else f"{total:,} ítems"
+            f"Mostrando {num(len(result))} de {num(total)}" if len(result) != total else f"{num(total)} ítems"
         )
         if previous:
             hits = self.model.frame().index[self.model.frame()["name"] == previous]

@@ -1,5 +1,5 @@
 from engine.simulation.battery_dispatch import simulate_battery_dispatch
-from engine.simulation.cell_temperature import compute_cell_temperature
+from engine.simulation.cell_temperature import ThermalMounting, compute_cell_temperature
 from engine.simulation.degradation import project_multi_year_production
 from engine.simulation.hourly_simulation import HourlySimulationResult, run_hourly_simulation
 from engine.simulation.losses import LossParameters
@@ -12,6 +12,7 @@ __all__ = [
     "HourlySimulationResult",
     "LossParameters",
     "Scenario",
+    "ThermalMounting",
     "compare_scenarios",
     "compute_cell_temperature",
     "project_multi_year_production",

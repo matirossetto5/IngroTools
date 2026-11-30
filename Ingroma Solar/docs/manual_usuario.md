@@ -41,6 +41,14 @@ también en Diseño y Clima.
 
 Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
 
+Todo lo que cargás en los pasos (equipos elegidos, parámetros, pérdidas,
+costos, moneda y tipo de cambio, tarifa, viento) se guarda solo en el
+proyecto y vuelve a aparecer al reabrirlo. Los resultados no se guardan:
+al reabrir hay que presionar de nuevo los botones de cálculo.
+
+En **Economía** los costos se cargan en US$ (o en pesos, si lo elegís) y la
+tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
+
 1. **Predimensionado**: una idea rápida de potencia, paneles, superficie y
    costo con un panel genérico.
 2. **Catálogo**: panel e inversor (y batería en híbridos/aislados). La lista
@@ -76,8 +84,58 @@ Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
    compatibles con el inversor, de potencia parecida. Elegí uno y tocá
    «Usar … y recalcular» (o hacé doble clic) para reemplazarlo y volver a
    dimensionar. El mismo detalle queda en el registro de resultados.
+
+   **La instalación** se dibuja sola al dimensionar, en tres vistas:
+   - **Vista 3D**: los paneles sobre el techo o en filas inclinadas sobre
+     techo plano o suelo, con la estructura, el norte y el sol. Se puede
+     **girar la vista** y elegir el **momento del sol** (invierno o verano;
+     9 h, mediodía o 15 h solar) para ver cómo se mueven las sombras de las
+     filas. Es la que va en la propuesta para el cliente.
+   - **Plano del arreglo**: cada panel con el color de su string y su número,
+     el recorrido del cableado con los bornes + y −, las medidas y, en filas
+     inclinadas, el pasillo necesario para que una fila no le haga sombra a
+     la siguiente al mediodía del 21 de junio.
+   - **Esquema unifilar** con símbolos: strings, fusibles, seccionador, DPS,
+     inversor, termomagnética, diferencial, medidor bidireccional y red, con
+     las secciones de cable, los calibres y la puesta a tierra (lado DC en
+     naranja, AC en azul).
+
+   Montaje, disposición de los paneles (vertical u horizontal) y paneles por
+   fila cambian el dibujo al instante, sin recalcular.
+
+   Con **varios inversores** se dibuja todo el sistema: en la vista 3D y en el
+   plano, cada inversor es un bloque de paneles rotulado («Inv. 1»,
+   «Inversor 1»…), con un pasillo de servicio entre bloques; en el unifilar,
+   cada inversor es una rama con sus strings y protecciones que llega al
+   tablero general, y de ahí al DPS, el medidor y la red (con más de tres
+   inversores se dibujan el primero, el segundo y el último). En plantas
+   grandes la vista 3D dibuja las filas como tiras para seguir liviana.
+
+   Los strings se verifican con las **temperaturas del sitio**: la mínima
+   del año típico menos 5 °C (nunca más templada que −10 °C) para la Voc en
+   frío, y la máxima del aire + 30 °C (nunca menos de 70 °C) para el piso
+   MPPT. Si conocés la mínima récord de la zona, cargala en «Temperatura
+   mínima de diseño». La tabla muestra la Voc máxima del string frente al
+   máximo del inversor.
 5. **Simulación**: hora a hora (modelo de un diodo, temperatura de celda,
-   reflexión, inversor y pérdidas editables). Muestra producción, Performance
+   reflexión, inversor y pérdidas editables). Elegí el **montaje** de los
+   paneles: sobre techo con cámara de aire (por defecto en residencial,
+   híbrido y C&I), estructura abierta (parques y aislados) o integrado sin
+   ventilación; cuanto menos se ventila el panel, más se calienta y menos
+   produce (modelo térmico de PVsyst).
+
+   **Sombras de obstáculos cercanos**: cargá en la tabla lo que puede tapar
+   el sol (edificios, árboles, tanques): azimut desde el norte (0° norte,
+   90° este, 180° sur, 270° oeste), altura por encima de los paneles,
+   distancia horizontal, ancho y qué parte del arreglo queda a la sombra
+   (100 % es lo más seguro). El diagrama de recorrido del sol (solsticios y
+   equinoccios, mirando al norte) se actualiza al cargar: donde una curva
+   pasa por detrás de un obstáculo, el sol queda tapado ese día a esa hora.
+   La simulación descuenta la directa tapada y la parte de cielo que ocultan
+   los obstáculos, y la tabla de pérdidas muestra cuánto restan las sombras.
+   El relieve y las montañas ya vienen en el clima de PVGIS.
+
+   Muestra producción, Performance
    Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
    de calor; con batería, la despacha hora a hora.
 6. **Economía**: costos, tarifa, financiamiento y, opcionalmente, el año de
@@ -88,8 +146,52 @@ Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
    ahora incluye los límites eléctricos de cada string: Voc en frío contra la
    tensión máxima del inversor (error) y Vmp contra el rango MPPT y la
    corriente de cortocircuito contra la del inversor (advertencias).
-8. **Reporte**: memoria técnica en HTML o PDF y **Guardar versión** del
-   diseño para compararlo con otros.
+
+   **Cables y protecciones** se calculan solos al dimensionar y se
+   actualizan en el momento al cambiar el largo de los cables (DC: string →
+   inversor; AC: inversor → tablero, en un sentido), la caída de tensión
+   admitida (1,5 % por defecto) o el factor de corrección por temperatura y
+   agrupamiento (0,8 sobre techo). Muestra:
+   - **cables**: sección del cable DC de cada string (1,25 × Isc o el fusible,
+     mínimo 4 mm²) y del cable AC de cada inversor (Ib ≤ In ≤ Iz, mínimo
+     2,5 mm²), qué criterio manda (ampacidad, caída de tensión o sección
+     mínima), la ampacidad corregida y la caída real; y el conductor de
+     protección (mínimo 6 mm² para los marcos);
+   - **protecciones**: fusibles gPV (desde 3 strings en paralelo),
+     seccionador DC bajo carga, DPS DC y AC, termomagnética y diferencial, con
+     su calibre y la tensión mínima (la Voc del string a la temperatura
+     mínima de diseño).
+
+   Con eso el chequeo de normativa verifica las protecciones en vez de
+   avisar que faltan, el unifilar muestra los calibres y la memoria técnica
+   suma la sección «Cables y protecciones». Es un predimensionado: el plano
+   eléctrico definitivo lo firma un profesional matriculado.
+
+8. **Reporte**: memoria técnica en HTML o PDF.
+
+   **Escenarios para comparar**: poné un nombre (p. ej. «Panel 550 W»,
+   «Con batería», «Techo al este») y **Guardar escenario** guarda los datos de
+   entrada y los resultados del diseño actual. Probá otra alternativa y
+   guardala también: la tabla muestra los escenarios lado a lado (equipos,
+   potencia, producción, Performance Ratio, inversión, precio al cliente, VAN,
+   TIR, recupero y LCOE) y marca en verde el mejor valor de cada fila.
+   **Cargar y recalcular** vuelve a poner los datos de un escenario y
+   recalcula dimensionamiento, simulación y economía; **Recalcular todo** hace
+   lo mismo con los datos actuales. Si hay pasos con cambios sin recalcular,
+   no deja guardar (las cifras no corresponderían a los datos).
+
+   **Propuesta comercial** para el cliente (HTML o PDF): precio final en
+   US$ con su equivalente en pesos, ahorro en la factura y años de recupero,
+   equipos y garantías, impacto ambiental (CO₂ evitado) y condiciones
+   (validez, forma de pago, plazo, qué incluye y qué no). El precio es el
+   costo del paso Economía × (1 + **margen**); el cliente no ve el desglose
+   de costos, y el recupero se calcula con el precio de venta y compra al
+   contado. Necesita la economía calculada y al día. Margen, condiciones y
+   garantías se guardan con el proyecto.
+
+   **Datos de la empresa…** abre la ficha con nombre, dirección, teléfono,
+   correo, web, CUIT, profesional y matrícula, y el logo propio. Valen para
+   todos los proyectos y aparecen en la propuesta y en la memoria técnica.
 
 ## 3. Actualizaciones
 

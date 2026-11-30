@@ -11,6 +11,7 @@ from engine.catalog.catalog import ComponentCatalog
 from engine.climate.weather import WeatherSeries
 from engine.models.project import Project
 from engine.models.site import Site
+from engine.reports.company import CompanyProfile
 from engine.storage.repository import ProjectRepository
 
 DEFAULT_DB_PATH = Path.home() / ".ingroma_solar" / "ingroma_solar.db"
@@ -36,6 +37,8 @@ class DesignSession:
     tariff_structure: Any = None
     economic_scheme: Any = None
     consumption_source: str = ""
+    electrical: Any = None
+    """Cables y protecciones (`ElectricalDesign`) del dimensionamiento vigente."""
     weather: Any = None
     """Serie de clima con la que se dimensionó (la simulación usa la misma)."""
 
@@ -91,6 +94,17 @@ class AppState:
         state = cls(repository=ProjectRepository(db_path), catalog_dir=catalog_dir)
         state.catalog.load_custom_from(catalog_dir)
         return state
+
+    @property
+    def company_path(self) -> Path:
+        """Datos de la empresa, junto al catálogo propio (fuera de la base de proyectos)."""
+        return self.catalog_dir.parent / "empresa.json"
+
+    def load_company(self) -> CompanyProfile:
+        return CompanyProfile.load(self.company_path)
+
+    def save_company(self, company: CompanyProfile) -> None:
+        company.save(self.company_path)
 
     def save_catalog(self) -> None:
         """Persiste los catálogos propios (custom) a disco. Llamar después

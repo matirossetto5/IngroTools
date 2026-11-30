@@ -12,31 +12,37 @@ from __future__ import annotations
 import datetime as dt
 import webbrowser
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
 from engine.catalog.browse import inverter_table, panel_table
+from engine.catalog.cabling import ProtectionType
 from engine.catalog.structure import MountingType
+from engine.climate.solar_position import compute_solar_position
 from engine.climate.weather import WeatherSeries, infer_step_hours, load_pvgis_tmy
 from engine.consumption import (
     build_load_series,
@@ -50,13 +56,18 @@ from engine.diagrams import (
     build_inverter_datasheet,
     build_pv_module_datasheet,
     cashflow_chart_svg,
-    generate_panel_layout_svg,
     generate_single_line_diagram_svg,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.diagrams.array_geometry import DrawingMount, build_system_layout
+from engine.diagrams.array_plan import array_plan_svg
+from engine.diagrams.installation_3d import installation_3d_svg
+from engine.diagrams.single_line_diagram import InverterLane
+from engine.diagrams.sun_path import sun_path_svg
 from engine.electrical import recommend_reference_protections
+from engine.electrical.system_design import WiringInputs, design_electrical_system
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
@@ -66,6 +77,7 @@ from engine.financial import (
     evaluate_project_economics,
     make_monthly_value_fn,
 )
+from engine.formatting import num
 from engine.models.enums import InstallationType
 from engine.regulations import DesignContext, get_regulation_package
 from engine.reports import (
@@ -74,15 +86,22 @@ from engine.reports import (
     TechnicalReportData,
     generate_technical_report_html,
 )
+from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
+from engine.reports.scenarios import scenario_comparison_table
 from engine.reports.summaries import (
+    CABLE_HEADERS,
     INSTALLATION_LABELS,
+    PROTECTION_HEADERS,
+    cable_rows,
     daily_profile_kw,
     loss_rows,
     monthly_hourly_matrix,
+    protection_rows,
     system_summary_rows,
 )
 from engine.simulation import (
     LossParameters,
+    ThermalMounting,
     project_multi_year_production,
     simulate_battery_dispatch,
     simulate_system,
@@ -92,12 +111,14 @@ from engine.sizing.compatibility import advise_panel_inverter_mismatch
 from engine.sizing.string_config import PanelInverterMismatchError
 from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
+from ui.dialogs.company_dialog import CompanyDialog
 from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
 from ui.state import AppState, climate_key
 from ui.widgets.component_picker import ComponentPicker
 from ui.widgets.consumption_editor import ConsumptionEditor
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
+from ui.widgets.obstacle_editor import ObstacleEditor
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.status_banner import FRESH, PENDING, STALE, KpiRow, StatusBanner
 from ui.widgets.stepper import Stepper
@@ -105,6 +126,19 @@ from ui.widgets.svg_chart import SvgChart
 
 # Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
 _CALC_ORDER = ("sizing", "simulation", "economics")
+_SUN_MOMENTS = (
+    ("winter_noon", "Invierno, mediodía"), ("winter_9", "Invierno, 9 h"), ("winter_15", "Invierno, 15 h"),
+    ("summer_noon", "Verano, mediodía"), ("summer_9", "Verano, 9 h"), ("summer_15", "Verano, 15 h"),
+)
+# Campos de Diseño que NO van en `Project.design_inputs`: el consumo ya se
+# guarda aparte (facturas, perfil, consumo adoptado) y los selectores de
+# panel/inversor se guardan por nombre de equipo.
+_NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_combo", "results_text"})
+_INPUTS_SAVE_DELAY_MS = 600
+# Tipo de cambio inicial ($ por US$); el usuario lo actualiza al del día.
+DEFAULT_EXCHANGE_RATE = 1450.0
+# Valor del campo de temperatura mínima que significa «tomarla del clima».
+_AUTO_MIN_TEMP = -41.0
 _CALC_STEP_INDEX = {"sizing": 3, "simulation": 4, "economics": 5}
 _CALC_NAMES = {"sizing": "el dimensionamiento", "simulation": "la simulación", "economics": "la economía"}
 _CALC_BUTTONS = {"sizing": "Calcular dimensionamiento", "simulation": "Simular producción", "economics": "Calcular economía"}
@@ -146,6 +180,9 @@ class DesignPage(QWidget):
         self._losses = LossParameters()
         self._wind_result = None
         self._pdf_page = None
+        self._thermal_used: ThermalMounting | None = None
+        self._evaluate_for_client = None
+        self._production_by_year = None
 
         header = QLabel("Diseño del proyecto")
         header.setObjectName("pageHeader")
@@ -180,11 +217,42 @@ class DesignPage(QWidget):
         outer.addWidget(header)
         outer.addWidget(self.project_label)
         outer.addWidget(self.stepper, stretch=1)
-        outer.addWidget(QLabel("Registro de resultados:"))
+        # El registro repite lo que muestran tarjetas y tablas: queda plegado y
+        # se abre a pedido (sirve para copiar el detalle o ver avisos viejos).
+        self.results_toggle = QPushButton("Mostrar registro de cálculos")
+        self.results_toggle.setObjectName("linkButton")
+        self.results_toggle.setCheckable(True)
+        self.results_toggle.toggled.connect(self._toggle_results_log)
+        self.results_text.setVisible(False)
+        log_row = QHBoxLayout()
+        self.last_result_label = QLabel("")
+        self.last_result_label.setObjectName("mutedLabel")
+        self.last_result_label.setMinimumWidth(10)
+        log_row.addWidget(self.results_toggle)
+        log_row.addWidget(self.last_result_label, stretch=1)
+        outer.addLayout(log_row)
         outer.addWidget(self.results_text)
 
         self._weather: WeatherSeries | None = None
         self._weather_thread: _WeatherFetchWorker | None = None
+
+        # Datos de entrada que se guardan con el proyecto (ver `design_inputs`).
+        self._restoring_inputs = False
+        self._inputs_project = None
+        self._input_defaults = self._collect_design_inputs()
+        self._inputs_timer = QTimer(self)
+        self._inputs_timer.setSingleShot(True)
+        self._inputs_timer.setInterval(_INPUTS_SAVE_DELAY_MS)
+        self._inputs_timer.timeout.connect(self.flush_design_inputs)
+        self._watch_persisted_inputs()
+        # Predimensionado y Dimensionamiento comparten la cobertura objetivo:
+        # antes cada uno tenía la suya y daban resultados distintos sin aviso.
+        self.prelim_coverage_spin.valueChanged.connect(
+            lambda *_: self._sync_coverage(self.prelim_coverage_spin, self.coverage_spin)
+        )
+        self.coverage_spin.valueChanged.connect(
+            lambda *_: self._sync_coverage(self.coverage_spin, self.prelim_coverage_spin)
+        )
 
     # --- pasos del asistente -------------------------------------------
 
@@ -212,7 +280,7 @@ class DesignPage(QWidget):
         self.prelim_coverage_spin.setRange(0.05, 1.0)
         self.prelim_coverage_spin.setSingleStep(0.05)
         self.prelim_coverage_spin.setValue(0.8)
-        form.addRow("Cobertura objetivo (0-1)", self.prelim_coverage_spin)
+        form.addRow("Cobertura objetivo (0-1, la misma del dimensionamiento)", self.prelim_coverage_spin)
         layout.addLayout(form)
 
         self.prelim_button = QPushButton("Calcular predimensionado")
@@ -266,15 +334,82 @@ class DesignPage(QWidget):
         self.sizing_warning_label.setStyleSheet("color: #b45309;")
         self.unifilar_title = _section_title("Esquema unifilar")
         self.unifilar_chart = SvgChart()
-        self.layout_title = _section_title("Layout del arreglo")
+        self.layout_title = _section_title("La instalación")
+        self.view3d_chart = SvgChart()
         self.layout_chart = SvgChart()
-        for widget in (self.sizing_table, self.sizing_warning_label, self.unifilar_title, self.unifilar_chart,
-                       self.layout_title, self.layout_chart):
+        self.drawing_controls = self._build_drawing_controls()
+        for widget in (self.sizing_table, self.sizing_warning_label, self.layout_title, self.drawing_controls,
+                       self.view3d_chart, self.layout_chart, self.unifilar_title, self.unifilar_chart):
             layout.addWidget(widget)
         self.unifilar_title.setVisible(False)
         self.layout_title.setVisible(False)
+        self.drawing_controls.setVisible(False)
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_drawing_controls(self) -> QWidget:
+        """Cómo se dibuja la instalación: cambia el dibujo al instante, no el cálculo."""
+        box = QWidget()
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        view_row = QHBoxLayout()
+        outer.addLayout(row)
+        outer.addLayout(view_row)
+        self.drawing_mount_combo = QComboBox()
+        self.drawing_mount_combo.addItem("Sobre el techo (paralelo a la cubierta)", DrawingMount.FLUSH.value)
+        self.drawing_mount_combo.addItem("Filas inclinadas (techo plano o suelo)", DrawingMount.RACKS.value)
+        self.panel_orientation_combo = QComboBox()
+        self.panel_orientation_combo.addItem("Paneles en vertical", "portrait")
+        self.panel_orientation_combo.addItem("Paneles en horizontal", "landscape")
+        self.panels_per_row_spin = _int_spin(0, 0, 200)
+        self.panels_per_row_spin.setSpecialValueText("automático")
+        self.panels_per_row_spin.setPrefix("")
+        self.panels_per_row_spin.setSuffix(" por fila")
+        self.panels_per_row_spin.setToolTip("Cuántos paneles entran a lo ancho del techo o de la fila.")
+        for label, widget in (("Montaje", self.drawing_mount_combo), ("Disposición", self.panel_orientation_combo),
+                              ("Paneles por fila", self.panels_per_row_spin)):
+            row.addWidget(QLabel(label))
+            row.addWidget(widget)
+        row.addStretch()
+        self.view_yaw_slider = QSlider(Qt.Horizontal)
+        self.view_yaw_slider.setRange(-70, 70)
+        self.view_yaw_slider.setValue(28)
+        self.view_yaw_slider.setMaximumWidth(260)
+        self.view_yaw_slider.setToolTip("Gira la vista 3D alrededor de la instalación.")
+        self.sun_moment_combo = QComboBox()
+        for key, label in _SUN_MOMENTS:
+            self.sun_moment_combo.addItem(label, key)
+        self.sun_moment_combo.setToolTip("Dónde está el sol y qué sombras hacen las filas en ese momento.")
+        view_row.addWidget(QLabel("Girar la vista 3D"))
+        view_row.addWidget(self.view_yaw_slider)
+        view_row.addWidget(QLabel("Sol"))
+        view_row.addWidget(self.sun_moment_combo)
+        view_row.addStretch()
+        self.view_yaw_slider.valueChanged.connect(self._redraw_installation)
+        self.sun_moment_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.drawing_mount_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.panel_orientation_combo.currentIndexChanged.connect(self._redraw_installation)
+        self.panels_per_row_spin.valueChanged.connect(self._redraw_installation)
+        return box
+
+    def _redraw_installation(self, *_args) -> None:
+        design = self._state.design
+        if self._restoring_inputs or design.sizing_result is None or not design.panel_name:
+            return
+        panel = self._state.catalog.panels.get(design.panel_name)
+        inverter = self._state.catalog.inverters.get(design.inverter_name)
+        if panel is not None and inverter is not None:
+            self._show_diagrams(design.sizing_result, panel, inverter)
+
+    def _set_default_drawing_mount(self, installation_type: InstallationType) -> None:
+        on_roof = installation_type in (InstallationType.RESIDENTIAL, InstallationType.HYBRID)
+        mount = DrawingMount.FLUSH if on_roof else DrawingMount.RACKS
+        self._restoring_inputs = True
+        try:
+            self.drawing_mount_combo.setCurrentIndex(self.drawing_mount_combo.findData(mount.value))
+        finally:
+            self._restoring_inputs = False
 
     def _build_sizing_params_group(self) -> QGroupBox:
         group = QGroupBox("Parámetros de dimensionamiento")
@@ -296,6 +431,19 @@ class DesignPage(QWidget):
         self.max_dcac_spin.setValue(1.3)
         self.max_dcac_spin.setToolTip("Relación máxima potencia DC / potencia AC por inversor; si el arreglo la supera se suman inversores.")
         add("dcac", "Relación DC/AC máxima por inversor", self.max_dcac_spin, everyone)
+
+        self.design_min_temp_spin = NoScrollDoubleSpinBox()
+        self.design_min_temp_spin.setRange(_AUTO_MIN_TEMP, 15)
+        self.design_min_temp_spin.setDecimals(0)
+        self.design_min_temp_spin.setSuffix(" °C")
+        self.design_min_temp_spin.setSpecialValueText("(del clima del sitio)")
+        self.design_min_temp_spin.setValue(_AUTO_MIN_TEMP)
+        self.design_min_temp_spin.setToolTip(
+            "Temperatura mínima con la que se verifica la Voc de los strings contra la tensión máxima del "
+            "inversor. Por defecto: la mínima del año típico del sitio menos 5 °C (nunca más templada que "
+            "-10 °C). Si conocés la mínima récord de la zona, cargala acá."
+        )
+        add("tmin", "Temperatura mínima de diseño", self.design_min_temp_spin, everyone)
 
         self.optimal_orientation_check = QCheckBox("Usar la orientación óptima del sitio")
         self.optimal_orientation_check.setChecked(True)
@@ -397,6 +545,19 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Simulá la producción energética horaria a lo largo de un año típico."))
+        thermal_group = QGroupBox("Montaje de los paneles")
+        thermal_form = QFormLayout(thermal_group)
+        self.thermal_mounting_combo = QComboBox()
+        for mounting in ThermalMounting:
+            self.thermal_mounting_combo.addItem(mounting.label, mounting.value)
+        self.thermal_mounting_combo.setToolTip(
+            "Cuánto se ventila el panel: define su temperatura de trabajo. Sobre techo, pegado a la cubierta, "
+            "trabaja más caliente y produce menos que en una estructura abierta (modelo térmico de PVsyst)."
+        )
+        thermal_form.addRow("Ventilación", self.thermal_mounting_combo)
+        self.thermal_group = thermal_group
+        layout.addWidget(thermal_group)
+        layout.addWidget(self._build_shading_group())
         layout.addWidget(self._build_losses_group())
         self.simulate_button = QPushButton("Simular producción")
         self.simulate_button.setObjectName("primaryButton")
@@ -440,6 +601,40 @@ class DesignPage(QWidget):
         layout.addStretch()
         return _wrap_scroll(container)
 
+    def _build_shading_group(self) -> QGroupBox:
+        group = QGroupBox("Sombras de obstáculos cercanos")
+        self.shading_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Cargá lo que puede tapar el sol: edificios vecinos, árboles, tanques, chimeneas. Azimut medido desde "
+            "el norte (0° norte, 90° este, 180° sur, 270° oeste); altura por encima de los paneles; distancia "
+            "horizontal hasta el arreglo; «arreglo afectado» es qué parte de los paneles queda a la sombra (100 % "
+            "es lo más seguro). Las montañas y el relieve ya vienen en el clima de PVGIS."
+        ))
+        self.obstacle_editor = ObstacleEditor()
+        outer.addWidget(self.obstacle_editor)
+        self.sun_path_chart = SvgChart()
+        outer.addWidget(self.sun_path_chart)
+        self.shading_label = QLabel("")
+        self.shading_label.setWordWrap(True)
+        outer.addWidget(self.shading_label)
+        self.obstacle_editor.changed.connect(self._on_obstacles_changed)
+        self._shading_loss: float | None = None
+        return group
+
+    def _on_obstacles_changed(self) -> None:
+        self._refresh_sun_path()
+        if not self._restoring_inputs:
+            self._mark_inputs_changed("simulation")
+            self._schedule_inputs_save()
+
+    def _refresh_sun_path(self) -> None:
+        project = self._state.current_project
+        if project is None:
+            self.sun_path_chart.set_svg(None)
+            return
+        self.sun_path_chart.set_svg(sun_path_svg(project.site, self.obstacle_editor.obstacles()))
+
     def _build_losses_group(self) -> QGroupBox:
         group = QGroupBox("Pérdidas del sistema")
         group.setCheckable(True)
@@ -476,7 +671,7 @@ class DesignPage(QWidget):
     def _build_economics_step(self) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
-        layout.addWidget(_step_intro("Cargá los costos del proyecto y la tarifa eléctrica para evaluar su rentabilidad. Usá la misma moneda en los costos y en la tarifa."))
+        layout.addWidget(_step_intro("Cargá los costos del proyecto y la tarifa eléctrica para evaluar su rentabilidad. La tarifa va en pesos; los costos pueden ir en dólares (se convierten con el tipo de cambio) o en pesos. Los resultados se muestran en pesos."))
         layout.addWidget(self._build_economic_group())
         self.economics_button = QPushButton("Calcular economía")
         self.economics_button.setObjectName("primaryButton")
@@ -510,6 +705,7 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Revisá si el diseño cumple con la normativa vigente para el país del sitio."))
+        layout.addWidget(self._build_electrical_group())
         layout.addWidget(self._build_wind_group())
         layout.addWidget(self._build_structural_group())
         self.compliance_button = QPushButton("Chequear normativa")
@@ -520,6 +716,115 @@ class DesignPage(QWidget):
         layout.addWidget(QLabel("Cumplimiento normativo:"))
         layout.addWidget(self.compliance_list)
         return _wrap_scroll(container)
+
+    def _build_electrical_group(self) -> QGroupBox:
+        group = QGroupBox("Cables y protecciones")
+        self.electrical_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Se calculan solos al dimensionar y se actualizan al cambiar estos datos: sección del cable DC de cada "
+            "string y del cable AC de cada inversor (por ampacidad y por caída de tensión), conductor de protección "
+            "y protecciones. Los equipos DC se eligen para la Voc del string a la temperatura mínima de diseño."
+        ))
+        form = QFormLayout()
+        defaults = WiringInputs()
+        self.dc_length_spin = _metric_spin(defaults.dc_length_m, " m")
+        self.dc_length_spin.setToolTip("Distancia de un string al inversor, en un sentido (no ida y vuelta).")
+        form.addRow("Largo del cable DC (string → inversor)", self.dc_length_spin)
+        self.ac_length_spin = _metric_spin(defaults.ac_length_m, " m")
+        self.ac_length_spin.setToolTip("Distancia del inversor al tablero o punto de conexión, en un sentido.")
+        form.addRow("Largo del cable AC (inversor → tablero)", self.ac_length_spin)
+        self.dc_drop_spin = _percent_spin(defaults.dc_max_drop_pct, minimum=0.5, maximum=5.0)
+        form.addRow("Caída de tensión admitida DC", self.dc_drop_spin)
+        self.ac_drop_spin = _percent_spin(defaults.ac_max_drop_pct, minimum=0.5, maximum=5.0)
+        form.addRow("Caída de tensión admitida AC", self.ac_drop_spin)
+        self.derating_spin = NoScrollDoubleSpinBox()
+        self.derating_spin.setRange(0.3, 1.0)
+        self.derating_spin.setSingleStep(0.05)
+        self.derating_spin.setDecimals(2)
+        self.derating_spin.setValue(defaults.derating)
+        self.derating_spin.setToolTip(
+            "Corrige la corriente admisible de los cables por temperatura ambiente y agrupamiento. Sobre techo, "
+            "a pleno sol, 0,7 a 0,8; en interior ventilado, 0,9 a 1."
+        )
+        form.addRow("Factor de corrección (temperatura y agrupamiento)", self.derating_spin)
+        outer.addLayout(form)
+        self.electrical_status = QLabel("Dimensioná el sistema para calcular cables y protecciones.")
+        self.electrical_status.setObjectName("mutedLabel")
+        self.electrical_status.setWordWrap(True)
+        outer.addWidget(self.electrical_status)
+        self.cables_title = _section_title("Cables")
+        self.cables_table = ResultsTable()
+        self.protections_title = _section_title("Protecciones")
+        self.protections_table = ResultsTable()
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(False)
+            outer.addWidget(widget)
+        for spin in (self.dc_length_spin, self.ac_length_spin, self.dc_drop_spin, self.ac_drop_spin, self.derating_spin):
+            spin.valueChanged.connect(self._run_electrical)
+        return group
+
+    def _electrical_input_rows(self) -> dict[str, str]:
+        w = self._wiring_inputs()
+        return {
+            "Largo del cable DC (string → inversor, un sentido)": f"{num(w.dc_length_m)} m",
+            "Largo del cable AC (inversor → tablero, un sentido)": f"{num(w.ac_length_m)} m",
+            "Caída de tensión admitida DC / AC": f"{num(w.dc_max_drop_pct, 1)} % / {num(w.ac_max_drop_pct, 1)} %",
+            "Factor de corrección de la ampacidad": num(w.derating, 2),
+            "Temperatura mínima de diseño (Voc)": f"{num(self._state.design.sizing_result.min_cell_temp_c)} °C",
+        }
+
+    def _wiring_inputs(self) -> WiringInputs:
+        return WiringInputs(
+            dc_length_m=self.dc_length_spin.value(), ac_length_m=self.ac_length_spin.value(),
+            dc_max_drop_pct=self.dc_drop_spin.value(), ac_max_drop_pct=self.ac_drop_spin.value(),
+            derating=self.derating_spin.value(),
+        )
+
+    def _clear_electrical(self, message: str = "Dimensioná el sistema para calcular cables y protecciones.") -> None:
+        self._state.design.electrical = None
+        self.electrical_status.setText(message)
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(False)
+
+    def _run_electrical(self, *_args) -> None:
+        """Calcula cables y protecciones del dimensionamiento vigente (sin avisos
+        modales: corre solo al dimensionar y con cada cambio de los datos)."""
+        if self._restoring_inputs:
+            return
+        design = self._state.design
+        sizing = design.sizing_result
+        if sizing is None or not design.panel_name or not design.inverter_name:
+            self._clear_electrical()
+            return
+        panel = self._state.catalog.panels.get(design.panel_name)
+        inverter = self._state.catalog.inverters.get(design.inverter_name)
+        try:
+            electrical = design_electrical_system(
+                panel, inverter, [(g.string_configuration, g.count) for g in sizing.inverter_groups],
+                self._wiring_inputs(), min_cell_temp_c=sizing.min_cell_temp_c,
+            )
+        except ValueError as exc:
+            self._clear_electrical(f"No se pudieron dimensionar los cables: {exc}")
+            return
+        design.electrical = electrical
+        self.cables_table.set_rows(CABLE_HEADERS, cable_rows(electrical), align_right_from=None, stretch_last_only=True)
+        self.protections_table.set_rows(
+            PROTECTION_HEADERS, protection_rows(electrical), align_right_from=None, stretch_last_only=True
+        )
+        for widget in (self.cables_title, self.cables_table, self.protections_title, self.protections_table):
+            widget.setVisible(True)
+        dc, ac = electrical.groups[0].dc_cable, electrical.groups[0].ac_cable
+        status = (
+            f"Cable DC {num(dc.section_mm2, 1).removesuffix(',0')} mm² ({num(dc.voltage_drop_pct, 2)} % de caída) · "
+            f"cable AC {num(ac.section_mm2, 1).removesuffix(',0')} mm² ({num(ac.voltage_drop_pct, 2)} %) · "
+            f"PE {num(electrical.pe_section_mm2, 1).removesuffix(',0')} mm²"
+        )
+        if electrical.warnings:
+            status += "\nATENCIÓN: " + " · ".join(electrical.warnings)
+        self.electrical_status.setText(status)
+        if panel is not None and inverter is not None and not self.unifilar_chart.isHidden():
+            self._show_diagrams(sizing, panel, inverter)
 
     def _build_wind_group(self) -> QGroupBox:
         group = QGroupBox("Viento sobre los paneles (CIRSOC 102-25)")
@@ -604,7 +909,8 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(
-            _step_intro("Generá la memoria técnica (con gráficos y tablas) en HTML o PDF y guardá esta versión del diseño.")
+            _step_intro("Generá la memoria técnica (con gráficos y tablas) en HTML o PDF, la propuesta para el cliente "
+                        "y guardá escenarios para comparar alternativas.")
         )
         buttons_row = QHBoxLayout()
         self.report_button = QPushButton("Generar reporte HTML")
@@ -612,14 +918,116 @@ class DesignPage(QWidget):
         self.report_button.clicked.connect(self._generate_report)
         self.pdf_button = QPushButton("Exportar PDF")
         self.pdf_button.clicked.connect(self._export_pdf)
-        self.save_version_button = QPushButton("Guardar versión")
-        self.save_version_button.clicked.connect(self._save_version)
         buttons_row.addWidget(self.report_button)
         buttons_row.addWidget(self.pdf_button)
-        buttons_row.addWidget(self.save_version_button)
         layout.addLayout(buttons_row)
+        layout.addWidget(self._build_scenarios_group())
+        layout.addWidget(self._build_proposal_group())
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_scenarios_group(self) -> QGroupBox:
+        group = QGroupBox("Escenarios para comparar")
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Guardá el diseño actual con un nombre (p. ej. «Panel 550 W», «Con batería», «Techo al este») y probá "
+            "otras alternativas: la tabla los compara lado a lado y marca en verde el mejor valor de cada fila. "
+            "«Cargar y recalcular» vuelve a poner los datos de un escenario y recalcula dimensionamiento, "
+            "simulación y economía."
+        ))
+        row = QHBoxLayout()
+        self.scenario_name_input = QLineEdit()
+        self.scenario_name_input.setPlaceholderText("Nombre del escenario (p. ej. «Panel 550 W»)")
+        self.save_version_button = QPushButton("Guardar escenario")
+        self.save_version_button.setObjectName("primaryButton")
+        self.save_version_button.clicked.connect(self._save_version)
+        self.recalculate_all_button = QPushButton("Recalcular todo")
+        self.recalculate_all_button.setToolTip("Dimensionamiento, simulación y economía con los datos actuales.")
+        self.recalculate_all_button.clicked.connect(self._recalculate_all)
+        row.addWidget(self.scenario_name_input, stretch=1)
+        row.addWidget(self.save_version_button)
+        row.addWidget(self.recalculate_all_button)
+        outer.addLayout(row)
+        self.scenarios_empty_label = QLabel("Todavía no hay escenarios guardados para este proyecto.")
+        self.scenarios_empty_label.setObjectName("mutedLabel")
+        outer.addWidget(self.scenarios_empty_label)
+        self.scenarios_table = ResultsTable()
+        outer.addWidget(self.scenarios_table)
+        pick_row = QHBoxLayout()
+        self.scenario_selector = QComboBox()
+        self.scenario_selector.setMinimumWidth(260)
+        self.load_scenario_button = QPushButton("Cargar y recalcular")
+        self.load_scenario_button.clicked.connect(self._load_selected_scenario)
+        self.delete_scenario_button = QPushButton("Borrar")
+        self.delete_scenario_button.clicked.connect(self._delete_selected_scenario)
+        pick_row.addWidget(QLabel("Escenario:"))
+        pick_row.addWidget(self.scenario_selector)
+        pick_row.addWidget(self.load_scenario_button)
+        pick_row.addWidget(self.delete_scenario_button)
+        pick_row.addStretch()
+        self.scenario_pick_row = QWidget()
+        self.scenario_pick_row.setLayout(pick_row)
+        outer.addWidget(self.scenario_pick_row)
+        self._chain_after_sizing = False
+        return group
+
+    def _build_proposal_group(self) -> QGroupBox:
+        group = QGroupBox("Propuesta comercial para el cliente")
+        self.proposal_group = group
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Un documento para el cliente: precio final, ahorro, equipos y garantías, impacto ambiental y "
+            "condiciones. Muestra el precio de venta (costo × (1 + margen)), no los costos, y el recupero se "
+            "calcula con ese precio. Necesita la economía calculada."
+        ))
+        form = QFormLayout()
+        terms = ProposalTerms()
+        self.margin_spin = _percent_spin(terms.margin * 100, maximum=300.0)
+        self.margin_spin.setToolTip("Margen sobre el costo total de la instalación (CAPEX del paso Economía).")
+        form.addRow("Margen sobre el costo", self.margin_spin)
+        self.proposal_price_label = QLabel("Calculá la economía para ver el precio.")
+        form.addRow("Precio al cliente", self.proposal_price_label)
+        self.validity_days_spin = _int_spin(terms.validity_days, 1, 180)
+        self.validity_days_spin.setSuffix(" días")
+        form.addRow("Validez de la oferta", self.validity_days_spin)
+        self.payment_terms_edit = QLineEdit(terms.payment_terms)
+        form.addRow("Forma de pago", self.payment_terms_edit)
+        self.installation_time_edit = QLineEdit(terms.installation_time)
+        form.addRow("Plazo de instalación", self.installation_time_edit)
+        self.includes_text = QPlainTextEdit("\n".join(terms.includes))
+        self.includes_text.setMaximumHeight(90)
+        form.addRow("Incluye (uno por línea)", self.includes_text)
+        self.excludes_text = QPlainTextEdit("\n".join(terms.excludes))
+        self.excludes_text.setMaximumHeight(70)
+        form.addRow("No incluye (uno por línea)", self.excludes_text)
+        for attr, label, value, maximum in (
+            ("warranty_panel_product_spin", "Garantía de producto de los paneles", terms.warranty_panel_product_years, 40),
+            ("warranty_panel_performance_spin", "Garantía de rendimiento de los paneles", terms.warranty_panel_performance_years, 40),
+            ("warranty_inverter_spin", "Garantía del inversor", terms.warranty_inverter_years, 30),
+            ("warranty_battery_spin", "Garantía de las baterías", terms.warranty_battery_years, 30),
+            ("warranty_installation_spin", "Garantía de la instalación", terms.warranty_installation_years, 20),
+        ):
+            spin = _int_spin(value, 0, maximum)
+            _years_suffix(spin)
+            setattr(self, attr, spin)
+            form.addRow(label, spin)
+        outer.addLayout(form)
+        self.margin_spin.valueChanged.connect(self._refresh_proposal_price)
+
+        row = QHBoxLayout()
+        self.company_button = QPushButton("Datos de la empresa…")
+        self.company_button.clicked.connect(self._edit_company)
+        self.proposal_button = QPushButton("Generar propuesta HTML")
+        self.proposal_button.setObjectName("primaryButton")
+        self.proposal_button.clicked.connect(self._generate_proposal)
+        self.proposal_pdf_button = QPushButton("Propuesta en PDF")
+        self.proposal_pdf_button.clicked.connect(self._export_proposal_pdf)
+        row.addWidget(self.company_button)
+        row.addStretch()
+        row.addWidget(self.proposal_button)
+        row.addWidget(self.proposal_pdf_button)
+        outer.addLayout(row)
+        return group
 
     # --- construcción de widgets -------------------------------------
 
@@ -716,7 +1124,36 @@ class DesignPage(QWidget):
     def _build_economic_group(self) -> QGroupBox:
         group = QGroupBox("Parámetros económicos")
         self.economic_group = group
-        form = QFormLayout(group)
+        columns = QGridLayout(group)
+        cost_box, cost_form = _sub_form("Costos de la instalación")
+        tariff_box, tariff_form = _sub_form("Tarifa eléctrica (en pesos)")
+        analysis_box, analysis_form = _sub_form("Análisis y financiamiento")
+        columns.addWidget(cost_box, 0, 0)
+        columns.addWidget(analysis_box, 1, 0)
+        columns.addWidget(tariff_box, 0, 1, 2, 1)
+        columns.setColumnStretch(0, 1)
+        columns.setColumnStretch(1, 1)
+        columns.setRowStretch(2, 1)
+
+        # Los equipos se cotizan en dólares y la tarifa eléctrica en pesos: se
+        # elige la moneda de los costos y, si es US$, el tipo de cambio para
+        # pasar todo a pesos antes de compararlo con el ahorro en la factura.
+        self.cost_currency_combo = QComboBox()
+        self.cost_currency_combo.addItem("US$ (dólares)", "USD")
+        self.cost_currency_combo.addItem("$ (pesos)", "ARS")
+        self.cost_currency_combo.setToolTip(
+            "Moneda en la que cargás los costos de equipos, mano de obra y O&M. La tarifa eléctrica "
+            "siempre va en pesos; si los costos están en dólares se convierten con el tipo de cambio."
+        )
+        cost_form.addRow("Moneda de los costos", self.cost_currency_combo)
+        self.exchange_rate_spin = NoScrollDoubleSpinBox()
+        self.exchange_rate_spin.setRange(1, 1_000_000)
+        self.exchange_rate_spin.setDecimals(2)
+        self.exchange_rate_spin.setValue(DEFAULT_EXCHANGE_RATE)
+        self.exchange_rate_spin.setSuffix(" $ por US$")
+        self.exchange_rate_spin.setToolTip("Tipo de cambio para pasar los costos en dólares a pesos (actualizalo al del día).")
+        self.exchange_rate_label = QLabel("Tipo de cambio")
+        cost_form.addRow(self.exchange_rate_label, self.exchange_rate_spin)
 
         self.cost_per_panel_spin = _money_spin(180)
         self.cost_inverter_spin = _money_spin(900)
@@ -725,15 +1162,21 @@ class DesignPage(QWidget):
         self.cost_labor_spin = _money_spin(1200)
         self.cost_battery_spin = _money_spin(1500)
         self.cost_battery_label = QLabel("Costo por batería")
-        form.addRow("Costo por panel", self.cost_per_panel_spin)
-        form.addRow("Costo por inversor", self.cost_inverter_spin)
-        form.addRow("Estructura, por panel", self.cost_structure_per_panel_spin)
-        form.addRow(self.cost_battery_label, self.cost_battery_spin)
-        form.addRow("BOS eléctrico", self.cost_bos_spin)
-        form.addRow("Mano de obra e ingeniería", self.cost_labor_spin)
+        cost_form.addRow("Costo por panel", self.cost_per_panel_spin)
+        cost_form.addRow("Costo por inversor", self.cost_inverter_spin)
+        cost_form.addRow("Estructura, por panel", self.cost_structure_per_panel_spin)
+        cost_form.addRow(self.cost_battery_label, self.cost_battery_spin)
+        cost_form.addRow("BOS eléctrico", self.cost_bos_spin)
+        cost_form.addRow("Mano de obra e ingeniería", self.cost_labor_spin)
 
         self.opex_spin = _money_spin(80)
-        form.addRow("O&M anual", self.opex_spin)
+        cost_form.addRow("O&M anual", self.opex_spin)
+        self._cost_spins = (
+            self.cost_per_panel_spin, self.cost_inverter_spin, self.cost_structure_per_panel_spin,
+            self.cost_bos_spin, self.cost_labor_spin, self.cost_battery_spin, self.opex_spin,
+        )
+        self.cost_currency_combo.currentIndexChanged.connect(self._sync_cost_currency)
+        self._sync_cost_currency()
         self.inverter_replacement_spin = _int_spin(0, 0, 40)
         self.inverter_replacement_spin.setSpecialValueText("(sin reemplazo)")
         self.inverter_replacement_spin.setPrefix("año ")
@@ -741,7 +1184,7 @@ class DesignPage(QWidget):
             "Los inversores suelen durar 10 a 15 años, menos que los paneles: indicá en qué año se reemplazan "
             "(al costo por inversor de arriba, escalado como el O&M)."
         )
-        form.addRow("Reemplazo de inversores", self.inverter_replacement_spin)
+        cost_form.addRow("Reemplazo de inversores", self.inverter_replacement_spin)
 
         self.tariff_spin = _money_spin(120)
         self.use_bill_price_button = QPushButton("Estimar de las facturas")
@@ -755,53 +1198,53 @@ class DesignPage(QWidget):
         tariff_row.setContentsMargins(0, 0, 0, 0)
         tariff_row.addWidget(self.tariff_spin)
         tariff_row.addWidget(self.use_bill_price_button)
-        form.addRow("Precio del kWh (tramo 1) [$/kWh]", tariff_row_widget)
+        tariff_form.addRow("Precio del kWh (tramo 1) [$/kWh]", tariff_row_widget)
 
         self.fixed_charge_spin = _money_spin(0)
-        form.addRow("Cargo fijo mensual [$]", self.fixed_charge_spin)
+        tariff_form.addRow("Cargo fijo mensual [$]", self.fixed_charge_spin)
         self.tier1_limit_spin = NoScrollDoubleSpinBox()
         self.tier1_limit_spin.setRange(0, 100_000)
         self.tier1_limit_spin.setDecimals(0)
         self.tier1_limit_spin.setSuffix(" kWh/mes")
         self.tier1_limit_spin.setSpecialValueText("(sin tramos)")
-        form.addRow("Tramo 1 hasta", self.tier1_limit_spin)
+        tariff_form.addRow("Tramo 1 hasta", self.tier1_limit_spin)
         self.tier2_price_spin = _money_spin(0)
-        form.addRow("Precio del kWh del tramo 2 [$/kWh]", self.tier2_price_spin)
+        tariff_form.addRow("Precio del kWh del tramo 2 [$/kWh]", self.tier2_price_spin)
         self.tax_spin = _percent_spin(0.0, maximum=100.0)
         self.tax_spin.setToolTip("Impuestos sobre energía y cargo fijo. Dejalo en 0 si los precios ya los incluyen.")
-        form.addRow("Impuestos sobre la factura", self.tax_spin)
+        tariff_form.addRow("Impuestos sobre la factura", self.tax_spin)
 
         self.export_price_spin = _money_spin(60)
-        form.addRow("Precio de inyección [$/kWh] (net billing / venta)", self.export_price_spin)
+        tariff_form.addRow("Precio de inyección [$/kWh] (net billing / venta)", self.export_price_spin)
 
         self.escalation_spin = _percent_spin(3.0)
-        form.addRow("Escalación anual de tarifa", self.escalation_spin)
+        tariff_form.addRow("Escalación anual de tarifa", self.escalation_spin)
         self.consumption_growth_spin = _percent_spin(0.0, maximum=20.0)
-        form.addRow("Crecimiento anual del consumo", self.consumption_growth_spin)
+        tariff_form.addRow("Crecimiento anual del consumo", self.consumption_growth_spin)
 
         self.compensation_combo = QComboBox()
         for scheme, label in _COMPENSATION_LABELS.items():
             self.compensation_combo.addItem(label, scheme)
-        form.addRow("Esquema de excedentes", self.compensation_combo)
+        tariff_form.addRow("Esquema de excedentes", self.compensation_combo)
 
         self.lifetime_spin = NoScrollDoubleSpinBox()
         self.lifetime_spin.setDecimals(0)
         self.lifetime_spin.setRange(5, 40)
         self.lifetime_spin.setValue(25)
-        self.lifetime_spin.setSuffix(" años")
-        form.addRow("Vida útil analizada", self.lifetime_spin)
+        _years_suffix(self.lifetime_spin)
+        analysis_form.addRow("Vida útil analizada", self.lifetime_spin)
 
         self.discount_rate_spin = _percent_spin(10.0, minimum=1.0)
-        form.addRow("Tasa de descuento", self.discount_rate_spin)
+        analysis_form.addRow("Tasa de descuento", self.discount_rate_spin)
 
         self.down_payment_spin = _percent_spin(100.0, maximum=100.0)
         self.down_payment_spin.setToolTip("Porcentaje de la inversión que se paga al contado; el resto se financia.")
-        form.addRow("Pago inicial (resto financiado)", self.down_payment_spin)
+        analysis_form.addRow("Pago inicial (resto financiado)", self.down_payment_spin)
         self.loan_rate_spin = _percent_spin(30.0, maximum=200.0)
-        form.addRow("Tasa anual del crédito", self.loan_rate_spin)
+        analysis_form.addRow("Tasa anual del crédito", self.loan_rate_spin)
         self.loan_term_spin = _int_spin(5, 1, 30)
-        self.loan_term_spin.setSuffix(" años")
-        form.addRow("Plazo del crédito", self.loan_term_spin)
+        _years_suffix(self.loan_term_spin)
+        analysis_form.addRow("Plazo del crédito", self.loan_term_spin)
 
         return group
 
@@ -810,6 +1253,8 @@ class DesignPage(QWidget):
         self.cost_battery_spin.setVisible(visible)
 
     def load_project(self) -> None:
+        # Lo pendiente de guardar es del proyecto que se estaba viendo.
+        self.flush_design_inputs()
         project = self._state.current_project
         if project is None:
             self.project_label.setText("Ningún proyecto seleccionado. Abrilo desde la pestaña Proyectos.")
@@ -821,6 +1266,8 @@ class DesignPage(QWidget):
             )
         self._weather = None
         self.results_text.clear()
+        self.last_result_label.setText("")
+        self._clear_electrical()
         self.compliance_list.clear()
         self._clear_results()
         self._refresh_structure_combo()
@@ -831,6 +1278,12 @@ class DesignPage(QWidget):
                 1 if project.installation_type in (InstallationType.UTILITY_SCALE, InstallationType.OFF_GRID) else 0
             )
             self.wind_exposure_combo.setCurrentIndex(1)
+        self._restore_design_inputs(project)
+        self._refresh_scenarios()
+        if project is not None and "thermal_mounting_combo" not in (project.design_inputs or {}):
+            self._set_default_thermal_mounting(project.installation_type)
+        if project is not None and "drawing_mount_combo" not in (project.design_inputs or {}):
+            self._set_default_drawing_mount(project.installation_type)
         self.stepper.go_to(0)
 
     # --- estado de los cálculos (sin calcular / vigente / desactualizado) ---
@@ -900,6 +1353,39 @@ class DesignPage(QWidget):
                     f"Desactualizado: depende de {_CALC_NAMES[key]}, que tiene cambios sin recalcular.",
                 )
 
+    def _sync_coverage(self, source, target) -> None:
+        if abs(source.value() - target.value()) > 1e-9:
+            target.setValue(source.value())
+
+    def _toggle_results_log(self, shown: bool) -> None:
+        self.results_text.setVisible(shown)
+        self.results_toggle.setText("Ocultar registro de cálculos" if shown else "Mostrar registro de cálculos")
+
+    def _set_default_thermal_mounting(self, installation_type: InstallationType) -> None:
+        """Residencial, híbrido y C&I suelen ir sobre techo; parques y aislados, en estructura abierta."""
+        on_roof = installation_type in (
+            InstallationType.RESIDENTIAL, InstallationType.HYBRID, InstallationType.COMMERCIAL_INDUSTRIAL,
+        )
+        mounting = ThermalMounting.ROOF_VENTILATED if on_roof else ThermalMounting.OPEN_RACK
+        self._restoring_inputs = True
+        try:
+            self.thermal_mounting_combo.setCurrentIndex(self.thermal_mounting_combo.findData(mounting.value))
+        finally:
+            self._restoring_inputs = False
+
+    def _cost_to_local(self) -> float:
+        """Factor para pasar los costos cargados a la moneda de la tarifa (pesos)."""
+        if self.cost_currency_combo.currentData() == "USD":
+            return self.exchange_rate_spin.value()
+        return 1.0
+
+    def _sync_cost_currency(self, *_args) -> None:
+        usd = self.cost_currency_combo.currentData() == "USD"
+        self.exchange_rate_spin.setVisible(usd)
+        self.exchange_rate_label.setVisible(usd)
+        for spin in self._cost_spins:
+            spin.setPrefix("US$ " if usd else "$ ")
+
     def _watch_calc_inputs(self) -> None:
         """Conecta los campos de entrada de cada cálculo para avisar cuando
         cambian después de haberlo calculado."""
@@ -922,6 +1408,7 @@ class DesignPage(QWidget):
         for widget in self.losses_group.findChildren(QWidget):
             watch(widget, "simulation")
         self.losses_group.toggled.connect(lambda *_: self._mark_inputs_changed("simulation"))
+        watch(self.thermal_mounting_combo, "simulation")
         for widget in self.economic_group.findChildren(QWidget):
             watch(widget, "economics")
 
@@ -988,6 +1475,117 @@ class DesignPage(QWidget):
         finally:
             self._loading_consumption = False
 
+    # --- datos de entrada guardados con el proyecto -------------------------
+
+    def _persisted_input_widgets(self) -> dict[str, QWidget]:
+        """Campos de los pasos de Diseño que se guardan con el proyecto, por
+        nombre de atributo (estable entre versiones de la app)."""
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        widgets: dict[str, QWidget] = {}
+        for name, widget in vars(self).items():
+            if name in _NOT_PERSISTED_INPUTS or not name.endswith(("_spin", "_combo", "_check", "_edit", "_text")):
+                continue
+            if isinstance(widget, (QAbstractSpinBox, QComboBox, QCheckBox, QLineEdit, QPlainTextEdit)):
+                widgets[name] = widget
+        for name, spin in self.loss_spins.items():
+            widgets[f"loss_{name}"] = spin
+        widgets["losses_group"] = self.losses_group
+        return widgets
+
+    def _collect_design_inputs(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        for name, widget in self._persisted_input_widgets().items():
+            if isinstance(widget, QComboBox):
+                values[name] = widget.currentText()
+            elif isinstance(widget, (QCheckBox, QGroupBox)):
+                values[name] = widget.isChecked()
+            elif isinstance(widget, QLineEdit):
+                values[name] = widget.text()
+            elif isinstance(widget, QPlainTextEdit):
+                values[name] = widget.toPlainText()
+            else:
+                values[name] = widget.value()
+        values["panel_name"] = self.panel_combo.currentText()
+        values["obstacles"] = self.obstacle_editor.rows()
+        values["inverter_name"] = self.inverter_combo.currentText()
+        return values
+
+    def _restore_design_inputs(self, project) -> None:
+        """Pone en los campos lo guardado en el proyecto; lo que no esté
+        guardado vuelve al valor inicial (no queda el del proyecto anterior)."""
+        self._inputs_timer.stop()
+        self._inputs_project = project
+        if project is None:
+            return
+        values = {**self._input_defaults, **(project.design_inputs or {})}
+        widgets = self._persisted_input_widgets()
+        self._restoring_inputs = True
+        try:
+            for name, value in values.items():
+                widget = widgets.get(name)
+                if widget is None or value is None:
+                    continue
+                try:
+                    if isinstance(widget, QComboBox):
+                        index = widget.findText(str(value))
+                        if index >= 0:
+                            widget.setCurrentIndex(index)
+                    elif isinstance(widget, (QCheckBox, QGroupBox)):
+                        widget.setChecked(bool(value))
+                    elif isinstance(widget, QLineEdit):
+                        widget.setText(str(value))
+                    elif isinstance(widget, QPlainTextEdit):
+                        widget.setPlainText(str(value))
+                    else:
+                        widget.setValue(value)
+                except (TypeError, ValueError):
+                    continue  # dato guardado por otra versión con otro tipo: se ignora
+            for key, picker in (("panel_name", self.panel_picker), ("inverter_name", self.inverter_picker)):
+                name = (project.design_inputs or {}).get(key)
+                if name:
+                    picker.set_selected(name)
+            obstacles = values.get("obstacles")
+            self.obstacle_editor.set_rows(obstacles if isinstance(obstacles, list) else [])
+            self._refresh_sun_path()
+        finally:
+            self._restoring_inputs = False
+
+    def _watch_persisted_inputs(self) -> None:
+        for widget in [*self._persisted_input_widgets().values(), self.panel_combo, self.inverter_combo]:
+            if isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(self._schedule_inputs_save)
+            elif isinstance(widget, (QCheckBox, QGroupBox)):
+                widget.toggled.connect(self._schedule_inputs_save)
+            elif isinstance(widget, (QLineEdit, QPlainTextEdit)):
+                widget.textChanged.connect(self._schedule_inputs_save)
+            else:
+                widget.valueChanged.connect(self._schedule_inputs_save)
+
+    def _schedule_inputs_save(self, *_args) -> None:
+        if not self._restoring_inputs and self._inputs_project is not None:
+            self._inputs_timer.start()
+
+    def flush_design_inputs(self) -> None:
+        """Guarda ya lo pendiente (al cambiar de proyecto o cerrar la app)."""
+        pending = self._inputs_timer.isActive()
+        self._inputs_timer.stop()
+        target = self._inputs_project
+        if target is None or not pending:
+            return
+        current = self._state.current_project
+        if current is not None and current.id == target.id:
+            target = current  # pudo reemplazarse al editar nombre/sitio
+        try:
+            record = self._state.repository.get_project(target.id)
+        except KeyError:
+            return  # proyecto borrado: no hay que «resucitarlo»
+        target.design_inputs = self._collect_design_inputs()
+        try:
+            self._state.repository.save_project(target, record.client_id, record.status)
+        except Exception as exc:  # noqa: BLE001 - guardar no debe tirar abajo la UI
+            self._append_result(f"No se pudieron guardar los datos del diseño: {exc}")
+
     def _persist_consumption(self) -> None:
         """Guarda en el proyecto las facturas, el perfil y el consumo adoptado,
         conservando su cliente y estado en la base."""
@@ -1015,7 +1613,7 @@ class DesignPage(QWidget):
         self.prelim_consumption_spin.setValue(self.consumption_spin.value())
         self._persist_consumption()
         self._append_result(
-            f"Consumo adoptado: {self.consumption_spin.value():,.0f} kWh/año ({self.consumption_editor.source_description()})"
+            f"Consumo adoptado: {num(self.consumption_spin.value())} kWh/año ({self.consumption_editor.source_description()})"
         )
 
     def _use_bill_price(self) -> None:
@@ -1029,10 +1627,10 @@ class DesignPage(QWidget):
         self.fixed_charge_spin.setValue(estimate.fixed_charge_per_month)
         self.tax_spin.setValue(0.0)  # los importes de las facturas ya incluyen impuestos
         self.tier1_limit_spin.setValue(0)
-        r2 = f", R² = {estimate.r_squared:.2f}" if estimate.r_squared is not None else ""
+        r2 = f", R² = {num(estimate.r_squared, 2)}" if estimate.r_squared is not None else ""
         self._append_result(
-            f"Tarifa estimada de {estimate.n_bills} facturas: $ {estimate.price_per_kwh:,.2f}/kWh + cargo fijo "
-            f"$ {estimate.fixed_charge_per_month:,.0f}/mes{r2}. {estimate.note}."
+            f"Tarifa estimada de {estimate.n_bills} facturas: $ {num(estimate.price_per_kwh, 2)}/kWh + cargo fijo "
+            f"$ {num(estimate.fixed_charge_per_month)}/mes{r2}. {estimate.note}."
         )
 
     def refresh_catalog(self) -> None:
@@ -1164,14 +1762,16 @@ class DesignPage(QWidget):
             note = ""
         self.prelim_result_label.setText(
             f"{note}"
-            f"Potencia estimada: {result.array_kwp_estimate:.2f} kWp "
+            f"Potencia estimada: {num(result.array_kwp_estimate, 2)} kWp "
             f"(~{result.n_panels_estimate} paneles genéricos de 550 Wp)\n"
-            f"Inclinación/azimut óptimos del sitio: {result.tilt_deg:.0f}° / {result.azimuth_deg:.0f}°\n"
-            f"Producción específica: {result.specific_yield_kwh_per_kwp:,.0f} kWh/kWp/año\n"
-            f"Producción anual estimada: {result.estimated_annual_production_kwh:,.0f} kWh   ·   "
-            f"Cobertura estimada: {result.estimated_coverage_ratio * 100:.0f} %\n"
-            f"Superficie aproximada: {result.estimated_area_m2:,.0f} m²\n"
-            f"Costo aproximado (orden de magnitud): $ {result.estimated_cost:,.0f}"
+            f"Inclinación/azimut óptimos del sitio: {num(result.tilt_deg)}° / {num(result.azimuth_deg)}°\n"
+            f"Producción específica: {num(result.specific_yield_kwh_per_kwp)} kWh/kWp/año\n"
+            f"Producción anual estimada: {num(result.estimated_annual_production_kwh)} kWh   ·   "
+            f"Cobertura estimada: {num(result.estimated_coverage_ratio * 100)} %\n"
+            f"Superficie aproximada: {num(result.estimated_area_m2)} m²\n"
+            f"Costo aproximado (orden de magnitud): US$ {num(result.estimated_cost)}\n\n"
+            "Es una estimación con un panel genérico. El paso Dimensionamiento usa el panel y el inversor "
+            "reales y arma strings completos, así que la potencia y la cobertura pueden variar un poco."
         )
 
     def _run_sizing(self) -> None:
@@ -1231,6 +1831,7 @@ class DesignPage(QWidget):
         else:
             self._append_result("Clima: TMY descargado de PVGIS.")
         self._perform_sizing(panel_name, inverter_name, weather)
+        self._chain_after_sizing = False  # si el dimensionamiento falló, no queda pendiente
 
     def _offer_compatible_alternatives(self, error: PanelInverterMismatchError) -> None:
         """Panel e inversor incompatibles: en vez de solo avisar, explica por
@@ -1276,6 +1877,9 @@ class DesignPage(QWidget):
                     mounting_type=MountingType(self.mounting_combo.currentData()), gcr=self.gcr_spin.value(),
                 ),
                 max_dc_ac_ratio=self.max_dcac_spin.value(),
+                min_cell_temp_c=(
+                    None if self.design_min_temp_spin.value() <= _AUTO_MIN_TEMP else self.design_min_temp_spin.value()
+                ),
                 **self._orientation_override(),
             )
         except PanelInverterMismatchError as exc:
@@ -1310,7 +1914,7 @@ class DesignPage(QWidget):
             warnings.append(_FALLBACK_WARNING)
         if inverter.nominal_efficiency_pct < 85:
             warnings.append(
-                f"El inversor tiene una eficiencia nominal de {inverter.nominal_efficiency_pct:.0f} % (potencia AC / "
+                f"El inversor tiene una eficiencia nominal de {num(inverter.nominal_efficiency_pct)} % (potencia AC / "
                 "potencia DC de referencia): si es un inversor propio cargado con una versión anterior, "
                 "seguramente se ingresó la potencia FV máxima de entrada. Volvé a cargarlo en Catálogo con la "
                 "eficiencia de la ficha, o la producción quedará subestimada."
@@ -1318,26 +1922,32 @@ class DesignPage(QWidget):
         dc_ac = result.array_kwp * 1000 / (result.n_inverters * inverter.pac_max_w) if inverter.pac_max_w else 0.0
         if dc_ac > 1.4:
             warnings.append(
-                f"Relación DC/AC de {dc_ac:.2f}: habrá recorte de potencia en las horas pico. "
+                f"Relación DC/AC de {num(dc_ac, 2)}: habrá recorte de potencia en las horas pico. "
                 "Elegí un inversor mayor o bajá el máximo DC/AC para sumar inversores."
             )
         elif 0 < dc_ac < 0.8:
-            warnings.append(f"Relación DC/AC de {dc_ac:.2f}: el inversor trabaja subutilizado.")
+            warnings.append(f"Relación DC/AC de {num(dc_ac, 2)}: el inversor trabaja subutilizado.")
         self.sizing_warning_label.setText("\n".join(warnings))
         for warning in warnings:
             self._append_result("ATENCIÓN: " + warning)
 
         dcac_tone = "good" if 0.8 <= dc_ac <= 1.4 else "warn"
         cards = [
-            ("Potencia del arreglo", f"{result.array_kwp:,.2f} kWp", None),
-            ("Paneles", f"{result.n_panels:,} × {panel.stc_power_w:.0f} W", None),
-            ("Inversores", f"{result.n_inverters} × {inverter.pac_max_w / 1000:.1f} kW", None),
+            ("Potencia del arreglo", f"{num(result.array_kwp, 2)} kWp", None),
+            ("Paneles", f"{num(result.n_panels)} × {num(panel.stc_power_w)} W", None),
+            ("Inversores", f"{result.n_inverters} × {num(inverter.pac_max_w / 1000, 1)} kW", None),
         ]
         if result.n_batteries:
-            cards.append(("Baterías", f"{result.n_batteries} × {battery.nominal_capacity_kwh:.1f} kWh", None))
-        cards.append(("Relación DC/AC", f"{dc_ac:.2f}", dcac_tone))
+            cards.append(("Baterías", f"{result.n_batteries} × {num(battery.nominal_capacity_kwh, 1)} kWh", None))
+        cards.append(("Relación DC/AC", f"{num(dc_ac, 2)}", dcac_tone))
         self.sizing_kpis.set_cards(cards)
         self._mark_calculated("sizing")
+        self._run_electrical()
+        if self._chain_after_sizing:
+            self._chain_after_sizing = False
+            self._run_simulation()
+            if self._state.design.simulation_summary is not None:
+                self._run_economics()
 
     def _orientation_override(self) -> dict[str, float]:
         if self.optimal_orientation_check.isChecked():
@@ -1350,33 +1960,123 @@ class DesignPage(QWidget):
             return None
         return self._state.catalog.batteries.get(name)
 
-    def _diagram_svgs(self, sizing, panel, inverter) -> tuple[str, str, str]:
-        """Unifilar y layout (de un inversor) y la leyenda que aclara cuántos hay."""
-        group = sizing.inverter_groups[0]
-        cfg = group.string_configuration
-        unifilar = generate_single_line_diagram_svg(
-            SingleLineDiagramData(
-                array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
-                panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
-                inverter_name=inverter.name, n_inverters=sizing.n_inverters,
-            )
+    def _diagram_svgs(self, sizing, panel, inverter) -> tuple[str, str, str, str]:
+        """Unifilar, plano en planta y vista 3D de todo el sistema (todos los inversores)."""
+        unifilar = generate_single_line_diagram_svg(self._single_line_data(sizing, panel, inverter))
+        project = self._state.current_project
+        layout = build_system_layout(
+            [(g.string_configuration.strings_per_mppt, g.string_configuration.panels_per_string, g.count)
+             for g in sizing.inverter_groups],
+            panel.length_m or 1.9, panel.width_m or 1.0,
+            sizing.tilt_deg, sizing.azimuth_deg, project.site.latitude if project is not None else -33.0,
+            orientation=self.panel_orientation_combo.currentData() or "portrait",
+            panels_per_row=int(self.panels_per_row_spin.value()) or None,
+            mount=DrawingMount(self.drawing_mount_combo.currentData() or DrawingMount.FLUSH.value),
         )
-        layout = generate_panel_layout_svg(
-            cfg.strings_per_mppt, cfg.panels_per_string, panel.length_m or 1.9, panel.width_m or 1.0
+        plan = array_plan_svg(layout)
+        sun_az, sun_el, sun_label = self._sun_for_drawing()
+        view3d = installation_3d_svg(
+            layout, sun_azimuth_deg=sun_az, sun_elevation_deg=sun_el, sun_label=sun_label,
+            yaw_deg=self.view_yaw_slider.value(),
         )
-        note = (
-            f"Layout de uno de los {sizing.n_inverters} inversores ({cfg.strings_per_mppt} strings × {cfg.panels_per_string} paneles)."
-            if sizing.n_inverters > 1 else ""
+        note = f"{sizing.n_inverters} inversores, {num(sizing.n_panels)} paneles" if sizing.n_inverters > 1 else ""
+        return unifilar, plan, view3d, note
+
+    def _sun_for_drawing(self) -> tuple[float | None, float | None, str]:
+        """Posición del sol en el sitio para el momento elegido (hora solar)."""
+        project = self._state.current_project
+        key = self.sun_moment_combo.currentData() or "winter_noon"
+        if project is None:
+            return None, None, "sol del 21 de junio al mediodía"
+        site = project.site
+        south = site.latitude < 0
+        season, moment = key.split("_")
+        winter = season == "winter"
+        month_day = ("06-21" if winter else "12-21") if south else ("12-21" if winter else "06-21")
+        times = pd.date_range(f"2025-{month_day} 00:00", periods=288, freq="5min", tz=site.timezone)
+        pos = compute_solar_position(site, times)
+        noon = int(pos["apparent_elevation"].to_numpy().argmax())
+        offset = {"noon": 0, "9": -36, "15": 36}[moment]  # ±3 h de hora solar
+        row = pos.iloc[max(0, min(len(pos) - 1, noon + offset))]
+        day = "21 de junio" if month_day == "06-21" else "21 de diciembre"
+        when = {"noon": "al mediodía", "9": "a las 9 h solar", "15": "a las 15 h solar"}[moment]
+        return float(row["azimuth"]), float(max(row["apparent_elevation"], 1.0)), f"sol del {day} {when}"
+
+    def _single_line_data(self, sizing, panel, inverter) -> SingleLineDiagramData:
+        cfg = sizing.inverter_groups[0].string_configuration
+        electrical = self._state.design.electrical
+        phases = 3 if inverter.vac_nominal_v >= 300 else 1
+        data = SingleLineDiagramData(
+            array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
+            panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
+            inverter_name=inverter.name, n_inverters=sizing.n_inverters,
+            panel_power_w=panel.stc_power_w, inverter_power_kw=inverter.pac_max_w / 1000,
+            grid_text=f"Red {'trifásica' if phases == 3 else 'monofásica'} {num(inverter.vac_nominal_v)} V",
         )
-        return unifilar, layout, note
+        data.n_strings = sizing.n_strings_total
+        data.lanes = [
+            InverterLane(n_strings=g.string_configuration.strings_per_mppt,
+                         panels_per_string=g.string_configuration.panels_per_string, count=g.count)
+            for g in sizing.inverter_groups
+        ]
+        if electrical is None:
+            return data
+        group = electrical.groups[0]
+
+        def device(kind, prefix=""):
+            return next((p.device for p in group.protections
+                         if p.device.protection_type == kind and p.device.name.startswith(prefix)), None)
+
+        fuse = device(ProtectionType.FUSE)
+        breaker = device(ProtectionType.CIRCUIT_BREAKER, "Interruptor termo")
+        rcd = device(ProtectionType.CIRCUIT_BREAKER, "Interruptor diferencial")
+        switch = device(ProtectionType.DISCONNECT_SWITCH)
+        spd_dc = device(ProtectionType.SURGE_PROTECTOR, "DPS DC")
+        spd_ac = device(ProtectionType.SURGE_PROTECTOR, "DPS AC")
+        dc, ac = group.dc_cable, group.ac_cable
+        data.dc_fuse_rating_a = fuse.rated_current_a if fuse is not None else None
+        data.ac_breaker_rating_a = breaker.rated_current_a if breaker is not None else None
+        data.has_surge_protection = spd_dc is not None
+        data.string_voc_cold_v = group.string_voc_cold_v
+        data.dc_switch_text = f"{num(switch.rated_current_a)} A · {num(switch.rated_voltage_v)} V" if switch else None
+        data.rcd_text = rcd.name.removeprefix("Interruptor diferencial ") if rcd is not None else None
+        data.spd_dc_text = spd_dc.name.split(", ", 1)[-1] if spd_dc is not None else None
+        data.spd_ac_text = spd_ac.name.split(", ", 1)[-1] if spd_ac is not None else None
+        section = lambda value: num(value, 1).removesuffix(",0")
+        data.dc_cable_text = f"Cable solar {section(dc.section_mm2)} mm² · {num(dc.length_m)} m"
+        data.ac_cable_text = f"{4 if ac.phases == 3 else 2} × {section(ac.section_mm2)} mm² · {num(ac.length_m)} m"
+        data.pe_text = f"{section(electrical.pe_section_mm2)} mm²"
+        data.lanes = []
+        for sizing_group, elec in zip(sizing.inverter_groups, electrical.groups, strict=False):
+            gcfg = sizing_group.string_configuration
+            lane_fuse = next((p.device for p in elec.protections if p.device.protection_type == ProtectionType.FUSE), None)
+            lane_switch = next((p.device for p in elec.protections
+                                if p.device.protection_type == ProtectionType.DISCONNECT_SWITCH), None)
+            lane_breaker = next((p.device for p in elec.protections
+                                 if p.device.name.startswith("Interruptor termo")), None)
+            lane_rcd = next((p.device for p in elec.protections if p.device.name.startswith("Interruptor diferencial")), None)
+            data.lanes.append(InverterLane(
+                n_strings=gcfg.strings_per_mppt, panels_per_string=gcfg.panels_per_string, count=sizing_group.count,
+                dc_fuse_rating_a=lane_fuse.rated_current_a if lane_fuse is not None else None,
+                dc_switch_text=(f"{num(lane_switch.rated_current_a)} A · {num(lane_switch.rated_voltage_v)} V"
+                                if lane_switch is not None else None),
+                ac_breaker_rating_a=lane_breaker.rated_current_a if lane_breaker is not None else None,
+                rcd_text=lane_rcd.name.removeprefix("Interruptor diferencial ") if lane_rcd is not None else None,
+                dc_cable_text=f"Cable solar {section(elec.dc_cable.section_mm2)} mm² · {num(elec.dc_cable.length_m)} m",
+                ac_cable_text=(f"{4 if elec.ac_cable.phases == 3 else 2} × {section(elec.ac_cable.section_mm2)} mm² · "
+                               f"{num(elec.ac_cable.length_m)} m"),
+            ))
+        return data
 
     def _show_diagrams(self, sizing, panel, inverter) -> None:
-        unifilar, layout, note = self._diagram_svgs(sizing, panel, inverter)
+        unifilar, plan, view3d, note = self._diagram_svgs(sizing, panel, inverter)
         self.unifilar_chart.set_svg(unifilar)
-        self.layout_chart.set_svg(layout)
+        self.layout_chart.set_svg(plan)
+        self.view3d_chart.set_svg(view3d)
         self.unifilar_title.setVisible(True)
         self.layout_title.setVisible(True)
-        self.layout_title.setText("Layout del arreglo" + (f" — {note}" if note else ""))
+        self.drawing_controls.setVisible(True)
+        self.layout_title.setText("La instalación" + (f" — {note}" if note else ""))
 
     def _run_simulation(self) -> None:
         design = self._state.design
@@ -1399,38 +2099,61 @@ class DesignPage(QWidget):
 
         self._losses = self._current_losses()
         try:
-            simulation = simulate_system(weather, design.sizing_result, panel, inverter, self._losses)
+            self._thermal_used = ThermalMounting(self.thermal_mounting_combo.currentData())
+            obstacles = self.obstacle_editor.obstacles()
+            simulation = simulate_system(
+                weather, design.sizing_result, panel, inverter, self._losses, thermal_mounting=self._thermal_used,
+                obstacles=obstacles,
+            )
             summary = summarize_annual_production(simulation)
+            self._shading_loss = None
+            if obstacles:
+                unshaded = simulate_system(
+                    weather, design.sizing_result, panel, inverter, self._losses,
+                    thermal_mounting=self._thermal_used,
+                ).timeseries["ac_power_w"].sum()
+                shaded = simulation.timeseries["ac_power_w"].sum()
+                self._shading_loss = 1 - shaded / unshaded if unshaded > 0 else 0.0
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "No se pudo simular la producción", str(exc))
             return
         design.simulation_summary = summary
+        if self._shading_loss is not None:
+            self.shading_label.setText(
+                f"Las sombras de los obstáculos cargados restan {num(self._shading_loss * 100, 1)} % de la "
+                "producción anual (ya descontado en los resultados)."
+            )
+        else:
+            self.shading_label.setText("")
         design.economic_result = design.capex = None
 
         pr = summary.performance_ratio
         self.simulation_kpis.set_cards([
-            ("Producción año 1", f"{summary.total_ac_energy_kwh:,.0f} kWh", None),
-            ("Producción específica", f"{summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp", None),
-            ("Performance Ratio", f"{pr * 100:.1f} %", "good" if pr >= 0.75 else "warn" if pr >= 0.65 else "bad"),
-            ("Factor de capacidad", f"{summary.capacity_factor * 100:.1f} %", None),
+            ("Producción año 1", f"{num(summary.total_ac_energy_kwh)} kWh", None),
+            ("Producción específica", f"{num(summary.specific_yield_kwh_per_kwp)} kWh/kWp", None),
+            ("Performance Ratio", f"{num(pr * 100, 1)} %", "good" if pr >= 0.75 else "warn" if pr >= 0.65 else "bad"),
+            ("Factor de capacidad", f"{num(summary.capacity_factor * 100, 1)} %", None),
         ])
         self._mark_calculated("simulation")
         self.simulation_table.set_pairs([
-            ("Producción año 1", f"{summary.total_ac_energy_kwh:,.0f} kWh"),
-            ("Producción específica", f"{summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp"),
-            ("Performance Ratio", f"{summary.performance_ratio * 100:.1f} %"),
-            ("Factor de capacidad", f"{summary.capacity_factor * 100:.1f} %"),
+            ("Producción año 1", f"{num(summary.total_ac_energy_kwh)} kWh"),
+            ("Producción específica", f"{num(summary.specific_yield_kwh_per_kwp)} kWh/kWp"),
+            ("Performance Ratio", f"{num(summary.performance_ratio * 100, 1)} %"),
+            ("Factor de capacidad", f"{num(summary.capacity_factor * 100, 1)} %"),
         ])
-        self.loss_table.set_rows(["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary), align_right_from=1)
+        self.loss_table.set_rows(
+            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used, self._shading_loss),
+            align_right_from=None
+        )
         for key in ("summary", "losses"):
             self._sim_titles[key].setVisible(True)
 
         self._append_result(
             "\n--- Simulación energética (Etapa 6) ---\n"
-            f"Producción año 1: {summary.total_ac_energy_kwh:,.0f} kWh\n"
-            f"Producción específica: {summary.specific_yield_kwh_per_kwp:,.0f} kWh/kWp\n"
-            f"Performance Ratio: {summary.performance_ratio * 100:.1f} %\n"
-            f"Factor de capacidad: {summary.capacity_factor * 100:.1f} %"
+            f"Producción año 1: {num(summary.total_ac_energy_kwh)} kWh\n"
+            f"Producción específica: {num(summary.specific_yield_kwh_per_kwp)} kWh/kWp\n"
+            f"Performance Ratio: {num(summary.performance_ratio * 100, 1)} %\n"
+            f"Factor de capacidad: {num(summary.capacity_factor * 100, 1)} %"
         )
         self._update_energy_balance(project, simulation)
 
@@ -1468,7 +2191,7 @@ class DesignPage(QWidget):
                 [f"{h} h" for h in range(24)],
                 list(daily_profile_kw({"Producción": production_kwh}, timezone).items()), unit="kW", label_every=3))
             self._sim_titles["daily"].setVisible(True)
-            self.balance_table.set_rows(["Mes", "Producción [kWh]"], [[MONTH_LABELS[m - 1], f"{v:,.0f}"] for m, v in monthly_production.items()])
+            self.balance_table.set_rows(["Mes", "Producción [kWh]"], [[MONTH_LABELS[m - 1], f"{num(v)}"] for m, v in monthly_production.items()])
             self._sim_titles["table"].setVisible(True)
             return
 
@@ -1496,11 +2219,11 @@ class DesignPage(QWidget):
         self.balance_chart.setVisible(True)
         off_grid = sizing.installation_type == InstallationType.OFF_GRID
         text = (
-            f"Autoconsumo: {balance.self_consumption_ratio * 100:.0f} % de lo producido  ·  "
-            f"Autosuficiencia: {balance.self_sufficiency_ratio * 100:.0f} % del consumo\n"
-            + (f"Producción no aprovechada: {balance.exported_kwh:,.0f} kWh/año  ·  Consumo sin abastecer: {balance.imported_kwh:,.0f} kWh/año"
+            f"Autoconsumo: {num(balance.self_consumption_ratio * 100)} % de lo producido  ·  "
+            f"Autosuficiencia: {num(balance.self_sufficiency_ratio * 100)} % del consumo\n"
+            + (f"Producción no aprovechada: {num(balance.exported_kwh)} kWh/año  ·  Consumo sin abastecer: {num(balance.imported_kwh)} kWh/año"
                if off_grid else
-               f"Excedente exportado: {balance.exported_kwh:,.0f} kWh/año  ·  Energía comprada a la red: {balance.imported_kwh:,.0f} kWh/año")
+               f"Excedente exportado: {num(balance.exported_kwh)} kWh/año  ·  Energía comprada a la red: {num(balance.imported_kwh)} kWh/año")
         )
         self.balance_label.setText(text)
         export_name = "Producción no aprovechada" if off_grid else "Excedente exportado"
@@ -1513,12 +2236,12 @@ class DesignPage(QWidget):
         design.daily_profile = profile
         self.daily_chart.set_svg(line_chart_svg([f"{h} h" for h in range(24)], list(profile.items()), unit="kW", label_every=3))
         rows = [
-            [MONTH_LABELS[m - 1], f"{r.consumption:,.0f}", f"{r.production:,.0f}", f"{r.self_consumed:,.0f}",
-             f"{r.exported:,.0f}", f"{r.imported:,.0f}"]
+            [MONTH_LABELS[m - 1], f"{num(r.consumption)}", f"{num(r.production)}", f"{num(r.self_consumed)}",
+             f"{num(r.exported)}", f"{num(r.imported)}"]
             for m, r in balance.monthly.iterrows()
         ]
-        rows.append(["Año", f"{balance.consumption_kwh:,.0f}", f"{balance.production_kwh:,.0f}",
-                     f"{balance.self_consumed_kwh:,.0f}", f"{balance.exported_kwh:,.0f}", f"{balance.imported_kwh:,.0f}"])
+        rows.append(["Año", f"{num(balance.consumption_kwh)}", f"{num(balance.production_kwh)}",
+                     f"{num(balance.self_consumed_kwh)}", f"{num(balance.exported_kwh)}", f"{num(balance.imported_kwh)}"])
         self.balance_table.set_rows(["Mes", "Consumo", "Producción", "Autoconsumo", export_name, import_name], rows)
         for key in ("balance", "destination", "daily", "table"):
             self._sim_titles[key].setVisible(True)
@@ -1531,21 +2254,22 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta información", "Calculá dimensionamiento y simulación primero.")
             return
 
+        fx = self._cost_to_local()
         capex = CapexBreakdown(
-            modules=self.cost_per_panel_spin.value() * sizing.n_panels,
-            inverters=self.cost_inverter_spin.value() * sizing.n_inverters,
-            batteries=self.cost_battery_spin.value() * sizing.n_batteries,
-            structure=self.cost_structure_per_panel_spin.value() * sizing.n_panels,
-            electrical_bos=self.cost_bos_spin.value(),
-            installation_labor=self.cost_labor_spin.value(),
+            modules=self.cost_per_panel_spin.value() * fx * sizing.n_panels,
+            inverters=self.cost_inverter_spin.value() * fx * sizing.n_inverters,
+            batteries=self.cost_battery_spin.value() * fx * sizing.n_batteries,
+            structure=self.cost_structure_per_panel_spin.value() * fx * sizing.n_panels,
+            electrical_bos=self.cost_bos_spin.value() * fx,
+            installation_labor=self.cost_labor_spin.value() * fx,
         )
         replacement_year = int(self.inverter_replacement_spin.value())
         if replacement_year > int(self.lifetime_spin.value()):
             replacement_year = 0
         opex = OpexParameters(
-            annual_om_cost=self.opex_spin.value(),
+            annual_om_cost=self.opex_spin.value() * fx,
             inverter_replacement_year=replacement_year or None,
-            inverter_replacement_cost=self.cost_inverter_spin.value() * sizing.n_inverters if replacement_year else 0.0,
+            inverter_replacement_cost=self.cost_inverter_spin.value() * fx * sizing.n_inverters if replacement_year else 0.0,
         )
         utility = sizing.installation_type == InstallationType.UTILITY_SCALE
         scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
@@ -1575,19 +2299,22 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "Tarifa inválida", str(exc))
             return
 
-        def evaluate(selected_scheme):
+        def evaluate(selected_scheme, capex_override=None, cash_purchase=False):
             tariff.compensation_scheme = selected_scheme
+            terms = dict(financing)
+            if cash_purchase:
+                terms.update(down_payment_fraction=1.0, loan_interest_rate=0.0, loan_term_years=0)
             value_fn = None
             if balance is not None:
                 value_fn = make_monthly_value_fn(
                     balance.monthly, structure, selected_scheme, self.export_price_spin.value(), escalation, growth,
                 )
             return evaluate_project_economics(
-                capex=capex, production_by_year_kwh=production,
+                capex=capex_override or capex, production_by_year_kwh=production,
                 annual_consumption_kwh=balance.consumption_kwh if balance is not None else 0.0,
                 tariff=tariff, opex=opex, discount_rate=self.discount_rate_spin.value() / 100,
                 self_consumption_ratio=0.0 if balance is None else None,
-                consumption_growth_rate=growth, annual_value_fn=value_fn, **financing,
+                consumption_growth_rate=growth, annual_value_fn=value_fn, **terms,
             )
 
         try:
@@ -1599,30 +2326,34 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "No se pudo calcular la economía del proyecto", str(exc))
             return
         tariff.compensation_scheme = scheme
+        # Para la propuesta: la misma economía con el precio de venta, al contado.
+        self._evaluate_for_client = lambda price_capex: evaluate(scheme, price_capex, cash_purchase=True)
+        self._production_by_year = production
         design.economic_result = result
         design.capex = capex
         design.tariff_structure = structure
         design.economic_scheme = scheme
 
-        irr_text = f"{result.irr * 100:.1f} %" if result.irr is not None else "no se encontró"
+        irr_text = f"{num(result.irr * 100, 1)} %" if result.irr is not None else "no se encontró"
         payback_text = (
-            f"{result.simple_payback_years:.1f} años" if result.simple_payback_years is not None else "no se recupera"
+            f"{num(result.simple_payback_years, 1)} años" if result.simple_payback_years is not None else "no se recupera"
         )
         disc_text = (
-            f"{result.discounted_payback_years:.1f} años" if result.discounted_payback_years is not None else "no se recupera"
+            f"{num(result.discounted_payback_years, 1)} años" if result.discounted_payback_years is not None else "no se recupera"
         )
         self.economics_kpis.set_cards([
-            ("Inversión (CAPEX)", f"$ {capex.total:,.0f}", None),
-            ("VAN", f"$ {result.npv:,.0f}", "good" if result.npv > 0 else "bad"),
+            ("Inversión (CAPEX)", f"$ {num(capex.total)}", None),
+            ("VAN", f"$ {num(result.npv)}", "good" if result.npv > 0 else "bad"),
             ("TIR", irr_text, None),
             ("Recupero simple", payback_text, "good" if result.simple_payback_years is not None else "bad"),
-            ("LCOE", f"$ {result.lcoe_per_kwh:,.2f}/kWh", None),
+            ("LCOE", f"$ {num(result.lcoe_per_kwh, 2)}/kWh", None),
         ])
         self._mark_calculated("economics")
+        self._refresh_proposal_price()
         self.economics_table.set_pairs([
-            ("CAPEX total", f"$ {capex.total:,.0f}"), ("VAN", f"$ {result.npv:,.0f}"), ("TIR", irr_text),
+            ("CAPEX total", f"$ {num(capex.total)}"), ("VAN", f"$ {num(result.npv)}"), ("TIR", irr_text),
             ("Payback simple", payback_text), ("Payback descontado", disc_text),
-            ("LCOE", f"$ {result.lcoe_per_kwh:,.2f} / kWh"),
+            ("LCOE", f"$ {num(result.lcoe_per_kwh, 2)} / kWh"),
         ], headers=("Indicador", "Valor"))
         parts = [(label, value) for label, value in (
             ("Módulos", capex.modules), ("Inversores", capex.inverters), ("Baterías", capex.batteries),
@@ -1630,8 +2361,8 @@ class DesignPage(QWidget):
             ("Mano de obra", capex.installation_labor)) if value > 0]
         self.capex_chart.set_svg(stacked_bar_svg(parts, unit="$") if parts else None)
         total = capex.total or 1.0
-        self.capex_table.set_rows(["Rubro", "Monto", "%"], [[n, f"$ {v:,.0f}", f"{v / total * 100:.0f} %"] for n, v in parts]
-                                  + [["Total", f"$ {capex.total:,.0f}", "100 %"]])
+        self.capex_table.set_rows(["Rubro", "Monto", "%"], [[n, f"$ {num(v)}", f"{num(v / total * 100)} %"] for n, v in parts]
+                                  + [["Total", f"$ {num(capex.total)}", "100 %"]])
         years = [int(y) for y in result.cash_flows.index]
         flows = [float(v) for v in result.cash_flows.to_list()]
         cumulative = []
@@ -1643,9 +2374,9 @@ class DesignPage(QWidget):
         if comparison:
             self.schemes_table.set_rows(
                 ["Esquema", "VAN", "TIR", "Payback simple", "LCOE"],
-                [[label, f"$ {r.npv:,.0f}", f"{r.irr * 100:.1f} %" if r.irr is not None else "—",
-                  f"{r.simple_payback_years:.1f} años" if r.simple_payback_years is not None else "—",
-                  f"$ {r.lcoe_per_kwh:,.2f}"] for label, r in comparison],
+                [[label, f"$ {num(r.npv)}", f"{num(r.irr * 100, 1)} %" if r.irr is not None else "—",
+                  f"{num(r.simple_payback_years, 1)} años" if r.simple_payback_years is not None else "—",
+                  f"$ {num(r.lcoe_per_kwh, 2)}"] for label, r in comparison],
             )
         else:
             self.schemes_table.setVisible(False)
@@ -1655,11 +2386,11 @@ class DesignPage(QWidget):
 
         self._append_result(
             "\n--- Análisis económico (Etapa 7) ---\n"
-            f"CAPEX total: $ {capex.total:,.0f}\n"
-            f"VAN: $ {result.npv:,.0f}\n"
+            f"CAPEX total: $ {num(capex.total)}\n"
+            f"VAN: $ {num(result.npv)}\n"
             f"TIR: {irr_text}\n"
             f"Payback simple: {payback_text}\n"
-            f"LCOE: $ {result.lcoe_per_kwh:,.2f} / kWh"
+            f"LCOE: $ {num(result.lcoe_per_kwh, 2)} / kWh"
         )
         if balance is None and not utility:
             self._append_result("Aviso: sin balance horario, no se pudo valorizar con la tarifa mensual.")
@@ -1720,8 +2451,8 @@ class DesignPage(QWidget):
         self.wind_warning_label.setText("\n".join(result.warnings))
         self.design_wind_speed_spin.setValue(round(result.design_speed_kmh))
         self._append_result(
-            f"\n--- Viento CIRSOC 102-25 ---\nSucción de diseño: {result.uplift_pa:,.0f} Pa "
-            f"({result.uplift_kn_per_panel:.2f} kN por panel); qh = {result.qh_pa:,.0f} Pa"
+            f"\n--- Viento CIRSOC 102-25 ---\nSucción de diseño: {num(result.uplift_pa)} Pa "
+            f"({num(result.uplift_kn_per_panel, 2)} kN por panel); qh = {num(result.qh_pa)} Pa"
         )
 
     def _run_compliance(self) -> None:
@@ -1744,7 +2475,14 @@ class DesignPage(QWidget):
             structure=structure,
             design_wind_speed_kmh=design_wind_speed_kmh,
             design_snow_load_kg_m2=design_snow_load_kg_m2,
-            protections_specified=False,   # esta pantalla todavía no carga protecciones ni cables
+            # Con cables y protecciones calculados se verifican; sin ellos, un solo aviso.
+            protections_specified=design.electrical is not None,
+            dc_cable=design.electrical.dc_cable if design.electrical is not None else None,
+            ac_cable=design.electrical.ac_cable if design.electrical is not None else None,
+            grounding_cable=design.electrical.grounding_cable if design.electrical is not None else None,
+            protections=design.electrical.protection_devices if design.electrical is not None else [],
+            min_cell_temp_c=design.sizing_result.min_cell_temp_c,
+            max_cell_temp_c=design.sizing_result.max_cell_temp_c,
         )
         try:
             issues = get_regulation_package(project.site.country).check_compliance(context)
@@ -1760,8 +2498,9 @@ class DesignPage(QWidget):
             item = QListWidgetItem(f"[{issue.severity.upper()}] {issue.code}: {issue.message}")
             item.setForeground(QColor("#b91c1c" if issue.severity == "error" else "#b45309"))
             self.compliance_list.addItem(item)
-        for linea in self._reference_protection_lines(context):
-            self.compliance_list.addItem(QListWidgetItem(linea))
+        if design.electrical is None:
+            for linea in self._reference_protection_lines(context):
+                self.compliance_list.addItem(QListWidgetItem(linea))
 
     @staticmethod
     def _reference_protection_lines(context: DesignContext) -> list[str]:
@@ -1782,8 +2521,8 @@ class DesignPage(QWidget):
                        else "sin fusible de string (≤ 2 strings en paralelo)")
             lineas.append(
                 f"[REFERENCIA] {cfg.strings_per_mppt} string(s) por MPPT: {fusible}; Isc DC máx. "
-                f"{ref.max_dc_short_circuit_a:.1f} A; interruptor AC {ref.ac_breaker_a:g} A "
-                f"({ref.ac_nominal_current_a:.1f} A nominales, {'trifásico' if ref.ac_phases == 3 else 'monofásico'})."
+                f"{num(ref.max_dc_short_circuit_a, 1)} A; interruptor AC {ref.ac_breaker_a:g} A "
+                f"({num(ref.ac_nominal_current_a, 1)} A nominales, {'trifásico' if ref.ac_phases == 3 else 'monofásico'})."
             )
         return lineas
 
@@ -1800,19 +2539,22 @@ class DesignPage(QWidget):
         battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
         sizing = design.sizing_result
 
-        diagram_svg, layout_svg, _ = self._diagram_svgs(sizing, panel, inverter)
+        diagram_svg, layout_svg, view3d_svg, _ = self._diagram_svgs(sizing, panel, inverter)
 
         bom_items = []
         if design.capex is not None:
+            fx = self._cost_to_local()  # el cómputo va en pesos, igual que el CAPEX
             bom_items = [
-                BOMItem("Paneles", panel.name, sizing.n_panels, "u", self.cost_per_panel_spin.value()),
-                BOMItem("Inversor", inverter.name, sizing.n_inverters, "u", self.cost_inverter_spin.value()),
-                BOMItem("Estructura", "Estructura de montaje", sizing.n_panels, "u", self.cost_structure_per_panel_spin.value()),
-                BOMItem("Eléctrico", "Cableado, protecciones y tablero", 1, "gl", self.cost_bos_spin.value()),
-                BOMItem("Instalación", "Mano de obra", 1, "gl", self.cost_labor_spin.value()),
+                BOMItem("Paneles", panel.name, sizing.n_panels, "u", self.cost_per_panel_spin.value() * fx),
+                BOMItem("Inversor", inverter.name, sizing.n_inverters, "u", self.cost_inverter_spin.value() * fx),
+                BOMItem("Estructura", "Estructura de montaje", sizing.n_panels, "u",
+                        self.cost_structure_per_panel_spin.value() * fx),
+                BOMItem("Eléctrico", "Cableado, protecciones y tablero", 1, "gl", self.cost_bos_spin.value() * fx),
+                BOMItem("Instalación", "Mano de obra", 1, "gl", self.cost_labor_spin.value() * fx),
             ]
             if battery is not None:
-                bom_items.insert(2, BOMItem("Baterías", battery.name, sizing.n_batteries, "u", self.cost_battery_spin.value()))
+                bom_items.insert(2, BOMItem("Baterías", battery.name, sizing.n_batteries, "u",
+                                            self.cost_battery_spin.value() * fx))
 
         multi_year = None
         losses_rows = None
@@ -1821,52 +2563,191 @@ class DesignPage(QWidget):
                 design.simulation_summary.total_ac_energy_kwh, self._losses.annual_degradation,
                 int(self.lifetime_spin.value()),
             )
-            losses_rows = loss_rows(self._losses, design.simulation_summary)
+            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used, self._shading_loss)
         tariff_rows = assumptions = None
         if design.economic_result is not None and design.tariff_structure is not None:
             t = design.tariff_structure
             tariff_rows = {
-                "Precio del kWh": f"$ {t.variable_price_per_kwh:,.2f}",
-                "Cargo fijo mensual": f"$ {t.fixed_charge_per_month:,.2f}",
-                "Tramos": (f"hasta {t.tier1_limit_kwh_per_month:,.0f} kWh/mes a precio base; el resto a $ {t.tier2_price_per_kwh:,.2f}"
+                "Precio del kWh": f"$ {num(t.variable_price_per_kwh, 2)}",
+                "Cargo fijo mensual": f"$ {num(t.fixed_charge_per_month, 2)}",
+                "Tramos": (f"hasta {num(t.tier1_limit_kwh_per_month)} kWh/mes a precio base; el resto a $ {num(t.tier2_price_per_kwh, 2)}"
                            if t.tier1_limit_kwh_per_month else "Sin tramos"),
-                "Impuestos": f"{t.tax_rate * 100:.1f} %",
+                "Impuestos": f"{num(t.tax_rate * 100, 1)} %",
                 "Esquema de excedentes": _COMPENSATION_LABELS[design.economic_scheme],
-                "Precio de inyección": f"$ {self.export_price_spin.value():,.2f}",
+                "Precio de inyección": f"$ {num(self.export_price_spin.value(), 2)}",
             }
             assumptions = {
                 "Vida útil analizada": f"{int(self.lifetime_spin.value())} años",
-                "Tasa de descuento": f"{self.discount_rate_spin.value():.1f} %",
-                "Escalación anual de la tarifa": f"{self.escalation_spin.value():.1f} %",
-                "Crecimiento anual del consumo": f"{self.consumption_growth_spin.value():.1f} %",
-                "Degradación anual de los paneles": f"{self._losses.annual_degradation * 100:.2f} %",
+                "Tasa de descuento": f"{num(self.discount_rate_spin.value(), 1)} %",
+                "Escalación anual de la tarifa": f"{num(self.escalation_spin.value(), 1)} %",
+                "Crecimiento anual del consumo": f"{num(self.consumption_growth_spin.value(), 1)} %",
+                "Degradación anual de los paneles": f"{num(self._losses.annual_degradation * 100, 2)} %",
                 "Reemplazo de inversores": (
                     f"año {int(self.inverter_replacement_spin.value())} "
-                    f"($ {self.cost_inverter_spin.value() * sizing.n_inverters:,.0f})"
+                    f"($ {num(self.cost_inverter_spin.value() * sizing.n_inverters)})"
                     if 0 < self.inverter_replacement_spin.value() <= self.lifetime_spin.value() else "Sin reemplazo"
                 ),
-                "Pago inicial": f"{self.down_payment_spin.value():.0f} %"
-                + (f" (crédito {self.loan_rate_spin.value():.1f} % a {int(self.loan_term_spin.value())} años)"
+                "Pago inicial": f"{num(self.down_payment_spin.value())} %"
+                + (f" (crédito {num(self.loan_rate_spin.value(), 1)} % a {int(self.loan_term_spin.value())} años)"
                    if self.down_payment_spin.value() < 100 else ""),
             }
         wind = self._wind_result
         return TechnicalReportData(
-            company=CompanyProfile(name="Ingroma Solar", logo_data_uri=logo_data_uri()), project=project,
+            company=self._company_for_reports(), project=project,
             array_kwp=sizing.array_kwp, n_panels=sizing.n_panels,
             panel_datasheet=build_pv_module_datasheet(panel), inverter_datasheet=build_inverter_datasheet(inverter),
             battery_datasheet=build_battery_datasheet(battery) if battery is not None else None,
-            single_line_diagram_svg=diagram_svg, panel_layout_svg=layout_svg,
+            single_line_diagram_svg=diagram_svg, panel_layout_svg=layout_svg, installation_3d_svg=view3d_svg,
             production_summary=design.simulation_summary, economic_result=design.economic_result,
             energy_balance=design.energy_balance, consumption_source=design.consumption_source,
             compliance_issues=design.compliance_issues, bom_items=bom_items,
             system_rows=system_summary_rows(sizing, panel, inverter, battery),
             daily_profile_kw=design.daily_profile, production_heatmap_kwh=design.heatmap,
             capex=design.capex, tariff_rows=tariff_rows, economic_assumptions=assumptions,
+            cable_rows=cable_rows(design.electrical) if design.electrical is not None else None,
+            protection_rows=protection_rows(design.electrical) if design.electrical is not None else None,
+            electrical_inputs=self._electrical_input_rows() if design.electrical is not None else None,
+            electrical_warnings=design.electrical.warnings if design.electrical is not None else [],
             wind_rows=wind.rows if wind is not None else None, wind_warnings=wind.warnings if wind is not None else [],
             loss_rows=losses_rows, multi_year_production_kwh=multi_year,
+            sun_path_svg=(
+                sun_path_svg(project.site, self.obstacle_editor.obstacles())
+                if self.obstacle_editor.obstacles() else None
+            ),
             weather_source=design.weather.source_label if design.weather is not None else "",
             weather_warning=_FALLBACK_WARNING if design.weather is not None and design.weather.is_fallback else "",
         )
+
+    # --- propuesta comercial ---------------------------------------------
+
+    def _proposal_terms(self) -> ProposalTerms:
+        def lines(widget: QPlainTextEdit) -> list[str]:
+            return [line.strip() for line in widget.toPlainText().splitlines() if line.strip()]
+
+        return ProposalTerms(
+            margin=self.margin_spin.value() / 100,
+            validity_days=int(self.validity_days_spin.value()),
+            payment_terms=self.payment_terms_edit.text().strip(),
+            installation_time=self.installation_time_edit.text().strip(),
+            includes=lines(self.includes_text),
+            excludes=lines(self.excludes_text),
+            warranty_panel_product_years=int(self.warranty_panel_product_spin.value()),
+            warranty_panel_performance_years=int(self.warranty_panel_performance_spin.value()),
+            warranty_inverter_years=int(self.warranty_inverter_spin.value()),
+            warranty_battery_years=int(self.warranty_battery_spin.value()),
+            warranty_installation_years=int(self.warranty_installation_spin.value()),
+        )
+
+    def _client_price_local(self) -> float | None:
+        capex = self._state.design.capex
+        if capex is None:
+            return None
+        return capex.total * (1 + self.margin_spin.value() / 100)
+
+    def _refresh_proposal_price(self, *_args) -> None:
+        price = self._client_price_local()
+        if price is None:
+            self.proposal_price_label.setText("Calculá la economía para ver el precio.")
+            return
+        fx = self.exchange_rate_spin.value()
+        self.proposal_price_label.setText(f"US$ {num(price / fx)}  (≈ $ {num(price)})")
+
+    def _edit_company(self) -> None:
+        dialog = CompanyDialog(self._state.load_company(), self)
+        if dialog.exec() and dialog.company is not None:
+            try:
+                self._state.save_company(dialog.company)
+            except OSError as exc:
+                QMessageBox.critical(self, "No se pudieron guardar los datos", str(exc))
+                return
+            self._append_result("Datos de la empresa guardados.")
+
+    def _company_for_reports(self) -> CompanyProfile:
+        company = self._state.load_company()
+        if not company.logo_data_uri:
+            company.logo_data_uri = logo_data_uri()
+        return company
+
+    def _build_proposal_html(self) -> str | None:
+        """HTML de la propuesta, o `None` si falta la economía (se avisa)."""
+        project = self._state.current_project
+        design = self._state.design
+        if project is None or design.sizing_result is None or design.simulation_summary is None:
+            QMessageBox.warning(self, "Falta información", "Dimensioná y simulá el sistema primero.")
+            return None
+        if design.capex is None or self._evaluate_for_client is None or self._banners["economics"].state != FRESH:
+            QMessageBox.warning(
+                self, "Falta la economía",
+                "Calculá (o recalculá) la economía en el paso Economía: el precio y el ahorro salen de ahí.",
+            )
+            return None
+        terms = self._proposal_terms()
+        factor = 1 + terms.margin
+        capex = design.capex
+        price_capex = CapexBreakdown(
+            modules=capex.modules * factor, inverters=capex.inverters * factor, batteries=capex.batteries * factor,
+            structure=capex.structure * factor, electrical_bos=capex.electrical_bos * factor,
+            installation_labor=capex.installation_labor * factor,
+        )
+        economics = self._evaluate_for_client(price_capex)
+        balance = design.energy_balance
+        battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
+        data_panel = self._state.catalog.panels.get(design.panel_name)
+        data_inverter = self._state.catalog.inverters.get(design.inverter_name)
+        data = ProposalData(
+            company=self._company_for_reports(), project=project,
+            client_name=project.client_name or "", sizing=design.sizing_result,
+            panel=self._state.catalog.panels.get(design.panel_name),
+            inverter=self._state.catalog.inverters.get(design.inverter_name), battery=battery,
+            annual_production_kwh=design.simulation_summary.total_ac_energy_kwh,
+            lifetime_production_kwh=float(self._production_by_year.sum()),
+            price_local=price_capex.total, exchange_rate=self.exchange_rate_spin.value(),
+            economics=economics, terms=terms,
+            annual_consumption_kwh=balance.consumption_kwh if balance is not None else None,
+            climate_is_estimate=bool(design.weather is not None and design.weather.is_fallback),
+            installation_svg=self._diagram_svgs(design.sizing_result, data_panel, data_inverter)[2],
+        )
+        return generate_proposal_html(data)
+
+    def _proposal_file_stem(self) -> str:
+        project = self._state.current_project
+        return f"propuesta_{project.name.replace(' ', '_')}" if project else "propuesta"
+
+    def _generate_proposal(self) -> None:
+        try:
+            html = self._build_proposal_html()
+        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
+            QMessageBox.critical(self, "No se pudo generar la propuesta", str(exc))
+            return
+        if html is None:
+            return
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Guardar propuesta", f"{self._proposal_file_stem()}.html", "HTML (*.html)"
+        )
+        if not path_str:
+            return
+        path = Path(path_str)
+        try:
+            path.write_text(html, encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo guardar el archivo", str(exc))
+            return
+        self._append_result(f"\nPropuesta guardada en: {path}")
+        webbrowser.open(path.as_uri())
+
+    def _export_proposal_pdf(self) -> None:
+        try:
+            html = self._build_proposal_html()
+        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
+            QMessageBox.critical(self, "No se pudo generar la propuesta", str(exc))
+            return
+        if html is None:
+            return
+        path_str, _ = QFileDialog.getSaveFileName(
+            self, "Propuesta en PDF", f"{self._proposal_file_stem()}.pdf", "PDF (*.pdf)"
+        )
+        if path_str:
+            self.export_pdf_to(html, Path(path_str))
 
     def _build_report_html(self):
         """HTML del reporte, o `None` si todavía no hay dimensionamiento.
@@ -1954,23 +2835,136 @@ class DesignPage(QWidget):
         self.pdf_finished.emit(file_path, success)
 
     def _save_version(self) -> None:
+        """Guarda el diseño actual como escenario (versión con nombre): datos
+        de entrada y resultados, para compararlo con otros y volver a cargarlo."""
         project = self._require_project()
         if project is None:
             return
-        snapshot = self._state.design.to_snapshot()
-        if not snapshot:
+        design = self._state.design
+        snapshot = design.to_snapshot()
+        if not snapshot or design.sizing_result is None:
             QMessageBox.information(self, "Nada para guardar", "Calculá al menos el dimensionamiento primero.")
             return
-        label = f"Versión del {dt.datetime.now():%Y-%m-%d %H:%M}"  # noqa: DTZ005
+        if any(self._banners[key].state == STALE for key in _CALC_ORDER):
+            QMessageBox.warning(
+                self, "Resultados desactualizados",
+                "Hay pasos con cambios sin recalcular: el escenario guardaría cifras que no corresponden a sus "
+                "datos. Presioná «Recalcular todo» y volvé a guardar.",
+            )
+            return
+        snapshot.update(self._scenario_metrics())
+        snapshot["inputs"] = self._collect_design_inputs()
+        existing = len(self._state.repository.list_versions(project.id))
+        label = self.scenario_name_input.text().strip() or f"Escenario {existing + 1}"
         try:
             version = self._state.repository.save_version(project.id, snapshot, label=label)
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
-            QMessageBox.critical(self, "No se pudo guardar la versión", str(exc))
+            QMessageBox.critical(self, "No se pudo guardar el escenario", str(exc))
             return
-        self._append_result(f"\nVersión {version.version_number} guardada ({label}).")
+        self.scenario_name_input.clear()
+        self._refresh_scenarios(select=version.version_number)
+        self._append_result(f"\nEscenario «{label}» guardado (versión {version.version_number}).")
+
+    def _scenario_metrics(self) -> dict[str, Any]:
+        design = self._state.design
+        sizing = design.sizing_result
+        metrics: dict[str, Any] = {"orientation": sizing.orientation_label}
+        if design.simulation_summary is not None:
+            metrics["annual_production_kwh"] = round(design.simulation_summary.total_ac_energy_kwh, 1)
+            if self._thermal_used is not None:
+                metrics["thermal_mounting"] = self._thermal_used.label.split(",")[0].split(" (")[0]
+        if design.economic_result is not None and design.capex is not None:
+            metrics["capex_total"] = round(design.capex.total, 2)
+            metrics["simple_payback_years"] = design.economic_result.simple_payback_years
+            metrics["compensation_scheme"] = _COMPENSATION_LABELS.get(design.economic_scheme, "")
+            price = self._client_price_local()
+            if price is not None:
+                metrics["client_price"] = round(price, 2)
+        return metrics
+
+    def _refresh_scenarios(self, select: int | None = None) -> None:
+        project = self._state.current_project
+        versions = self._state.repository.list_versions(project.id) if project is not None else []
+        self.scenario_selector.clear()
+        for version in versions:
+            self.scenario_selector.addItem(version.label or f"Versión {version.version_number}", version.version_number)
+        if select is not None:
+            self.scenario_selector.setCurrentIndex(max(0, self.scenario_selector.findData(select)))
+        has_any = bool(versions)
+        self.scenarios_empty_label.setVisible(not has_any)
+        self.scenario_pick_row.setVisible(has_any)
+        if not has_any:
+            self.scenarios_table.setRowCount(0)
+            self.scenarios_table.setVisible(False)
+            return
+        table = scenario_comparison_table(
+            [(v.label or f"Versión {v.version_number}", v.design_snapshot) for v in versions]
+        )
+        self.scenarios_table.set_rows(table.headers, table.rows, align_right_from=None)
+        bold = QFont(self.scenarios_table.font())
+        bold.setBold(True)
+        for r, marks in enumerate(table.best):
+            for c in marks:
+                item = self.scenarios_table.item(r, c)
+                item.setFont(bold)
+                item.setForeground(QColor("#1f7a45"))
+                item.setBackground(QColor("#e3f3e8"))
+
+    def _selected_scenario(self):
+        project = self._require_project()
+        number = self.scenario_selector.currentData()
+        if project is None or number is None:
+            return None, None
+        try:
+            return project, self._state.repository.get_version(project.id, int(number))
+        except KeyError:
+            self._refresh_scenarios()
+            return None, None
+
+    def _load_selected_scenario(self) -> None:
+        project, version = self._selected_scenario()
+        if version is None:
+            return
+        inputs = version.design_snapshot.get("inputs")
+        if not inputs:
+            QMessageBox.information(
+                self, "Escenario sin datos de entrada",
+                "Este escenario se guardó con una versión anterior de la app, que no guardaba los datos de "
+                "entrada: se puede comparar, pero no volver a cargar.",
+            )
+            return
+        project.design_inputs = dict(inputs)
+        self._restore_design_inputs(project)
+        self._inputs_timer.start()  # que quede guardado como datos actuales del proyecto
+        self._append_result(f"\nEscenario «{version.label}» cargado: recalculando…")
+        self._recalculate_all()
+
+    def _delete_selected_scenario(self) -> None:
+        project, version = self._selected_scenario()
+        if version is None:
+            return
+        answer = QMessageBox.question(self, "Borrar escenario", f"¿Borrar el escenario «{version.label}»?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._state.repository.delete_version(project.id, version.version_number)
+        self._refresh_scenarios()
+
+    def _recalculate_all(self) -> None:
+        """Dimensionamiento, simulación y economía seguidos. Si hay que bajar el
+        clima, la simulación y la economía corren al terminar la descarga."""
+        self._chain_after_sizing = True
+        self._run_sizing()
+        if self._weather_thread is None:
+            self._chain_after_sizing = False  # ya corrió (o el dimensionamiento falló)
 
     def _append_result(self, text: str) -> None:
         self.results_text.appendPlainText(text)
+        last = next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "")
+        if last and not last.startswith("---"):
+            metrics = self.last_result_label.fontMetrics()
+            width = max(200, self.last_result_label.width())
+            self.last_result_label.setText(metrics.elidedText(last, Qt.ElideRight, width))
+            self.last_result_label.setToolTip(last)
 
 
 _FALLBACK_WARNING = (
@@ -2035,22 +3029,37 @@ def _describe_panel(row: dict) -> str:
     area = row.get("area_m2")
     efficiency = row.get("efficiency_pct")
     parts = [
-        f"{row['stc_power_w']:.0f} W", str(row.get("technology", "")),
-        f"Voc {row['v_oc']:.1f} V · Isc {row['i_sc']:.2f} A · Vmp {row['v_mp']:.1f} V · Imp {row['i_mp']:.2f} A",
+        f"{num(row['stc_power_w'])} W", str(row.get("technology", "")),
+        f"Voc {num(row['v_oc'], 1)} V · Isc {num(row['i_sc'], 2)} A · Vmp {num(row['v_mp'], 1)} V · Imp {num(row['i_mp'], 2)} A",
     ]
     if pd.notna(efficiency):
-        parts.append(f"eficiencia {efficiency:.1f} %")
+        parts.append(f"eficiencia {num(efficiency, 1)} %")
     if pd.notna(area):
-        parts.append(f"{area:.2f} m²")
+        parts.append(f"{num(area, 2)} m²")
     return "  ·  ".join(p for p in parts if p) + f"   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
 
 
 def _describe_inverter(row: dict) -> str:
     return (
-        f"{row['pac_w'] / 1000:.2f} kW AC · {row.get('inverter_type', '')} · MPPT {row['mppt_low_v']:.0f}–"
-        f"{row['mppt_high_v']:.0f} V · Vdc máx {row['vdc_max_v']:.0f} V · Idc máx {row['idc_max_a']:.1f} A · "
-        f"AC {row['vac_v']:.0f} V   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
+        f"{num(row['pac_w'] / 1000, 2)} kW AC · {row.get('inverter_type', '')} · MPPT {num(row['mppt_low_v'])}–"
+        f"{num(row['mppt_high_v'])} V · Vdc máx {num(row['vdc_max_v'])} V · Idc máx {num(row['idc_max_a'], 1)} A · "
+        f"AC {num(row['vac_v'])} V   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
     )
+
+
+def _years_suffix(spin) -> None:
+    """Sufijo «año»/«años» según el valor (antes decía «1 años»)."""
+    def update(value) -> None:
+        spin.setSuffix(" año" if round(value) == 1 else " años")
+
+    spin.valueChanged.connect(update)
+    update(spin.value())
+
+
+def _sub_form(title: str) -> tuple[QGroupBox, QFormLayout]:
+    box = QGroupBox(title)
+    box.setObjectName("subGroup")
+    return box, QFormLayout(box)
 
 
 def _wrap_scroll(widget: QWidget) -> QScrollArea:
