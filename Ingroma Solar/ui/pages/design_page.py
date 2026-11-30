@@ -61,9 +61,10 @@ from engine.diagrams import (
     line_chart_svg,
     stacked_bar_svg,
 )
-from engine.diagrams.array_geometry import DrawingMount, build_array_layout
+from engine.diagrams.array_geometry import DrawingMount, build_system_layout
 from engine.diagrams.array_plan import array_plan_svg
 from engine.diagrams.installation_3d import installation_3d_svg
+from engine.diagrams.single_line_diagram import InverterLane
 from engine.diagrams.sun_path import sun_path_svg
 from engine.electrical import recommend_reference_protections
 from engine.electrical.system_design import WiringInputs, design_electrical_system
@@ -1960,13 +1961,13 @@ class DesignPage(QWidget):
         return self._state.catalog.batteries.get(name)
 
     def _diagram_svgs(self, sizing, panel, inverter) -> tuple[str, str, str, str]:
-        """Unifilar, plano en planta y vista 3D (de un inversor) y la leyenda que aclara cuántos hay."""
-        group = sizing.inverter_groups[0]
-        cfg = group.string_configuration
+        """Unifilar, plano en planta y vista 3D de todo el sistema (todos los inversores)."""
         unifilar = generate_single_line_diagram_svg(self._single_line_data(sizing, panel, inverter))
         project = self._state.current_project
-        layout = build_array_layout(
-            cfg.strings_per_mppt, cfg.panels_per_string, panel.length_m or 1.9, panel.width_m or 1.0,
+        layout = build_system_layout(
+            [(g.string_configuration.strings_per_mppt, g.string_configuration.panels_per_string, g.count)
+             for g in sizing.inverter_groups],
+            panel.length_m or 1.9, panel.width_m or 1.0,
             sizing.tilt_deg, sizing.azimuth_deg, project.site.latitude if project is not None else -33.0,
             orientation=self.panel_orientation_combo.currentData() or "portrait",
             panels_per_row=int(self.panels_per_row_spin.value()) or None,
@@ -1978,11 +1979,7 @@ class DesignPage(QWidget):
             layout, sun_azimuth_deg=sun_az, sun_elevation_deg=sun_el, sun_label=sun_label,
             yaw_deg=self.view_yaw_slider.value(),
         )
-        note = (
-            f"uno de los {sizing.n_inverters} inversores ({cfg.strings_per_mppt} string"
-            f"{'s' if cfg.strings_per_mppt != 1 else ''} × {cfg.panels_per_string} paneles)"
-            if sizing.n_inverters > 1 else ""
-        )
+        note = f"{sizing.n_inverters} inversores, {num(sizing.n_panels)} paneles" if sizing.n_inverters > 1 else ""
         return unifilar, plan, view3d, note
 
     def _sun_for_drawing(self) -> tuple[float | None, float | None, str]:
@@ -2016,6 +2013,12 @@ class DesignPage(QWidget):
             panel_power_w=panel.stc_power_w, inverter_power_kw=inverter.pac_max_w / 1000,
             grid_text=f"Red {'trifásica' if phases == 3 else 'monofásica'} {num(inverter.vac_nominal_v)} V",
         )
+        data.n_strings = sizing.n_strings_total
+        data.lanes = [
+            InverterLane(n_strings=g.string_configuration.strings_per_mppt,
+                         panels_per_string=g.string_configuration.panels_per_string, count=g.count)
+            for g in sizing.inverter_groups
+        ]
         if electrical is None:
             return data
         group = electrical.groups[0]
@@ -2043,6 +2046,26 @@ class DesignPage(QWidget):
         data.dc_cable_text = f"Cable solar {section(dc.section_mm2)} mm² · {num(dc.length_m)} m"
         data.ac_cable_text = f"{4 if ac.phases == 3 else 2} × {section(ac.section_mm2)} mm² · {num(ac.length_m)} m"
         data.pe_text = f"{section(electrical.pe_section_mm2)} mm²"
+        data.lanes = []
+        for sizing_group, elec in zip(sizing.inverter_groups, electrical.groups, strict=False):
+            gcfg = sizing_group.string_configuration
+            lane_fuse = next((p.device for p in elec.protections if p.device.protection_type == ProtectionType.FUSE), None)
+            lane_switch = next((p.device for p in elec.protections
+                                if p.device.protection_type == ProtectionType.DISCONNECT_SWITCH), None)
+            lane_breaker = next((p.device for p in elec.protections
+                                 if p.device.name.startswith("Interruptor termo")), None)
+            lane_rcd = next((p.device for p in elec.protections if p.device.name.startswith("Interruptor diferencial")), None)
+            data.lanes.append(InverterLane(
+                n_strings=gcfg.strings_per_mppt, panels_per_string=gcfg.panels_per_string, count=sizing_group.count,
+                dc_fuse_rating_a=lane_fuse.rated_current_a if lane_fuse is not None else None,
+                dc_switch_text=(f"{num(lane_switch.rated_current_a)} A · {num(lane_switch.rated_voltage_v)} V"
+                                if lane_switch is not None else None),
+                ac_breaker_rating_a=lane_breaker.rated_current_a if lane_breaker is not None else None,
+                rcd_text=lane_rcd.name.removeprefix("Interruptor diferencial ") if lane_rcd is not None else None,
+                dc_cable_text=f"Cable solar {section(elec.dc_cable.section_mm2)} mm² · {num(elec.dc_cable.length_m)} m",
+                ac_cable_text=(f"{4 if elec.ac_cable.phases == 3 else 2} × {section(elec.ac_cable.section_mm2)} mm² · "
+                               f"{num(elec.ac_cable.length_m)} m"),
+            ))
         return data
 
     def _show_diagrams(self, sizing, panel, inverter) -> None:

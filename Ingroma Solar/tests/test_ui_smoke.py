@@ -1529,3 +1529,17 @@ def test_3d_view_rotates_and_moves_the_sun(qapp, state, rosario_project, ui_test
     assert page.view3d_chart.svg() != summer
     az, el, _ = page._sun_for_drawing()
     assert 75 < el < 82  # Rosario, solsticio de verano al mediodía: ~80°
+
+
+def test_multi_inverter_installation_is_drawn_whole(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    project = rosario_project.model_copy(update={"installation_type": InstallationType.COMMERCIAL_INDUSTRIAL})
+    page = _prepared_page(state, project, ui_test_inverter, monkeypatch, battery=False)
+    page.target_kwp_spin.setValue(25)
+    page._recalculate_all()
+    QTest.qWait(200)
+    sizing = state.design.sizing_result
+    assert sizing.n_inverters > 1
+    assert f"{sizing.n_inverters} inversores" in page.view3d_chart.svg()
+    assert f"Inversor {sizing.n_inverters}" in page.layout_chart.svg() or f">{sizing.n_inverters}<" in page.layout_chart.svg()
+    assert "Tablero general" in page.unifilar_chart.svg()
+    assert "Seccionador DC" in page.unifilar_chart.svg()

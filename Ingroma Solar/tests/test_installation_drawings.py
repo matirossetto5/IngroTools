@@ -63,3 +63,50 @@ def test_full_single_line_diagram_shows_protections_cables_and_earth():
                  "Cable solar 4 mm²", "4 × 6 mm²", "Puesta a tierra (PE) · 6 mm²", "LADO DC", "LADO AC",
                  "y 2 strings más"):
         assert text in svg, text
+
+
+def test_system_layout_draws_every_inverter_as_a_block():
+    from engine.diagrams.array_geometry import build_system_layout
+
+    layout = build_system_layout([(2, 10, 3), (1, 8, 1)], 1.96, 0.99, 25, 0, -33, mount=DrawingMount.RACKS)
+    assert layout.n_inverters == 4 and layout.n_panels == 3 * 20 + 8 and layout.n_strings == 7
+    assert len({(s.row, s.col) for s in layout.slots}) == layout.n_panels
+    # los bloques no se pisan: hay una fila o columna libre entre ellos
+    cells = {b.number: {(s.row, s.col) for s in layout.slots if s.inverter_index == b.number - 1} for b in layout.blocks}
+    for a in cells:
+        for b in cells:
+            if a < b:
+                near = {(r + dr, c + dc) for r, c in cells[a] for dr in (-1, 0, 1) for dc in (-1, 0, 1)}
+                assert not near & cells[b]
+    plan = array_plan_svg(layout)
+    assert "Inversor 4" in plan and "4 inversores" in plan
+    view = installation_3d_svg(layout)
+    assert "Inv. 3" in view and "4 inversores" in view
+
+
+def test_big_plant_uses_strips_and_stays_light():
+    from engine.diagrams.array_geometry import build_system_layout
+
+    layout = build_system_layout([(10, 20, 12)], 2.2, 1.1, 25, 0, -30, mount=DrawingMount.RACKS)
+    view = installation_3d_svg(layout)
+    assert "2.400 paneles" in view
+    assert view.count("<polygon") < 600          # tiras, no 2.400 paneles sueltos (más sus sombras)
+    assert len(view) < 1_000_000
+
+
+def test_multi_inverter_single_line_has_one_branch_per_inverter():
+    from engine.diagrams.single_line_diagram import InverterLane
+
+    lane = InverterLane(n_strings=4, panels_per_string=20, count=6, ac_breaker_rating_a=80, rcd_text="80 A 300 mA tipo A")
+    data = SingleLineDiagramData(array_kwp=297.6, n_strings=24, panels_per_string=20, panel_name="P", panel_voc_v=45,
+                                 panel_isc_a=9, inverter_name="Inv", n_inverters=6, has_surge_protection=True,
+                                 lanes=[lane])
+    svg = generate_single_line_diagram_svg(data)
+    ET.fromstring(svg)
+    for text in ("Inversor 1", "Inversor 2", "Inversor 6", "3 inversores más", "Tablero general", "TM 80 A"):
+        assert text in svg, text
+    assert "Inversor 3" not in svg
+    two = generate_single_line_diagram_svg(SingleLineDiagramData(
+        array_kwp=6, n_strings=2, panels_per_string=10, panel_name="P", panel_voc_v=45, panel_isc_a=9,
+        inverter_name="Inv", n_inverters=2, lanes=[InverterLane(n_strings=1, panels_per_string=10, count=2)]))
+    assert "Inversor 2" in two and "más" not in two

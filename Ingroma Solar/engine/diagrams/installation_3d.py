@@ -9,6 +9,7 @@ import math
 from xml.sax.saxutils import escape
 
 from engine.diagrams.array_geometry import FLUSH_ROW_GAP_M, PANEL_GAP_M, ArrayLayout, DrawingMount
+from engine.formatting import num
 
 WIDTH, HEIGHT = 760, 440
 PAD = 36
@@ -17,6 +18,10 @@ ELEVATION_DEG = 32.0
 RACK_FRONT_HEIGHT_M = 0.4
 MAX_DETAILED_PANELS = 160
 """Con más paneles se omite la cuadrícula de celdas (el dibujo queda liviano)."""
+STRIP_THRESHOLD = 400
+"""Con más paneles, cada tramo de fila se dibuja como una tira continua."""
+MAX_SEPARATORS = 3000
+MAX_INVERTER_LABELS = 24
 
 Point3 = tuple[float, float, float]  # (s a lo largo de la fila, q hacia el fondo, z arriba)
 
@@ -75,9 +80,32 @@ def _line(cam: _Camera, a: Point3, b: Point3, stroke: str, width: float = 1.0, e
 
 
 def _panel_corners(layout: ArrayLayout, row: int, col: int) -> list[Point3]:
-    beta = math.radians(layout.tilt_deg)
     s0 = col * (layout.panel_along_row_m + PANEL_GAP_M)
-    s1 = s0 + layout.panel_along_row_m
+    return _quad(layout, row, s0, s0 + layout.panel_along_row_m)
+
+
+def _strips(layout: ArrayLayout) -> list[tuple[list[Point3], int]]:
+    """Tramos continuos de paneles de cada fila de cada inversor: (esquinas, paneles)."""
+    by_row: dict[tuple[int, int], list[int]] = {}
+    for slot in layout.slots:
+        by_row.setdefault((slot.row, slot.inverter_index), []).append(slot.col)
+    pitch = layout.panel_along_row_m + PANEL_GAP_M
+    out = []
+    for (row, _), cols in by_row.items():
+        cols.sort()
+        start = prev = cols[0]
+        for col in cols[1:] + [None]:
+            if col is not None and col == prev + 1:
+                prev = col
+                continue
+            out.append((_quad(layout, row, start * pitch, prev * pitch + layout.panel_along_row_m), prev - start + 1))
+            if col is not None:
+                start = prev = col
+    return out
+
+
+def _quad(layout: ArrayLayout, row: int, s0: float, s1: float) -> list[Point3]:
+    beta = math.radians(layout.tilt_deg)
     if layout.mount == DrawingMount.FLUSH:
         t0 = row * (layout.panel_up_slope_m + FLUSH_ROW_GAP_M)
         base_q, base_z = t0 * math.cos(beta), t0 * math.sin(beta) + 0.06
@@ -109,7 +137,11 @@ def installation_3d_svg(
     ss, sq = _to_array_frame(se_ * math.cos(sun_el), sn_ * math.cos(sun_el), layout.azimuth_deg)
     sz = math.sin(sun_el)
 
-    panels = [(slot, _panel_corners(layout, slot.row, slot.col)) for slot in layout.slots]
+    strip_mode = layout.n_panels > STRIP_THRESHOLD
+    if strip_mode:
+        panels = [(count, corners) for corners, count in _strips(layout)]
+    else:
+        panels = [(1, _panel_corners(layout, slot.row, slot.col)) for slot in layout.slots]
     all_pts = [p for _, corners in panels for p in corners]
 
     parts: list[str] = [
@@ -159,15 +191,24 @@ def installation_3d_svg(
     # norte
     ne, nn = _to_array_frame(0.0, 1.0, layout.azimuth_deg)
     base = (-margin * 0.5, -margin * 0.5, 0.0) if layout.mount == DrawingMount.RACKS else None
-    detailed = len(panels) <= MAX_DETAILED_PANELS
+    detailed = layout.n_panels <= MAX_DETAILED_PANELS
+    separators = strip_mode and layout.n_panels <= MAX_SEPARATORS
+    sparse_legs = layout.n_panels > MAX_DETAILED_PANELS
     order = sorted(panels, key=lambda item: -max(cam.depth(p) for p in item[1]))
-    for _, corners in order:
-        if layout.mount == DrawingMount.RACKS:
+    for index, (count, corners) in enumerate(order):
+        if layout.mount == DrawingMount.RACKS and (not sparse_legs or strip_mode or index % 3 == 0):
             low_a, low_b, high_b, high_a = corners
-            for a_, b_ in ((low_a, high_a), (low_b, high_b)):
-                parts.append(_line(cam, (b_[0], b_[1], 0.0), b_, "#7d8793", 1.6))
-                parts.append(_line(cam, (a_[0], a_[1], 0.0), a_, "#7d8793", 1.6))
-        parts.append(_poly(cam, corners, "url(#pv)", "#c9d3df", 1.2))
+            n_legs = max(2, math.ceil(count / 3) + 1) if strip_mode else 2
+            for k in range(n_legs):
+                t = k / (n_legs - 1)
+                low, high = _lerp(low_a, low_b, t), _lerp(high_a, high_b, t)
+                parts.append(_line(cam, (high[0], high[1], 0.0), high, "#7d8793", 1.6 if not sparse_legs else 1.0))
+                parts.append(_line(cam, (low[0], low[1], 0.0), low, "#7d8793", 1.6 if not sparse_legs else 1.0))
+        parts.append(_poly(cam, corners, "url(#pv)", "#c9d3df", 1.2 if not strip_mode else 0.8))
+        if separators and count > 1:
+            p0, p1, p2, p3 = corners
+            for k in range(1, count):
+                parts.append(_line(cam, _lerp(p0, p1, k / count), _lerp(p3, p2, k / count), "#c9d3df", 0.5))
         if detailed:
             p0, p1, p2, p3 = corners
             for k in (1, 2):
@@ -175,6 +216,17 @@ def installation_3d_svg(
             for k in range(1, 6):
                 parts.append(_line(cam, _lerp(p0, p3, k / 6), _lerp(p1, p2, k / 6), "#5a86b5", 0.5, 'opacity="0.7"'))
             parts.append(_line(cam, _lerp(p3, p2, 0.1), _lerp(p3, p2, 0.45), "#ffffff", 1.2, 'opacity="0.35"'))
+
+    # rótulo de cada inversor, al frente de su bloque
+    if 1 < layout.n_inverters <= MAX_INVERTER_LABELS:
+        pitch = layout.panel_along_row_m + PANEL_GAP_M
+        for block in layout.blocks:
+            front = _quad(layout, block.row0, block.col0 * pitch, (block.col0 + block.cols) * pitch - PANEL_GAP_M)
+            lx, ly = cam(_lerp(front[0], front[1], 0.5))
+            label = f"Inv. {block.number}"
+            parts.append(f'<rect x="{lx - 20:.1f}" y="{ly + 4:.1f}" width="40" height="15" rx="4" fill="#1f2937" opacity="0.85"/>')
+            parts.append(f'<text x="{lx:.1f}" y="{ly + 15:.1f}" font-size="10" font-weight="bold" text-anchor="middle" '
+                         f'fill="#ffffff">{label}</text>')
 
     # flecha del norte (sobre el suelo o el techo, en una esquina)
     anchor = base if base is not None else (-margin * 0.6, 0.0, 0.0)
@@ -196,9 +248,10 @@ def installation_3d_svg(
                      f'x2="{WIDTH - 46 + 29 * math.cos(a):.1f}" y2="{40 + 29 * math.sin(a):.1f}" stroke="#f5b82e" stroke-width="2"/>')
     mount = "sobre el techo" if layout.mount == DrawingMount.FLUSH else "en filas inclinadas"
     n_panels = len(layout.slots)
+    inverters = f" · {layout.n_inverters} inversores" if layout.n_inverters > 1 else ""
     parts.append(f'<text x="{PAD}" y="26" font-size="15" font-weight="bold" fill="#1f2937">{escape(title)}</text>')
     parts.append(
-        f'<text x="{PAD}" y="45" font-size="12" fill="#475569">{n_panels} paneles {mount} · inclinación '
+        f'<text x="{PAD}" y="45" font-size="12" fill="#475569">{num(n_panels)} paneles {mount}{inverters} · inclinación '
         f"{layout.tilt_deg:.0f}° · {escape(sun_label)} ({math.degrees(sun_el):.0f}° de altura)</text>"
     )
     return (

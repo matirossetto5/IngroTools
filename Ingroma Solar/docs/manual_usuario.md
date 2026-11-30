@@ -103,6 +103,14 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    Montaje, disposición de los paneles (vertical u horizontal) y paneles por
    fila cambian el dibujo al instante, sin recalcular.
 
+   Con **varios inversores** se dibuja todo el sistema: en la vista 3D y en el
+   plano, cada inversor es un bloque de paneles rotulado («Inv. 1»,
+   «Inversor 1»…), con un pasillo de servicio entre bloques; en el unifilar,
+   cada inversor es una rama con sus strings y protecciones que llega al
+   tablero general, y de ahí al DPS, el medidor y la red (con más de tres
+   inversores se dibujan el primero, el segundo y el último). En plantas
+   grandes la vista 3D dibuja las filas como tiras para seguir liviana.
+
    Los strings se verifican con las **temperaturas del sitio**: la mínima
    del año típico menos 5 °C (nunca más templada que −10 °C) para la Voc en
    frío, y la máxima del aire + 30 °C (nunca menos de 70 °C) para el piso
