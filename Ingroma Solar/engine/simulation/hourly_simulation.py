@@ -20,7 +20,11 @@ from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingType
 from engine.climate.plane_of_array import DEFAULT_TRACKER_GCR, plane_of_array_irradiance
 from engine.climate.weather import WeatherSeries
-from engine.simulation.cell_temperature import DEFAULT_THERMAL_MOUNTING, ThermalMounting, compute_cell_temperature
+from engine.simulation.cell_temperature import (
+    DEFAULT_THERMAL_MOUNTING,
+    ThermalMounting,
+    compute_cell_temperature,
+)
 from engine.simulation.losses import LossParameters
 from engine.sizing.string_config import StringConfiguration
 

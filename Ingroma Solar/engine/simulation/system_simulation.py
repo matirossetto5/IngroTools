@@ -10,13 +10,13 @@ from __future__ import annotations
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.weather import WeatherSeries
+from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.hourly_simulation import (
     HourlySimulationResult,
     build_timeseries,
     module_operating_point,
     simulate_inverter_group,
 )
-from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.losses import LossParameters
 from engine.sizing.system import SystemSizing
 
