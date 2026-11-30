@@ -412,6 +412,18 @@ QScrollBar::handle:horizontal {
     padding: 8px 10px;
 }
 
+#recommendCriteria {
+    color: #55637a;
+    font-size: 12px;
+    padding: 6px 2px 0 2px;
+}
+
+#recommendReason {
+    color: #1f7a48;
+    font-size: 12px;
+    font-weight: 600;
+}
+
 #fieldHint {
     color: #8a94a6;
     font-size: 11px;

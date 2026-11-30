@@ -1553,3 +1553,24 @@ def test_multi_inverter_installation_is_drawn_whole(qapp, state, rosario_project
     assert f"Inversor {sizing.n_inverters}" in page.layout_chart.svg() or f">{sizing.n_inverters}<" in page.layout_chart.svg()
     assert "Tablero general" in page.unifilar_chart.svg()
     assert "Seccionador DC" in page.unifilar_chart.svg()
+
+
+def test_catalog_recommendations_filter_the_pickers(qapp, state, rosario_project):
+    state.repository.save_project(rosario_project)
+    state.select_project(rosario_project)
+    page = DesignPage(state)
+    page.load_project()
+    page.rec_target_kwp_spin.setValue(2.75)
+    page.rec_grid_combo.setCurrentIndex(page.rec_grid_combo.findData("single"))
+    page._apply_recommendations()
+    assert page.inverter_picker.recommending() and page.panel_picker.recommending()
+    assert 0 < page.inverter_picker.match_count() < len(page.inverter_picker._table)
+    assert 0 < page.panel_picker.match_count() < len(page.panel_picker._table)
+    assert "Recomendado" in page.inverter_picker.recommend_label.text()
+    assert "DC/AC" in page.inverter_picker.recommend_label.text()
+    assert "Recomendado" in page.panel_picker.recommend_label.text()
+    assert "Relación DC/AC" in page.rec_inverter_criteria_label.text()
+    # Destildar vuelve a la lista completa.
+    page.panel_picker.recommend_check.setChecked(False)
+    page.panel_picker.apply_filters()
+    assert page.panel_picker.match_count() == len(page.panel_picker._table)
