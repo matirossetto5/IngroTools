@@ -128,8 +128,18 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    suma la sección «Cables y protecciones». Es un predimensionado: el plano
    eléctrico definitivo lo firma un profesional matriculado.
 
-8. **Reporte**: memoria técnica en HTML o PDF y **Guardar versión** del
-   diseño para compararlo con otros.
+8. **Reporte**: memoria técnica en HTML o PDF.
+
+   **Escenarios para comparar**: poné un nombre (p. ej. «Panel 550 W»,
+   «Con batería», «Techo al este») y **Guardar escenario** guarda los datos de
+   entrada y los resultados del diseño actual. Probá otra alternativa y
+   guardala también: la tabla muestra los escenarios lado a lado (equipos,
+   potencia, producción, Performance Ratio, inversión, precio al cliente, VAN,
+   TIR, recupero y LCOE) y marca en verde el mejor valor de cada fila.
+   **Cargar y recalcular** vuelve a poner los datos de un escenario y
+   recalcula dimensionamiento, simulación y economía; **Recalcular todo** hace
+   lo mismo con los datos actuales. Si hay pasos con cambios sin recalcular,
+   no deja guardar (las cifras no corresponderían a los datos).
 
    **Propuesta comercial** para el cliente (HTML o PDF): precio final en
    US$ con su equivalente en pesos, ahorro en la factura y años de recupero,

@@ -16,7 +16,7 @@ from typing import Any
 
 import pandas as pd
 from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -81,6 +81,7 @@ from engine.reports import (
     generate_technical_report_html,
 )
 from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
+from engine.reports.scenarios import scenario_comparison_table
 from engine.reports.summaries import (
     CABLE_HEADERS,
     INSTALLATION_LABELS,
@@ -795,7 +796,8 @@ class DesignPage(QWidget):
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(
-            _step_intro("Generá la memoria técnica (con gráficos y tablas) en HTML o PDF y guardá esta versión del diseño.")
+            _step_intro("Generá la memoria técnica (con gráficos y tablas) en HTML o PDF, la propuesta para el cliente "
+                        "y guardá escenarios para comparar alternativas.")
         )
         buttons_row = QHBoxLayout()
         self.report_button = QPushButton("Generar reporte HTML")
@@ -803,15 +805,58 @@ class DesignPage(QWidget):
         self.report_button.clicked.connect(self._generate_report)
         self.pdf_button = QPushButton("Exportar PDF")
         self.pdf_button.clicked.connect(self._export_pdf)
-        self.save_version_button = QPushButton("Guardar versión")
-        self.save_version_button.clicked.connect(self._save_version)
         buttons_row.addWidget(self.report_button)
         buttons_row.addWidget(self.pdf_button)
-        buttons_row.addWidget(self.save_version_button)
         layout.addLayout(buttons_row)
+        layout.addWidget(self._build_scenarios_group())
         layout.addWidget(self._build_proposal_group())
         layout.addStretch()
         return _wrap_scroll(container)
+
+    def _build_scenarios_group(self) -> QGroupBox:
+        group = QGroupBox("Escenarios para comparar")
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Guardá el diseño actual con un nombre (p. ej. «Panel 550 W», «Con batería», «Techo al este») y probá "
+            "otras alternativas: la tabla los compara lado a lado y marca en verde el mejor valor de cada fila. "
+            "«Cargar y recalcular» vuelve a poner los datos de un escenario y recalcula dimensionamiento, "
+            "simulación y economía."
+        ))
+        row = QHBoxLayout()
+        self.scenario_name_input = QLineEdit()
+        self.scenario_name_input.setPlaceholderText("Nombre del escenario (p. ej. «Panel 550 W»)")
+        self.save_version_button = QPushButton("Guardar escenario")
+        self.save_version_button.setObjectName("primaryButton")
+        self.save_version_button.clicked.connect(self._save_version)
+        self.recalculate_all_button = QPushButton("Recalcular todo")
+        self.recalculate_all_button.setToolTip("Dimensionamiento, simulación y economía con los datos actuales.")
+        self.recalculate_all_button.clicked.connect(self._recalculate_all)
+        row.addWidget(self.scenario_name_input, stretch=1)
+        row.addWidget(self.save_version_button)
+        row.addWidget(self.recalculate_all_button)
+        outer.addLayout(row)
+        self.scenarios_empty_label = QLabel("Todavía no hay escenarios guardados para este proyecto.")
+        self.scenarios_empty_label.setObjectName("mutedLabel")
+        outer.addWidget(self.scenarios_empty_label)
+        self.scenarios_table = ResultsTable()
+        outer.addWidget(self.scenarios_table)
+        pick_row = QHBoxLayout()
+        self.scenario_selector = QComboBox()
+        self.scenario_selector.setMinimumWidth(260)
+        self.load_scenario_button = QPushButton("Cargar y recalcular")
+        self.load_scenario_button.clicked.connect(self._load_selected_scenario)
+        self.delete_scenario_button = QPushButton("Borrar")
+        self.delete_scenario_button.clicked.connect(self._delete_selected_scenario)
+        pick_row.addWidget(QLabel("Escenario:"))
+        pick_row.addWidget(self.scenario_selector)
+        pick_row.addWidget(self.load_scenario_button)
+        pick_row.addWidget(self.delete_scenario_button)
+        pick_row.addStretch()
+        self.scenario_pick_row = QWidget()
+        self.scenario_pick_row.setLayout(pick_row)
+        outer.addWidget(self.scenario_pick_row)
+        self._chain_after_sizing = False
+        return group
 
     def _build_proposal_group(self) -> QGroupBox:
         group = QGroupBox("Propuesta comercial para el cliente")
@@ -1121,6 +1166,7 @@ class DesignPage(QWidget):
             )
             self.wind_exposure_combo.setCurrentIndex(1)
         self._restore_design_inputs(project)
+        self._refresh_scenarios()
         if project is not None and "thermal_mounting_combo" not in (project.design_inputs or {}):
             self._set_default_thermal_mounting(project.installation_type)
         self.stepper.go_to(0)
@@ -1666,6 +1712,7 @@ class DesignPage(QWidget):
         else:
             self._append_result("Clima: TMY descargado de PVGIS.")
         self._perform_sizing(panel_name, inverter_name, weather)
+        self._chain_after_sizing = False  # si el dimensionamiento falló, no queda pendiente
 
     def _offer_compatible_alternatives(self, error: PanelInverterMismatchError) -> None:
         """Panel e inversor incompatibles: en vez de solo avisar, explica por
@@ -1777,6 +1824,11 @@ class DesignPage(QWidget):
         self.sizing_kpis.set_cards(cards)
         self._mark_calculated("sizing")
         self._run_electrical()
+        if self._chain_after_sizing:
+            self._chain_after_sizing = False
+            self._run_simulation()
+            if self._state.design.simulation_summary is not None:
+                self._run_economics()
 
     def _orientation_override(self) -> dict[str, float]:
         if self.optimal_orientation_check.isChecked():
@@ -2557,20 +2609,127 @@ class DesignPage(QWidget):
         self.pdf_finished.emit(file_path, success)
 
     def _save_version(self) -> None:
+        """Guarda el diseño actual como escenario (versión con nombre): datos
+        de entrada y resultados, para compararlo con otros y volver a cargarlo."""
         project = self._require_project()
         if project is None:
             return
-        snapshot = self._state.design.to_snapshot()
-        if not snapshot:
+        design = self._state.design
+        snapshot = design.to_snapshot()
+        if not snapshot or design.sizing_result is None:
             QMessageBox.information(self, "Nada para guardar", "Calculá al menos el dimensionamiento primero.")
             return
-        label = f"Versión del {dt.datetime.now():%Y-%m-%d %H:%M}"  # noqa: DTZ005
+        if any(self._banners[key].state == STALE for key in _CALC_ORDER):
+            QMessageBox.warning(
+                self, "Resultados desactualizados",
+                "Hay pasos con cambios sin recalcular: el escenario guardaría cifras que no corresponden a sus "
+                "datos. Presioná «Recalcular todo» y volvé a guardar.",
+            )
+            return
+        snapshot.update(self._scenario_metrics())
+        snapshot["inputs"] = self._collect_design_inputs()
+        existing = len(self._state.repository.list_versions(project.id))
+        label = self.scenario_name_input.text().strip() or f"Escenario {existing + 1}"
         try:
             version = self._state.repository.save_version(project.id, snapshot, label=label)
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
-            QMessageBox.critical(self, "No se pudo guardar la versión", str(exc))
+            QMessageBox.critical(self, "No se pudo guardar el escenario", str(exc))
             return
-        self._append_result(f"\nVersión {version.version_number} guardada ({label}).")
+        self.scenario_name_input.clear()
+        self._refresh_scenarios(select=version.version_number)
+        self._append_result(f"\nEscenario «{label}» guardado (versión {version.version_number}).")
+
+    def _scenario_metrics(self) -> dict[str, Any]:
+        design = self._state.design
+        sizing = design.sizing_result
+        metrics: dict[str, Any] = {"orientation": sizing.orientation_label}
+        if design.simulation_summary is not None:
+            metrics["annual_production_kwh"] = round(design.simulation_summary.total_ac_energy_kwh, 1)
+            if self._thermal_used is not None:
+                metrics["thermal_mounting"] = self._thermal_used.label.split(",")[0].split(" (")[0]
+        if design.economic_result is not None and design.capex is not None:
+            metrics["capex_total"] = round(design.capex.total, 2)
+            metrics["simple_payback_years"] = design.economic_result.simple_payback_years
+            metrics["compensation_scheme"] = _COMPENSATION_LABELS.get(design.economic_scheme, "")
+            price = self._client_price_local()
+            if price is not None:
+                metrics["client_price"] = round(price, 2)
+        return metrics
+
+    def _refresh_scenarios(self, select: int | None = None) -> None:
+        project = self._state.current_project
+        versions = self._state.repository.list_versions(project.id) if project is not None else []
+        self.scenario_selector.clear()
+        for version in versions:
+            self.scenario_selector.addItem(version.label or f"Versión {version.version_number}", version.version_number)
+        if select is not None:
+            self.scenario_selector.setCurrentIndex(max(0, self.scenario_selector.findData(select)))
+        has_any = bool(versions)
+        self.scenarios_empty_label.setVisible(not has_any)
+        self.scenario_pick_row.setVisible(has_any)
+        if not has_any:
+            self.scenarios_table.setRowCount(0)
+            self.scenarios_table.setVisible(False)
+            return
+        table = scenario_comparison_table(
+            [(v.label or f"Versión {v.version_number}", v.design_snapshot) for v in versions]
+        )
+        self.scenarios_table.set_rows(table.headers, table.rows, align_right_from=None)
+        bold = QFont(self.scenarios_table.font())
+        bold.setBold(True)
+        for r, marks in enumerate(table.best):
+            for c in marks:
+                item = self.scenarios_table.item(r, c)
+                item.setFont(bold)
+                item.setForeground(QColor("#1f7a45"))
+                item.setBackground(QColor("#e3f3e8"))
+
+    def _selected_scenario(self):
+        project = self._require_project()
+        number = self.scenario_selector.currentData()
+        if project is None or number is None:
+            return None, None
+        try:
+            return project, self._state.repository.get_version(project.id, int(number))
+        except KeyError:
+            self._refresh_scenarios()
+            return None, None
+
+    def _load_selected_scenario(self) -> None:
+        project, version = self._selected_scenario()
+        if version is None:
+            return
+        inputs = version.design_snapshot.get("inputs")
+        if not inputs:
+            QMessageBox.information(
+                self, "Escenario sin datos de entrada",
+                "Este escenario se guardó con una versión anterior de la app, que no guardaba los datos de "
+                "entrada: se puede comparar, pero no volver a cargar.",
+            )
+            return
+        project.design_inputs = dict(inputs)
+        self._restore_design_inputs(project)
+        self._inputs_timer.start()  # que quede guardado como datos actuales del proyecto
+        self._append_result(f"\nEscenario «{version.label}» cargado: recalculando…")
+        self._recalculate_all()
+
+    def _delete_selected_scenario(self) -> None:
+        project, version = self._selected_scenario()
+        if version is None:
+            return
+        answer = QMessageBox.question(self, "Borrar escenario", f"¿Borrar el escenario «{version.label}»?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._state.repository.delete_version(project.id, version.version_number)
+        self._refresh_scenarios()
+
+    def _recalculate_all(self) -> None:
+        """Dimensionamiento, simulación y economía seguidos. Si hay que bajar el
+        clima, la simulación y la economía corren al terminar la descarga."""
+        self._chain_after_sizing = True
+        self._run_sizing()
+        if self._weather_thread is None:
+            self._chain_after_sizing = False  # ya corrió (o el dimensionamiento falló)
 
     def _append_result(self, text: str) -> None:
         self.results_text.appendPlainText(text)

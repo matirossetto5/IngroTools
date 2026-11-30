@@ -1398,3 +1398,52 @@ def test_wiring_inputs_are_saved_and_electrical_clears_on_project_change(qapp, s
     page.load_project()
     assert state.design.electrical is None and not page.cables_table.isVisibleTo(page)
     assert page.ac_length_spin.value() == pytest.approx(42)
+
+
+# --- escenarios -------------------------------------------------------------------
+
+
+def test_scenarios_are_compared_and_reloaded_with_a_full_recalculation(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page.consumption_spin.setValue(6000)
+    page.coverage_spin.setValue(0.6)
+    page._recalculate_all()
+    QTest.qWait(200)
+    assert state.design.economic_result is not None  # dimensionamiento, simulación y economía seguidos
+    page.scenario_name_input.setText("Chico")
+    page._save_version()
+
+    page.coverage_spin.setValue(1.0)
+    page._save_version()  # cambios sin recalcular: no guarda cifras viejas
+    assert len(state.repository.list_versions(rosario_project.id)) == 1
+
+    page._recalculate_all()
+    QTest.qWait(200)
+    page.scenario_name_input.setText("Grande")
+    page._save_version()
+
+    versions = state.repository.list_versions(rosario_project.id)
+    assert [v.label for v in versions] == ["Chico", "Grande"]
+    assert versions[0].design_snapshot["inputs"]["coverage_spin"] == pytest.approx(0.6)
+    table = page.scenarios_table
+    assert [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())] == ["Concepto", "Chico", "Grande"]
+    labels = [table.item(r, 0).text() for r in range(table.rowCount())]
+    production_row = labels.index("Producción año 1")
+    assert table.item(production_row, 2).font().bold()       # el grande produce más
+    assert not table.item(production_row, 1).font().bold()
+    assert "Inversión (costo)" in labels and "Recupero simple" in labels
+
+    # Cargar «Chico» vuelve a poner sus datos y recalcula todo.
+    big_kwp = state.design.sizing_result.array_kwp
+    page.scenario_selector.setCurrentIndex(page.scenario_selector.findText("Chico"))
+    page._load_selected_scenario()
+    QTest.qWait(200)
+    assert page.coverage_spin.value() == pytest.approx(0.6)
+    assert state.design.sizing_result.array_kwp < big_kwp
+    assert state.design.economic_result is not None
+
+    page._delete_selected_scenario()
+    assert [v.label for v in state.repository.list_versions(rosario_project.id)] == ["Grande"]
+    assert page.scenario_selector.count() == 1

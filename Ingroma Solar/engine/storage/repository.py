@@ -257,6 +257,16 @@ class ProjectRepository:
         ).fetchall()
         return [_row_to_version(row) for row in rows]
 
+    def delete_version(self, project_id: UUID, version_number: int) -> None:
+        """Borra una versión. Los números de las demás no cambian (no se renumeran)."""
+        cursor = self._conn.execute(
+            "DELETE FROM project_versions WHERE project_id = ? AND version_number = ?",
+            (str(project_id), version_number),
+        )
+        self._conn.commit()
+        if cursor.rowcount == 0:
+            raise KeyError(f"No existe la versión {version_number} del proyecto {project_id}")
+
     def compare_versions(self, project_id: UUID, version_a: int, version_b: int) -> SnapshotDiff:
         snapshot_a = self.get_version(project_id, version_a)
         snapshot_b = self.get_version(project_id, version_b)
