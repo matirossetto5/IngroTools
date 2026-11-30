@@ -1,9 +1,10 @@
 """Navegación por pasos (wizard): indicador horizontal de progreso más un
-`QStackedWidget` con el contenido de cada paso, y botones Atrás/Siguiente."""
+`QStackedWidget` con el contenido de cada paso, y botones Atrás/Siguiente.
+Cada paso del indicador también es clickeable para saltar directo a él."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -12,6 +13,22 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+class _StepClickFilter(QObject):
+    """Lleva al paso `index` cuando se hace clic sobre su número o su nombre."""
+
+    def __init__(self, stepper: Stepper, index: int):
+        super().__init__(stepper)
+        self._stepper = stepper
+        self._index = index
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton:
+            if self._index != self._stepper.current_index():
+                self._stepper.go_to(self._index)
+            return True
+        return False
 
 
 class Stepper(QWidget):
@@ -56,6 +73,10 @@ class Stepper(QWidget):
             self._indicator_row.insertWidget(self._indicator_row.count() - 1, connector)
 
         step_widget = QWidget()
+        step_widget.setObjectName("stepItem")
+        step_widget.setCursor(Qt.PointingHandCursor)
+        step_widget.setToolTip(f"Ir al paso {index + 1}: {title}")
+        step_widget.installEventFilter(_StepClickFilter(self, index))
         step_layout = QVBoxLayout(step_widget)
         step_layout.setContentsMargins(6, 0, 6, 0)
         step_layout.setSpacing(2)
@@ -72,6 +93,9 @@ class Stepper(QWidget):
 
         step_layout.addWidget(dot, alignment=Qt.AlignCenter)
         step_layout.addWidget(label)
+        # Los clics sobre el número o el nombre los recibe el contenedor.
+        dot.setAttribute(Qt.WA_TransparentForMouseEvents)
+        label.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._indicator_row.insertWidget(self._indicator_row.count() - 1, step_widget)
 
         self._dots.append(dot)

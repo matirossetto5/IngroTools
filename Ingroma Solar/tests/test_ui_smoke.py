@@ -227,8 +227,8 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
     page.prelim_consumption_spin.setValue(6000)
     page._run_preliminary_sizing()
     QTest.qWait(200)
-    assert "Potencia estimada" in page.prelim_result_label.text()
-    assert "estimación de cielo despejado" in page.prelim_result_label.text()
+    assert page.prelim_cards["power"][0].text().endswith("kWp")
+    assert "estimación de cielo despejado" in page.prelim_warning_label.text()
     assert state.design.sizing_result is None  # el predimensionado no toca el dimensionamiento detallado
 
     page._run_sizing()
@@ -1339,6 +1339,16 @@ def test_preliminary_and_detailed_sizing_share_the_coverage_target(qapp, state):
     assert page.coverage_spin.value() == pytest.approx(0.95)
     page.coverage_spin.setValue(0.6)
     assert page.prelim_coverage_spin.value() == pytest.approx(0.6)
+
+
+def test_stepper_steps_are_clickable(qapp, state):
+    page = DesignPage(state)
+    stepper = page.stepper
+    item = stepper._dots[4].parentWidget()
+    QTest.mouseClick(item, Qt.LeftButton)
+    assert stepper.current_index() == 4
+    QTest.mouseClick(stepper._dots[1].parentWidget(), Qt.LeftButton)
+    assert stepper.current_index() == 1
 
 
 def test_results_log_is_folded_but_shows_the_last_message(qapp, state):

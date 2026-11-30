@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -268,28 +269,94 @@ class DesignPage(QWidget):
             )
         )
 
-        form = QFormLayout()
+        inputs_box = QGroupBox("Datos de partida")
+        inputs_grid = QGridLayout(inputs_box)
+        inputs_grid.setHorizontalSpacing(24)
+        inputs_grid.setVerticalSpacing(4)
+
         self.prelim_consumption_spin = NoScrollDoubleSpinBox()
         self.prelim_consumption_spin.setRange(1, 10_000_000_000)
         self.prelim_consumption_spin.setDecimals(0)
         self.prelim_consumption_spin.setSuffix(" kWh/año")
         self.prelim_consumption_spin.setValue(6000)
-        form.addRow("Consumo anual estimado", self.prelim_consumption_spin)
+        self.prelim_consumption_spin.setMinimumWidth(170)
 
         self.prelim_coverage_spin = NoScrollDoubleSpinBox()
         self.prelim_coverage_spin.setRange(0.05, 1.0)
         self.prelim_coverage_spin.setSingleStep(0.05)
         self.prelim_coverage_spin.setValue(0.8)
-        form.addRow("Cobertura objetivo (0-1, la misma del dimensionamiento)", self.prelim_coverage_spin)
-        layout.addLayout(form)
+        self.prelim_coverage_spin.setMinimumWidth(110)
 
         self.prelim_button = QPushButton("Calcular predimensionado")
         self.prelim_button.setObjectName("primaryButton")
+        self.prelim_button.setMinimumWidth(200)
         self.prelim_button.clicked.connect(self._run_preliminary_sizing)
-        layout.addWidget(self.prelim_button)
 
-        self.prelim_result_label = QLabel("")
+        fields = (
+            ("Consumo anual estimado", self.prelim_consumption_spin, "Lo que consume el cliente en un año."),
+            (
+                "Cobertura objetivo",
+                self.prelim_coverage_spin,
+                "Fracción del consumo a cubrir (0,70 = 70 %). Es la misma del Dimensionamiento.",
+            ),
+        )
+        for column, (title, spin, hint) in enumerate(fields):
+            title_label = QLabel(title)
+            title_label.setStyleSheet("font-weight: 600;")
+            hint_label = QLabel(hint)
+            hint_label.setObjectName("fieldHint")
+            hint_label.setWordWrap(True)
+            inputs_grid.addWidget(title_label, 0, column)
+            inputs_grid.addWidget(spin, 1, column, alignment=Qt.AlignLeft)
+            inputs_grid.addWidget(hint_label, 2, column)
+        inputs_grid.addWidget(self.prelim_button, 1, len(fields), alignment=Qt.AlignRight | Qt.AlignVCenter)
+        inputs_grid.setColumnStretch(len(fields), 1)
+        layout.addWidget(inputs_box)
+
+        # Aviso de clima (sin PVGIS) y resultado, en tarjetas.
+        self.prelim_warning_label = QLabel("")
+        self.prelim_warning_label.setObjectName("prelimWarning")
+        self.prelim_warning_label.setWordWrap(True)
+        self.prelim_warning_label.setVisible(False)
+        layout.addWidget(self.prelim_warning_label)
+
+        self.prelim_empty_label = QLabel(
+            "Cargá el consumo y la cobertura y tocá «Calcular predimensionado» para ver la estimación."
+        )
+        self.prelim_empty_label.setObjectName("prelimEmpty")
+        self.prelim_empty_label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.prelim_empty_label)
+
+        self.prelim_results = QWidget()
+        cards_grid = QGridLayout(self.prelim_results)
+        cards_grid.setContentsMargins(0, 6, 0, 0)
+        cards_grid.setSpacing(10)
+        self.prelim_cards: dict[str, tuple[QLabel, QLabel]] = {}
+        card_specs = (
+            ("power", "Potencia estimada", True),
+            ("production", "Producción anual estimada", False),
+            ("coverage", "Cobertura estimada", False),
+            ("area", "Superficie aproximada", False),
+            ("cost", "Costo aproximado", False),
+            ("orientation", "Orientación óptima del sitio", False),
+        )
+        for position, (key, caption, accent) in enumerate(card_specs):
+            card, value_label, detail_label = _prelim_card(caption, accent)
+            cards_grid.addWidget(card, position // 3, position % 3)
+            self.prelim_cards[key] = (value_label, detail_label)
+        for column in range(3):
+            cards_grid.setColumnStretch(column, 1)
+        self.prelim_results.setVisible(False)
+        layout.addWidget(self.prelim_results)
+
+        self.prelim_result_label = QLabel(
+            "Es una estimación con un panel genérico de 550 Wp y un costo de referencia. El paso "
+            "Dimensionamiento usa el panel y el inversor reales y arma strings completos, así que la "
+            "potencia y la cobertura pueden variar un poco."
+        )
+        self.prelim_result_label.setObjectName("prelimNote")
         self.prelim_result_label.setWordWrap(True)
+        self.prelim_result_label.setVisible(False)
         layout.addWidget(self.prelim_result_label)
         layout.addStretch()
         return _wrap_scroll(container)
@@ -1755,24 +1822,44 @@ class DesignPage(QWidget):
             return
 
         if weather_error:
-            note = f"(No se pudo descargar clima de PVGIS: {weather_error}; usando estimación de cielo despejado.)\n"
+            warning = (
+                f"No se pudo descargar el clima de PVGIS ({weather_error}): se usa una estimación de "
+                "cielo despejado, que sobrestima la producción."
+            )
         elif weather.is_fallback:
-            note = "(Sin datos de PVGIS: usando estimación de cielo despejado.)\n"
+            warning = "Sin datos de PVGIS: se usa una estimación de cielo despejado, que sobrestima la producción."
         else:
-            note = ""
-        self.prelim_result_label.setText(
-            f"{note}"
-            f"Potencia estimada: {num(result.array_kwp_estimate, 2)} kWp "
-            f"(~{result.n_panels_estimate} paneles genéricos de 550 Wp)\n"
-            f"Inclinación/azimut óptimos del sitio: {num(result.tilt_deg)}° / {num(result.azimuth_deg)}°\n"
-            f"Producción específica: {num(result.specific_yield_kwh_per_kwp)} kWh/kWp/año\n"
-            f"Producción anual estimada: {num(result.estimated_annual_production_kwh)} kWh   ·   "
-            f"Cobertura estimada: {num(result.estimated_coverage_ratio * 100)} %\n"
-            f"Superficie aproximada: {num(result.estimated_area_m2)} m²\n"
-            f"Costo aproximado (orden de magnitud): US$ {num(result.estimated_cost)}\n\n"
-            "Es una estimación con un panel genérico. El paso Dimensionamiento usa el panel y el inversor "
-            "reales y arma strings completos, así que la potencia y la cobertura pueden variar un poco."
-        )
+            warning = ""
+        self.prelim_warning_label.setText(f"⚠  {warning}" if warning else "")
+        self.prelim_warning_label.setVisible(bool(warning))
+
+        values = {
+            "power": (
+                f"{num(result.array_kwp_estimate, 2)} kWp",
+                f"≈ {result.n_panels_estimate} paneles genéricos de 550 Wp",
+            ),
+            "production": (
+                f"{num(result.estimated_annual_production_kwh)} kWh/año",
+                f"{num(result.specific_yield_kwh_per_kwp)} kWh/kWp/año de producción específica",
+            ),
+            "coverage": (
+                f"{num(result.estimated_coverage_ratio * 100)} %",
+                f"Objetivo {num(coverage * 100)} % de {num(consumption)} kWh/año",
+            ),
+            "area": (f"{num(result.estimated_area_m2)} m²", "Superficie libre de techo o terreno"),
+            "cost": (f"US$ {num(result.estimated_cost)}", "Orden de magnitud, sin impuestos"),
+            "orientation": (
+                f"{num(result.tilt_deg)}° / {num(result.azimuth_deg)}°",
+                "Inclinación / azimut",
+            ),
+        }
+        for key, (value, detail) in values.items():
+            value_label, detail_label = self.prelim_cards[key]
+            value_label.setText(value)
+            detail_label.setText(detail)
+        self.prelim_empty_label.setVisible(False)
+        self.prelim_results.setVisible(True)
+        self.prelim_result_label.setVisible(True)
 
     def _run_sizing(self) -> None:
         project = self._require_project()
@@ -3060,6 +3147,27 @@ def _sub_form(title: str) -> tuple[QGroupBox, QFormLayout]:
     box = QGroupBox(title)
     box.setObjectName("subGroup")
     return box, QFormLayout(box)
+
+
+def _prelim_card(caption: str, accent: bool = False) -> tuple[QFrame, QLabel, QLabel]:
+    """Tarjeta del predimensionado: título chico, valor grande y un detalle."""
+    card = QFrame()
+    card.setObjectName("prelimCard")
+    box = QVBoxLayout(card)
+    box.setContentsMargins(14, 10, 14, 10)
+    box.setSpacing(2)
+    caption_label = QLabel(caption)
+    caption_label.setObjectName("prelimCardCaption")
+    value_label = QLabel("—")
+    value_label.setObjectName("prelimCardValue")
+    value_label.setProperty("accent", accent)
+    detail_label = QLabel("")
+    detail_label.setObjectName("prelimCardDetail")
+    detail_label.setWordWrap(True)
+    box.addWidget(caption_label)
+    box.addWidget(value_label)
+    box.addWidget(detail_label)
+    return card, value_label, detail_label
 
 
 def _wrap_scroll(widget: QWidget) -> QScrollArea:
