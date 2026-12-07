@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from engine.catalog.browse import ORIGIN_CUSTOM
-from engine.catalog.panel import vmp_temperature_coefficient
+from engine.catalog.panel import DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V, vmp_temperature_coefficient
 from engine.formatting import num
 from engine.models.enums import InstallationType
 from engine.sizing.string_config import (
@@ -149,6 +149,7 @@ def recommend_panels(
             s_low, s_high = string_length_window(
                 voc_cold.where(valid), vmp_hot.where(valid), vmp_cold.where(valid),
                 _f(inverter.get("vdc_max_v")), _f(inverter.get("mppt_low_v")), _f(inverter.get("mppt_high_v")),
+                module_max_v=module_max_voltage(panels),
             )
         s_low, s_high = pd.Series(s_low, index=panels.index), pd.Series(s_high, index=panels.index)
         ok &= valid & (s_high >= 1) & (s_low <= s_high) & (numeric["i_sc"] <= _f(inverter.get("idc_max_a")))
@@ -179,7 +180,8 @@ def recommend_inverters(
     numeric = inverters[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "idc_max_a", "vac_v"]]
     numeric = numeric.apply(pd.to_numeric, errors="coerce")
     pac = numeric["pac_w"]
-    ok = (pac > 0) & (inverters["inverter_type"] != _MICRO_LABEL)
+    # Inversores CEC con tensión AC 0 no se pueden cargar (el modelo la exige positiva).
+    ok = (pac > 0) & (numeric["vac_v"] > 0) & (inverters["inverter_type"] != _MICRO_LABEL)
 
     if criteria.grid == GRID_SINGLE:
         ok &= (numeric["vac_v"] >= SINGLE_PHASE_MIN_VAC) & (numeric["vac_v"] < THREE_PHASE_MIN_VAC)
@@ -205,7 +207,8 @@ def recommend_inverters(
         voc_cold, vmp_hot, vmp_cold = _panel_string_voltages(panel, criteria)
         with np.errstate(invalid="ignore", divide="ignore"):
             s_low, s_high = string_length_window(
-                voc_cold, vmp_hot, vmp_cold, numeric["vdc_max_v"], numeric["mppt_low_v"], numeric["mppt_high_v"]
+                voc_cold, vmp_hot, vmp_cold, numeric["vdc_max_v"], numeric["mppt_low_v"], numeric["mppt_high_v"],
+                module_max_v=_module_max_voltage_of(panel),
             )
         s_low, s_high = pd.Series(s_low, index=inverters.index), pd.Series(s_high, index=inverters.index)
         ok &= (
@@ -231,6 +234,19 @@ def recommend_inverters(
         "distance": (chosen["dc_ac"] - DC_AC_TARGET).abs().fillna(0.0),
     })
     return chosen.loc[order.sort_values(["own_first", "units", "distance"]).index]
+
+
+def module_max_voltage(panels: pd.DataFrame) -> pd.Series:
+    """Tensión máxima del sistema de cada panel de una tabla de `panel_table`,
+    con `DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V` donde la ficha no la trae."""
+    if "max_system_v" not in panels:
+        return pd.Series(DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V, index=panels.index)
+    return pd.to_numeric(panels["max_system_v"], errors="coerce").fillna(DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V)
+
+
+def _module_max_voltage_of(panel: dict) -> float:
+    value = _f(panel.get("max_system_v"))
+    return DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V if math.isnan(value) or value <= 0 else value
 
 
 def _panel_string_voltages(panel: dict, criteria: RecommendationCriteria) -> tuple[float, float, float]:

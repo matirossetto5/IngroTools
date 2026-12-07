@@ -85,6 +85,12 @@ _PANEL_FIELDS = [
     FieldSpec("gamma_r", "Coef. de temperatura de Pmp", kind="number", suffix=" %/°C", default=-0.35, minimum=-1, maximum=1, decimals=3),
     FieldSpec("length_m", "Largo", kind="number", suffix=" m", default=2.28, maximum=3, decimals=3),
     FieldSpec("width_m", "Ancho", kind="number", suffix=" m", default=1.13, maximum=3, decimals=3),
+    FieldSpec(
+        "max_system_voltage_v", "Tensión máxima del sistema", kind="choice",
+        choices=[(1000.0, "1000 V"), (1500.0, "1500 V"), (None, "Sin dato (se supone 1000 V)")],
+    ),
+    FieldSpec("max_series_fuse_a", "Fusible serie máximo (0 = sin dato)", kind="number", suffix=" A",
+              default=25, maximum=100, decimals=0),
 ]
 
 _INVERTER_FIELDS = [
@@ -159,6 +165,8 @@ def _build_panel(data: dict[str, Any]) -> PVModule:
         adjust=0.0,
         length_m=data["length_m"] or None,
         width_m=data["width_m"] or None,
+        max_system_voltage_v=data.get("max_system_voltage_v"),
+        max_series_fuse_a=data.get("max_series_fuse_a") or None,
     )
 
 

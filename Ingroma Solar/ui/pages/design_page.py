@@ -2764,9 +2764,12 @@ class DesignPage(QWidget):
                 continue
             vistos.add(cfg.strings_per_mppt)
             ref = recommend_reference_protections(
-                panel.i_sc_ref, cfg.strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v)
+                panel.i_sc_ref, cfg.strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v,
+                module_max_series_fuse_a=panel.max_series_fuse_a)
             fusible = (f"fusible de string {ref.string_fuse_a:g} A" if ref.string_fuse_a is not None
                        else "sin fusible de string (≤ 2 strings en paralelo)")
+            if ref.string_fuse_exceeds_module:
+                fusible += f" (¡supera el fusible serie máximo del panel, {ref.module_max_series_fuse_a:g} A!)"
             lineas.append(
                 f"[REFERENCIA] {cfg.strings_per_mppt} string(s) por MPPT: {fusible}; Isc DC máx. "
                 f"{num(ref.max_dc_short_circuit_a, 1)} A; interruptor AC {ref.ac_breaker_a:g} A "

@@ -13,10 +13,10 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 
 | Fase | Estado |
 |---|---|
-| S1 Seguridad eléctrica | ⏳ siguiente |
-| S2 Inversores con varios MPPT | ⏳ |
+| S1 Seguridad eléctrica | ✅ (2026-12-07) |
+| S2 Inversores con varios MPPT | ⏳ siguiente |
 | S3 Coherencia del modelo energético y económico | ⏳ |
-| S4 Clima y datos del sitio | ⏳ |
+| S4 Clima y datos del sitio | ⏳ (sin nieve: ver decisiones) |
 | S5 Funcionalidades nuevas | ⏳ |
 | S6 Mantenimiento | ⏳ |
 
@@ -28,11 +28,11 @@ Hoy la app puede proponer diseños que superan límites de la ficha del panel.
 
 | # | Tarea | Prio | Esf. | Criterio de terminado |
 |---|---|---|---|---|
-| S1.1 | Agregar al panel la **tensión máxima del sistema** (`max_system_voltage_v`: 1000/1500 V). Opcional en el modelo; si falta, se asume 1000 V (lo conservador) y se avisa. Editable en el editor de catálogo; columna en el navegador | 🔴 | S | Paneles viejos (catálogo y proyectos guardados) cargan sin error con 1000 V supuesto |
-| S1.2 | `compute_string_limits` / `string_length_window`: el largo máximo del string respeta también la Voc en frío ≤ tensión máxima del panel. Incluir el caso en `compatibility.py` (recomendaciones) y en el mensaje de `PanelInverterMismatchError` | 🔴 | S | Test: inversor 1500 V + panel 1000 V limita el string por el panel |
-| S1.3 | Agregar al panel el **fusible serie máximo** (`max_series_fuse_a`, opcional) | 🔴 | S | Igual que S1.1 |
-| S1.4 | Protecciones: el fusible de string queda entre 1,5·Isc y el fusible serie máximo del panel; si no hay hueco, avisar (y sugerir menos strings en paralelo) | 🔴 | S | Test con un panel de 15 A de fusible máximo y Isc 13 A |
-| S1.5 | Normativa AR: reglas `ar_string_exceeds_module_voltage` y `ar_string_fuse_exceeds_module_rating`; ambas aparecen en la memoria técnica | 🔴 | S | Tests de `test_regulations.py` |
+| ✅ S1.1 | Agregar al panel la **tensión máxima del sistema** (`max_system_voltage_v`: 1000/1500 V). Opcional en el modelo; si falta, se asume 1000 V (lo conservador) y se avisa. Editable en el editor de catálogo; columna en el navegador | 🔴 | S | Paneles viejos (catálogo y proyectos guardados) cargan sin error con 1000 V supuesto |
+| ✅ S1.2 | `compute_string_limits` / `string_length_window`: el largo máximo del string respeta también la Voc en frío ≤ tensión máxima del panel. Incluir el caso en `compatibility.py` (recomendaciones) y en el mensaje de `PanelInverterMismatchError` | 🔴 | S | Test: inversor 1500 V + panel 1000 V limita el string por el panel |
+| ✅ S1.3 | Agregar al panel el **fusible serie máximo** (`max_series_fuse_a`, opcional) | 🔴 | S | Igual que S1.1 |
+| ✅ S1.4 | Protecciones: el fusible de string queda entre 1,5·Isc y el fusible serie máximo del panel; si no hay hueco, avisar (y sugerir menos strings en paralelo) | 🔴 | S | Test con un panel de 15 A de fusible máximo y Isc 13 A |
+| ✅ S1.5 | Normativa AR: reglas `ar_string_exceeds_module_voltage` y `ar_string_fuse_exceeds_module_rating`; ambas aparecen en la memoria técnica | 🔴 | S | Tests de `test_regulations.py` |
 
 ## Fase S2 — Inversores con varios MPPT (3–5 días)
 
@@ -62,7 +62,7 @@ la corriente DC total.
 | S4.1 | Caché en disco del TMY de PVGIS por ubicación (redondeada a ~1 km). Sin conexión se usa el caché antes que el cielo despejado | 🟠 | S | Abrir un proyecto ya simulado sin internet da el mismo resultado |
 | S4.2 | Cargar un **TMY propio** (CSV) desde la UI, con zona horaria explícita (por defecto `America/Argentina/Buenos_Aires`) y validación de columnas y de un año completo | 🟢 | M | Test: un CSV en hora local no corre el sol 3 h |
 | S4.3 | NASA POWER como fuente alternativa seleccionable (y comparación anual con PVGIS en la pestaña Clima) | 🟢 | S | Se ve la diferencia % entre fuentes |
-| S4.4 | Carga de nieve según ubicación (CIRSOC 104) en vez de un número manual | 🟢 | M | **Bloqueado:** necesita el mapa/tabla de nieve del reglamento (pendiente del usuario) |
+| ~~S4.4~~ | ~~Carga de nieve según ubicación (CIRSOC 104)~~ | — | — | **Descartada** (decisión 4: la app se usa solo para el diseño eléctrico) |
 
 ## Fase S5 — Funcionalidades nuevas (5+ días)
 
@@ -70,7 +70,7 @@ la corriente DC total.
 |---|---|---|---|---|
 | S5.1 | Caída de tensión en el chequeo de normativa (aviso si supera el límite elegido) | 🟢 | S | Regla nueva con test |
 | S5.2 | Comparador de alternativas: mismo proyecto con 2–4 combinaciones panel/inversor; tabla de kWh/kWp, CAPEX, TIR, LCOE (reusa `scenarios.py`) | 🟢 | M | Se puede elegir una alternativa y pasarla al diseño |
-| S5.3 | Economía en dos monedas: equipos en USD, tarifa en ARS, tipo de cambio y su evolución; tasa real vs nominal | 🟢 | M | **Decisión del usuario:** cómo modelar inflación/devaluación |
+| S5.3 | Economía en dos monedas: elegir USD o pesos para el análisis; equipos en USD, tarifa en pesos, tipo de cambio inicial y **devaluación anual estimada** editable (ya existe una conversión fija `_cost_to_local` en `design_page.py` que hay que reemplazar) | 🟢 | M | Test: con devaluación = inflación de tarifa, el resultado en USD no cambia |
 | S5.4 | Exportar planilla de materiales y presupuesto a Excel | 🟢 | S | Archivo abre en Excel con totales correctos |
 
 ## Fase S6 — Mantenimiento (en paralelo, cuando toque esos archivos)
@@ -79,13 +79,27 @@ la corriente DC total.
 |---|---|---|---|---|
 | S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
 | S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
+| S6.4 | Ocultar o retirar viento y nieve de la UI y la memoria técnica (decisión 4) | 🟡 | S | **Decisión del usuario:** ocultar o borrar |
 | S6.3 | Cerrar el punto 0.3 del plan general ("no abre Solar desde el shell") con el log del usuario | 🟠 | S | **Pendiente del usuario:** pasar el log |
 
 ---
 
-## Decisiones pendientes del usuario
+## Decisiones del usuario (2026-12-07)
 
-1. S1.1: ¿asumir 1000 V para paneles sin dato (conservador) o pedir el dato obligatorio al cargar un panel?
-2. S3.4: ¿se usan paneles bifaciales en proyectos reales? Si no, se posterga.
-3. S5.3: cómo modelar pesos/dólares (tipo de cambio fijo, devaluación anual, todo en USD).
-4. S4.4: conseguir la tabla/mapa de nieve del CIRSOC 104.
+1. S1.1: paneles sin dato de tensión máxima → se asume **1000 V** (y se avisa). ✅ aplicado.
+2. S3.4: **pueden existir paneles bifaciales** → S3.4 se mantiene en el plan.
+3. S5.3: el análisis económico se puede hacer **en USD o en pesos**, con **devaluación estimada** editable.
+4. **Viento y nieve no se consideran en el cálculo**: la app se usa solo para el diseño eléctrico.
+   S4.4 se descarta. Queda por decidir si se ocultan de la UI y de la memoria las secciones
+   de viento (CIRSOC 102) y de carga de nieve que ya existen (ver S6.4).
+
+## Registro de cambios
+
+- **2026-12-07 — Fase S1.** Panel: `max_system_voltage_v` (1000 V supuestos si falta) y
+  `max_series_fuse_a`, editables en Catálogo → Mis paneles, visibles en la tabla y en la ficha.
+  El largo máximo del string respeta la tensión del panel (`string_length_window`,
+  `compute_string_limits`, recomendaciones y alternativas compatibles); los mensajes dicen si limita
+  el panel o el inversor. Fusible de string comparado con el fusible serie máximo (aviso en el diseño
+  eléctrico y en la referencia de protecciones). Reglas nuevas `ar_string_exceeds_module_voltage` y
+  `ar_string_fuse_exceeds_module_rating`. De paso: las sugerencias de inversores ya no incluyen
+  equipos CEC con tensión AC 0 (no se podían cargar). Tests: `tests/test_module_limits.py`.

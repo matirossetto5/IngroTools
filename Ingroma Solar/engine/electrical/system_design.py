@@ -37,6 +37,8 @@ from engine.electrical.protections import (
     requires_string_overcurrent_protection,
     size_breaker_a,
     size_dc_string_fuse_a,
+    string_fuse_conflict_message,
+    string_fuse_exceeds_module_rating,
 )
 from engine.electrical.standard_sizes import STANDARD_CROSS_SECTIONS_MM2, round_up_protection_rating
 from engine.electrical.voltage_drop import compute_voltage_drop_percent
@@ -234,6 +236,19 @@ def design_electrical_system(
             inputs.ac_max_drop_pct, ac_table, inputs.derating, MIN_AC_SECTION_MM2, n_inverters,
             1000.0, "Cable IRAM NM 247-3" if ac_phases == 1 else "Cable IRAM NM 247-3 (3F+N)",
         )
+        if string_fuse_exceeds_module_rating(fuse_a, panel.max_series_fuse_a):
+            warnings.append(string_fuse_conflict_message(panel.i_sc_ref, fuse_a, panel.max_series_fuse_a))
+        elif fuse_a is not None and panel.max_series_fuse_a is None:
+            warnings.append(
+                f"Fusible de string {fuse_a:g} A: verificá que no supere el fusible serie máximo de la ficha del "
+                "panel (el catálogo no tiene ese dato)"
+            )
+        if string_voc > panel.design_max_system_voltage_v:
+            origen = " (supuesta: la ficha no trae el dato)" if panel.max_system_voltage_assumed else ""
+            warnings.append(
+                f"La Voc del string en frío ({num(string_voc)} V) supera la tensión máxima del sistema del panel "
+                f"({num(panel.design_max_system_voltage_v)} V{origen})"
+            )
         if string_voc > SOLAR_CABLE_MAX_DC_V:
             warnings.append(
                 f"La Voc del string en frío ({num(string_voc)} V) supera los {num(SOLAR_CABLE_MAX_DC_V)} V del cable "

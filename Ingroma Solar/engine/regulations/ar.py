@@ -18,6 +18,9 @@ from engine.electrical.grounding import required_grounding_conductor_mm2
 from engine.electrical.protections import (
     CONTINUOUS_DUTY_FACTOR,
     requires_string_overcurrent_protection,
+    size_dc_string_fuse_a,
+    string_fuse_conflict_message,
+    string_fuse_exceeds_module_rating,
 )
 from engine.models.enums import CountryCode
 from engine.regulations.base import ComplianceIssue, RegulationPackage, register
@@ -44,6 +47,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         issues += self._check_grounding(context)
         issues += self._check_protections_not_specified(context)
         issues += self._check_dc_string_protection(context)
+        issues += self._check_string_fuse_vs_module(context)
         issues += self._check_disconnect_switch(context)
         issues += self._check_surge_protection(context)
         issues += self._check_structural_loads(context)
@@ -96,6 +100,20 @@ class ArgentinaRegulationPackage(RegulationPackage):
                     message=(
                         f"{label}: Voc a {t_min:.0f} °C = {voc_cold * n:.0f} V supera la tensión DC máxima del "
                         f"inversor ({inverter.vdc_max_v:.0f} V) (AEA 90364-7-712): acortá el string"
+                    ),
+                    severity="error",
+                ))
+            module_v = panel.design_max_system_voltage_v
+            if voc_cold * n > module_v:
+                origen = (
+                    "supuesta: la ficha no trae el dato; si el panel es de 1500 V, cargalo así en el Catálogo"
+                    if panel.max_system_voltage_assumed else "de la ficha"
+                )
+                issues.append(ComplianceIssue(
+                    code="ar_string_exceeds_module_voltage",
+                    message=(
+                        f"{label}: Voc a {t_min:.0f} °C = {voc_cold * n:.0f} V supera la tensión máxima del sistema "
+                        f"del panel ({module_v:.0f} V, {origen}) (AEA 90364-7-712 / IEC 61730): acortá el string"
                     ),
                     severity="error",
                 ))
@@ -172,6 +190,30 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 )
             ]
         return []
+
+    def _check_string_fuse_vs_module(self, context: DesignContext) -> list[ComplianceIssue]:
+        """IEC 60364-7-712: el fusible de string no puede superar el fusible serie
+        máximo de la ficha del panel. Se verifican los fusibles de la lista de
+        protecciones si la hay; si no, el que corresponde por cálculo (1,56 × Isc)."""
+        panel = context.panel
+        if panel is None or panel.max_series_fuse_a is None:
+            return []
+        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        if not requires_string_overcurrent_protection(parallel):
+            return []
+        if context.protections_specified and context.protections:
+            fuses = [p.rated_current_a for p in context.protections
+                     if p.protection_type == ProtectionType.FUSE and p.rated_current_a is not None]
+        else:
+            fuses = [size_dc_string_fuse_a(panel.i_sc_ref)]
+        worst = max(fuses, default=None)
+        if not string_fuse_exceeds_module_rating(worst, panel.max_series_fuse_a):
+            return []
+        return [ComplianceIssue(
+            code="ar_string_fuse_exceeds_module_rating",
+            message=string_fuse_conflict_message(panel.i_sc_ref, worst, panel.max_series_fuse_a),
+            severity="error",
+        )]
 
     def _check_disconnect_switch(self, context: DesignContext) -> list[ComplianceIssue]:
         if not context.protections_specified or not context.protections:

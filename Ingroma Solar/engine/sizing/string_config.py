@@ -68,16 +68,31 @@ class PanelInverterMismatchError(ValueError):
         self.max_cell_temp_c = max_cell_temp_c
 
 
-def string_length_window(voc_cold, vmp_hot, vmp_cold, vdc_max_v, mppt_low_v, mppt_high_v):
+def string_length_window(voc_cold, vmp_hot, vmp_cold, vdc_max_v, mppt_low_v, mppt_high_v, module_max_v=None):
     """Mínimo y máximo de paneles por string (escalares o arrays numpy).
 
     - mínimo: la Vmp en caliente del string debe alcanzar el piso MPPT;
-    - máximo: la Voc en frío no debe superar la tensión DC máxima ni la Vmp
-      en frío el techo MPPT.
+    - máximo: la Voc en frío no debe superar la tensión DC máxima del inversor
+      ni la tensión máxima del sistema del panel (`module_max_v`, si se pasa),
+      ni la Vmp en frío el techo MPPT.
     Vectorizado para poder evaluar miles de equipos del catálogo de una vez."""
+    voltage_limit = np.asarray(vdc_max_v, dtype=float)
+    if module_max_v is not None:
+        voltage_limit = np.minimum(voltage_limit, np.asarray(module_max_v, dtype=float))
     min_panels = np.maximum(1, np.ceil(np.asarray(mppt_low_v) / vmp_hot))
-    max_panels = np.minimum(np.floor(np.asarray(vdc_max_v) / voc_cold), np.floor(np.asarray(mppt_high_v) / vmp_cold))
+    max_panels = np.minimum(np.floor(voltage_limit / voc_cold), np.floor(np.asarray(mppt_high_v) / vmp_cold))
     return min_panels, max_panels
+
+
+def string_voltage_limit(panel: PVModule, inverter: Inverter) -> tuple[float, str]:
+    """Tensión DC máxima que no puede superar la Voc en frío del string y quién
+    la impone: la menor entre la del inversor y la del panel (ficha o 1000 V
+    supuestos). El texto sirve para los mensajes al usuario."""
+    module_v = panel.design_max_system_voltage_v
+    if module_v < inverter.vdc_max_v:
+        origin = "supuesta, sin dato en la ficha" if panel.max_system_voltage_assumed else "de la ficha"
+        return module_v, f"tensión máxima del sistema del panel ({module_v:.0f} V, {origin})"
+    return inverter.vdc_max_v, f"tensión máxima del inversor ({inverter.vdc_max_v:.0f} V)"
 
 
 @dataclass
@@ -103,7 +118,8 @@ def compute_string_limits(
     """Límites de configuración serie/paralelo entre un panel y un inversor.
 
     - `max_panels_per_string`: la Voc a la temperatura mínima de diseño no
-      debe superar la tensión máxima DC del inversor.
+      debe superar la tensión máxima DC del inversor ni la tensión máxima del
+      sistema del panel (1000 V si la ficha no la trae).
     - `min_panels_per_string`: la Vmp a la temperatura máxima de diseño debe
       quedar dentro del rango MPPT del inversor.
     - `max_strings_per_mppt`: la corriente de cortocircuito combinada no debe
@@ -126,13 +142,15 @@ def compute_string_limits(
     min_panels, max_panels = string_length_window(
         voc_at_min_temp, vmp_at_max_temp, vmp_at_min_temp,
         inverter.vdc_max_v, inverter.mppt_low_v, inverter.mppt_high_v,
+        module_max_v=panel.design_max_system_voltage_v,
     )
+    _, limit_text = string_voltage_limit(panel, inverter)
     min_panels, max_panels = int(min_panels), int(max_panels)
     if max_panels < 1:
         raise PanelInverterMismatchError(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': un solo panel en frío "
             f"({min_cell_temp_c:.0f} °C) da {voc_at_min_temp:.0f} V de Voc / {vmp_at_min_temp:.0f} V de Vmp, por "
-            f"encima de la tensión máxima ({inverter.vdc_max_v:.0f} V) o del rango MPPT ({inverter.mppt_high_v:.0f} V).",
+            f"encima de la {limit_text} o del rango MPPT ({inverter.mppt_high_v:.0f} V).",
             panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
     if min_panels > max_panels:
@@ -140,7 +158,7 @@ def compute_string_limits(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': para entrar al rango MPPT "
             f"en caliente ({max_cell_temp_c:.0f} °C, desde {inverter.mppt_low_v:.0f} V) el string necesita al menos "
             f"{min_panels} paneles, pero con más de {max_panels} superaría en frío ({min_cell_temp_c:.0f} °C) la "
-            f"tensión máxima ({inverter.vdc_max_v:.0f} V) o el techo MPPT ({inverter.mppt_high_v:.0f} V). "
+            f"{limit_text} o el techo MPPT ({inverter.mppt_high_v:.0f} V). "
             "Elegí otro inversor o panel.",
             panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
