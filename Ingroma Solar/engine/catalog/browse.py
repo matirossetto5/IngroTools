@@ -100,6 +100,8 @@ INVERTER_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("mppt_low_v", "MPPT mín.", "number", 0, "V"),
     ColumnSpec("mppt_high_v", "MPPT máx.", "number", 0, "V"),
     ColumnSpec("idc_max_a", "Corriente DC máx.", "number", 1, "A"),
+    ColumnSpec("n_mppt", "MPPT", "number", 0),
+    ColumnSpec("mppt_current_a", "Corriente por MPPT", "number", 1, "A"),
     ColumnSpec("vac_v", "Tensión AC", "number", 0, "V"),
     ColumnSpec("origin", "Origen", "choice"),
 )
@@ -275,6 +277,9 @@ def _cec_inverter_table(catalog) -> pd.DataFrame:
             "mppt_low_v": pd.to_numeric(raw["Mppt_low"], errors="coerce").to_numpy(),
             "mppt_high_v": pd.to_numeric(raw["Mppt_high"], errors="coerce").to_numpy(),
             "idc_max_a": pd.to_numeric(raw["Idcmax"], errors="coerce").to_numpy(),
+            # La base CEC no trae la cantidad de MPPT: se toma 1 con toda la corriente.
+            "n_mppt": 1,
+            "mppt_current_a": pd.to_numeric(raw["Idcmax"], errors="coerce").to_numpy(),
             "vac_v": pd.to_numeric(raw["Vac"], errors="coerce").to_numpy(),
         }
     )
@@ -296,6 +301,8 @@ def _custom_inverter_table(items) -> pd.DataFrame:
             "mppt_low_v": i.mppt_low_v,
             "mppt_high_v": i.mppt_high_v,
             "idc_max_a": i.idc_max_a,
+            "n_mppt": i.n_mppt,
+            "mppt_current_a": i.mppt_current_limit_a,
             "vac_v": i.vac_nominal_v,
         }
         for i in items

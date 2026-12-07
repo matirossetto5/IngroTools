@@ -52,7 +52,7 @@ def simulate_system(
         dc_total = dc if dc_total is None else dc_total + dc
         ac_total = ac if ac_total is None else ac_total + ac
         cfg = group.string_configuration
-        n_panels += cfg.panels_per_string * cfg.strings_per_mppt * group.count
+        n_panels += cfg.panels_per_string * cfg.strings_per_inverter * group.count
         n_inverters += group.count
     if dc_total is None:
         raise ValueError("El dimensionamiento no tiene grupos de inversores")

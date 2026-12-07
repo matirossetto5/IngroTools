@@ -104,7 +104,12 @@ _INVERTER_FIELDS = [
     ),
     FieldSpec("vdc0_v", "Tensión DC nominal", kind="number", suffix=" V", default=360, maximum=1500),
     FieldSpec("vdc_max_v", "Tensión DC máxima admisible", kind="number", suffix=" V", default=550, maximum=1500),
-    FieldSpec("idc_max_a", "Corriente DC máxima", kind="number", suffix=" A", default=20, maximum=200),
+    FieldSpec("idc_max_a", "Corriente DC máxima (total)", kind="number", suffix=" A", default=20, maximum=2000),
+    FieldSpec("n_mppt", "Entradas MPPT", kind="number", default=1, minimum=1, maximum=50, decimals=0),
+    FieldSpec("mppt_max_current_a", "Corriente máx. por MPPT (0 = total / MPPT)", kind="number", suffix=" A",
+              default=0, maximum=500, decimals=1),
+    FieldSpec("mppt_max_isc_a", "Cortocircuito máx. por MPPT (0 = sin dato)", kind="number", suffix=" A",
+              default=0, maximum=500, decimals=1),
     FieldSpec("mppt_low_v", "Tensión mínima de rango MPPT", kind="number", suffix=" V", default=200, maximum=1500),
     FieldSpec("mppt_high_v", "Tensión máxima de rango MPPT", kind="number", suffix=" V", default=500, maximum=1500),
     FieldSpec("vac_nominal_v", "Tensión AC nominal", kind="number", suffix=" V", default=230, maximum=1000),
@@ -214,6 +219,9 @@ def _build_inverter(data: dict[str, Any]) -> Inverter:
         mppt_low_v=data["mppt_low_v"],
         mppt_high_v=data["mppt_high_v"],
         vac_nominal_v=data["vac_nominal_v"],
+        n_mppt=int(data.get("n_mppt") or 1),
+        mppt_max_current_a=data.get("mppt_max_current_a") or None,
+        mppt_max_isc_a=data.get("mppt_max_isc_a") or None,
     )
 
 _MOUNTING_LABELS = {

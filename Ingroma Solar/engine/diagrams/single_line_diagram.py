@@ -33,6 +33,8 @@ class InverterLane:
     panels_per_string: int
     count: int = 1
     """Inversores iguales a esta rama (se dibuja uno por inversor, hasta 3)."""
+    mppt_inputs: int = 1
+    """Entradas MPPT que usan los strings de cada inversor de la rama."""
     dc_fuse_rating_a: float | None = None
     dc_switch_text: str | None = None
     ac_breaker_rating_a: float | None = None
@@ -51,6 +53,8 @@ class SingleLineDiagramData:
     panel_isc_a: float
     inverter_name: str
     n_inverters: int = 1
+    mppt_inputs: int = 1
+    """Entradas MPPT usadas en el inversor (diagrama de un solo inversor)."""
     dc_fuse_rating_a: float | None = None
     ac_breaker_rating_a: float | None = None
     has_disconnect_switch: bool = True
@@ -172,7 +176,8 @@ def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
     ys = [BUS_Y - 70 + i * 70 for i in range(len(drawn))] if len(drawn) > 1 else [BUS_Y]
     power = f" × {num(data.panel_power_w)} W" if data.panel_power_w else ""
     parts.append(_text(x, 30, "Generador FV", 13, INK, "start", "bold"))
-    parts.append(_text(x, 46, f"{n} {'string' if n == 1 else 'strings'} x {data.panels_per_string} paneles{power} · "
+    mppt = f" en {data.mppt_inputs} MPPT" if data.mppt_inputs > 1 else ""
+    parts.append(_text(x, 46, f"{n} {'string' if n == 1 else 'strings'} x {data.panels_per_string} paneles{power}{mppt} · "
                               f"{num(data.array_kwp, 2)} kWp", 11, MUTED, "start"))
     string_end = x + 150
     fuse_x = string_end + 10
@@ -333,8 +338,9 @@ def _multi_inverter_svg(data: SingleLineDiagramData) -> str:
         parts.append(_text(x + 52, y + 4, "· · ·", 12, DC))
         parts.append(_line(x + 64, y, x + 76, y, DC, 1.6))
         parts.append(_pv_module(x + 76, y, DC))
+        lane_mppt = f" · {lane.mppt_inputs} MPPT" if lane.mppt_inputs > 1 else ""
         parts.append(_text(x + 51, y + 30, f"{lane.n_strings} {'string' if lane.n_strings == 1 else 'strings'} × "
-                                           f"{lane.panels_per_string}", 10, MUTED))
+                                           f"{lane.panels_per_string}{lane_mppt}", 10, MUTED))
         cx = x + 102
         parts.append(_line(cx, y, inv_x, y, DC, 2.2))
         if lane.dc_fuse_rating_a is not None:

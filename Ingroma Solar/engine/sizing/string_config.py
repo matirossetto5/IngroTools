@@ -100,13 +100,50 @@ class StringLimits:
     min_panels_per_string: int
     max_panels_per_string: int
     max_strings_per_mppt: int
+    """Strings en paralelo que admite UNA entrada MPPT (por su corriente)."""
+    n_mppt: int = 1
+    """Entradas MPPT del inversor."""
+
+    @property
+    def max_strings_per_inverter(self) -> int:
+        return self.max_strings_per_mppt * self.n_mppt
 
 
 @dataclass
 class StringConfiguration:
+    """Strings iguales de un inversor, repartidos lo más parejo posible entre
+    `mppt_inputs` entradas MPPT."""
+
     panels_per_string: int
-    strings_per_mppt: int
+    strings_per_inverter: int
     n_panels: int
+    mppt_inputs: int = 1
+    """Entradas MPPT que se usan (≤ las del inversor y ≤ la cantidad de strings)."""
+
+    def __post_init__(self) -> None:
+        if self.mppt_inputs < 1 or self.mppt_inputs > max(1, self.strings_per_inverter):
+            raise ValueError("mppt_inputs debe estar entre 1 y la cantidad de strings")
+
+    @property
+    def strings_by_mppt(self) -> list[int]:
+        """Strings en cada entrada MPPT usada (las primeras llevan uno más si no reparte justo)."""
+        base, extra = divmod(self.strings_per_inverter, self.mppt_inputs)
+        return [base + 1] * extra + [base] * (self.mppt_inputs - extra)
+
+    @property
+    def max_strings_per_mppt(self) -> int:
+        """Strings en paralelo en la entrada MPPT más cargada: define el fusible
+        de string y la corriente que tiene que soportar esa entrada."""
+        return -(-self.strings_per_inverter // self.mppt_inputs)
+
+    @property
+    def mppt_label(self) -> str:
+        """P. ej. «3 strings en 2 MPPT (2 + 1)» o «2 strings en 1 MPPT»."""
+        n = self.strings_per_inverter
+        text = f"{n} {'string' if n == 1 else 'strings'} en {self.mppt_inputs} MPPT"
+        if self.mppt_inputs > 1:
+            text += " (" + " + ".join(str(k) for k in self.strings_by_mppt) + ")"
+        return text
 
 
 def compute_string_limits(
@@ -122,8 +159,10 @@ def compute_string_limits(
       sistema del panel (1000 V si la ficha no la trae).
     - `min_panels_per_string`: la Vmp a la temperatura máxima de diseño debe
       quedar dentro del rango MPPT del inversor.
-    - `max_strings_per_mppt`: la corriente de cortocircuito combinada no debe
-      superar la corriente DC máxima del inversor.
+    - `max_strings_per_mppt`: la corriente de cortocircuito combinada de los
+      strings de una entrada no debe superar la corriente por MPPT del
+      inversor (`Inverter.mppt_current_limit_a`); el inversor admite eso por
+      cada una de sus `n_mppt` entradas.
 
     Voc se corrige con `beta_oc`; Vmp con `panel.beta_vmp`, estimado desde γ_Pmp y
     α_Isc (más negativo que `beta_oc` en silicio): corregir Vmp con el coeficiente
@@ -163,12 +202,13 @@ def compute_string_limits(
             panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
 
-    max_strings = max(1, math.floor(inverter.idc_max_a / panel.i_sc_ref))
+    max_strings = max(1, math.floor(inverter.mppt_current_limit_a / panel.i_sc_ref))
 
     return StringLimits(
         min_panels_per_string=min_panels,
         max_panels_per_string=max_panels,
         max_strings_per_mppt=max_strings,
+        n_mppt=inverter.n_mppt,
     )
 
 
@@ -189,14 +229,14 @@ def pick_string_configuration(n_panels: int, limits: StringLimits) -> StringConf
         raise ValueError("Los límites de string son incompatibles (mínimo mayor que máximo)")
 
     min_strings = math.ceil(n_panels / limits.max_panels_per_string)
-    if min_strings > limits.max_strings_per_mppt:
+    if min_strings > limits.max_strings_per_inverter:
         raise ValueError(
-            f"Se requieren {min_strings} strings en paralelo, "
-            f"por encima del máximo admitido por MPPT ({limits.max_strings_per_mppt})"
+            f"Se requieren {min_strings} strings en paralelo, por encima del máximo que admite el inversor "
+            f"({limits.max_strings_per_mppt} por MPPT × {limits.n_mppt} MPPT)"
         )
 
     best: tuple[int, int] | None = None  # (paneles por string, strings)
-    for strings in range(min_strings, limits.max_strings_per_mppt + 1):
+    for strings in range(min_strings, limits.max_strings_per_inverter + 1):
         if best is not None and strings * limits.min_panels_per_string >= best[0] * best[1]:
             break  # con más strings ya no se puede cablear menos paneles
         panels_per_string = max(limits.min_panels_per_string, math.ceil(n_panels / strings))
@@ -205,13 +245,16 @@ def pick_string_configuration(n_panels: int, limits: StringLimits) -> StringConf
         if panels_per_string * strings == n_panels:
             break
 
-    panels_per_string, strings_per_mppt = best  # type: ignore[misc]
+    panels_per_string, strings = best  # type: ignore[misc]
     # Se devuelve la cantidad realmente cableada (puede superar a la pedida)
     # para que quien haga BOM, cableado y protecciones no subestime el array.
+    # Los strings se reparten en todas las entradas posibles: menos strings en
+    # paralelo por MPPT (menos corriente, y con ≤ 2 por entrada sin fusibles).
     return StringConfiguration(
         panels_per_string=panels_per_string,
-        strings_per_mppt=strings_per_mppt,
-        n_panels=panels_per_string * strings_per_mppt,
+        strings_per_inverter=strings,
+        n_panels=panels_per_string * strings,
+        mppt_inputs=min(limits.n_mppt, strings),
     )
 
 
@@ -224,7 +267,7 @@ def max_panels_per_inverter(
     """Paneles que admite un inversor: lo que entra en strings/MPPT y lo que
     permite la relación DC/AC máxima (potencia STC del arreglo / potencia AC
     nominal del inversor). Nunca menos que un string mínimo."""
-    by_strings = limits.max_panels_per_string * limits.max_strings_per_mppt
+    by_strings = limits.max_panels_per_string * limits.max_strings_per_inverter
     by_power = math.floor(inverter.pac_max_w * max_dc_ac_ratio / panel.stc_power_w)
     return max(limits.min_panels_per_string, min(by_strings, by_power))
 

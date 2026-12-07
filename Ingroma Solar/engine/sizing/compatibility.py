@@ -165,7 +165,7 @@ def compatible_inverters(
     vmp_cold = panel.v_mp_ref + panel.beta_vmp * (min_cell_temp_c - 25.0)
     table = inverters[inverters["name"] != current_inverter.name]
     # `vac_v` entra al filtro de positivos: hay inversores CEC con tensión AC 0 que no se pueden cargar.
-    numeric = table[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "idc_max_a", "vac_v"]].apply(
+    numeric = table[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "mppt_current_a", "vac_v"]].apply(
         pd.to_numeric, errors="coerce")
     with np.errstate(invalid="ignore", divide="ignore"):
         low, high = string_length_window(
@@ -176,7 +176,7 @@ def compatible_inverters(
         numeric.gt(0).all(axis=1)
         & (high >= 1) & (low <= high)
         & (numeric["mppt_high_v"] > numeric["mppt_low_v"])
-        & (numeric["idc_max_a"] >= panel.i_sc_ref)  # que entre al menos un string
+        & (numeric["mppt_current_a"] >= panel.i_sc_ref)  # que entre al menos un string por MPPT
     )
     if current_inverter.pac_max_w >= _MICRO_MAX_PAC_W:
         ok &= numeric["pac_w"] >= _MICRO_MAX_PAC_W
@@ -220,7 +220,7 @@ def compatible_panels(
             inverter.vdc_max_v, inverter.mppt_low_v, inverter.mppt_high_v,
             module_max_v=module_max_voltage(table),
         )
-    ok = valid & (high >= 1) & (low <= high) & (numeric["i_sc"] <= inverter.idc_max_a)
+    ok = valid & (high >= 1) & (low <= high) & (numeric["i_sc"] <= inverter.mppt_current_limit_a)
     if not ok.any():
         return []
     candidates = pd.DataFrame({"name": table["name"], "origin": table["origin"], "low": low, "high": high, **numeric})[ok]

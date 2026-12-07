@@ -96,7 +96,7 @@ def test_reference_fuse_flags_module_rating():
 
 def test_electrical_design_warns_when_fuse_exceeds_panel(sample_panel, sample_inverter):
     low_fuse = sample_panel.model_copy(update={"max_series_fuse_a": 10.0})
-    cfg = StringConfiguration(panels_per_string=6, strings_per_mppt=3, n_panels=18)
+    cfg = StringConfiguration(panels_per_string=6, strings_per_inverter=3, n_panels=18)
     design = design_electrical_system(low_fuse, sample_inverter, [(cfg, 1)])
     assert any("fusible serie máximo" in w for w in design.warnings)
 
@@ -117,7 +117,7 @@ def test_regulation_flags_string_over_panel_voltage(sample_panel):
     inverter = _inverter_1500v()
     voc_cold = sample_panel.v_oc_ref + sample_panel.beta_oc * (-10.0 - 25.0)
     n = int(1400 // voc_cold)  # entra en el inversor, no en un panel de 1000 V
-    cfg = StringConfiguration(panels_per_string=n, strings_per_mppt=1, n_panels=n)
+    cfg = StringConfiguration(panels_per_string=n, strings_per_inverter=1, n_panels=n)
     package = get_regulation_package(CountryCode.ARGENTINA)
 
     codes = {i.code for i in package.check_compliance(_context(sample_panel, inverter, cfg))}
@@ -130,7 +130,7 @@ def test_regulation_flags_string_over_panel_voltage(sample_panel):
 
 
 def test_regulation_flags_string_fuse_over_panel_rating(sample_panel, sample_inverter):
-    cfg = StringConfiguration(panels_per_string=6, strings_per_mppt=3, n_panels=18)
+    cfg = StringConfiguration(panels_per_string=6, strings_per_inverter=3, n_panels=18)
     package = get_regulation_package(CountryCode.ARGENTINA)
     low_fuse = sample_panel.model_copy(update={"max_series_fuse_a": 10.0})
     issues = package.check_compliance(

@@ -56,6 +56,12 @@ def build_inverter_datasheet(inverter: Inverter) -> OrderedDict[str, str]:
             ("Potencia DC de referencia (Pdco)", f"{inverter.pdc0_w:.0f} W"),
             ("Tensión DC máxima", f"{inverter.vdc_max_v:.0f} V"),
             ("Corriente DC máxima", f"{inverter.idc_max_a:.1f} A"),
+            ("Entradas MPPT", str(inverter.n_mppt)),
+            (
+                "Corriente máxima por MPPT",
+                f"{inverter.mppt_current_limit_a:.1f} A"
+                + ("" if inverter.mppt_max_isc_a or inverter.mppt_max_current_a else " (total / MPPT, sin dato en la ficha)"),
+            ),
             ("Rango de tensión MPPT", f"{inverter.mppt_low_v:.0f} - {inverter.mppt_high_v:.0f} V"),
             ("Tensión AC nominal", f"{inverter.vac_nominal_v:.0f} V"),
             ("Consumo standby/nocturno (Pnt)", f"{inverter.pnt_w:.1f} W"),

@@ -141,7 +141,7 @@ def simulate_inverter_group(
     nominal (modelo Sandia)."""
     if n_inverters <= 0:
         raise ValueError("n_inverters debe ser positivo")
-    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_mppt
+    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_inverter
     dc_power_per_inverter_w = operating_point.p_mp_w * panels_per_inverter * losses.dc_power_derate
     v_dc_per_inverter = operating_point.v_mp_v * string_configuration.panels_per_string
 
@@ -182,7 +182,7 @@ def run_hourly_simulation(
         weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr, thermal_mounting
     )
     dc_power_w, ac_power_w = simulate_inverter_group(point, inverter, string_configuration, n_inverters, losses)
-    n_panels = string_configuration.panels_per_string * string_configuration.strings_per_mppt * n_inverters
+    n_panels = string_configuration.panels_per_string * string_configuration.strings_per_inverter * n_inverters
     return HourlySimulationResult(
         timeseries=build_timeseries(point, dc_power_w, ac_power_w),
         array_kwp=n_panels * panel.stc_power_w / 1000,

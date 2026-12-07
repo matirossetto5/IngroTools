@@ -23,7 +23,9 @@ def requires_string_overcurrent_protection(strings_per_mppt: int) -> bool:
     """Un string individual no necesita fusible propio si hay a lo sumo 2
     strings en paralelo por MPPT (la corriente de falla que puede aportarle
     el resto del arreglo no supera su propia Isc). Con 3 o más strings en
-    paralelo sí se requiere protección por string."""
+    paralelo sí se requiere protección por string. `strings_per_mppt` son los
+    strings en paralelo en UNA entrada MPPT: los de entradas distintas no se
+    aportan corriente inversa entre sí."""
     return strings_per_mppt >= MIN_PARALLEL_STRINGS_REQUIRING_OCPD
 
 

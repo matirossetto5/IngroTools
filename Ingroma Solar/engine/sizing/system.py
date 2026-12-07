@@ -94,7 +94,7 @@ class SystemSizing:
 
     @property
     def n_strings_total(self) -> int:
-        return sum(g.count * g.string_configuration.strings_per_mppt for g in self.inverter_groups)
+        return sum(g.count * g.string_configuration.strings_per_inverter for g in self.inverter_groups)
 
     @property
     def is_tracker(self) -> bool:
@@ -117,7 +117,7 @@ def group_panels_by_inverter(
     for cfg in split_panels_across_inverters(
         n_panels, panel, inverter, max_dc_ac_ratio, min_cell_temp_c, max_cell_temp_c
     ):
-        key = (cfg.panels_per_string, cfg.strings_per_mppt)
+        key = (cfg.panels_per_string, cfg.strings_per_inverter, cfg.mppt_inputs)
         if key in merged:
             merged[key].count += 1
         else:

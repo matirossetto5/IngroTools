@@ -2109,7 +2109,7 @@ class DesignPage(QWidget):
         unifilar = generate_single_line_diagram_svg(self._single_line_data(sizing, panel, inverter))
         project = self._state.current_project
         layout = build_system_layout(
-            [(g.string_configuration.strings_per_mppt, g.string_configuration.panels_per_string, g.count)
+            [(g.string_configuration.strings_per_inverter, g.string_configuration.panels_per_string, g.count)
              for g in sizing.inverter_groups],
             panel.length_m or 1.9, panel.width_m or 1.0,
             sizing.tilt_deg, sizing.azimuth_deg, project.site.latitude if project is not None else -33.0,
@@ -2151,7 +2151,8 @@ class DesignPage(QWidget):
         electrical = self._state.design.electrical
         phases = 3 if inverter.vac_nominal_v >= 300 else 1
         data = SingleLineDiagramData(
-            array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_mppt, panels_per_string=cfg.panels_per_string,
+            array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_inverter, panels_per_string=cfg.panels_per_string,
+            mppt_inputs=cfg.mppt_inputs,
             panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
             inverter_name=inverter.name, n_inverters=sizing.n_inverters,
             panel_power_w=panel.stc_power_w, inverter_power_kw=inverter.pac_max_w / 1000,
@@ -2159,8 +2160,9 @@ class DesignPage(QWidget):
         )
         data.n_strings = sizing.n_strings_total
         data.lanes = [
-            InverterLane(n_strings=g.string_configuration.strings_per_mppt,
-                         panels_per_string=g.string_configuration.panels_per_string, count=g.count)
+            InverterLane(n_strings=g.string_configuration.strings_per_inverter,
+                         panels_per_string=g.string_configuration.panels_per_string, count=g.count,
+                         mppt_inputs=g.string_configuration.mppt_inputs)
             for g in sizing.inverter_groups
         ]
         if electrical is None:
@@ -2200,7 +2202,8 @@ class DesignPage(QWidget):
                                  if p.device.name.startswith("Interruptor termo")), None)
             lane_rcd = next((p.device for p in elec.protections if p.device.name.startswith("Interruptor diferencial")), None)
             data.lanes.append(InverterLane(
-                n_strings=gcfg.strings_per_mppt, panels_per_string=gcfg.panels_per_string, count=sizing_group.count,
+                n_strings=gcfg.strings_per_inverter, panels_per_string=gcfg.panels_per_string, count=sizing_group.count,
+                mppt_inputs=gcfg.mppt_inputs,
                 dc_fuse_rating_a=lane_fuse.rated_current_a if lane_fuse is not None else None,
                 dc_switch_text=(f"{num(lane_switch.rated_current_a)} A · {num(lane_switch.rated_voltage_v)} V"
                                 if lane_switch is not None else None),
@@ -2599,18 +2602,18 @@ class DesignPage(QWidget):
             return []
         lineas, vistos = [], set()
         for cfg in context.all_string_configurations():
-            if cfg.strings_per_mppt in vistos:
+            if cfg.max_strings_per_mppt in vistos:
                 continue
-            vistos.add(cfg.strings_per_mppt)
+            vistos.add(cfg.max_strings_per_mppt)
             ref = recommend_reference_protections(
-                panel.i_sc_ref, cfg.strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v,
+                panel.i_sc_ref, cfg.max_strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v,
                 module_max_series_fuse_a=panel.max_series_fuse_a)
             fusible = (f"fusible de string {ref.string_fuse_a:g} A" if ref.string_fuse_a is not None
                        else "sin fusible de string (≤ 2 strings en paralelo)")
             if ref.string_fuse_exceeds_module:
                 fusible += f" (¡supera el fusible serie máximo del panel, {ref.module_max_series_fuse_a:g} A!)"
             lineas.append(
-                f"[REFERENCIA] {cfg.strings_per_mppt} string(s) por MPPT: {fusible}; Isc DC máx. "
+                f"[REFERENCIA] {cfg.max_strings_per_mppt} string(s) en paralelo por MPPT: {fusible}; Isc DC máx. "
                 f"{num(ref.max_dc_short_circuit_a, 1)} A; interruptor AC {ref.ac_breaker_a:g} A "
                 f"({num(ref.ac_nominal_current_a, 1)} A nominales, {'trifásico' if ref.ac_phases == 3 else 'monofásico'})."
             )
@@ -3127,10 +3130,20 @@ def _describe_panel(row: dict) -> str:
     return "  ·  ".join(p for p in parts if p) + f"   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
 
 
+def _mppt_text(row: dict) -> str:
+    n = row.get("n_mppt")
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return ""
+    return f" en {n} MPPT ({num(row['mppt_current_a'], 1)} A c/u)" if n > 1 else ""
+
+
 def _describe_inverter(row: dict) -> str:
     return (
         f"{num(row['pac_w'] / 1000, 2)} kW AC · {row.get('inverter_type', '')} · MPPT {num(row['mppt_low_v'])}–"
-        f"{num(row['mppt_high_v'])} V · Vdc máx {num(row['vdc_max_v'])} V · Idc máx {num(row['idc_max_a'], 1)} A · "
+        f"{num(row['mppt_high_v'])} V · Vdc máx {num(row['vdc_max_v'])} V · Idc máx {num(row['idc_max_a'], 1)} A"
+        f"{_mppt_text(row)} · "
         f"AC {num(row['vac_v'])} V   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
     )
 

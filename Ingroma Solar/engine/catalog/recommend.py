@@ -152,7 +152,7 @@ def recommend_panels(
                 module_max_v=module_max_voltage(panels),
             )
         s_low, s_high = pd.Series(s_low, index=panels.index), pd.Series(s_high, index=panels.index)
-        ok &= valid & (s_high >= 1) & (s_low <= s_high) & (numeric["i_sc"] <= _f(inverter.get("idc_max_a")))
+        ok &= valid & (s_high >= 1) & (s_low <= s_high) & (numeric["i_sc"] <= _mppt_current_of(inverter))
         strings = " · strings de " + s_low.map(_int_text) + _upto(s_low, s_high) + " paneles"
 
     if not ok.any():
@@ -177,7 +177,8 @@ def recommend_inverters(
 ) -> pd.DataFrame:
     """Inversores recomendados (subconjunto ordenado de `inverters`, con
     `reason`, `units` y `dc_ac`)."""
-    numeric = inverters[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "idc_max_a", "vac_v"]]
+    numeric = inverters[["pac_w", "vdc_max_v", "mppt_low_v", "mppt_high_v", "idc_max_a", "vac_v"]].copy()
+    numeric["mppt_current_a"] = inverters["mppt_current_a"] if "mppt_current_a" in inverters else inverters["idc_max_a"]
     numeric = numeric.apply(pd.to_numeric, errors="coerce")
     pac = numeric["pac_w"]
     # Inversores CEC con tensión AC 0 no se pueden cargar (el modelo la exige positiva).
@@ -214,7 +215,7 @@ def recommend_inverters(
         ok &= (
             (s_high >= 1) & (s_low <= s_high)
             & (numeric["mppt_high_v"] > numeric["mppt_low_v"])
-            & (numeric["idc_max_a"] >= _f(panel.get("i_sc")))
+            & (numeric["mppt_current_a"] >= _f(panel.get("i_sc")))
         )
         strings = " · strings de " + s_low.map(_int_text) + _upto(s_low, s_high) + " paneles"
 
@@ -234,6 +235,12 @@ def recommend_inverters(
         "distance": (chosen["dc_ac"] - DC_AC_TARGET).abs().fillna(0.0),
     })
     return chosen.loc[order.sort_values(["own_first", "units", "distance"]).index]
+
+
+def _mppt_current_of(inverter: dict) -> float:
+    """Corriente por MPPT de una fila de `inverter_table` (la total si la fila es vieja)."""
+    value = _f(inverter.get("mppt_current_a"))
+    return _f(inverter.get("idc_max_a")) if math.isnan(value) else value
 
 
 def module_max_voltage(panels: pd.DataFrame) -> pd.Series:

@@ -86,14 +86,14 @@ class ArgentinaRegulationPackage(RegulationPackage):
         vmp_cold = panel.v_mp_ref + panel.beta_vmp * (t_min - 25.0)
         vmp_hot = panel.v_mp_ref + panel.beta_vmp * (t_max - 25.0)
         issues: list[ComplianceIssue] = []
-        seen: set[tuple[int, int]] = set()
+        seen: set[tuple[int, int, int]] = set()
         for cfg in context.all_string_configurations():
-            key = (cfg.panels_per_string, cfg.strings_per_mppt)
+            key = (cfg.panels_per_string, cfg.strings_per_inverter, cfg.mppt_inputs)
             if key in seen:
                 continue
             seen.add(key)
             n = cfg.panels_per_string
-            label = f"{n} paneles por string" + (f" ({cfg.strings_per_mppt} en paralelo)" if cfg.strings_per_mppt > 1 else "")
+            label = f"{n} paneles por string" + (f" ({cfg.mppt_label})" if cfg.strings_per_inverter > 1 else "")
             if voc_cold * n > inverter.vdc_max_v:
                 issues.append(ComplianceIssue(
                     code="ar_string_overvoltage",
@@ -135,13 +135,14 @@ class ArgentinaRegulationPackage(RegulationPackage):
                     ),
                     severity="warning",
                 ))
-            isc_max = panel.i_sc_ref * CONTINUOUS_DUTY_FACTOR * cfg.strings_per_mppt
-            if isc_max > inverter.idc_max_a:
+            isc_max = panel.i_sc_ref * CONTINUOUS_DUTY_FACTOR * cfg.max_strings_per_mppt
+            if isc_max > inverter.mppt_current_limit_a:
                 issues.append(ComplianceIssue(
                     code="ar_dc_current_exceeds_inverter",
                     message=(
-                        f"{label}: corriente de cortocircuito de diseño {isc_max:.1f} A (1,25 × Isc × strings) "
-                        f"supera la corriente DC máxima del inversor ({inverter.idc_max_a:.1f} A): "
+                        f"{label}: corriente de cortocircuito de diseño por MPPT {isc_max:.1f} A "
+                        f"(1,25 × Isc × {cfg.max_strings_per_mppt} strings) supera la corriente por MPPT del "
+                        f"inversor ({inverter.mppt_current_limit_a:.1f} A): "
                         "verificá la corriente de cortocircuito admisible en la ficha del inversor"
                     ),
                     severity="warning",
@@ -155,7 +156,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         Ahora es UNA advertencia que lo dice y recuerda qué corresponde."""
         if context.protections_specified:
             return []
-        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        parallel = max((cfg.max_strings_per_mppt for cfg in context.all_string_configurations()), default=0)
         partes = ["seccionador DC/AC accesible entre el generador y la instalación (AEA 90364-7-712)"]
         if requires_string_overcurrent_protection(parallel):
             partes.insert(0, f"fusible por string ({parallel} strings en paralelo por MPPT)")
@@ -173,7 +174,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
     def _check_dc_string_protection(self, context: DesignContext) -> list[ComplianceIssue]:
         if not context.protections_specified:
             return []          # lo cubre `_check_protections_not_specified`
-        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        parallel = max((cfg.max_strings_per_mppt for cfg in context.all_string_configurations()), default=0)
         if not requires_string_overcurrent_protection(parallel):
             return []
         has_fuse = any(p.protection_type == ProtectionType.FUSE for p in context.protections)
@@ -198,7 +199,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         panel = context.panel
         if panel is None or panel.max_series_fuse_a is None:
             return []
-        parallel = max((cfg.strings_per_mppt for cfg in context.all_string_configurations()), default=0)
+        parallel = max((cfg.max_strings_per_mppt for cfg in context.all_string_configurations()), default=0)
         if not requires_string_overcurrent_protection(parallel):
             return []
         if context.protections_specified and context.protections:

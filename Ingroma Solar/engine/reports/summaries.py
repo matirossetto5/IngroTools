@@ -31,8 +31,9 @@ def system_summary_rows(
     sizing: SystemSizing, panel: PVModule, inverter: Inverter, battery: Battery | None = None
 ) -> dict[str, str]:
     cfg_lines = [
-        f"{g.count} × inversor con {_strings(g.string_configuration.strings_per_mppt)} × "
+        f"{g.count} × inversor con {_strings(g.string_configuration.strings_per_inverter)} × "
         f"{g.string_configuration.panels_per_string} paneles"
+        + (f" en {g.string_configuration.mppt_inputs} MPPT" if g.string_configuration.mppt_inputs > 1 else "")
         for g in sizing.inverter_groups
     ]
     ac_kw = sizing.n_inverters * inverter.pac_max_w / 1000

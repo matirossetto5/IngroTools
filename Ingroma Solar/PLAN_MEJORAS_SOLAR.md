@@ -14,8 +14,8 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 | Fase | Estado |
 |---|---|
 | S1 Seguridad eléctrica | ✅ (2026-12-07) |
-| S2 Inversores con varios MPPT | ⏳ siguiente |
-| S3 Coherencia del modelo energético y económico | ⏳ |
+| S2 Inversores con varios MPPT | ✅ (2026-12-07; S2.4 opcional queda pendiente) |
+| S3 Coherencia del modelo energético y económico | ⏳ siguiente |
 | S4 Clima y datos del sitio | ⏳ (sin nieve: ver decisiones) |
 | S5 Funcionalidades nuevas | ⏳ |
 | S6 Mantenimiento | ⏳ |
@@ -41,9 +41,9 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S2.1 | Modelo `Inverter`: `n_mppt` (por defecto 1), corriente máxima de entrada y de cortocircuito **por MPPT**. Migración de catálogo/proyectos guardados sin romper nada | 🟠 | M | Proyectos viejos dan el mismo resultado que antes |
-| S2.2 | Dimensionamiento: repartir strings entre MPPTs, verificar corriente por MPPT; renombrar el concepto actual (`strings_per_mppt` = strings por inversor) donde corresponda | 🟠 | M | Test: inversor de 2 MPPT × 16 A con paneles de 14 A admite 2 strings, no 1 |
-| S2.3 | Unifilar, memoria y planilla de materiales muestran strings por MPPT | 🟡 | S | Dibujo y memoria coinciden con el dimensionamiento |
+| ✅ S2.1 | Modelo `Inverter`: `n_mppt` (por defecto 1), corriente máxima de entrada y de cortocircuito **por MPPT**. Migración de catálogo/proyectos guardados sin romper nada | 🟠 | M | Proyectos viejos dan el mismo resultado que antes |
+| ✅ S2.2 | Dimensionamiento: repartir strings entre MPPTs, verificar corriente por MPPT; renombrar el concepto actual (`strings_per_mppt` = strings por inversor) donde corresponda | 🟠 | M | Test: inversor de 2 MPPT × 16 A con paneles de 14 A admite 2 strings, no 1 |
+| ✅ S2.3 | Unifilar, memoria y planilla de materiales muestran strings por MPPT | 🟡 | S | Dibujo y memoria coinciden con el dimensionamiento |
 | S2.4 | (Opcional) Orientaciones distintas por MPPT (techos a dos aguas, este-oeste) | 🟢 | L | Simulación suma ambos planos |
 
 ## Fase S3 — Coherencia del modelo energético y económico (3–5 días)
@@ -108,3 +108,11 @@ la corriente DC total.
   contexto normativo y de las estructuras del catálogo, la sección de viento de la memoria técnica,
   los grupos de viento y de cargas del sitio en el paso Normativa, y el núcleo de Ingrowind del
   empaquetado. Proyectos y catálogos guardados con esos datos abren igual (se ignoran).
+- **2026-12-07 — Fase S2.** Inversor: `n_mppt` (1 por defecto, como la base CEC), `mppt_max_current_a`
+  y `mppt_max_isc_a` (opcionales; sin dato se reparte la corriente total). Los strings admitidos se
+  limitan por la corriente de cada entrada y se reparten entre todas (`StringConfiguration.mppt_inputs`,
+  `strings_by_mppt`, `max_strings_per_mppt`). `strings_per_mppt`, que contaba los strings de todo el
+  inversor, pasa a llamarse `strings_per_inverter`. Fusible de string, seccionador y la regla
+  `ar_dc_current_exceeds_inverter` usan los strings en paralelo de la entrada más cargada. El unifilar,
+  el resumen del sistema, el diseño eléctrico, el catálogo (columnas «MPPT» y «Corriente por MPPT»,
+  editor y ficha) muestran las entradas MPPT. Tests: `tests/test_multi_mppt.py`.

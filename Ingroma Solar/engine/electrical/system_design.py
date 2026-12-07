@@ -219,10 +219,11 @@ def design_electrical_system(
     multiple = len(groups) > 1
 
     for index, (cfg, n_inverters) in enumerate(groups, start=1):
-        n_strings = cfg.strings_per_mppt * n_inverters
+        n_strings = cfg.strings_per_inverter * n_inverters
+        parallel = cfg.max_strings_per_mppt  # en la entrada MPPT más cargada
         string_voc = voc_cold * cfg.panels_per_string
         string_vmp = panel.v_mp_ref * cfg.panels_per_string
-        fuse_needed = requires_string_overcurrent_protection(cfg.strings_per_mppt)
+        fuse_needed = requires_string_overcurrent_protection(parallel)
         fuse_a = size_dc_string_fuse_a(panel.i_sc_ref) if fuse_needed else None
         dc_design = max(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref, fuse_a or 0.0)
         dc = _size_cable(
@@ -262,13 +263,14 @@ def design_electrical_system(
                 ProtectionDevice(name=f"Fusible gPV {fuse_a:g} A", protection_type=ProtectionType.FUSE,
                                  rated_current_a=fuse_a, rated_voltage_v=_round_voltage(string_voc)),
                 n_strings * 2,
-                f"{cfg.strings_per_mppt} strings en paralelo por MPPT: 1,5 × Isc ≤ In ≤ 2,4 × Isc y no más "
+                f"{parallel} strings en paralelo por MPPT: 1,5 × Isc ≤ In ≤ 2,4 × Isc y no más "
                 "que el fusible máximo en serie de la ficha del panel",
             ))
-        dc_switch_a = round_up_protection_rating(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref * cfg.strings_per_mppt)
+        dc_switch_a = round_up_protection_rating(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref * parallel)
+        inputs_text = f" por entrada ({cfg.mppt_inputs} entradas MPPT)" if cfg.mppt_inputs > 1 else ""
         protections.append(ProtectionSizing(
             "Lado DC, antes del inversor",
-            ProtectionDevice(name=f"Seccionador DC bajo carga {dc_switch_a:g} A",
+            ProtectionDevice(name=f"Seccionador DC bajo carga {dc_switch_a:g} A{inputs_text}",
                              protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=dc_switch_a,
                              rated_voltage_v=_round_voltage(string_voc)),
             n_inverters,
@@ -309,8 +311,8 @@ def design_electrical_system(
         ))
         title = f"Grupo {index}: " if multiple else ""
         title += (
-            f"{n_inverters} × inversor, {cfg.strings_per_mppt} string{'s' if cfg.strings_per_mppt != 1 else ''} × "
-            f"{cfg.panels_per_string} paneles"
+            f"{n_inverters} × inversor, {cfg.strings_per_inverter} string{'s' if cfg.strings_per_inverter != 1 else ''} × "
+            f"{cfg.panels_per_string} paneles" + (f" en {cfg.mppt_inputs} MPPT" if cfg.mppt_inputs > 1 else "")
         )
         out_groups.append(InverterGroupElectrical(title, string_voc, dc, ac, protections))
 
