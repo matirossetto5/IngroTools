@@ -80,6 +80,8 @@ class EnergyBalance:
     """Fracción del consumo que cubre la generación solar."""
     monthly: pd.DataFrame
     """Índice 1-12, columnas: production, consumption, self_consumed, exported, imported [kWh]."""
+    battery_discharged_kwh: float = 0.0
+    """Energía que entregó la batería en el año (0 sin batería): da los ciclos equivalentes."""
 
 
 def compute_energy_balance(production_kwh: pd.Series, load_kwh: pd.Series, timezone: str) -> EnergyBalance:

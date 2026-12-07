@@ -9,6 +9,8 @@ parámetros se piden en cada paso."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import datetime as dt
 import webbrowser
 from pathlib import Path
@@ -112,6 +114,8 @@ from engine.reports.summaries import (
 from engine.simulation import (
     LossParameters,
     ThermalMounting,
+    battery_life_years,
+    battery_replacement_years,
     project_multi_year_production,
     simulate_battery_dispatch,
     simulate_system,
@@ -188,6 +192,7 @@ class DesignPage(QWidget):
         self._loading_consumption = False
         self._losses = LossParameters()
         self._pdf_page = None
+        self._wiring_from_cables = False
         self._thermal_used: ThermalMounting | None = None
         self._evaluate_for_client = None
         self._production_by_year = None
@@ -742,6 +747,18 @@ class DesignPage(QWidget):
 
     def _current_losses(self) -> LossParameters:
         return LossParameters(**{name: spin.value() / 100 for name, spin in self.loss_spins.items()})
+
+    def _simulation_losses(self) -> LossParameters:
+        """Pérdidas para simular. Con los valores típicos (grupo sin tildar) y los
+        cables ya calculados, el cableado DC y AC sale de la caída de tensión real
+        de esos cables; tildando el grupo manda lo que cargó el usuario."""
+        losses = self._current_losses()
+        electrical = self._state.design.electrical
+        self._wiring_from_cables = not self.losses_group.isChecked() and electrical is not None
+        if self._wiring_from_cables:
+            dc, ac = electrical.wiring_loss_fractions()
+            losses = replace(losses, dc_wiring=min(dc, 0.99), ac_wiring=min(ac, 0.99))
+        return losses
 
     def _build_economics_step(self) -> QWidget:
         container = QWidget()
@@ -1324,6 +1341,16 @@ class DesignPage(QWidget):
             "(al costo por inversor de arriba, escalado como el O&M)."
         )
         cost_form.addRow("Reemplazo de inversores", self.inverter_replacement_spin)
+        self.battery_life_spin = _int_spin(0, 0, 30)
+        self.battery_life_spin.setSpecialValueText("(automático, según ciclos)")
+        _years_suffix(self.battery_life_spin)
+        self.battery_life_spin.setToolTip(
+            "Años que dura el banco de baterías antes de reemplazarlo (al costo por batería de arriba, escalado "
+            "como el O&M). En automático sale de los ciclos que hace en la simulación horaria y de los ciclos de "
+            "la ficha (o típicos de la química), con un tope por envejecimiento."
+        )
+        self.battery_life_label = QLabel("Vida de las baterías")
+        cost_form.addRow(self.battery_life_label, self.battery_life_spin)
 
         self.tariff_spin = _money_spin(120)
         self.use_bill_price_button = QPushButton("Estimar de las facturas")
@@ -1390,6 +1417,34 @@ class DesignPage(QWidget):
     def cost_battery_widgets_visible(self, visible: bool) -> None:
         self.cost_battery_label.setVisible(visible)
         self.cost_battery_spin.setVisible(visible)
+        self.battery_life_label.setVisible(visible)
+        self.battery_life_spin.setVisible(visible)
+
+    def _battery_replacement_plan(self, sizing, fx: float) -> tuple[tuple[int, ...], float, float | None, bool]:
+        """(años de reemplazo, costo de cada uno, vida usada en años, automática).
+        Sin baterías: sin reemplazos y vida `None`."""
+        design = self._state.design
+        if not sizing.n_batteries or not design.battery_name:
+            return (), 0.0, None, False
+        battery = self._state.catalog.batteries.get(design.battery_name)
+        manual = int(self.battery_life_spin.value())
+        if manual:
+            life, auto = float(manual), False
+        else:
+            discharged = design.energy_balance.battery_discharged_kwh if design.energy_balance is not None else 0.0
+            life, auto = battery_life_years(battery, sizing.n_batteries, discharged), True
+        years = battery_replacement_years(life, int(self.lifetime_spin.value()))
+        return years, self.cost_battery_spin.value() * fx * sizing.n_batteries, life, auto
+
+    def _battery_assumption_row(self, sizing) -> dict[str, str]:
+        years, cost, life, auto = self._battery_replacement_plan(sizing, self._cost_to_local())
+        if life is None:
+            return {}
+        origin = "según ciclos simulados y vida de la química" if auto else "indicada"
+        text = f"vida {num(life, 1)} años ({origin}); "
+        text += (f"reemplazo en {'el año' if len(years) == 1 else 'los años'} " + ", ".join(map(str, years))
+                 + f" ($ {num(cost)} cada uno)") if years else "sin reemplazo dentro de la vida analizada"
+        return {"Reemplazo de baterías": text}
 
     def load_project(self) -> None:
         # Lo pendiente de guardar es del proyecto que se estaba viendo.
@@ -2244,7 +2299,7 @@ class DesignPage(QWidget):
         panel = self._state.catalog.panels.get(design.panel_name)
         inverter = self._state.catalog.inverters.get(design.inverter_name)
 
-        self._losses = self._current_losses()
+        self._losses = self._simulation_losses()
         try:
             self._thermal_used = ThermalMounting(self.thermal_mounting_combo.currentData())
             obstacles = self.obstacle_editor.obstacles()
@@ -2289,7 +2344,8 @@ class DesignPage(QWidget):
             ("Factor de capacidad", f"{num(summary.capacity_factor * 100, 1)} %"),
         ])
         self.loss_table.set_rows(
-            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used, self._shading_loss),
+            ["Concepto", "Valor", "Efecto"], loss_rows(self._losses, summary, self._thermal_used, self._shading_loss,
+                      wiring_from_cables=self._wiring_from_cables),
             align_right_from=None
         )
         for key in ("summary", "losses"):
@@ -2413,10 +2469,13 @@ class DesignPage(QWidget):
         replacement_year = int(self.inverter_replacement_spin.value())
         if replacement_year > int(self.lifetime_spin.value()):
             replacement_year = 0
+        battery_years, battery_cost, _, _ = self._battery_replacement_plan(sizing, fx)
         opex = OpexParameters(
             annual_om_cost=self.opex_spin.value() * fx,
             inverter_replacement_year=replacement_year or None,
             inverter_replacement_cost=self.cost_inverter_spin.value() * fx * sizing.n_inverters if replacement_year else 0.0,
+            battery_replacement_years=battery_years,
+            battery_replacement_cost=battery_cost if battery_years else 0.0,
         )
         utility = sizing.installation_type == InstallationType.UTILITY_SCALE
         scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
@@ -2656,7 +2715,8 @@ class DesignPage(QWidget):
                 design.simulation_summary.total_ac_energy_kwh, self._losses.annual_degradation,
                 int(self.lifetime_spin.value()),
             )
-            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used, self._shading_loss)
+            losses_rows = loss_rows(self._losses, design.simulation_summary, self._thermal_used, self._shading_loss,
+                                    wiring_from_cables=self._wiring_from_cables)
         tariff_rows = assumptions = None
         if design.economic_result is not None and design.tariff_structure is not None:
             t = design.tariff_structure
@@ -2677,9 +2737,10 @@ class DesignPage(QWidget):
                 "Degradación anual de los paneles": f"{num(self._losses.annual_degradation * 100, 2)} %",
                 "Reemplazo de inversores": (
                     f"año {int(self.inverter_replacement_spin.value())} "
-                    f"($ {num(self.cost_inverter_spin.value() * sizing.n_inverters)})"
+                    f"($ {num(self.cost_inverter_spin.value() * self._cost_to_local() * sizing.n_inverters)})"
                     if 0 < self.inverter_replacement_spin.value() <= self.lifetime_spin.value() else "Sin reemplazo"
                 ),
+                **self._battery_assumption_row(sizing),
                 "Pago inicial": f"{num(self.down_payment_spin.value())} %"
                 + (f" (crédito {num(self.loan_rate_spin.value(), 1)} % a {int(self.loan_term_spin.value())} años)"
                    if self.down_payment_spin.value() < 100 else ""),

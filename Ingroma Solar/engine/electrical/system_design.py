@@ -116,6 +116,9 @@ class InverterGroupElectrical:
     dc_cable: CableSizing
     ac_cable: CableSizing
     protections: list[ProtectionSizing]
+    n_panels: int = 0
+    """Paneles de todo el grupo (para ponderar la pérdida DC entre grupos)."""
+    n_inverters: int = 0
 
 
 @dataclass
@@ -124,6 +127,20 @@ class ElectricalDesign:
     groups: list[InverterGroupElectrical]
     pe_section_mm2: float
     warnings: list[str] = field(default_factory=list)
+
+    def wiring_loss_fractions(self) -> tuple[float, float]:
+        """Pérdidas de cableado DC y AC (fracciones) a partir de la caída de
+        tensión calculada de cada circuito a su corriente de operación,
+        ponderadas por los paneles (DC) y los inversores (AC) de cada grupo.
+        Es la pérdida a potencia nominal: aplicada como fracción constante a
+        toda hora queda del lado conservador (con menos sol la corriente es
+        menor y la pérdida resistiva, que va con I², también)."""
+        def weighted(pairs):
+            total = sum(w for _, w in pairs)
+            return sum(v * w for v, w in pairs) / total if total > 0 else 0.0
+        dc = weighted([(g.dc_cable.voltage_drop_pct, g.n_panels or 1) for g in self.groups])
+        ac = weighted([(g.ac_cable.voltage_drop_pct, g.n_inverters or 1) for g in self.groups])
+        return dc / 100.0, ac / 100.0
 
     @property
     def dc_cable(self) -> CableSpec:
@@ -314,7 +331,8 @@ def design_electrical_system(
             f"{n_inverters} × inversor, {cfg.strings_per_inverter} string{'s' if cfg.strings_per_inverter != 1 else ''} × "
             f"{cfg.panels_per_string} paneles" + (f" en {cfg.mppt_inputs} MPPT" if cfg.mppt_inputs > 1 else "")
         )
-        out_groups.append(InverterGroupElectrical(title, string_voc, dc, ac, protections))
+        out_groups.append(InverterGroupElectrical(
+            title, string_voc, dc, ac, protections, n_panels=cfg.n_panels * n_inverters, n_inverters=n_inverters))
 
     largest_phase = max(max(g.dc_cable.section_mm2, g.ac_cable.section_mm2) for g in out_groups)
     pe = max(required_grounding_conductor_mm2(largest_phase), MIN_FRAME_BONDING_MM2)

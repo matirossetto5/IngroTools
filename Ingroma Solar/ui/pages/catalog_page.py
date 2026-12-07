@@ -91,6 +91,8 @@ _PANEL_FIELDS = [
     ),
     FieldSpec("max_series_fuse_a", "Fusible serie máximo (0 = sin dato)", kind="number", suffix=" A",
               default=25, maximum=100, decimals=0),
+    FieldSpec("bifaciality", "Bifacialidad (0 = sin dato; se supone 0,70)", kind="number",
+              default=0, maximum=1, decimals=2),
 ]
 
 _INVERTER_FIELDS = [
@@ -172,6 +174,7 @@ def _build_panel(data: dict[str, Any]) -> PVModule:
         width_m=data["width_m"] or None,
         max_system_voltage_v=data.get("max_system_voltage_v"),
         max_series_fuse_a=data.get("max_series_fuse_a") or None,
+        bifaciality=data.get("bifaciality") or None,
     )
 
 

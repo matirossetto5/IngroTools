@@ -77,6 +77,7 @@ PANEL_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("gamma_pmp", "Coef. temp. Pmp", "number", 2, "%/°C"),
     ColumnSpec("max_system_v", "Tensión máx. sistema", "number", 0, "V"),
     ColumnSpec("max_series_fuse_a", "Fusible serie máx.", "number", 0, "A"),
+    ColumnSpec("bifaciality", "Bifacialidad", "number", 2),
     ColumnSpec("length_m", "Largo", "number", 3, "m"),
     ColumnSpec("width_m", "Ancho", "number", 3, "m"),
     ColumnSpec("area_m2", "Área", "number", 2, "m²"),
@@ -211,6 +212,7 @@ def _cec_panel_table(catalog) -> pd.DataFrame:
             # vacíos (el diseño supone 1000 V, ver `DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V`).
             "max_system_v": np.nan,
             "max_series_fuse_a": np.nan,
+            "bifaciality": np.nan,
             "length_m": length.to_numpy(),
             "width_m": width.to_numpy(),
             "area_m2": area.to_numpy(),
@@ -243,6 +245,7 @@ def _custom_panel_table(items) -> pd.DataFrame:
                 "alpha_sc": p.alpha_sc,
                 "max_system_v": p.max_system_voltage_v if p.max_system_voltage_v is not None else float("nan"),
                 "max_series_fuse_a": p.max_series_fuse_a if p.max_series_fuse_a is not None else float("nan"),
+                "bifaciality": p.bifaciality if p.bifaciality is not None else float("nan"),
                 "length_m": p.length_m if p.length_m is not None else float("nan"),
                 "width_m": p.width_m if p.width_m is not None else float("nan"),
                 "area_m2": area if area is not None else float("nan"),

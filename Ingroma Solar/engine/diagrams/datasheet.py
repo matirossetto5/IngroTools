@@ -33,6 +33,11 @@ def build_pv_module_datasheet(panel: PVModule) -> OrderedDict[str, str]:
                 f"{panel.length_m:.3f} x {panel.width_m:.3f} m" if panel.area_m2 else "—",
             ),
             ("Bifacial", "Sí" if panel.bifacial else "No"),
+            *(
+                [("Bifacialidad", f"{panel.bifaciality:.2f}" if panel.bifaciality
+                  else f"Sin dato (se supone {panel.design_bifaciality:.2f})")]
+                if panel.bifacial else []
+            ),
             (
                 "Tensión máxima del sistema",
                 f"{panel.max_system_voltage_v:.0f} V" if panel.max_system_voltage_v

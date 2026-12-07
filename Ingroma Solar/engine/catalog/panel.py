@@ -10,6 +10,10 @@ import pandas as pd
 from pvlib.pvsystem import calcparams_cec, singlediode
 from pydantic import BaseModel, Field
 
+DEFAULT_BIFACIALITY = 0.70
+"""Bifacialidad (potencia trasera / delantera) que se supone para un panel
+bifacial sin ese dato: 0,70 es el valor típico más bajo (PERC); TOPCon y HJT
+andan en 0,80-0,90."""
 
 DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V = 1000.0
 """Tensión máxima del sistema que se supone para un panel sin ese dato en su
@@ -60,6 +64,16 @@ class PVModule(BaseModel):
         default=None, gt=0, description="Tensión máxima del sistema de la ficha (1000 o 1500 V)")
     max_series_fuse_a: float | None = Field(
         default=None, gt=0, description="Fusible serie máximo de la ficha [A]")
+    bifaciality: float | None = Field(
+        default=None, gt=0, le=1, description="Bifacialidad de la ficha (p. ej. 0,70 o 0,80)")
+
+    @property
+    def design_bifaciality(self) -> float:
+        """Bifacialidad con la que se simula: 0 si el panel no es bifacial; la de
+        la ficha o `DEFAULT_BIFACIALITY` si lo es."""
+        if not self.bifacial:
+            return 0.0
+        return self.bifaciality or DEFAULT_BIFACIALITY
 
     @property
     def design_max_system_voltage_v(self) -> float:

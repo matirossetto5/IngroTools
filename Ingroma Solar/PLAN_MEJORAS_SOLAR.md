@@ -15,8 +15,8 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 |---|---|
 | S1 Seguridad eléctrica | ✅ (2026-12-07) |
 | S2 Inversores con varios MPPT | ✅ (2026-12-07; S2.4 opcional queda pendiente) |
-| S3 Coherencia del modelo energético y económico | ⏳ siguiente |
-| S4 Clima y datos del sitio | ⏳ (sin nieve: ver decisiones) |
+| S3 Coherencia del modelo energético y económico | ✅ (2026-12-07) |
+| S4 Clima y datos del sitio | ⏳ siguiente (sin nieve: ver decisiones) |
 | S5 Funcionalidades nuevas | ⏳ |
 | S6 Mantenimiento | ⏳ |
 
@@ -50,10 +50,10 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S3.1 | Pérdidas de cableado DC/AC salen de la caída de tensión calculada en `system_design.py` (con opción de valor manual) | 🟠 | M | Memoria muestra la pérdida usada y su origen |
-| S3.2 | Baterías: degradación anual de capacidad y **costo de reemplazo** (año y monto) en el flujo de caja, igual que los inversores | 🟠 | M | Test: aislado a 25 años incluye un reemplazo |
-| S3.3 | Consumo nocturno del inversor (Pnt) restado en la producción anual | 🟡 | S | Test: producción anual baja en ≈ Pnt × horas de noche |
-| S3.4 | Ganancia bifacial (pvlib `infinite_sheds`), con altura y albedo editables; solo si el panel es bifacial | 🟢 | M | Test: bifacial en seguidor produce 5–10 % más que monofacial |
+| ✅ S3.1 | Pérdidas de cableado DC/AC salen de la caída de tensión calculada en `system_design.py` (con opción de valor manual) | 🟠 | M | Memoria muestra la pérdida usada y su origen |
+| ✅ S3.2 | Baterías: degradación anual de capacidad y **costo de reemplazo** (año y monto) en el flujo de caja, igual que los inversores | 🟠 | M | Test: aislado a 25 años incluye un reemplazo |
+| ✅ S3.3 | Consumo nocturno del inversor (Pnt) restado en la producción anual | 🟡 | S | Test: producción anual baja en ≈ Pnt × horas de noche |
+| ✅ S3.4 | Ganancia bifacial (pvlib `infinite_sheds`), con altura y albedo editables; solo si el panel es bifacial | 🟢 | M | Test: bifacial en seguidor produce 5–10 % más que monofacial |
 
 ## Fase S4 — Clima y datos del sitio (2–4 días)
 
@@ -116,3 +116,18 @@ la corriente DC total.
   `ar_dc_current_exceeds_inverter` usan los strings en paralelo de la entrada más cargada. El unifilar,
   el resumen del sistema, el diseño eléctrico, el catálogo (columnas «MPPT» y «Corriente por MPPT»,
   editor y ficha) muestran las entradas MPPT. Tests: `tests/test_multi_mppt.py`.
+- **2026-12-07 — Fase S3.** *Cableado:* si el grupo «Pérdidas» no está tildado y ya hay diseño
+  eléctrico, la simulación usa como pérdida de cableado DC/AC la caída de tensión de los cables
+  calculados (`ElectricalDesign.wiring_loss_fractions`, ponderada por paneles e inversores) y la tabla
+  de pérdidas lo aclara. *Consumo en espera:* el inversor consume Pnt cuando la potencia DC no llega a
+  la de arranque (`inverter_standby_power_w`); la producción anual es neta de ese consumo y la tabla
+  de pérdidas lo muestra. *Baterías:* el despacho informa la energía entregada; la vida sale de los
+  ciclos equivalentes (ficha o típicos por química: LFP 6000, NMC 4000, plomo 1200) con tope de vida
+  calendario (15/12/6 años), o se carga a mano en el paso Economía; los reemplazos entran al OPEX
+  como los del inversor (`OpexParameters.battery_replacement_years/cost`). No se modela la pérdida
+  gradual de capacidad entre reemplazos (solo el reemplazo). *Bifaciales:* cara trasera con
+  `pvlib.bifacial.infinite_sheds` (`engine/simulation/bifacial.py`), solo en estructura abierta;
+  bifacialidad de la ficha o 0,70 supuesta; altura 1 m (fijo) o 1,5 m (seguidor) y albedo 0,2 por
+  defecto (la altura se puede pasar al motor, todavía no se edita en la interfaz). Ganancia típica
+  medida: +6,9 % fijo, +5,2 % seguidor. De paso: el supuesto de reemplazo de inversores en Economía
+  se mostraba sin convertir a la moneda local. Tests: `tests/test_s3_simulation.py`.
