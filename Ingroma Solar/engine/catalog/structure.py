@@ -22,16 +22,14 @@ class MountingType(StrEnum):
 
 
 class MountingStructure(BaseModel):
-    """Estructura de montaje. Los valores de carga máxima se usan en el
-    cálculo estructural/mecánico (Etapa 5); aquí solo se cataloga el producto."""
+    """Estructura de montaje (producto de catálogo). Las cargas de viento y
+    nieve no se verifican: la app se usa solo para el diseño eléctrico."""
 
     name: str
     manufacturer: str = ""
     mounting_type: MountingType
     material: str = "aluminio"
 
-    max_wind_speed_kmh: float = Field(gt=0)
-    max_snow_load_kg_m2: float | None = Field(default=None, gt=0)
     max_module_weight_kg_m2: float | None = Field(default=None, gt=0)
 
     min_tilt_deg: float = Field(default=0, ge=0, le=90)

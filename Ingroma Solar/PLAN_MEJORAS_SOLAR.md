@@ -79,7 +79,7 @@ la corriente DC total.
 |---|---|---|---|---|
 | S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
 | S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
-| S6.4 | Ocultar o retirar viento y nieve de la UI y la memoria técnica (decisión 4) | 🟡 | S | **Decisión del usuario:** ocultar o borrar |
+| ✅ S6.4 | Borrar viento y nieve de la UI, la normativa y la memoria técnica (decisión 4) | 🟡 | S | Hecho 2026-12-07 |
 | S6.3 | Cerrar el punto 0.3 del plan general ("no abre Solar desde el shell") con el log del usuario | 🟠 | S | **Pendiente del usuario:** pasar el log |
 
 ---
@@ -90,8 +90,8 @@ la corriente DC total.
 2. S3.4: **pueden existir paneles bifaciales** → S3.4 se mantiene en el plan.
 3. S5.3: el análisis económico se puede hacer **en USD o en pesos**, con **devaluación estimada** editable.
 4. **Viento y nieve no se consideran en el cálculo**: la app se usa solo para el diseño eléctrico.
-   S4.4 se descarta. Queda por decidir si se ocultan de la UI y de la memoria las secciones
-   de viento (CIRSOC 102) y de carga de nieve que ya existen (ver S6.4).
+   S4.4 se descarta y las secciones de viento y nieve **se borran** (S6.4, hecho). El viento como
+   dato del clima (gráfico mensual, temperatura de celda) se mantiene.
 
 ## Registro de cambios
 
@@ -103,3 +103,8 @@ la corriente DC total.
   eléctrico y en la referencia de protecciones). Reglas nuevas `ar_string_exceeds_module_voltage` y
   `ar_string_fuse_exceeds_module_rating`. De paso: las sugerencias de inversores ya no incluyen
   equipos CEC con tensión AC 0 (no se podían cargar). Tests: `tests/test_module_limits.py`.
+- **2026-12-07 — S6.4.** Borrados viento y nieve: `engine/structural/` (CIRSOC 102 y 104, anclajes,
+  verificación de la estructura), la regla de cargas estructurales, los campos de viento y nieve del
+  contexto normativo y de las estructuras del catálogo, la sección de viento de la memoria técnica,
+  los grupos de viento y de cargas del sitio en el paso Normativa, y el núcleo de Ingrowind del
+  empaquetado. Proyectos y catálogos guardados con esos datos abren igual (se ignoran).

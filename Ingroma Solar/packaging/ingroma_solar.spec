@@ -28,16 +28,12 @@ datas += [
     (os.path.join(SHARED, "ingro_brand", "style.qss"), "ingro_brand"),
 ]
 
-# Núcleo de viento CIRSOC 102-25 (Ingrowind/viento102), carpeta hermana.
-INGROWIND = os.path.abspath(os.path.join(ROOT, "..", "Ingrowind"))
-
 a = Analysis(
     [os.path.join(ROOT, "ui", "app.py")],
-    pathex=[ROOT, SHARED, INGROWIND],
+    pathex=[ROOT, SHARED],
     binaries=[],
     datas=datas,
-    hiddenimports=["viento102.paneles_solares.techo_bajo_perfil",
-                   "viento102.paneles_solares.terreno_inclinacion_fija"],
+    hiddenimports=[],
     hookspath=[],
     runtime_hooks=[],
     excludes=[],

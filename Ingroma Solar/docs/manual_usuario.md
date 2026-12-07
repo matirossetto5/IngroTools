@@ -42,7 +42,7 @@ también en Diseño y Clima.
 Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
 
 Todo lo que cargás en los pasos (equipos elegidos, parámetros, pérdidas,
-costos, moneda y tipo de cambio, tarifa, viento) se guarda solo en el
+costos, moneda y tipo de cambio, tarifa) se guarda solo en el
 proyecto y vuelve a aparecer al reabrirlo. Los resultados no se guardan:
 al reabrir hay que presionar de nuevo los botones de cálculo.
 
@@ -142,10 +142,13 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    **reemplazo de los inversores** (duran 10 a 15 años, menos que los
    paneles; se cobra al costo por inversor, escalado como el O&M). Da VAN,
    TIR, payback, LCOE y el flujo de caja.
-7. **Normativa**: viento CIRSOC 102-25 y el checklist de Argentina, que
-   ahora incluye los límites eléctricos de cada string: Voc en frío contra la
-   tensión máxima del inversor (error) y Vmp contra el rango MPPT y la
-   corriente de cortocircuito contra la del inversor (advertencias).
+7. **Normativa**: el checklist eléctrico de Argentina, que incluye los
+   límites de cada string: Voc en frío contra la tensión máxima del inversor
+   y la del panel (errores; si la ficha del panel no la trae se suponen
+   1000 V), fusible de string contra el fusible serie máximo del panel
+   (error), y Vmp contra el rango MPPT y la corriente de cortocircuito contra
+   la del inversor (advertencias). La app se usa solo para el diseño
+   eléctrico: no calcula cargas de viento ni de nieve sobre la estructura.
 
    **Cables y protecciones** se calculan solos al dimensionar y se
    actualizan en el momento al cambiar el largo de los cables (DC: string →
@@ -293,16 +296,6 @@ balance muestra autoconsumo, excedente y consumo sin abastecer.
 En Consumo → "Curva de medidor" se importa un CSV de fecha y hora con kW o
 kWh (cualquier resolución de 1 hora o menos; hay plantilla). Se calcula un
 perfil típico 12 meses × 24 horas que reemplaza al perfil genérico.
-
-## Viento sobre los paneles (CIRSOC 102-25)
-
-En Normativa, cargá la velocidad básica V del mapa del reglamento, el tipo
-de montaje, la exposición y la geometría. Se calcula la presión de succión
-con el núcleo de Ingrowind (la velocidad se pasa también a la verificación
-de la estructura). Es una estimación: no incluye la parte dinámica del
-Art. 4.5.5 y debe validarla un ingeniero matriculado. El reglamento no cubre
-seguidores: con seguidor se evalúa como panel fijo en su giro máximo (60°) y
-se avisa que hay que verificarlo con el fabricante.
 
 ## Gráficos, tablas y reportes
 

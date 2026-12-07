@@ -129,7 +129,6 @@ def test_structure_tracker_flag():
     structure = MountingStructure(
         name="Tracker 1 eje",
         mounting_type=MountingType.TRACKER_1AXIS,
-        max_wind_speed_kmh=120,
     )
     assert structure.mounting_type.is_tracker
 

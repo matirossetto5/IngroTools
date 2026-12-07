@@ -88,11 +88,6 @@ def build_structure_datasheet(structure: MountingStructure) -> OrderedDict[str, 
             ("Fabricante", structure.manufacturer or "—"),
             ("Tipo de montaje", structure.mounting_type.value),
             ("Material", structure.material),
-            ("Velocidad de viento máxima admisible", f"{structure.max_wind_speed_kmh:.0f} km/h"),
-            (
-                "Carga de nieve máxima admisible",
-                f"{structure.max_snow_load_kg_m2:.1f} kg/m2" if structure.max_snow_load_kg_m2 else "—",
-            ),
             ("Rango de inclinación", f"{structure.min_tilt_deg:.0f}° - {structure.max_tilt_deg:.0f}°"),
         ]
     )

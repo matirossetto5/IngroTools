@@ -1,7 +1,6 @@
 import pytest
 
 from engine.catalog.cabling import CableSpec, ProtectionDevice, ProtectionType
-from engine.catalog.structure import MountingStructure, MountingType
 from engine.models import CountryCode, InstallationType, Project, Site
 from engine.regulations import DesignContext, get_regulation_package
 from engine.sizing.string_config import StringConfiguration
@@ -144,23 +143,6 @@ def test_surge_protection_not_evaluated_below_threshold():
 
     issues = package.check_compliance(context)
     assert not any(issue.code == "ar_missing_surge_protection" for issue in issues)
-
-
-# --- cargas estructurales (delega en Etapa 5) ------------------------------
-
-
-def test_structural_check_is_delegated_and_flags_exceedance():
-    package = get_regulation_package(CountryCode.ARGENTINA)
-    context = _bare_context()
-    context.structure = MountingStructure(
-        name="Estructura liviana",
-        mounting_type=MountingType.ROOF_FLAT,
-        max_wind_speed_kmh=100,
-    )
-    context.design_wind_speed_kmh = 130
-
-    issues = package.check_compliance(context)
-    assert any(issue.code == "wind_exceeds_structure_rating" for issue in issues)
 
 
 # --- techo de potencia (Ley 27.424) ----------------------------------------

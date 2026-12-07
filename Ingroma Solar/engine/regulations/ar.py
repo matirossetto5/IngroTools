@@ -1,8 +1,9 @@
 """Paquete normativo de Argentina.
 
 Cubre reglas generales frecuentes de AEA 90364 (instalaciones eléctricas
-de baja tensión), el cálculo estructural de la Etapa 5 (CIRSOC) y el techo
-nacional de potencia de la Ley 27.424 de generación distribuida.
+de baja tensión) y el techo nacional de potencia de la Ley 27.424 de
+generación distribuida. Las cargas de viento y nieve no se verifican: la app
+se usa solo para el diseño eléctrico.
 
 Esto NO reemplaza la verificación contra el ente regulador y la
 distribuidora de cada provincia/municipio: los regímenes de generación
@@ -50,7 +51,6 @@ class ArgentinaRegulationPackage(RegulationPackage):
         issues += self._check_string_fuse_vs_module(context)
         issues += self._check_disconnect_switch(context)
         issues += self._check_surge_protection(context)
-        issues += self._check_structural_loads(context)
         issues += self._check_distributed_generation_threshold(context)
         return issues
 
@@ -254,17 +254,6 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 )
             ]
         return []
-
-    def _check_structural_loads(self, context: DesignContext) -> list[ComplianceIssue]:
-        if context.structure is None or context.design_wind_speed_kmh is None:
-            return []
-        # Import diferido: `engine.structural` importa `engine.regulations.base`,
-        # así que importarlo arriba arma un ciclo si se entra por `engine.structural`.
-        from engine.structural.structural_check import check_structure_against_design_loads
-
-        return check_structure_against_design_loads(
-            context.structure, context.design_wind_speed_kmh, context.design_snow_load_kg_m2
-        )
 
     def _check_distributed_generation_threshold(self, context: DesignContext) -> list[ComplianceIssue]:
         if context.array_kwp <= SIMPLIFIED_REGIME_MAX_KWP:

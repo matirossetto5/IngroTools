@@ -243,7 +243,6 @@ _STRUCTURE_FIELDS = [
     FieldSpec("manufacturer", "Fabricante"),
     FieldSpec("mounting_type", "Tipo de montaje", kind="choice", choices=list(_MOUNTING_LABELS.items())),
     FieldSpec("material", "Material", default="aluminio"),
-    FieldSpec("max_wind_speed_kmh", "Viento máx. admisible", kind="number", suffix=" km/h", default=150, maximum=400),
     FieldSpec("min_tilt_deg", "Inclinación mínima", kind="number", suffix=" °", default=0, maximum=90),
     FieldSpec("max_tilt_deg", "Inclinación máxima", kind="number", suffix=" °", default=35, maximum=90),
 ]

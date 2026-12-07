@@ -1,6 +1,6 @@
 """Pestaña de diseño: recorre el pipeline completo del motor para el
 proyecto seleccionado — catálogo, consumo, dimensionamiento, simulación,
-análisis económico, cargas de viento, cumplimiento normativo y generación
+análisis económico, cumplimiento normativo y generación
 de reporte (HTML y PDF).
 
 Cubre los cinco tipos de instalación del motor (residencial, C&I,
@@ -119,7 +119,6 @@ from engine.simulation import (
 )
 from engine.sizing.compatibility import advise_panel_inverter_mismatch
 from engine.sizing.string_config import PanelInverterMismatchError, design_cell_temperatures
-from engine.structural.wind_design import WindInputs, evaluate_panel_wind
 from ui.branding import logo_data_uri
 from ui.dialogs.company_dialog import CompanyDialog
 from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
@@ -188,7 +187,6 @@ class DesignPage(QWidget):
         self._state = state
         self._loading_consumption = False
         self._losses = LossParameters()
-        self._wind_result = None
         self._pdf_page = None
         self._thermal_used: ThermalMounting | None = None
         self._evaluate_for_client = None
@@ -783,8 +781,6 @@ class DesignPage(QWidget):
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Revisá si el diseño cumple con la normativa vigente para el país del sitio."))
         layout.addWidget(self._build_electrical_group())
-        layout.addWidget(self._build_wind_group())
-        layout.addWidget(self._build_structural_group())
         self.compliance_button = QPushButton("Chequear normativa")
         self.compliance_button.setObjectName("primaryButton")
         self.compliance_button.clicked.connect(self._run_compliance)
@@ -902,85 +898,6 @@ class DesignPage(QWidget):
         self.electrical_status.setText(status)
         if panel is not None and inverter is not None and not self.unifilar_chart.isHidden():
             self._show_diagrams(sizing, panel, inverter)
-
-    def _build_wind_group(self) -> QGroupBox:
-        group = QGroupBox("Viento sobre los paneles (CIRSOC 102-25)")
-        form = QFormLayout(group)
-        self.wind_speed_ms_spin = NoScrollDoubleSpinBox()
-        self.wind_speed_ms_spin.setRange(0, 100)
-        self.wind_speed_ms_spin.setDecimals(1)
-        self.wind_speed_ms_spin.setSuffix(" m/s")
-        self.wind_speed_ms_spin.setSpecialValueText("(sin definir)")
-        self.wind_speed_ms_spin.setToolTip("Velocidad básica de viento V del mapa del CIRSOC 102-25 para la ubicación.")
-        form.addRow("Velocidad básica V (mapa CIRSOC)", self.wind_speed_ms_spin)
-        self.wind_mount_combo = QComboBox()
-        self.wind_mount_combo.addItem("Sobre techo, bajo perfil (Art. 4.5.3)", "roof")
-        self.wind_mount_combo.addItem("Sobre terreno, inclinación fija (Art. 4.5.5)", "ground")
-        form.addRow("Montaje", self.wind_mount_combo)
-        self.wind_exposure_combo = QComboBox()
-        for key, label in (("B", "B (urbano / suburbano)"), ("C", "C (abierto, obstáculos dispersos)"), ("D", "D (costa / llanura sin obstáculos)")):
-            self.wind_exposure_combo.addItem(label, key)
-        self.wind_exposure_combo.setCurrentIndex(1)
-        form.addRow("Categoría de exposición", self.wind_exposure_combo)
-        self.wind_height_spin = _metric_spin(6.0, " m")
-        form.addRow("Altura de referencia (cubierta / conjunto)", self.wind_height_spin)
-        self.wind_zone_combo = QComboBox()
-        for zone, label in ((1, "Zona 1 (interior)"), (2, "Zona 2 (perímetro)"), (3, "Zona 3 (esquinas, sólo techo)")):
-            self.wind_zone_combo.addItem(label, zone)
-        self.wind_zone_combo.setCurrentIndex(1)
-        form.addRow("Zona del panel", self.wind_zone_combo)
-        self.wind_roof_length_spin = _metric_spin(20.0, " m")
-        form.addRow("Techo: dimensión mayor", self.wind_roof_length_spin)
-        self.wind_roof_width_spin = _metric_spin(10.0, " m")
-        form.addRow("Techo: dimensión menor", self.wind_roof_width_spin)
-        self.wind_parapet_spin = _metric_spin(0.0, " m")
-        form.addRow("Altura del parapeto", self.wind_parapet_spin)
-        self.wind_panels_spin = _int_spin(1, 1, 500)
-        form.addRow("Paneles del área efectiva evaluada", self.wind_panels_spin)
-        self.wind_exposed_check = QCheckBox("Panel expuesto (borde de fila) — del lado seguro")
-        self.wind_exposed_check.setChecked(True)
-        form.addRow(self.wind_exposed_check)
-        self.wind_button = QPushButton("Calcular presión de viento")
-        self.wind_button.clicked.connect(self._run_wind)
-        form.addRow(self.wind_button)
-        self.wind_table = ResultsTable()
-        self.wind_warning_label = QLabel("")
-        self.wind_warning_label.setWordWrap(True)
-        self.wind_warning_label.setStyleSheet("color: #b45309;")
-        form.addRow(self.wind_table)
-        form.addRow(self.wind_warning_label)
-        return group
-
-    def _build_structural_group(self) -> QGroupBox:
-        """Datos estructurales del sitio (Etapa 5, CIRSOC/AEA): la velocidad
-        de viento de diseño y la carga de nieve de diseño NO se calculan
-        solas — salen del mapa normativo de viento/nieve del reglamento
-        local para la ubicación del proyecto, y las carga el ingeniero
-        responsable (igual que en IngroCZ/Ingrowind). Sin estos dos datos
-        más una estructura de catálogo elegida, `_check_structural_loads`
-        no tiene con qué verificar y no reporta nada (comportamiento previo
-        de este proyecto, pero antes no había ni siquiera dónde cargarlos)."""
-        group = QGroupBox("Estructura de montaje y cargas de diseño del sitio")
-        form = QFormLayout(group)
-
-        self.structure_combo = QComboBox()
-        form.addRow("Estructura elegida", self.structure_combo)
-
-        self.design_wind_speed_spin = NoScrollDoubleSpinBox()
-        self.design_wind_speed_spin.setRange(0, 300)
-        self.design_wind_speed_spin.setSingleStep(1)
-        self.design_wind_speed_spin.setSuffix(" km/h")
-        self.design_wind_speed_spin.setSpecialValueText("(sin definir)")
-        form.addRow("Velocidad de viento de diseño", self.design_wind_speed_spin)
-
-        self.design_snow_load_spin = NoScrollDoubleSpinBox()
-        self.design_snow_load_spin.setRange(0, 500)
-        self.design_snow_load_spin.setSingleStep(5)
-        self.design_snow_load_spin.setSuffix(" kg/m²")
-        self.design_snow_load_spin.setSpecialValueText("(sin definir)")
-        form.addRow("Carga de nieve de diseño", self.design_snow_load_spin)
-
-        return group
 
     def _build_report_step(self) -> QWidget:
         container = QWidget()
@@ -1492,14 +1409,8 @@ class DesignPage(QWidget):
         self._clear_electrical()
         self.compliance_list.clear()
         self._clear_results()
-        self._refresh_structure_combo()
         self._load_consumption(project)
         self._update_mode_visibility()
-        if project is not None:
-            self.wind_mount_combo.setCurrentIndex(
-                1 if project.installation_type in (InstallationType.UTILITY_SCALE, InstallationType.OFF_GRID) else 0
-            )
-            self.wind_exposure_combo.setCurrentIndex(1)
         self._prelim_kwp = None
         self._restore_design_inputs(project)
         self._on_recommendation_criteria_changed()
@@ -1657,7 +1568,7 @@ class DesignPage(QWidget):
         self.balance_chart.setVisible(False)
         self.balance_label.setText("")
         for table in (self.sizing_table, self.simulation_table, self.balance_table, self.loss_table,
-                      self.economics_table, self.capex_table, self.schemes_table, self.wind_table):
+                      self.economics_table, self.capex_table, self.schemes_table):
             table.setRowCount(0)
             table.setVisible(False)
         for chart in (self.unifilar_chart, self.layout_chart, self.destination_chart, self.coverage_chart,
@@ -1666,8 +1577,6 @@ class DesignPage(QWidget):
         for title in (self.unifilar_title, self.layout_title, *self._sim_titles.values(), *self._eco_titles.values()):
             title.setVisible(False)
         self.sizing_warning_label.setText("")
-        self.wind_warning_label.setText("")
-        self._wind_result = None
         for kpis in (self.sizing_kpis, self.simulation_kpis, self.economics_kpis):
             kpis.set_cards([])
         for key in _CALC_ORDER:
@@ -1859,7 +1768,6 @@ class DesignPage(QWidget):
 
     def refresh_catalog(self) -> None:
         """Actualiza los combos que dependen del catálogo propio."""
-        self._refresh_structure_combo()
         self.consumption_editor.refresh_appliances()
         for picker in (self.panel_picker, self.inverter_picker):
             if picker.isVisible() or picker.match_count():
@@ -1870,18 +1778,6 @@ class DesignPage(QWidget):
         idx = self.battery_combo.findText(previous)
         if idx >= 0:
             self.battery_combo.setCurrentIndex(idx)
-
-    def _refresh_structure_combo(self) -> None:
-        """Repuebla el combo de estructuras con lo que haya en el catálogo
-        en este momento (puede haber cambiado desde la pestaña Catálogo),
-        preservando la selección previa si sigue existiendo."""
-        seleccion_previa = self.structure_combo.currentText()
-        self.structure_combo.clear()
-        self.structure_combo.addItem("")  # sin estructura elegida
-        self.structure_combo.addItems(self._state.catalog.structures.list_names())
-        idx = self.structure_combo.findText(seleccion_previa)
-        if idx >= 0:
-            self.structure_combo.setCurrentIndex(idx)
 
     def refresh_project_header(self) -> None:
         """Actualiza el encabezado con los datos del proyecto tras editarlo
@@ -2653,56 +2549,6 @@ class DesignPage(QWidget):
             tax_rate=self.tax_spin.value() / 100,
         )
 
-    def _run_wind(self) -> None:
-        project = self._require_project()
-        design = self._state.design
-        if project is None or design.sizing_result is None:
-            QMessageBox.warning(self, "Falta el dimensionamiento", "Calculá el dimensionamiento primero.")
-            return
-        speed = self.wind_speed_ms_spin.value()
-        if speed <= 0:
-            QMessageBox.warning(
-                self, "Falta la velocidad de viento",
-                "Cargá la velocidad básica V del mapa de viento del CIRSOC 102-25 para la ubicación del proyecto.",
-            )
-            return
-        panel = self._state.catalog.panels.get(design.panel_name)
-        mount = self.wind_mount_combo.currentData()
-        tracker = design.sizing_result.is_tracker
-        # Un seguidor se evalúa como panel fijo en su giro máximo (60°), del lado seguro.
-        tilt = 60.0 if tracker else design.sizing_result.tilt_deg
-        inputs = WindInputs(
-            mount=mount, basic_speed_ms=speed,
-            exposure=self.wind_exposure_combo.currentData(), height_m=self.wind_height_spin.value(),
-            altitude_m=project.site.altitude_m, zone=int(self.wind_zone_combo.currentData()),
-            tilt_deg=min(tilt, 60.0) if mount == "ground" else min(tilt, 35.0),
-            panel_length_m=panel.length_m or 1.9, panel_width_m=panel.width_m or 1.0,
-            panels_in_area=int(self.wind_panels_spin.value()),
-            roof_length_m=self.wind_roof_length_spin.value(), roof_width_m=self.wind_roof_width_spin.value(),
-            parapet_m=self.wind_parapet_spin.value(), exposed=self.wind_exposed_check.isChecked(),
-        )
-        try:
-            result = evaluate_panel_wind(inputs)
-        except (ValueError, ImportError) as exc:
-            QMessageBox.critical(self, "No se pudo calcular el viento", str(exc))
-            return
-        except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
-            QMessageBox.critical(self, "Error inesperado al calcular el viento", str(exc))
-            return
-        if tracker:
-            result.warnings.insert(0, (
-                "Seguidor solar: el CIRSOC 102-25 (Art. 4.5) no cubre seguidores; se evaluó como panel fijo en su "
-                "giro máximo. Verificar con el fabricante del seguidor (posición de defensa y cargas dinámicas)."
-            ))
-        self._wind_result = result
-        self.wind_table.set_pairs(list(result.rows.items()))
-        self.wind_warning_label.setText("\n".join(result.warnings))
-        self.design_wind_speed_spin.setValue(round(result.design_speed_kmh))
-        self._append_result(
-            f"\n--- Viento CIRSOC 102-25 ---\nSucción de diseño: {num(result.uplift_pa)} Pa "
-            f"({num(result.uplift_kn_per_panel, 2)} kN por panel); qh = {num(result.qh_pa)} Pa"
-        )
-
     def _run_compliance(self) -> None:
         project = self._require_project()
         design = self._state.design
@@ -2710,19 +2556,12 @@ class DesignPage(QWidget):
             QMessageBox.warning(self, "Falta el dimensionamiento", "Calculá el dimensionamiento primero.")
             return
 
-        structure_name = self.structure_combo.currentText().strip()
-        structure = self._state.catalog.structures.get(structure_name) if structure_name else None
-        design_wind_speed_kmh = self.design_wind_speed_spin.value() or None
-        design_snow_load_kg_m2 = self.design_snow_load_spin.value() or None
         context = DesignContext(
             project=project, array_kwp=design.sizing_result.array_kwp,
             panel=self._state.catalog.panels.get(design.panel_name),
             inverter=self._state.catalog.inverters.get(design.inverter_name),
             string_configuration=design.sizing_result.string_configuration,
             string_configurations=[g.string_configuration for g in design.sizing_result.inverter_groups],
-            structure=structure,
-            design_wind_speed_kmh=design_wind_speed_kmh,
-            design_snow_load_kg_m2=design_snow_load_kg_m2,
             # Con cables y protecciones calculados se verifican; sin ellos, un solo aviso.
             protections_specified=design.electrical is not None,
             dc_cable=design.electrical.dc_cable if design.electrical is not None else None,
@@ -2842,7 +2681,6 @@ class DesignPage(QWidget):
                 + (f" (crédito {num(self.loan_rate_spin.value(), 1)} % a {int(self.loan_term_spin.value())} años)"
                    if self.down_payment_spin.value() < 100 else ""),
             }
-        wind = self._wind_result
         return TechnicalReportData(
             company=self._company_for_reports(), project=project,
             array_kwp=sizing.array_kwp, n_panels=sizing.n_panels,
@@ -2859,7 +2697,6 @@ class DesignPage(QWidget):
             protection_rows=protection_rows(design.electrical) if design.electrical is not None else None,
             electrical_inputs=self._electrical_input_rows() if design.electrical is not None else None,
             electrical_warnings=design.electrical.warnings if design.electrical is not None else [],
-            wind_rows=wind.rows if wind is not None else None, wind_warnings=wind.warnings if wind is not None else [],
             loss_rows=losses_rows, multi_year_production_kwh=multi_year,
             sun_path_svg=(
                 sun_path_svg(project.site, self.obstacle_editor.obstacles())

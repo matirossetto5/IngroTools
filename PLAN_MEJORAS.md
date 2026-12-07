@@ -6,7 +6,7 @@
 |---|---|
 | 0 Verificaciones | ✅ (falta cerrar con el usuario por qué no abre Solar desde el shell: ahora el shell muestra el error) |
 | 1 Base común | ✅ |
-| 2 Solar + viento | ✅ parcial: falta integrar el cálculo en pantalla/memoria de Solar |
+| 2 Solar + viento | ❎ retirada (2026-12-07): Solar queda solo para el diseño eléctrico; el viento sobre paneles sigue en Ingrowind |
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
@@ -65,7 +65,7 @@ Estimación de esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días
 | 1.6 | Revisar `Ingrowind/Zonda/`: quitar del repo lo que sea de terceros o documentar licencia | 🟡 | S | Nada voluminoso o sin licencia versionado |
 | 1.7 | Actualizar README y `CLAUDE.md` de Ingrohydra (hoy dice que la UI principal es Tkinter) | 🟡 | S | Documentación coincide con el código |
 
-## Fase 2 — Ingroma Solar + Ingrowind: un solo cálculo de viento (3–5 días) — ✅ parcial (2026-10-07)
+## Fase 2 — Ingroma Solar + Ingrowind: un solo cálculo de viento — ❎ retirada (2026-12-07: Solar sin viento ni nieve)
 
 Hecho: comparación (`Ingroma Solar/docs/comparacion_viento_cirsoc102.md`), adaptador `wind_cirsoc102.py`, función vieja obsoleta, tests. Pendiente: integrarlo en la UI/memoria de Solar (hoy ningún flujo usa presión de viento).
 
