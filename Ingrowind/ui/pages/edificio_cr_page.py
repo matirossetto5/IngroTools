@@ -34,6 +34,7 @@ from gui.ejecutar_edificio_cr import (
 
 from reportes.escenas_tipologias import casos_cr, escena_cr
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
@@ -185,9 +186,9 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         neg = min(filas, key=lambda f: f.p_negativa_dis, default=None)
         pos = max(filas, key=lambda f: f.p_positiva_dis, default=None)
         return {
-            "neg": (f"{neg.p_negativa_dis / 1000:+.3f} kN/m²", f"{neg.elemento} · {neg.zona}") if neg else ("—", ""),
-            "pos": (f"{pos.p_positiva_dis / 1000:+.3f} kN/m²", f"{pos.elemento} · {pos.zona}") if pos else ("—", ""),
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"Parte {r.parte} · GCpi = ±{r.gcpi.positivo:g}"),
+            "neg": (f"{un.fmt(neg.p_negativa_dis, 3)} {un.actual()}", f"{neg.elemento} · {neg.zona}") if neg else ("—", ""),
+            "pos": (f"{un.fmt(pos.p_positiva_dis, 3)} {un.actual()}", f"{pos.elemento} · {pos.zona}") if pos else ("—", ""),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Parte {r.parte} · GCpi = ±{r.gcpi.positivo:g}"),
             "a": (f"{r.a:.2f} m", r.figura_cubierta),
         }
 

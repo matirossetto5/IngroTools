@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QToolTip, QWidget
 
+from reportes import unidades as un
 from reportes.escena_3d import Camara, Escena, Proyector, encuadre, paleta_leyenda
 
 # (texto, giro, inclinación)
@@ -413,7 +414,7 @@ class Visor3D(QWidget):
             p.setPen(QPen(QColor(100, 116, 139), 1))
             p.drawLine(QPointF(x, y0 + h), QPointF(x, y0 + h + 3))
             p.setPen(_TEXTO_SUAVE)
-            p.drawText(QRectF(x - 30, y0 + h + 3, 60, 14), Qt.AlignCenter, f"{t * ley.p_max_kn:+.2f}".replace("+0.00", "0"))
+            p.drawText(QRectF(x - 30, y0 + h + 3, 60, 14), Qt.AlignCenter, _marca(t * ley.p_max_kn))
         f = QFont(p.font().family(), 8)
         f.setBold(True)
         p.setFont(f)
@@ -439,6 +440,12 @@ class Visor3D(QWidget):
             if math.hypot(dx, dy) > 6:
                 m = math.hypot(dx, dy)
                 p.drawText(QRectF(fin.x() + dx / m * 8 - 6, fin.y() + dy / m * 8 - 7, 12, 14), Qt.AlignCenter, texto)
+
+
+def _marca(v: float) -> str:
+    """Marca de la barra de colores en la unidad elegida; el cero va sin signo ni decimales."""
+    texto = un.fmt_valor(v, 2, True)
+    return "0" if float(texto) == 0 else texto
 
 
 def _paso_grilla(extension: float) -> float:

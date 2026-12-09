@@ -717,3 +717,30 @@ def test_alturas_cumbrera_bajo_la_columna_es_error(pagina):
     pagina.poner("altura_cumbrera", "5")
     with pytest.raises(ErrorEntrada, match="cumbrera"):
         pagina.armar_args()
+
+
+def test_unidad_de_presion_cambia_tarjetas_y_se_restablece(qapp, monkeypatch):
+    from reportes import unidades as un
+    ventana = MainWindow()
+    try:
+        pagina = ventana.edificio
+        base = pagina.tarjetas["pmax"].valor.text()
+        assert "kN/m²" in base
+        ventana.combo_unidad.setCurrentText("kg/m²")
+        assert "kg/m²" in pagina.tarjetas["pmax"].valor.text()
+        ventana.combo_unidad.setCurrentText("tn/m²")
+        assert "tn/m²" in pagina.tarjetas["qh"].valor.text()
+    finally:
+        un.poner("kN/m²")
+        ventana.close()
+
+
+def test_conversion_de_unidades():
+    from reportes import unidades as un
+    try:
+        un.poner("kg/m²")
+        assert un.fmt(1000, 2) == "+102"          # 1 kN/m² ≈ 101,97 kgf/m²
+        un.poner("tn/m²")
+        assert un.fmt(1000, 2) == "+0.102"
+    finally:
+        un.poner("kN/m²")

@@ -30,6 +30,7 @@ from gui.ejecutar_otras_estructuras import (
 
 from reportes.escenas_tipologias import casos_otras, escena_otras
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
@@ -130,7 +131,7 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
 
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         def presion(f: FilaOE) -> tuple[str, str]:
-            return (f"{f.valor / 1000:+.3f} kN/m²", f.concepto.split(",")[0])
+            return (f"{un.fmt(f.valor, 3)} {un.actual()}", f.concepto.split(",")[0])
 
         sprfv = [f for f in r.filas if f.seccion == "SPRFV"]
         principal = ("—", "no aplica")
@@ -146,7 +147,7 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
         return {
             "sprfv": principal,
             "cr": cr_max,
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"G = {r.g:g}"),
             "elemento": (self.valor("modo").split(" (")[0], ""),
         }
 

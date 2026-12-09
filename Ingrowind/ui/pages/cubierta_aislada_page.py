@@ -28,6 +28,7 @@ from gui.ejecutar_cubierta_aislada import (
 
 from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_aislada
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto
@@ -119,14 +120,14 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         pmax = ("—", "")
         if fila is not None:
             p = fila.pw if abs(fila.pw) >= abs(fila.pl) else fila.pl
-            pmax = (f"{p / 1000:+.3f} kN/m²", f"{fila.direccion} · {fila.caso}")
+            pmax = (f"{un.fmt(p, 3)} {un.actual()}", f"{fila.direccion} · {fila.caso}")
         cr = ("—", "")
         if r.cr:
             f = min(r.cr, key=lambda f: f.p_negativa)
-            cr = (f"{f.p_negativa / 1000:+.3f} kN/m²", f"{f.zona} · {f.area_m2_ref} m²")
+            cr = (f"{un.fmt(f.p_negativa, 3)} {un.actual()}", f"{f.zona} · {f.area_m2_ref} m²")
         return {
             "pmax": pmax,
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g} · h/L = {r.h_l:.2f}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"G = {r.g:g} · h/L = {r.h_l:.2f}"),
             "a": (f"{r.a:.2f} m", "Art. 5.5"),
             "cr": cr,
         }

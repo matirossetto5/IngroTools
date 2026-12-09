@@ -28,6 +28,7 @@ from gui.ejecutar_paneles_solares import (
 
 from reportes.escenas_tipologias import casos_paneles, escena_paneles
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto
@@ -158,12 +159,12 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
 
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         modo = self.valor("modo").split(" (")[0]
-        qh = (f"{r.qh / 1000:.3f} kN/m²", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))
+        qh = (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))
         if r.filas:
             neg = min(r.filas, key=lambda f: f.p_negativa)
             pos = max(r.filas, key=lambda f: f.p_positiva)
-            return {"neg": (f"{neg.p_negativa / 1000:+.3f} kN/m²", neg.zona),
-                    "pos": (f"{pos.p_positiva / 1000:+.3f} kN/m²", pos.zona),
+            return {"neg": (f"{un.fmt(neg.p_negativa, 3)} {un.actual()}", neg.zona),
+                    "pos": (f"{un.fmt(pos.p_positiva, 3)} {un.actual()}", pos.zona),
                     "qh": qh, "extra": (modo, "")}
         if r.filas_terreno:
             fn = max(r.filas_terreno, key=lambda f: f.fn_n)

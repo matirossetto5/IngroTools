@@ -45,6 +45,7 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
 from viento102.edificio_sprfv import alturas_cubierta
 from viento102.edificio_sprfv.tipos import DireccionViento
 
+from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
@@ -354,11 +355,11 @@ class EdificioSprfvPage(FormularioBase):
     def _build_resultados(self) -> QWidget:
         # Tarjetas con los números clave, al día con cada edición (no hace falta «Calcular» para verlos).
         self.tarjetas = {
-            "qh": TarjetaResultado("Presión dinámica qh", "qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.8-1), en kN/m²", True),
+            "qh": TarjetaResultado("Presión dinámica qh", "qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.8-1), en la unidad de presión elegida", True),
             "g": TarjetaResultado("Factor de ráfaga", "G o Gf según el método elegido (Art. 1.9)"),
             "gcpi": TarjetaResultado("Presión interna GCpi", "Tabla 1.11-1 según el cerramiento"),
-            "pmax": TarjetaResultado("Presión máx.", "Mayor p neta positiva de todos los casos (kN/m²)"),
-            "pmin": TarjetaResultado("Succión máx.", "Mayor p neta negativa de todos los casos (kN/m²)"),
+            "pmax": TarjetaResultado("Presión máx.", "Mayor p neta positiva de todos los casos"),
+            "pmin": TarjetaResultado("Succión máx.", "Mayor p neta negativa de todos los casos"),
         }
         fila_tarjetas = QHBoxLayout()
         fila_tarjetas.setSpacing(8)
@@ -530,11 +531,11 @@ class EdificioSprfvPage(FormularioBase):
         gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
         pmax = max((z.p_neta for z in todas), default=0.0)
         pmin = min((z.p_neta for z in todas), default=0.0)
-        self.tarjetas["qh"].poner(f"{r.qh / 1000:.3f} kN/m²", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
+        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
         self.tarjetas["g"].poner(f"{r.g:.3f}", self.valor("metodo_g").split(" (")[0])
         self.tarjetas["gcpi"].poner(f"± {gcpi:.2f}", ETIQUETAS_CLASIFICACION.get(self.valor("clasificacion"), ""))
-        self.tarjetas["pmax"].poner(f"{pmax / 1000:+.2f} kN/m²", "presión (empuja)")
-        self.tarjetas["pmin"].poner(f"{pmin / 1000:+.2f} kN/m²", "succión (tira)")
+        self.tarjetas["pmax"].poner(f"{un.fmt(pmax, 2)} {un.actual()}", "presión (empuja)")
+        self.tarjetas["pmin"].poner(f"{un.fmt(pmin, 2)} {un.actual()}", "succión (tira)")
 
     # ---------------------------------------------------------------- acciones
     def calcular(self) -> None:

@@ -29,6 +29,7 @@ from gui.ejecutar_silos import (
 
 from reportes.escenas_tipologias import casos_silo, escena_silo
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
@@ -135,12 +136,12 @@ class SilosPage(PaginaTipologia, FormularioBase):
             if not filas:
                 return ("—", "")
             f = min(filas, key=lambda f: f.valor)
-            return (f"{f.valor / 1000:+.3f} kN/m²", f.elemento)
+            return (f"{un.fmt(f.valor, 3)} {un.actual()}", f.elemento)
 
         return {
             "fe": (f"{arrastre.valor / 1000:.2f} kN" if arrastre else "—",
                    (f"Fe C&R = {fuerza.valor / 1000:.1f} kN · " if fuerza else "") + f"H/D = {r.h_d:.2f}"),
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"GCpi = {r.gcpi:+.2f}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"GCpi = {r.gcpi:+.2f}"),
             "pared": minimo("C&R paredes"),
             "techo": minimo("C&R cubierta"),
         }
