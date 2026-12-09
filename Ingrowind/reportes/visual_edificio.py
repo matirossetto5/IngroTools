@@ -263,17 +263,44 @@ def _color_presion(p_neta: float, p_max_abs: float):
     return color_presion_3d(p_neta, p_max_abs)
 
 
+def _texto_zona(nombre_corto: str, z: ZonaPresion) -> str:
+    return f"{nombre_corto}\nCp={z.cp:.2f}\np={un.fmt(z.p_neta, 3)} {un.actual()}"
+
+
 def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) -> None:
+    """Rótulo centrado dentro de la zona. Si la zona es angosta (menos del 45 % de su alto) el texto se gira 90°
+    y va en un solo renglón, para que no invada a las vecinas."""
+    angosta = ancho < 0.45 * alto
+    texto = _texto_zona(nombre_corto, z)
     eje.text(
         x0 + ancho / 2,
         y0 + alto / 2,
-        f"{nombre_corto}\nCp={z.cp:.2f}\np={un.fmt(z.p_neta, 3)} {un.actual()}",
+        texto.replace("\n", " · ") if angosta else texto,
         ha="center",
         va="center",
-        fontsize=7,
+        rotation=90 if angosta else 0,
+        fontsize=6.4 if angosta else 7,
         color="#1a1a1a",
+        linespacing=1.15,
         bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="none", alpha=0.85),
     )
+
+
+# Lado de la planta por el que se coloca el rótulo de una pared: (corrimiento en puntos, alineaciones).
+_LADOS_PARED = {
+    "abajo": ((0, -4), "center", "top"),
+    "arriba": ((0, 4), "center", "bottom"),
+    "izquierda": ((-4, 0), "right", "center"),
+    "derecha": ((4, 0), "left", "center"),
+}
+
+
+def _etiqueta_pared(eje, xy: tuple[float, float], lado: str, nombre_corto: str, z: ZonaPresion) -> None:
+    """Rótulo de una pared FUERA de su franja (la franja es demasiado fina para contener el texto), pegado al borde
+    exterior y sin tapar la cubierta ni a los demás rótulos."""
+    corrimiento, ha, va = _LADOS_PARED[lado]
+    eje.annotate(_texto_zona(nombre_corto, z), xy=xy, xytext=corrimiento, textcoords="offset points", ha=ha, va=va,
+                 fontsize=7, color="#1a1a1a", linespacing=1.15, annotation_clip=False)
 
 
 @dataclass
@@ -440,8 +467,8 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -
 
     eje.add_patch(mpatches.Rectangle((0, 0), L, W, fill=False, edgecolor=_COLOR_BORDE, linewidth=1.5))
 
-    # Paredes, como franjas pegadas por fuera del rectángulo de planta.
-    def _pared(x0, y0, ancho, alto, nombre_corto, z):
+    # Paredes, como franjas pegadas por fuera del rectángulo de planta; su rótulo va fuera de la franja.
+    def _pared(x0, y0, ancho, alto, nombre_corto, z, lado):
         if z is None:
             return
         eje.add_patch(
@@ -449,40 +476,30 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -
                 (x0, y0), ancho, alto, facecolor=_color_presion(z.p_neta, datos.p_max_abs), edgecolor=_COLOR_BORDE
             )
         )
-        _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto, z)
+        borde = {"abajo": (x0 + ancho / 2, y0), "arriba": (x0 + ancho / 2, y0 + alto),
+                 "izquierda": (x0, y0 + alto / 2), "derecha": (x0 + ancho, y0 + alto / 2)}[lado]
+        _etiqueta_pared(eje, borde, lado, nombre_corto, z)
 
+    flecha = dict(arrowstyle="->", color="#555555")
     if eje_viento_y:
-        _pared(0, -espesor_pared, L, espesor_pared, "Barlovento", datos.pared_bl)
-        _pared(0, W, L, espesor_pared, "Sotavento", datos.pared_sot)
-        _pared(-espesor_pared, 0, espesor_pared, W, "Lateral", datos.pared_lat)
-        _pared(L, 0, espesor_pared, W, "Lateral", datos.pared_lat)
-        eje.annotate(
-            "viento",
-            xy=(L / 2, -espesor_pared * 1.6),
-            xytext=(L / 2, -espesor_pared * 3.2),
-            ha="center",
-            fontsize=8,
-            color="#555555",
-            arrowprops=dict(arrowstyle="->", color="#555555"),
-        )
+        _pared(0, -espesor_pared, L, espesor_pared, "Barlovento", datos.pared_bl, "abajo")
+        _pared(0, W, L, espesor_pared, "Sotavento", datos.pared_sot, "arriba")
+        _pared(-espesor_pared, 0, espesor_pared, W, "Lateral", datos.pared_lat, "izquierda")
+        _pared(L, 0, espesor_pared, W, "Lateral", datos.pared_lat, "derecha")
+        eje.annotate("viento", xy=(0.1 * L, -espesor_pared * 1.3), xytext=(0, -34), textcoords="offset points",
+                     ha="center", va="top", fontsize=8, color="#555555", arrowprops=flecha)
     else:
-        _pared(-espesor_pared, 0, espesor_pared, W, "Barlovento", datos.pared_bl)
-        _pared(L, 0, espesor_pared, W, "Sotavento", datos.pared_sot)
-        _pared(0, -espesor_pared, L, espesor_pared, "Lateral", datos.pared_lat)
-        _pared(0, W, L, espesor_pared, "Lateral", datos.pared_lat)
-        eje.annotate(
-            "viento",
-            xy=(-espesor_pared * 1.6, W / 2),
-            xytext=(-espesor_pared * 3.2, W / 2),
-            va="center",
-            fontsize=8,
-            color="#555555",
-            arrowprops=dict(arrowstyle="->", color="#555555"),
-        )
+        _pared(-espesor_pared, 0, espesor_pared, W, "Barlovento", datos.pared_bl, "izquierda")
+        _pared(L, 0, espesor_pared, W, "Sotavento", datos.pared_sot, "derecha")
+        _pared(0, -espesor_pared, L, espesor_pared, "Lateral", datos.pared_lat, "abajo")
+        _pared(0, W, L, espesor_pared, "Lateral", datos.pared_lat, "arriba")
+        eje.annotate("viento", xy=(-espesor_pared * 1.3, 0.1 * W), xytext=(-40, 0), textcoords="offset points",
+                     ha="right", va="center", fontsize=8, color="#555555", arrowprops=flecha)
 
-    margen = espesor_pared * 4
-    eje.set_xlim(-margen, L + margen)
-    eje.set_ylim(-margen, W + margen)
+    # Aire para los rótulos exteriores (más ancho que alto: los de las paredes laterales van de costado).
+    margen_x, margen_y = max(espesor_pared * 4, 0.3 * L), max(espesor_pared * 4, 0.28 * W)
+    eje.set_xlim(-margen_x, L + margen_x)
+    eje.set_ylim(-margen_y, W + margen_y)
     eje.set_aspect("equal")
     eje.set_xticks([])
     eje.set_yticks([])
@@ -490,7 +507,7 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -
         spine.set_visible(False)
     eje.text(
         0.0,
-        -0.06,
+        -0.12,
         "Cálido = presión (hacia la superficie)   Frío = succión (alejándose de la superficie)",
         transform=eje.transAxes,
         fontsize=7,
