@@ -261,16 +261,39 @@ class EdificioSprfvPage(FormularioBase):
             sel.addWidget(combo)
         sel.addStretch(1)
         self.presiones = MplCanvas((11, 4.6))
-        pres = QWidget()
-        lp = QVBoxLayout(pres)
-        lp.addLayout(sel)
-        lp.addWidget(self.presiones, 1)
-        self.tabs.addTab(pres, "Esquema de presiones")
+        self.tabs.addTab(self.presiones, "Esquema de presiones")
+
+        # Vista 3D grande con flechas proporcionales a |p| (idea de la calculadora web «CIRSOC Viento»).
+        self.presiones_3d = MplCanvas((11, 6.2))
+        p3d = QWidget()
+        l3 = QVBoxLayout(p3d)
+        ayuda_3d = QLabel("Flechas normales a cada cara, de largo proporcional a |p|: la presión empuja la cara, "
+                          "la succión sale de ella. Botón izquierdo rota; doble clic restablece.")
+        ayuda_3d.setStyleSheet("color: #6b7280;")
+        ayuda_3d.setWordWrap(True)
+        l3.addWidget(ayuda_3d)
+        l3.addWidget(self.presiones_3d, 1)
+        self.tabs.addTab(p3d, "Presiones en 3D")
 
         self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
-        return self.tabs
+
+        # El caso de carga mostrado (dirección, GCpi, cubierta) vale para las dos vistas de presiones: va arriba
+        # de las pestañas y solo se ve en ellas.
+        self.barra_caso = QWidget()
+        self.barra_caso.setLayout(sel)
+        self.tabs.currentChanged.connect(self._on_pestana)
+        contenedor = QWidget()
+        lc = QVBoxLayout(contenedor)
+        lc.setContentsMargins(0, 0, 0, 0)
+        lc.addWidget(self.barra_caso)
+        lc.addWidget(self.tabs, 1)
+        self._on_pestana()
+        return contenedor
+
+    def _on_pestana(self) -> None:
+        self.barra_caso.setVisible(self.tabs.currentWidget() in (self.presiones, self.presiones_3d.parentWidget()))
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
@@ -344,6 +367,10 @@ class EdificioSprfvPage(FormularioBase):
             self.presiones.figura, geo, zonas, direccion,
             self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión")
         self.presiones.redibujar()
+        visual_edificio.dibujar_presiones_3d(
+            self.presiones_3d.figura, geo, zonas, direccion,
+            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión")
+        self.presiones_3d.redibujar()
 
     # ---------------------------------------------------------------- acciones
     def calcular(self) -> None:
@@ -353,7 +380,7 @@ class EdificioSprfvPage(FormularioBase):
             QMessageBox.critical(self, "Error de cálculo", self.mensaje_error(exc))
             return
         self.reporte.setPlainText(reporte)
-        self.tabs.setCurrentIndex(2)
+        self.tabs.setCurrentWidget(self.reporte)
 
     def exportar_pdf(self) -> None:
         try:

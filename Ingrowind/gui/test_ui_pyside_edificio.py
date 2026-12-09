@@ -48,7 +48,7 @@ def test_calcular_llena_el_reporte(pagina):
     pagina.calcular()
     texto = pagina.reporte.toPlainText()
     assert "MEMORIA DE CÁLCULO" in texto.upper() or len(texto) > 500
-    assert pagina.tabs.currentIndex() == 2
+    assert pagina.tabs.currentWidget() is pagina.reporte
 
 
 def test_dato_invalido_no_rompe_las_vistas(pagina):
@@ -564,3 +564,17 @@ def test_metodo_de_rafaga_flexible(pagina):
     assert pagina.armar_args().sistema_n1 == "portico_acero"
     pagina.restablecer(avisar=False)
     assert pagina.armar_args().metodo_g == "fijo_085"
+
+
+def test_presiones_en_3d(pagina):
+    # La pestaña nueva dibuja la nave con flechas y muestra la barra del caso de carga.
+    figura = pagina.presiones_3d.figura
+    assert any(hasattr(eje, "zaxis") for eje in figura.axes)
+    pagina.tabs.setCurrentWidget(pagina.presiones_3d.parentWidget())
+    assert not pagina.barra_caso.isHidden()
+    pagina.tabs.setCurrentWidget(pagina.reporte)
+    assert pagina.barra_caso.isHidden()
+    # Con datos inválidos deja el aviso en vez de romper.
+    pagina.poner("altura", "abc")
+    pagina.actualizar_vistas()
+    assert not any(hasattr(eje, "zaxis") for eje in figura.axes)

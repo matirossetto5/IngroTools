@@ -184,6 +184,20 @@ def _pagina_esquema_presiones(
     return fig
 
 
+def _pagina_presiones_3d(
+    geo: visual_edificio.GeometriaValida,
+    r: ResultadoCalculo,
+    direccion: DireccionViento,
+    caso_gcpi_positivo: bool,
+    caso_techo_succion: bool,
+) -> Figure:
+    fig = Figure(figsize=(_TAMAÑO_A4[1], _TAMAÑO_A4[0]))
+    visual_edificio.dibujar_presiones_3d(
+        fig, geo, r.resultados[direccion], direccion, caso_gcpi_positivo, caso_techo_succion
+    )
+    return fig
+
+
 _PATRON_SECCION = re.compile(r"^\d+\.\s")
 _PATRON_SUBSECCION = re.compile(r"^\s{2}\d+\.\d+\s")
 _PATRON_ZONA = re.compile(r"^\s*·\s")
@@ -266,7 +280,7 @@ def generar_memoria_pdf(
     caso_techo_succion: bool,
 ) -> None:
     """Arma el PDF completo en ``ruta``: portada, diagramas geométricos,
-    esquema de presiones por dirección, memoria de cálculo en texto
+    esquema de presiones y vista 3D con flechas por dirección, memoria de cálculo en texto
     (mismo contenido que ``generar_reporte``) y alcance/limitaciones.
     """
 
@@ -280,6 +294,9 @@ def generar_memoria_pdf(
             for direccion in DireccionViento:
                 pdf.savefig(
                     _pagina_esquema_presiones(geo, r, direccion, caso_gcpi_positivo, caso_techo_succion)
+                )
+                pdf.savefig(
+                    _pagina_presiones_3d(geo, r, direccion, caso_gcpi_positivo, caso_techo_succion)
                 )
         for pagina in _paginas_texto(texto):
             pdf.savefig(pagina)
