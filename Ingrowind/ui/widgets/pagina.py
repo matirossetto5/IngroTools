@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from reportes import memoria_pdf
+from reportes import unidades as un
 from reportes.documento_pdf import DatosProyecto
 from reportes.escena_3d import Escena
 
@@ -273,5 +274,5 @@ class PaginaTipologia:
             ruta, self.TITULO, "CIRSOC 102-25 — Acción del viento sobre las construcciones",
             self.reporte.toPlainText(), self.datos_formulario(), resultados, imagenes,
             pie_imagenes="Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
-                         "llega a la cara, la succión sale de ella). Valores en kN/m² salvo indicación.",
+                         "llega a la cara, la succión sale de ella). Valores en " + un.actual() + " salvo indicación.",
             proyecto=proyecto)

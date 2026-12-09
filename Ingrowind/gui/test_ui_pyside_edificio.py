@@ -744,3 +744,21 @@ def test_conversion_de_unidades():
         assert un.fmt(1000, 2) == "+0.102"
     finally:
         un.poner("kN/m²")
+
+
+def test_unidad_llega_a_tablas_y_resumenes_de_todas_las_pestanas(qapp):
+    from reportes import unidades as un
+    ventana = MainWindow()
+    try:
+        ventana.combo_unidad.setCurrentText("kg/m²")
+        cr = ventana.edificio_cr
+        assert "[kg/m²]" in cr.tabla.horizontalHeaderItem(5).text()
+        assert "kg/m²" in cr.resumen.text() and "N/m²" not in cr.resumen.text()
+        assert "kg/m²" in ventana.cubierta_aislada.resumen.text()
+        assert "[kg/m²]" in ventana.cubierta_aislada.tabla_normal.horizontalHeaderItem(4).text()
+        assert "[kg/m²]" in ventana.paneles.tabla_techo.horizontalHeaderItem(3).text()
+        ventana.combo_unidad.setCurrentText("kN/m²")
+        assert "[kN/m²]" in cr.tabla.horizontalHeaderItem(5).text()
+    finally:
+        un.poner("kN/m²")
+        ventana.close()

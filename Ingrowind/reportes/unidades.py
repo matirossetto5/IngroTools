@@ -42,3 +42,15 @@ def fmt_valor(v: float, dec: int = 2, signo: bool = False) -> str:
     """Texto de un valor que ya está en la unidad elegida (p. ej. las marcas de la barra de colores)."""
     d = max(0, dec + UNIDADES[_actual][1])
     return f"{v:{'+' if signo else ''}.{d}f}"
+
+
+def fmt_unidad(valor: float, unidad: str, signo: bool = True) -> str:
+    """Valor con su unidad de origen; las presiones en N/m² se llevan a la unidad elegida, el resto queda igual."""
+    if unidad == "N/m²":
+        return f"{fmt(valor, 3, signo)} {_actual}"
+    return f"{valor:{'+' if signo else ''}.0f} {unidad}"
+
+
+def rotular(texto: str) -> str:
+    """Reemplaza la unidad «[N/m²]» de un encabezado por la elegida."""
+    return texto.replace("[N/m²]", f"[{_actual}]")

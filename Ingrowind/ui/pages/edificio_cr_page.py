@@ -37,7 +37,7 @@ from reportes.escenas_tipologias import casos_cr, escena_cr
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla, rotular_encabezados
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -63,10 +63,11 @@ TEXTO_INICIAL = "Completá los datos: las presiones se calculan solas."
 
 
 def _llenar_tabla(tabla: QTableWidget, filas: list[FilaCR]) -> None:
+    rotular_encabezados(tabla)
     tabla.setRowCount(len(filas))
     for r, f in enumerate(filas):
         valores = [f.elemento, f.zona, f"{f.area_m2:g}", f"{f.gcp_positivo:+.2f}", f"{f.gcp_negativo:+.2f}",
-                   f"{f.p_positiva_dis:+.0f}", f"{f.p_negativa_dis:+.0f}", f.articulo_ref]
+                   un.fmt(f.p_positiva_dis, 3), un.fmt(f.p_negativa_dis, 3), f.articulo_ref]
         for c, v in enumerate(valores):
             item = QTableWidgetItem(v)
             if 2 <= c <= 6:
@@ -74,10 +75,10 @@ def _llenar_tabla(tabla: QTableWidget, filas: list[FilaCR]) -> None:
             if f.elemento in ("Cubierta", "Inferior"):
                 item.setBackground(QColor(244, 247, 251))
             if f.p_positiva_dis != f.p_positiva and c == 5:
-                item.setToolTip(f"Elevada al mínimo de 800 N/m² (Art. 5.2.2); calculada: {f.p_positiva:+.0f}")
+                item.setToolTip(f"Elevada al mínimo de {un.fmt(800, 3, signo=False)} {un.actual()} (Art. 5.2.2); calculada: {un.fmt(f.p_positiva, 3)}")
                 item.setForeground(QColor("#a15c00"))
             if f.p_negativa_dis != f.p_negativa and c == 6:
-                item.setToolTip(f"Elevada al mínimo de 800 N/m² (Art. 5.2.2); calculada: {f.p_negativa:+.0f}")
+                item.setToolTip(f"Elevada al mínimo de {un.fmt(800, 3, signo=False)} {un.actual()} (Art. 5.2.2); calculada: {un.fmt(f.p_negativa, 3)}")
                 item.setForeground(QColor("#a15c00"))
             tabla.setItem(r, c, item)
     tabla.resizeColumnsToContents()
@@ -202,8 +203,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         lp = QVBoxLayout(pres)
         lp.addWidget(self.resumen)
         lp.addWidget(self.tabla, 1)
-        aclaracion = QLabel("Naranja = elevada al mínimo de 0,80 kN/m² (Art. 5.2.2). Cada componente se diseña para "
-                      "la presión positiva y la negativa. Ubicá el elemento en su zona según las figuras.")
+        self.aclaracion = aclaracion = QLabel()
         aclaracion.setWordWrap(True)
         aclaracion.setStyleSheet("color: #6b7280;")
         lp.addWidget(aclaracion)
@@ -254,7 +254,13 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             self.actualizar()
 
     # ---------------------------------------------------------------- cálculo
+    def _rotular_aclaracion(self) -> None:
+        self.aclaracion.setText(
+            f"Naranja = elevada al mínimo de {un.fmt(800, 2, signo=False)} {un.actual()} (Art. 5.2.2). Cada componente "
+            "se diseña para la presión positiva y la negativa. Ubicá el elemento en su zona según las figuras.")
+
     def actualizar(self) -> None:
+        self._rotular_aclaracion()
         """Recalcula con el formulario actual. Datos inválidos o fuera de alcance se muestran como
         aviso (nunca como excepción: se dispara en cada tecla)."""
         self._timer.stop()
@@ -274,9 +280,9 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             return
         r = self._ultimo_resultado
         self.resumen.setStyleSheet("padding: 4px;")
-        extra = "".join(f" · {html.escape(k)} = {v:.0f} N/m²" for k, v in r.q_extra.items())
+        extra = "".join(f" · {html.escape(k)} = {un.fmt(v, 3, signo=False)} {un.actual()}" for k, v in r.q_extra.items())
         self.resumen.setText(
-            f"<b>Parte {r.parte}</b> · <b>qh = {r.qh:.0f} N/m²</b>{extra} · GCpi = ±{r.gcpi.positivo:g} · distancia de "
+            f"<b>Parte {r.parte}</b> · <b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b>{extra} · GCpi = ±{r.gcpi.positivo:g} · distancia de "
             f"borde <b>a = {r.a:.2f} m</b> · {html.escape(r.figura_cubierta)}"
             + (f" · aB = {r.a_b:.2f} m" if r.a_b is not None else "")
             + "".join(f"<br><span style='color:#b45309'>{html.escape(x)}</span>" for x in r.avisos))

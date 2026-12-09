@@ -32,7 +32,7 @@ from reportes.escenas_tipologias import casos_silo, escena_silo
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla, rotular_encabezados
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -59,11 +59,12 @@ def _tabla() -> QTableWidget:
 
 
 def _llenar(t: QTableWidget, filas: list[FilaSilo]) -> None:
+    rotular_encabezados(t)
     t.setRowCount(len(filas))
     for r, f in enumerate(filas):
         coef = f"{f.coef:+.2f}" if f.coef is not None else "—"
         ref = f.ref + (f"   ({f.detalle})" if f.detalle.startswith("fórmula") else "")
-        for c, v in enumerate([f.elemento, coef, f"{f.valor:+.0f} {f.unidad}", ref]):
+        for c, v in enumerate([f.elemento, coef, un.fmt_unidad(f.valor, f.unidad), ref]):
             item = QTableWidgetItem(v)
             if c in (1, 2):
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -215,7 +216,7 @@ class SilosPage(PaginaTipologia, FormularioBase):
         r = self._ultimo
         fuerza = next(f for f in r.filas if f.seccion == "Fuerza total")
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        texto = (f"<b>{r.configuracion.capitalize()}</b> · H/D = {r.h_d:.2f} · qh = {r.qh:.0f} N/m² · "
+        texto = (f"<b>{r.configuracion.capitalize()}</b> · H/D = {r.h_d:.2f} · qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()} · "
                  f"GCpi = {r.gcpi:+.2f} · empuje total Fe = <b>{fuerza.valor / 1000:.1f} kN</b> (Ec. 5.10-7)")
         if r.b_zona1 is not None:
             texto += f" · ancho zona 1 del techo b = {r.b_zona1:.2f} m"

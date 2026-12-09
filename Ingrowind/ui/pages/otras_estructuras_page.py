@@ -52,7 +52,7 @@ SECCIONES = ("SPRFV", "C&R", "Control")
 
 
 def _fmt_valor(f: FilaOE) -> str:
-    return f"{f.valor:.2f} kN" if f.unidad == "kN" else f"{f.valor:+.0f} {f.unidad}"
+    return f"{f.valor:.2f} kN" if f.unidad == "kN" else un.fmt_unidad(f.valor, f.unidad)
 
 
 class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
@@ -233,9 +233,9 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
             return
         r = self._ultimo
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        texto = f"<b>qh = {r.qh:.0f} N/m²</b> · G = {r.g:g}"
+        texto = f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b> · G = {r.g:g}"
         if r.q_extra:
-            texto += f" · {r.q_extra[0]} = {r.q_extra[1]:.0f} N/m²"
+            texto += f" · {r.q_extra[0]} = {un.fmt(r.q_extra[1], 3, signo=False)} {un.actual()}"
         self.resumen.setText(texto)
         self._llenar(r.filas)
         self.nota.setText("\n".join(r.avisos))
