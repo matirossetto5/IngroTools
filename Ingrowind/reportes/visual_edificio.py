@@ -269,17 +269,18 @@ def _texto_zona(nombre_corto: str, z: ZonaPresion) -> str:
 
 def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) -> None:
     """Rótulo centrado dentro de la zona. Si la zona es angosta (menos del 45 % de su alto) el texto se gira 90°
-    y va en un solo renglón, para que no invada a las vecinas."""
+    y va en un solo renglón, para que no invada a las vecinas; lo mismo con las franjas muy bajas, en horizontal."""
     angosta = ancho < 0.45 * alto
+    baja = alto < 0.22 * ancho            # franja ancha y de poco alto: una sola línea horizontal
     texto = _texto_zona(nombre_corto, z)
     eje.text(
         x0 + ancho / 2,
         y0 + alto / 2,
-        texto.replace("\n", " · ") if angosta else texto,
+        texto.replace("\n", " · ") if (angosta or baja) else texto,
         ha="center",
         va="center",
         rotation=90 if angosta else 0,
-        fontsize=6.4 if angosta else 7,
+        fontsize=6.4 if (angosta or baja) else 7,
         color="#1a1a1a",
         linespacing=1.15,
         bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="none", alpha=0.85),
@@ -369,8 +370,11 @@ def dibujar_esquema_presiones(
     caso_techo_succion: bool,
     con_3d: bool = True,
     rect: tuple[float, float, float, float] | None = None,
+    solo_3d: bool = False,
 ) -> None:
-    """``rect`` (izquierda, abajo, derecha, arriba, en fracción de figura) encierra el dibujo en esa área y omite
+    """``solo_3d=True`` dibuja únicamente la vista 3D, a todo el ancho.
+
+    ``rect`` (izquierda, abajo, derecha, arriba, en fracción de figura) encierra el dibujo en esa área y omite
     el título (lo pone la página del PDF con su membrete; ver ``titulo_esquema_presiones``).
 
     Dibuja, en planta y en 3D lado a lado (``con_3d=False``: solo la planta, a todo el ancho), las zonas de presión del
@@ -408,6 +412,10 @@ def dibujar_esquema_presiones(
         fig.suptitle(titulo_esquema_presiones(direccion, caso_gcpi_positivo, caso_techo_succion), fontsize=9)
         rect = (0, 0, 1, 0.94)
 
+    if solo_3d:
+        _dibujar_presiones_3d(fig.add_subplot(111, projection="3d"), geo, datos, vista_3d)
+        fig.tight_layout(rect=rect)
+        return
     if not con_3d:
         _dibujar_presiones_planta(fig.add_subplot(111), geo, datos)
         fig.tight_layout(rect=rect)
@@ -507,9 +515,10 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -
         spine.set_visible(False)
     eje.text(
         0.0,
-        -0.12,
+        1.0,
         "Cálido = presión (hacia la superficie)   Frío = succión (alejándose de la superficie)",
         transform=eje.transAxes,
+        va="top",
         fontsize=7,
         color="#555555",
     )
