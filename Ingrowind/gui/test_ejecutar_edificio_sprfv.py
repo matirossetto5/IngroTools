@@ -179,3 +179,28 @@ def test_aviso_de_altura_gradiente_en_el_reporte():
     from gui.ejecutar_edificio_sprfv import calcular_resultados
     r = calcular_resultados(_args_g(altura=620.0, theta=5.0, cumbrera=700.0, normal_cumbrera=700.0, exposicion="D"))
     assert any("C 1.13.1" in aviso for aviso in r.avisos)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        dict(v=float("nan")), dict(v=float("inf")), dict(kzt=float("nan")), dict(kzt=float("inf")),
+        dict(kzt=6.0), dict(altitud=-1e5), dict(altitud=1e5), dict(altitud=float("nan")),
+        dict(g=0.0), dict(g=-1.0), dict(g=float("nan")), dict(g=10.0),
+        dict(categoria_riesgo="X"),
+        dict(clasificacion="parcialmente_cerrado", altura_abertura=float("nan")),
+    ],
+)
+def test_entradas_no_finitas_o_fuera_de_rango_levantan_error_entrada(kw):
+    # Antes pasaban en silencio y daban qh/p = nan, inf, 1,5e8 N/m² o 0.
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(**kw))
+
+
+def test_abertura_mas_alta_que_la_cubierta_avisa_sin_bloquear():
+    r = calcular_resultados(_args(clasificacion="parcialmente_cerrado", altura_abertura=50.0))
+    assert any("abertura" in a for a in r.avisos)
+
+
+def test_valores_razonables_en_los_limites_siguen_aceptados():
+    calcular_resultados(_args(kzt=2.5, altitud=3500.0, g=0.85, categoria_riesgo="IV"))

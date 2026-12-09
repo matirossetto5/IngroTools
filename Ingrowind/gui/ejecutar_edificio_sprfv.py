@@ -41,6 +41,7 @@ Limitaciones (heredadas del núcleo, ver ESTADO_PROYECTO.md secc. 8):
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import warnings
 from dataclasses import dataclass, field
@@ -77,6 +78,10 @@ from viento102.edificio_sprfv.tipos import (
     geometria_para_direccion,
 )
 from viento102.edificio_sprfv.velocidad_basica import validar_velocidad_basica
+
+KZT_MAXIMO = 5.0
+ALTITUD_MIN, ALTITUD_MAX = -500.0, 6000.0
+G_FORZADO_MAX = 3.0
 
 _NOMBRES_CLASIFICACION = {
     "abierto": ClasificacionCerramiento.ABIERTO,
@@ -192,22 +197,54 @@ def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     las advertencias no bloqueantes de ``validar_velocidad_basica`` (V fuera del rango habitual del mapa,
     típicamente km/h cargados como m/s)."""
 
+    for nombre, etiqueta in (("v", "V"), ("kzt", "Kzt"), ("altitud", "La altitud"), ("g", "G"), ("altura_abertura", "La altura de la abertura")):
+        valor = getattr(args, nombre, None)
+        if valor is not None and not math.isfinite(valor):
+            raise ErrorEntrada(f"{etiqueta} no es un número finito ({valor}).", "Revisá que el campo tenga un número válido.")
     if args.kzt < 1.0:
         raise ErrorEntrada(
             f"Kzt = {args.kzt:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
             "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
         )
+    if args.kzt > KZT_MAXIMO:
+        raise ErrorEntrada(
+            f"Kzt = {args.kzt:g} supera {KZT_MAXIMO:g}: no es un valor físicamente razonable (Ec. 1.8-1).",
+            "Verificá K1, K2 y K3 (Art. 1.8); Kzt suele estar entre 1,0 y 2,5.",
+        )
+    altitud = getattr(args, "altitud", None)
+    if altitud is not None and not (ALTITUD_MIN <= altitud <= ALTITUD_MAX):
+        raise ErrorEntrada(
+            f"Altitud = {altitud:g} m fuera del rango admitido [{ALTITUD_MIN:g}, {ALTITUD_MAX:g}] m (Art. 1.12).",
+            "La altitud es sobre el nivel del mar, en metros.",
+        )
+    g_forzado = getattr(args, "g", None)
+    if g_forzado is not None and not (0.0 < g_forzado <= G_FORZADO_MAX):
+        raise ErrorEntrada(
+            f"G = {g_forzado:g} fuera del rango admitido (0, {G_FORZADO_MAX:g}].",
+            "El factor de ráfaga del Art. 1.9 es del orden de 0,8 a 1,2.",
+        )
+    nombre_riesgo = getattr(args, "categoria_riesgo", None) or "II"
     try:
-        categoria = CategoriaRiesgo[getattr(args, "categoria_riesgo", None) or "II"]
-    except KeyError:
-        categoria = CategoriaRiesgo.II
+        categoria = CategoriaRiesgo[nombre_riesgo]
+    except KeyError as exc:
+        raise ErrorEntrada(
+            f"Categoría de riesgo inválida: {nombre_riesgo!r}.", "Debe ser I, II, III o IV (Tabla 1.14-1)."
+        ) from exc
+    h_abertura = getattr(args, "altura_abertura", None)
+    h_edificio = getattr(args, "altura", None)
+    avisos_extra: list[str] = []
+    if h_abertura is not None and h_edificio is not None and h_abertura > h_edificio:
+        avisos_extra.append(
+            f"La altura de la abertura ({h_abertura:g} m) es mayor que la altura media de cubierta h "
+            f"({h_edificio:g} m): verificar el dato (Art. 2.4.1, qz a la altura de la abertura más alta)."
+        )
     with warnings.catch_warnings(record=True) as capturadas:
         warnings.simplefilter("always")
         try:
             validar_velocidad_basica(args.v, categoria)
         except ValueError as exc:
             raise ErrorEntrada(str(exc)) from exc
-    return [str(w.message) for w in capturadas]
+    return avisos_extra + [str(w.message) for w in capturadas]
 
 
 def resolver_g(args: argparse.Namespace, planta: PlantaEdificio, exposicion: CategoriaExposicion) -> tuple[float, list[str], list[str]]:
