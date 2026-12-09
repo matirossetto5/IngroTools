@@ -71,10 +71,10 @@ _CONSIDERACIONES = [
     (
         "Carga mínima (Art. 2.1.5)",
         [
-            "Se informa como valor de referencia únicamente -- no se aplica ni",
-            "recorta el cálculo de arriba. Verificarla requiere integrar presión",
-            "por área real de cada superficie, que este proyecto no deriva",
-            "automáticamente de la geometría de entrada.",
+            "Se calculan los mínimos de paredes (0,75 kN/m²) y de cubierta (0,40 kN/m²) sobre las",
+            "áreas proyectadas, y se compara solo la fuerza horizontal de paredes. La de cubierta no",
+            "se integra (depende de la forma); el mínimo es un caso de carga separado, no recorta",
+            "las presiones.",
         ],
     ),
     (

@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 935 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 938 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 

@@ -12,6 +12,7 @@ en vivo de la GUI (excepción no capturada en el callback de Qt).
 from __future__ import annotations
 
 import argparse
+import math
 
 import pytest
 
@@ -204,3 +205,41 @@ def test_abertura_mas_alta_que_la_cubierta_avisa_sin_bloquear():
 
 def test_valores_razonables_en_los_limites_siguen_aceptados():
     calcular_resultados(_args(kzt=2.5, altitud=3500.0, g=0.85, categoria_riesgo="IV"))
+
+
+def test_carga_minima_areas_y_comparacion():
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    r = calcular_resultados(_args())              # 40 x 20 x h=8, θ=15°, exposición C, cerrado
+    normal, paralela = calcular_carga_minima(r)
+    elevacion = 20.0 / 2 * math.tan(math.radians(15.0))
+    alero = 8.0 - elevacion / 2
+    assert normal.area_pared == pytest.approx(40.0 * alero)
+    assert normal.area_cubierta == pytest.approx(40.0 * elevacion)
+    assert paralela.area_cubierta == pytest.approx(20.0 * elevacion * 0.5)   # solo el hastial triangular
+    assert normal.minimo_pared_kn == pytest.approx(0.75 * normal.area_pared)
+    assert normal.minimo_cubierta_kn == pytest.approx(0.40 * normal.area_cubierta)
+    assert normal.gobierna_pared is False           # qh ~ 1 kN/m² >> 0,75
+    assert "CARGA MÍNIMA DE VIENTO" in generar_reporte(_args())
+
+
+def test_carga_minima_gobierna_con_viento_muy_bajo():
+    r = calcular_resultados(_args(v=10.0))
+    assert any(c.gobierna_pared for c in calcular_carga_minima_de(r))
+    assert any("Art. 2.1.5" in a for a in _avisos_reporte(_args(v=10.0)))
+
+
+def test_carga_minima_edificio_abierto_usa_area_frontal():
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    r = calcular_resultados(_args(clasificacion="abierto"))
+    for c in calcular_carga_minima(r):
+        assert c.gobierna_pared is None and c.area_cubierta == 0.0
+        assert c.minimo_pared_kn == pytest.approx(0.75 * c.area_pared)
+
+
+def calcular_carga_minima_de(r):
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    return calcular_carga_minima(r)
+
+
+def _avisos_reporte(args):
+    return generar_reporte(args).splitlines()

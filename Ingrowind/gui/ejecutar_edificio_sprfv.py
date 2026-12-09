@@ -33,9 +33,9 @@ Limitaciones (heredadas del núcleo, ver ESTADO_PROYECTO.md secc. 8):
 - G se asume 0,85 (edificio rígido, Art. 1.9.1) salvo que se indique
   --g explícitamente -- no se verifica acá si el edificio califica
   como rígido (frecuencia natural >= 1 Hz).
-- La carga mínima (Art. 2.1.5) se informa como referencia, no se
-  calcula: requeriría integrar presión por área, que este proyecto no
-  deriva automáticamente de la geometría.
+- La carga mínima (Art. 2.1.5) se calcula por dirección (áreas proyectadas
+  de paredes y cubierta) y se compara con la fuerza horizontal de paredes;
+  la de cubierta no se integra (``calcular_carga_minima``).
 """
 
 from __future__ import annotations
@@ -53,6 +53,11 @@ except AttributeError:
     pass  # stdout/stderr sin reconfigure() (p. ej. redirigido a un objeto que no lo soporta)
 
 from viento102.edificio_sprfv.constantes_terreno import obtener_constantes_exposicion
+from viento102.edificio_sprfv.carga_minima import (
+    PRESION_MINIMA_EDIFICIO_ABIERTO_KN_M2,
+    PRESION_MINIMA_CUBIERTA_KN_M2,
+    PRESION_MINIMA_PARED_KN_M2,
+)
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.ensamblado import ZonaPresion, ensamblar_edificio
@@ -438,6 +443,58 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     )
 
 
+@dataclass(frozen=True)
+class CargaMinimaDireccion:
+    """Carga de viento mínima del Art. 2.1.5 para una dirección, con las áreas proyectadas sobre el plano
+    vertical normal al viento (paredes hasta el alero; cubierta entre el alero y la cumbrera)."""
+
+    direccion: DireccionViento
+    area_pared: float
+    area_cubierta: float
+    minimo_pared_kn: float
+    minimo_cubierta_kn: float
+    fuerza_paredes_kn: float | None
+    gobierna_pared: bool | None
+
+
+def calcular_carga_minima(r: ResultadoCalculo) -> list[CargaMinimaDireccion]:
+    """Valores mínimos del Art. 2.1.5 (0,75 kN/m² en paredes y 0,40 kN/m² en cubierta, proyectados) por dirección,
+    y la fuerza horizontal de paredes que da el cálculo (sin presión interna, que se anula entre barlovento y
+    sotavento): (qz·G·Cp_barlovento + qh·G·|Cp_sotavento|)·área de pared. La fuerza horizontal de la cubierta no se
+    integra (depende de la forma y de las zonas), así que ese mínimo se informa sin compararlo. Para edificio
+    ABIERTO el mínimo es 0,75 kN/m² sobre el área frontal total (Af), no hay comparación automática."""
+
+    planta = r.planta
+    h_alero = planta.h
+    elevacion = 0.0
+    if planta.theta > 10.0:
+        elevacion = planta.dimension_normal_cumbrera / 2.0 * math.tan(math.radians(planta.theta))
+        h_alero = max(planta.h - elevacion / 2.0, 0.0)
+    salida: list[CargaMinimaDireccion] = []
+    for direccion in DireccionViento:
+        normal = direccion == DireccionViento.NORMAL_A_CUMBRERA
+        ancho = planta.dimension_cumbrera if normal else planta.dimension_normal_cumbrera
+        a_pared = ancho * h_alero
+        a_cub = ancho * elevacion * (1.0 if normal else 0.5)
+        if r.clasificacion == ClasificacionCerramiento.ABIERTO:
+            a_pared, minimo_pared, minimo_cub = a_pared + a_cub, PRESION_MINIMA_EDIFICIO_ABIERTO_KN_M2 * (a_pared + a_cub), 0.0
+            a_cub = 0.0
+            fuerza, gobierna = None, None
+        else:
+            minimo_pared = PRESION_MINIMA_PARED_KN_M2 * a_pared
+            minimo_cub = PRESION_MINIMA_CUBIERTA_KN_M2 * a_cub
+            zonas = r.resultados[direccion]
+            bar = next(z for z in zonas if z.nombre.startswith("Pared a barlovento"))
+            sot = next(z for z in zonas if z.nombre.startswith("Pared a sotavento"))
+            # p externo = q·G·Cp = p_neta + qi·GCpi
+            p_bar = bar.p_neta + bar.qi_utilizado * bar.gcpi_utilizado
+            p_sot = sot.p_neta + sot.qi_utilizado * sot.gcpi_utilizado
+            fuerza = (p_bar - p_sot) * a_pared / 1000.0
+            gobierna = fuerza < minimo_pared
+        salida.append(CargaMinimaDireccion(direccion, a_pared, a_cub, minimo_pared, minimo_cub, fuerza, gobierna))
+    return salida
+
+
 _ANCHO = 82
 
 
@@ -582,15 +639,26 @@ def generar_reporte(args: argparse.Namespace) -> str:
         lineas += _tabla_resumen(zonas)
         lineas += _demostracion_zonas(zonas, r.g, _NOMBRES_DIRECCION[direccion])
 
-    lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 1}. CARGA MÍNIMA DE REFERENCIA")
+    lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 1}. CARGA MÍNIMA DE VIENTO (Art. 2.1.5)")
     lineas += [
         "",
-        "  Fuente: Art. 2.1.5. SOLO a título de advertencia -- no recorta el cálculo",
-        "  de arriba, y requiere integrar presión por área (no derivado",
-        "  automáticamente por este proyecto):",
-        "    Paredes : 0,75 kN/m² (proyectada sobre plano normal al viento)",
-        "    Cubierta: 0,40 kN/m² (proyectada sobre plano normal al viento)",
+        "  Caso de carga separado: no recorta las presiones de arriba. Áreas proyectadas sobre el plano vertical",
+        "  normal al viento (paredes hasta el alero; cubierta entre alero y cumbrera).",
     ]
+    abierto = r.clasificacion == ClasificacionCerramiento.ABIERTO
+    for c in calcular_carga_minima(r):
+        lineas.append(f"  {_NOMBRES_DIRECCION[c.direccion]}:")
+        if abierto:
+            lineas.append(f"    Af = {c.area_pared:.1f} m² -> mínimo 0,75 kN/m² · Af = {c.minimo_pared_kn:.1f} kN")
+            continue
+        lineas.append(f"    Paredes : 0,75 kN/m² · {c.area_pared:.1f} m² = {c.minimo_pared_kn:.1f} kN "
+                      f"(calculado: {c.fuerza_paredes_kn:.1f} kN -> {'GOBIERNA EL MÍNIMO' if c.gobierna_pared else 'gobierna el cálculo'})")
+        lineas.append(f"    Cubierta: 0,40 kN/m² · {c.area_cubierta:.1f} m² = {c.minimo_cubierta_kn:.1f} kN "
+                      "(se aplica a la vez que el de paredes; la fuerza horizontal de cubierta no se integra acá)")
+        if c.gobierna_pared:
+            r.avisos.append(f"{_NOMBRES_DIRECCION[c.direccion]}: la fuerza horizontal de paredes calculada "
+                            f"({c.fuerza_paredes_kn:.1f} kN) es menor que el mínimo del Art. 2.1.5 ({c.minimo_pared_kn:.1f} kN): "
+                            "usar el mínimo como caso de carga separado.")
     if r.avisos:
         lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 2}. ADVERTENCIAS")
         lineas += [""] + [f"  · {aviso}" for aviso in r.avisos]
