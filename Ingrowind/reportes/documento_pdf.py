@@ -23,6 +23,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
@@ -252,17 +253,21 @@ class Documento:
             i = fin if fin > i else i + 1
 
     def pagina_lista(self, titulo: str, items: Sequence[tuple[str, Sequence[str]]]) -> Figure:
-        """Página de viñetas con título (p. ej. «Alcance y limitaciones»)."""
+        """Página de viñetas con título (p. ej. «Alcance y limitaciones»). Cada párrafo se reacomoda al ancho
+        de la hoja, así que no importan los cortes de línea con los que venga escrito."""
+        import textwrap
         fig = self.nueva_pagina()
         x0, _, _, _ = self.area(fig)
         y = self.encabezado(fig, titulo, 0)
         for subtitulo, lineas in items:
-            fig.text(x0, y, f"• {subtitulo}", fontsize=9.5, weight="bold", color=AZUL_MEDIO, va="top")
-            y -= self._f(fig, 5.5)
-            for linea in lineas:
-                fig.text(x0 + self._fx(fig, 5), y, linea, fontsize=8.2, color="#222222", va="top")
-                y -= self._f(fig, 4.2)
-            y -= self._f(fig, 3)
+            fig.text(x0, y, subtitulo, fontsize=9.5, weight="bold", color=AZUL_MEDIO, va="top")
+            fig.add_artist(_linea(fig, x0, x0 + self._fx(fig, 6), y - self._f(fig, 5.2), AZUL, 1.2))
+            y -= self._f(fig, 7.2)
+            parrafo = " ".join(" ".join(lineas).replace(" -- ", " — ").replace("--", "—").split())
+            for linea in textwrap.wrap(parrafo, 104):
+                fig.text(x0, y, linea, fontsize=8.4, color="#222222", va="top")
+                y -= self._f(fig, 4.4)
+            y -= self._f(fig, 4.5)
         return fig
 
     # ------------------------------------------------------------------ armado final
@@ -274,19 +279,22 @@ class Documento:
             x0, _, x1, _ = self.area(fig)
             y = self.encabezado(fig, "Índice" if k == 0 else "Índice (continuación)", 0, indexar=False)
             posiciones = []
+            render = FigureCanvasAgg(fig).get_renderer()
             for e in entradas[k * _ENTRADAS_INDICE_POR_PAGINA:(k + 1) * _ENTRADAS_INDICE_POR_PAGINA]:
                 sangria = x0 + self._fx(fig, 6 * e.nivel)
                 numero = str(e.pagina + 1 + desplazamiento)
-                fig.text(sangria, y, e.texto, fontsize=10 if e.nivel == 0 else 9, va="top",
-                         weight="bold" if e.nivel == 0 else "normal", color=AZUL if e.nivel == 0 else "#222222")
+                texto = fig.text(sangria, y, e.texto, fontsize=10 if e.nivel == 0 else 9, va="top",
+                                 weight="bold" if e.nivel == 0 else "normal",
+                                 color=AZUL if e.nivel == 0 else "#222222")
                 fig.text(x1, y, numero, fontsize=9.5, va="top", ha="right", color=AZUL_MEDIO)
-                ancho_texto = len(e.texto) * (2.0 if e.nivel == 0 else 1.75)
-                inicio = sangria + self._fx(fig, ancho_texto + 2)
+                # Puntos guía desde el final real del título hasta el número de página.
+                caja = texto.get_window_extent(render).transformed(fig.transFigure.inverted())
+                inicio = caja.x1 + self._fx(fig, 2)
                 fin = x1 - self._fx(fig, 2.5 * len(numero) + 3)
                 if fin > inicio:
-                    fig.add_artist(_linea(fig, inicio, fin, y - self._f(fig, 2.8), GRIS_CLARO, 0.6, ":"))
+                    fig.add_artist(_linea(fig, inicio, fin, y - self._f(fig, 3.2), GRIS_CLARO, 0.9, (0, (1, 3))))
                 posiciones.append((e, y))
-                y -= self._f(fig, 6.2 if e.nivel == 0 else 5.2)
+                y -= self._f(fig, 6.6 if e.nivel == 0 else 5.4)
             hojas.append((fig, posiciones))
         return hojas
 

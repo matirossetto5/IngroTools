@@ -138,19 +138,21 @@ def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[st
 def _pagina_geometria(doc: Documento, geo: visual_edificio.GeometriaValida, renderizar: Renderizador | None) -> None:
     fig = doc.nueva_pagina()
     x0, y0, x1, _ = doc.area(fig)
-    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)")
+    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)") - doc._f(fig, 4)
     ancho = x1 - x0
-    medio = y0 + (tope - y0) * 0.42
+    alto = tope - y0
+    corte = y0 + alto * 0.36              # la vista 3D ocupa el 60 % superior; planta y gablete, el resto
     if renderizar is not None:
-        eje = fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01))
+        eje = fig.add_axes((x0, corte + 0.02, ancho, tope - corte - 0.02))
         eje.imshow(renderizar(escena_3d.escena_nave(geo)), interpolation="lanczos")
         eje.axis("off")
     else:
-        visual_edificio._dibujar_3d(fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01), projection="3d"),
-                                    geo)
-    visual_edificio._dibujar_planta(fig.add_axes((x0 + 0.02, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)), geo)
-    visual_edificio._dibujar_gablete(fig.add_axes((x0 + ancho * 0.54, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)),
-                                     geo)
+        visual_edificio._dibujar_3d(fig.add_axes((x0, corte + 0.01, ancho, tope - corte - 0.04),
+                                                 projection="3d"), geo)
+    base = y0 + doc._f(fig, 4)
+    visual_edificio._dibujar_planta(fig.add_axes((x0 + 0.03, base + 0.02, ancho * 0.42, corte - base - 0.07)), geo)
+    visual_edificio._dibujar_gablete(fig.add_axes((x0 + ancho * 0.56, base + 0.02, ancho * 0.42,
+                                                   corte - base - 0.07)), geo)
 
 
 def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: DireccionViento, gcpi_positivo: bool,

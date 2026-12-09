@@ -473,14 +473,16 @@ def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
 
 
 def _tabla_resumen(zonas: list[ZonaPresion]) -> list[str]:
+    # La columna «Zona» se ajusta al nombre más largo para que Cp, q, GCpi y p queden siempre alineados.
+    ancho = max([len("Zona")] + [len(z.nombre) for z in zonas]) + 2
     lineas = [
         "",
-        f"  {'Zona':<38}{'Cp':>7}{'q [N/m²]':>12}{'GCpi':>8}{'p [kN/m²]':>13}",
-        "  " + "-" * (_ANCHO - 2),
+        f"  {'Zona':<{ancho}}{'Cp':>7}{'q [N/m²]':>12}{'GCpi':>8}{'p [kN/m²]':>13}",
+        "  " + "-" * (ancho + 40),
     ]
     for z in zonas:
         lineas.append(
-            f"  {z.nombre:<38}{z.cp:>7.2f}{z.q_utilizado:>12.1f}{z.gcpi_utilizado:>8.2f}{z.p_neta / 1000.0:>13.3f}"
+            f"  {z.nombre:<{ancho}}{z.cp:>7.2f}{z.q_utilizado:>12.1f}{z.gcpi_utilizado:>8.2f}{z.p_neta / 1000.0:>13.3f}"
         )
     return lineas
 
