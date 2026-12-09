@@ -10,7 +10,7 @@
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
-| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
+| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 8 pestañas, con cúpulas y abovedadas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
 | 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
 

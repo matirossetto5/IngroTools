@@ -570,7 +570,7 @@ def test_ingrowind_no_necesita_tkinter():
     r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, timeout=120,
                        cwd=Path(__file__).resolve().parent.parent,
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "MPLBACKEND": "Agg"})
-    assert r.returncode == 0 and "ok 7" in r.stdout, r.stderr[-800:]
+    assert r.returncode == 0 and "ok 8" in r.stdout, r.stderr[-800:]
 
 
 def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
@@ -782,3 +782,43 @@ def test_unidad_llega_a_tablas_y_resumenes_de_todas_las_pestanas(qapp):
     finally:
         un.poner("kN/m²")
         ventana.close()
+
+
+@pytest.fixture
+def curvas(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.curvas
+    ventana.close()
+
+
+def test_curvas_arranca_con_resultado_y_esquema(curvas):
+    assert curvas._ultimo is not None and "kN" in curvas.resumen.text() or "N/m" in curvas.resumen.text()
+    assert "Ec. 2.4-1" in curvas.reporte.toPlainText()
+    assert len(curvas.esquema.figura.axes) == 1
+    assert len(curvas.casos_3d(curvas._ultimo)) == 4
+
+
+def test_curvas_cambia_a_cupula_y_valida(curvas):
+    curvas.poner("modo", "cupula")
+    curvas.poner("altura_base", "0")
+    curvas.actualizar()
+    assert curvas._ultimo is not None and curvas._ultimo.modo == "cupula"
+    assert not curvas._campos["longitud"].isVisibleTo(curvas)
+    curvas.poner("flecha", "0.2")            # f/D = 0,01 < 0,05
+    curvas.actualizar()
+    assert curvas._ultimo is None and "0,05" in curvas.resumen.text()
+
+
+def test_curvas_3d_y_pdf(curvas, tmp_path):
+    from ui.widgets.visor_3d import renderizar
+    for modo in ("abovedada", "cupula"):
+        curvas.poner("modo", modo)
+        curvas.actualizar()
+        for caso in curvas.casos_3d(curvas._ultimo):
+            assert curvas.escena_3d(curvas._ultimo, caso).caras
+    ruta = tmp_path / "curvas.pdf"
+    curvas.generar_pdf(str(ruta))
+    assert ruta.stat().st_size > 5000
+    assert renderizar is not None

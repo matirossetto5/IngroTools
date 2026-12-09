@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 938 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 979 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
@@ -143,6 +143,19 @@ El detalle de cada bloque vive en `estado/` (un archivo por bloque):
 - [Bloque PS-1: Paneles solares de bajo perfil sobre techos — Art. 4.5.3 (Cap. 4) + Art. 5.11 (Cap. 5) — terminado](estado/11-bloque-ps-1.md)
 - [Bloque PS-2: cierre de "Paneles solares" — Art. 4.5.4 (Cap. 4) + Art. 4.5.5 (Cap. 4, sin parte dinámica) + Art. 5.12 (Cap. 5) — terminado](estado/12-bloque-ps-2.md)
 - [Contraste con la calculadora web «CIRSOC Viento» (2026-12-09): 4 correcciones, clasificación de cerramiento por aberturas y G/Gf elegible en la interfaz](estado/13-contraste-cirsoc-viento-web.md)
+
+### Cubiertas curvas del SPRFV (2026-12-09)
+
+Pestaña «Cubiertas curvas» (`ui/pages/cubiertas_curvas_page.py`, runner `gui/ejecutar_cubiertas_curvas.py`, núcleo
+`viento102/edificio_sprfv/cubiertas_curvas.py`, tests `test_cubiertas_curvas.py` y `test_ejecutar_cubiertas_curvas.py`).
+- **Abovedadas (Fig. 2.4-3, pág. 107 del PDF):** tablas literales, verificadas contra el PDF y contra la web. q = qh con
+  h = arranque + f/2 (criterio del Art. 1.2 para θ > 10°; **a confirmar con el revisor**). Zonas del viento paralelo
+  medidas desde barlovento: 0–B/10, B/10–B/2, > B/2.
+- **Cúpulas (Fig. 2.4-2, pág. 106):** gráfico de rectas, vértices **leídos midiendo píxeles** (±0,03 en Cp); curvas A
+  (hD/D = 0; 0,25; ≥ 1), B y C (hD/D = 0; ≥ 0,5). Casos de carga A y B de la nota 1; q(hD + f); f/D ∈ [0,05; 0,5]
+  (menos: Fig. 2.4-1, no incluida). **Pendiente de revisión técnica:** la lectura del gráfico, y que en la vista 3D el
+  ángulo θ se toma lineal con la posición a lo largo de la dirección del viento (esquemático).
+- Fuera de alcance: C&R de estas cubiertas (ya están en Edificio — C&R, Figs. 5.3-7 y 5.3-8).
 
 ### Validación de entradas (2026-12-09)
 
@@ -222,7 +235,7 @@ Del núcleo de Edificio SPRFV (Bloques 1a-1f):
   requiere geometría Ai/Di/hi por muro que el modelo actual no tiene).
 - Estratificación de la pared a barlovento por altura (usa qz en z=h fijo, no
   una franja variable con z).
-- Fig. 2.4-2 (cúpulas) y Fig. 2.4-3 (cubiertas abovedadas/arcos).
+- ~~Fig. 2.4-2 (cúpulas) y Fig. 2.4-3 (cubiertas abovedadas/arcos)~~ — hecho el 2026-12-09, ver «Cubiertas curvas del SPRFV» en la sección 5.
 - Derivación automática de categoría de exposición desde distancias de fetch /
   rugosidad de terreno (Art. 1.7.3) — la exposición es input directo del
   usuario.

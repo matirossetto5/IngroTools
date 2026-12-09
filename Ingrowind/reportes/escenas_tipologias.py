@@ -656,3 +656,139 @@ def escena_paneles(r, caso: str | None = None) -> Escena:
     escena.subtitulo = ("Todas las filas con el valor de la zona elegida; la ubicación de las zonas sigue la figura "
                         "del artículo · " + un.actual())
     return escena
+
+
+# =============================================================================================== cubiertas curvas
+def casos_curvas(r) -> list[str]:
+    if r is None:
+        return ["—"]
+    if r.modo == "abovedada":
+        return [f"{g} · {s}" for g in ("Viento normal a la cumbrera", "Viento paralelo a la cumbrera")
+                for s in ("GCpi+", "GCpi−")]
+    return [f"Caso {c} · {s}" for c in ("A", "B") for s in ("GCpi+", "GCpi−")]
+
+
+def _p_de(fila, gcpi_pos: bool) -> float:
+    return fila.p_gcpi_pos if gcpi_pos else fila.p_gcpi_neg
+
+
+def escena_curvas(r, caso: str | None = None) -> Escena:
+    """Bóveda (arco extruido, por zonas) o cúpula (casquete, por arco paralelo al viento) coloreada con la presión
+    neta del caso. Esquema: la bóveda se dibuja como arco circular de luz B y flecha f; la cúpula como casquete
+    esférico sobre un tambor de altura hD."""
+    if r is None:
+        return vacia()
+    caso = caso or casos_curvas(r)[0]
+    gcpi_pos = caso.endswith("GCpi+")
+    a = r.args
+    escena = Escena()
+    if r.modo == "abovedada":
+        B, f, he = a.luz, a.flecha, a.altura_base
+        largo = a.longitud if getattr(a, "longitud", None) else max(1.5 * B, 10.0)
+        escena.huella = [(0, 0, 0), (B, 0, 0), (B, largo, 0), (0, largo, 0)]
+        rad = (B * B / 4 + f * f) / (2 * f)               # radio del arco circular
+        zc = he + f - rad                                  # centro (z)
+        def punto(u: float) -> tuple[float, float]:        # u∈[0,1] a lo ancho de la luz
+            x = u * B
+            return x, zc + math.sqrt(max(rad * rad - (x - B / 2) ** 2, 0.0))
+        n = 24
+        normal_filas = [f_ for f_ in r.filas if f_.grupo.startswith("Viento normal")]
+        par_filas = [f_ for f_ in r.filas if f_.grupo.startswith("Viento paralelo")]
+        todas = normal_filas + par_filas
+        pmax = _pmax(*(_p_de(f_, gcpi_pos) for f_ in todas))
+        paralelo = caso.startswith("Viento paralelo")
+        # Paredes laterales esquemáticas
+        for x in (0.0, B):
+            escena.caras += caja(x - 0.1 if x == 0 else x, x if x == 0 else x + 0.1, 0, largo, 0, he, COLOR_ESTRUCTURA,
+                                 "Apoyo (esquemático)")
+        for i in range(n):
+            u0, u1 = i / n, (i + 1) / n
+            x0, z0 = punto(u0)
+            x1, z1 = punto(u1)
+            tercio = min(int(((u0 + u1) / 2) * 3), 2)
+            if not paralelo:
+                # Viento desde −x: zona I = tercio de barlovento (u<1/3), II central, III sotavento.
+                f_ = normal_filas[tercio]
+                cp, nombre = f_.cp, f_.zona
+                p = _p_de(f_, gcpi_pos)
+                filas_y = [(0.0, largo, p, cp, nombre)]
+            else:
+                filas_y = []
+                for f_ in par_filas:
+                    y0 = f_.x_desde_m
+                    y1 = f_.x_hasta_m if f_.x_hasta_m is not None else largo
+                    filas_y.append((y0, min(y1, largo), _p_de(f_, gcpi_pos), f_.cp, f"Zona {f_.zona}"))
+            for y0, y1, p, cp, nombre in filas_y:
+                pol = [(x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0)]
+                nrm = _cuad_normal(pol)
+                escena.caras += _plano(pol, nrm, color_presion(p, pmax), nombre,
+                                       f"Cp = {cp:+.3f}   ·   p = {un.fmt(p, 3)} {un.actual()}\nFig. 2.4-3", doble=True)
+        if paralelo:
+            _viento(escena, (B / 2, -0.5 * B, he + f), (B / 2, -0.12 * B, he + f))
+        else:
+            escena.vista = VISTA_VIENTO_X
+            _viento(escena, (-0.55 * B, largo / 2, he + f), (-0.12 * B, largo / 2, he + f))
+        escena.subtitulo = f"Fig. 2.4-3 · {caso.rsplit(' · ', 1)[0].lower()} · p = q·G·Cp − qi·GCpi en {un.actual()} (esquemático)"
+        escena.titulo = "Cubierta abovedada — presión neta"
+    else:
+        D, f, hd = a.luz, a.flecha, a.altura_base
+        R = D / 2.0
+        escena.huella = [(-R, -R, 0), (R, -R, 0), (R, R, 0), (-R, R, 0)]
+        letra = "A" if caso.startswith("Caso A") else "B"
+        filas = {(fl.grupo.split(" — ")[0], fl.grupo.split(" — ")[1], fl.zona): fl for fl in r.filas}
+        # Cp(θ) y p(θ) por interpolación lineal de las filas calculadas (θ = 90°·(1 − |x|/R)).
+        barlo = sorted(((float(k[2].split("=")[1].split("°")[0]), v) for k, v in filas.items()
+                        if k[0] == f"Caso {letra}" and k[1] == "barlovento"), key=lambda t: t[0])
+        sota = sorted(((float(k[2].split("=")[1].split("°")[0]), v) for k, v in filas.items()
+                       if k[0] == f"Caso {letra}" and k[1] == "sotavento"), key=lambda t: t[0])
+        cp_b = next(v for th, v in barlo if th == 90.0)
+        sota = sota + [(90.0, cp_b)]
+
+        def valor(x: float) -> tuple[float, float]:
+            th = 90.0 * (1.0 - abs(x) / R)
+            serie = barlo if x <= 0 else sota
+            for (t0, v0), (t1, v1) in zip(serie, serie[1:]):
+                if t0 - 1e-9 <= th <= t1 + 1e-9:
+                    k = (th - t0) / (t1 - t0) if t1 > t0 else 0.0
+                    return (v0.cp + (v1.cp - v0.cp) * k,
+                            _p_de(v0, gcpi_pos) + (_p_de(v1, gcpi_pos) - _p_de(v0, gcpi_pos)) * k)
+            v = serie[-1][1]
+            return v.cp, _p_de(v, gcpi_pos)
+
+        pmax = _pmax(*(_p_de(v, gcpi_pos) for _t, v in barlo + sota))
+        rad = (R * R + f * f) / (2 * f)
+        zc = hd + f - rad
+        def zdom(rho: float) -> float:
+            return zc + math.sqrt(max(rad * rad - rho * rho, 0.0))
+        nx, na = 14, 24
+        if hd > 1e-9:
+            for j in range(na):
+                a0, a1 = 2 * math.pi * j / na, 2 * math.pi * (j + 1) / na
+                pol = [(R * math.cos(a0), R * math.sin(a0), 0), (R * math.cos(a1), R * math.sin(a1), 0),
+                       (R * math.cos(a1), R * math.sin(a1), hd), (R * math.cos(a0), R * math.sin(a0), hd)]
+                centro = (0.0, 0.0, hd / 2)
+                escena.caras.append(Cara(pol, COLOR_PARED, normal_exterior(pol, centro), "Tambor (esquemático)",
+                                         f"hD = {hd:g} m", cuerpo=1))
+        for i in range(nx):
+            rho0, rho1 = R * i / nx, R * (i + 1) / nx
+            for j in range(na):
+                a0, a1 = 2 * math.pi * j / na, 2 * math.pi * (j + 1) / na
+                pol = [(rho0 * math.cos(a0), rho0 * math.sin(a0), zdom(rho0)),
+                       (rho1 * math.cos(a0), rho1 * math.sin(a0), zdom(rho1)),
+                       (rho1 * math.cos(a1), rho1 * math.sin(a1), zdom(rho1)),
+                       (rho0 * math.cos(a1), rho0 * math.sin(a1), zdom(rho0))]
+                if i == 0:
+                    pol = [pol[0], pol[1], pol[2]]
+                xm = sum(p[0] for p in pol) / len(pol)
+                cp, p = valor(xm)
+                nrm = _cuad_normal(pol) if len(pol) == 4 else _cuad_normal(pol + [pol[0]])
+                escena.caras.append(Cara(pol, color_presion(p, pmax), nrm, f"Cúpula · Caso {letra}",
+                                         f"Cp = {cp:+.3f}   ·   p = {un.fmt(p, 3)} {un.actual()}\nFig. 2.4-2",
+                                         es_techo=True))
+        escena.vista = VISTA_VIENTO_X
+        _viento(escena, (-2.0 * R, 0, hd + f), (-1.25 * R, 0, hd + f))
+        escena.subtitulo = (f"Fig. 2.4-2 · Caso {letra} · Cp sobre arcos perpendiculares al viento, "
+                            f"p = q·G·Cp − qi·GCpi en {un.actual()} (esquemático)")
+        escena.titulo = "Cúpula — presión neta"
+    escena.leyenda = Leyenda(un.valor(pmax))
+    return escena
