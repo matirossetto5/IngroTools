@@ -85,3 +85,17 @@ Ordenadas por valor estimado para Ingrowind:
 - Fig. 5.3-5A/5.3-5B: curva positiva (punto 3 de la sección 2).
 - Tabla 1.6-1: fila de tanques y estructuras redondas (punto 4).
 - Art. 1.2/1.10: umbrales de clasificación de cerramiento (0,4 m², 0,01, 0,8, 1,10, 0,20).
+
+## 6. Rediseño de la pestaña «Edificio — SPRFV» (visor 3D propio)
+
+- **Visor 3D nuevo** (`ui/widgets/visor_3d.py`, dibujado con QPainter) sobre una escena sin Qt
+  (`reportes/escena_3d.py`, con tests): proyección ortográfica, caras traseras ocultas, sombreado plano, piso con
+  grilla y sombra, flechas repartidas sobre cada cara (largo ∝ |p|, con largo mínimo legible), un rótulo por zona,
+  flechas tenues de las caras ocultas, flecha de viento, leyenda fría/cálida, ejes de referencia, vistas
+  predefinidas y cartel con Cp, GCpi, q, qi y p al pasar el mouse. Modo «Geometría» con cotas (L, B, alero,
+  cumbrera y θ) y modo «Presiones». Reemplaza los 3D de matplotlib de la pantalla (el PDF sigue con matplotlib).
+- **Formulario en secciones numeradas y plegables** (1 Geometría, 2 Viento y terreno, 3 Cerramiento con las
+  aberturas plegadas, 4 Factor de ráfaga), acciones fijas al pie y clasificación de cerramiento con etiquetas
+  legibles (los archivos guardados con la clave se siguen abriendo).
+- **Tarjetas de resultados en vivo**: qh (con Kh, Kd, Ke), G, GCpi, presión y succión máximas.
+- Pestañas: Modelo 3D · Zonas en planta (solo la planta, a todo el ancho, con la misma paleta) · Memoria de cálculo.

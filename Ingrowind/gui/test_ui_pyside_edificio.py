@@ -566,15 +566,33 @@ def test_metodo_de_rafaga_flexible(pagina):
     assert pagina.armar_args().metodo_g == "fijo_085"
 
 
-def test_presiones_en_3d(pagina):
-    # La pestaña nueva dibuja la nave con flechas y muestra la barra del caso de carga.
-    figura = pagina.presiones_3d.figura
-    assert any(hasattr(eje, "zaxis") for eje in figura.axes)
-    pagina.tabs.setCurrentWidget(pagina.presiones_3d.parentWidget())
+def test_modelo_3d(pagina):
+    # El visor 3D muestra las presiones con flechas y la barra del caso de carga; la geometría lleva cotas.
+    assert pagina.visor.escena.caras and pagina.visor.escena.flechas
+    assert pagina.visor.escena.leyenda is not None
+    pagina.tabs.setCurrentWidget(pagina.tab_modelo)
     assert not pagina.barra_caso.isHidden()
+    pagina.modo_3d.elegir("Geometría")
+    assert pagina.visor.escena.cotas and not pagina.visor.escena.flechas
+    assert not pagina.combo_direccion.isEnabled()
+    pagina.modo_3d.elegir("Presiones")
+    assert pagina.combo_direccion.isEnabled()
     pagina.tabs.setCurrentWidget(pagina.reporte)
     assert pagina.barra_caso.isHidden()
+    # Tarjetas de resultados al día con el formulario.
+    assert "kN/m²" in pagina.tarjetas["qh"].valor.text()
     # Con datos inválidos deja el aviso en vez de romper.
     pagina.poner("altura", "abc")
     pagina.actualizar_vistas()
-    assert not any(hasattr(eje, "zaxis") for eje in figura.axes)
+    assert not pagina.visor.escena.caras and pagina.visor.escena.aviso
+    assert pagina.tarjetas["qh"].valor.text() == "—"
+    assert not pagina.visor.imagen(400, 300).isNull()
+
+
+def test_clasificacion_muestra_etiquetas_legibles(pagina):
+    combo = pagina._campos["clasificacion"]
+    assert combo.currentText() == "Cerrado" and pagina.valor("clasificacion") == "cerrado"
+    pagina.poner("clasificacion", "parcialmente_abierto")      # por clave (archivos viejos) ...
+    assert combo.currentText() == "Parcialmente abierto"
+    pagina.poner("clasificacion", "Abierto")                   # ... o por etiqueta
+    assert pagina.valor("clasificacion") == "abierto"

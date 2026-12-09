@@ -12,7 +12,7 @@ import logging
 import re
 from datetime import date
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QComboBox,
@@ -35,7 +35,7 @@ from gui.ejecutar_edificio_sprfv import (
     calcular_resultados,
     generar_reporte,
 )
-from reportes import memoria_pdf, visual_edificio
+from reportes import escena_3d, memoria_pdf, visual_edificio
 from viento102.edificio_sprfv.clasificacion_cerramiento import (
     Superficie,
     areas_brutas_nave_dos_aguas,
@@ -43,9 +43,11 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
 )
 from viento102.edificio_sprfv.tipos import DireccionViento
 
-from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
+from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.reporte import ReporteTexto, resaltar_citas
+from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
+from ..widgets.visor_3d import Visor3D
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,8 @@ DIRECCIONES_VISTA = {
     "Normal a la cumbrera": DireccionViento.NORMAL_A_CUMBRERA,
     "Paralela a la cumbrera": DireccionViento.PARALELA_A_CUMBRERA,
 }
+MODO_GEOMETRIA, MODO_PRESIONES = "Geometría", "Presiones"
+MODOS_3D = (MODO_GEOMETRIA, MODO_PRESIONES)
 # Factor de ráfaga (Art. 1.9): etiqueta visible -> clave de `METODOS_G` del runner.
 METODOS_G_UI = {etiqueta: clave for clave, etiqueta in METODOS_G.items()}
 SISTEMAS_N1_UI = {
@@ -136,67 +140,101 @@ class EdificioSprfvPage(FormularioBase):
 
     # ---------------------------------------------------------------- formulario
     def _build_formulario(self) -> QWidget:
-        form = QFormLayout()
-        form.addRow("Dimensión paralela a la cumbrera [m]", self._texto("cumbrera"))
-        form.addRow("Dimensión normal a la cumbrera [m]", self._texto("normal_cumbrera"))
-        form.addRow("Altura media de cubierta h [m]", self._texto("altura"))
-        form.addRow("Ángulo de cubierta θ [grados]", self._texto("theta"))
-        self.agregar_bloque_viento(form)
-        self._agregar_bloque_aberturas(form)
-        form.addRow("Factor de ráfaga (Art. 1.9)", self._combo("metodo_g", list(METODOS_G_UI)))
-        form.addRow("Frecuencia natural n1", self._combo("origen_n1", list(SISTEMAS_N1_UI)))
-        form.addRow("n1 [Hz]", self._texto("n1"))
-        form.addRow("Amortiguamiento β [%]", self._texto("beta"))
-        nota_g = QLabel("Gf usa n1 y β; con «Estimar» n1 sale de la frecuencia aproximada del Art. 1.9.3 "
-                        "(h < 90 m y h < 4·L). β orientativo (Coment. C 1.9): acero 1 %, hormigón 1,5–2 %.")
-        nota_g.setWordWrap(True)
-        nota_g.setStyleSheet("color: #6b7280;")
-        form.addRow(nota_g)
-        form.addRow("Forzar factor de ráfaga G (vacío = según el método)", self._texto("g"))
+        geo = Seccion(1, "Geometría de la nave")
+        geo.form.addRow("L — paralela a la cumbrera [m]", self._texto("cumbrera"))
+        geo.form.addRow("B — normal a la cumbrera [m]", self._texto("normal_cumbrera"))
+        geo.form.addRow("h — altura media de cubierta [m]", self._texto("altura"))
+        geo.form.addRow("θ — pendiente de cubierta [°]", self._texto("theta"))
+        geo.form.addRow(nota("Nave rectangular a dos aguas. Para θ ≤ 10° h es la altura de alero (Art. 1.3)."))
+
+        sitio = Seccion(2, "Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+
+        cerr = Seccion(3, "Cerramiento (Art. 1.10)")
+        self.agregar_campos_cerramiento(cerr.form)
+        self._agregar_bloque_aberturas(cerr.form)
+
+        rafaga = Seccion(4, "Factor de ráfaga (Art. 1.9)", abierta=False)
+        rafaga.form.addRow("Método", self._combo("metodo_g", list(METODOS_G_UI)))
+        rafaga.form.addRow("Frecuencia natural n1", self._combo("origen_n1", list(SISTEMAS_N1_UI)))
+        rafaga.form.addRow("n1 [Hz]", self._texto("n1"))
+        rafaga.form.addRow("Amortiguamiento β [%]", self._texto("beta"))
+        rafaga.form.addRow(nota("Gf usa n1 y β; con «Estimar» n1 sale de la frecuencia aproximada del Art. 1.9.3 "
+                                "(h < 90 m y h < 4·L). β orientativo (Coment. C 1.9): acero 1 %, hormigón 1,5–2 %."))
+        rafaga.form.addRow("Forzar G (vacío = según el método)", self._texto("g"))
         self._campos["metodo_g"].currentIndexChanged.connect(self._on_metodo_g)
         self._campos["origen_n1"].currentIndexChanged.connect(self._on_metodo_g)
-
-        calcular = QPushButton("Calcular")
-        calcular.clicked.connect(self.calcular)
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar memoria de cálculo (PDF)…")
-        exportar.clicked.connect(self.exportar_pdf)
-        fila = QHBoxLayout()
-        fila.addWidget(calcular)
-        fila.addWidget(restablecer)
+        self.secciones = {"geometria": geo, "sitio": sitio, "cerramiento": cerr, "rafaga": rafaga}
 
         cuerpo = QWidget()
         lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(form)
-        lay.addLayout(fila)
-        lay.addWidget(exportar)
+        lay.setContentsMargins(4, 4, 10, 4)
+        lay.setSpacing(10)
+        for seccion in self.secciones.values():
+            lay.addWidget(seccion)
         lay.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(430)
-        scroll.setMaximumWidth(520)
-        return scroll
+
+        # Acciones fijas al pie (no se pierden al desplazar el formulario).
+        calcular = QPushButton("Calcular memoria")
+        calcular.setObjectName("primaryButton")
+        calcular.setCursor(Qt.PointingHandCursor)
+        calcular.clicked.connect(self.calcular)
+        exportar = QPushButton("Exportar PDF…")
+        exportar.clicked.connect(self.exportar_pdf)
+        restablecer = QPushButton("Restablecer")
+        restablecer.setToolTip("Vuelve a los valores por defecto")
+        restablecer.clicked.connect(self.restablecer)
+        acciones = QHBoxLayout()
+        acciones.addWidget(calcular, 2)
+        acciones.addWidget(exportar, 1)
+        acciones.addWidget(restablecer, 1)
+
+        panel = QWidget()
+        lp = QVBoxLayout(panel)
+        lp.setContentsMargins(0, 0, 0, 0)
+        subtitulo = QLabel("Sistema principal resistente a la fuerza del viento · CIRSOC 102-25, Cap. 2")
+        subtitulo.setStyleSheet("color: #64738a; font-size: 12px; padding: 2px 4px 6px 4px;")
+        lp.addWidget(subtitulo)
+        lp.addWidget(scroll, 1)
+        lp.addLayout(acciones)
+        panel.setMinimumWidth(440)
+        panel.setMaximumWidth(520)
+        return panel
 
     def _agregar_bloque_aberturas(self, form: QFormLayout) -> None:
         """Áreas de aberturas por superficie y botón que deriva la clasificación de cerramiento (Art. 1.10)
         con las áreas brutas de la nave; el resultado se vuelca en el combo «Clasificación de cerramiento»."""
-        titulo = QLabel("Clasificar el cerramiento desde las aberturas (Art. 1.10, opcional)")
-        titulo.setStyleSheet("font-weight: bold; margin-top: 6px;")
-        form.addRow(titulo)
+        self.boton_aberturas = QPushButton("▸  Clasificar desde las aberturas (opcional)")
+        self.boton_aberturas.setCheckable(True)
+        self.boton_aberturas.setCursor(Qt.PointingHandCursor)
+        self.boton_aberturas.setStyleSheet("QPushButton { border: none; background: transparent; text-align: left;"
+                                           " color: #3d5a80; font-weight: 600; padding: 4px 0; }")
+        form.addRow(self.boton_aberturas)
+        self.panel_aberturas = QWidget()
+        sub = QFormLayout(self.panel_aberturas)
+        sub.setContentsMargins(0, 0, 0, 0)
+        sub.addRow(nota("Área de aberturas de cada superficie [m²]; vacío = sin aberturas."))
         for clave, etiqueta in ABERTURAS.items():
-            form.addRow(f"Aberturas {etiqueta.lower()} [m²]", self._texto(clave))
+            sub.addRow(etiqueta, self._texto(clave))
+            self._campos[clave].setPlaceholderText("0")
         boton = QPushButton("Clasificar con estas aberturas")
         boton.clicked.connect(self.clasificar_por_aberturas)
-        form.addRow(boton)
-        self.resultado_aberturas = QLabel("Vacío = sin aberturas en esa superficie.")
-        self.resultado_aberturas.setWordWrap(True)
-        self.resultado_aberturas.setStyleSheet("color: #6b7280;")
-        form.addRow(self.resultado_aberturas)
+        sub.addRow(boton)
+        self.resultado_aberturas = nota("Vacío = sin aberturas en esa superficie.")
+        sub.addRow(self.resultado_aberturas)
+        form.addRow(self.panel_aberturas)
+        self.panel_aberturas.setVisible(False)
+
+        def plegar(abierto: bool) -> None:
+            self.panel_aberturas.setVisible(abierto)
+            self.boton_aberturas.setText(("▾" if abierto else "▸") + "  Clasificar desde las aberturas (opcional)")
+
+        self.boton_aberturas.toggled.connect(plegar)
 
     def clasificar_por_aberturas(self) -> str | None:
         """Calcula la clasificación y la pone en el combo; devuelve la clave elegida (o None si hay error)."""
@@ -218,7 +256,7 @@ class EdificioSprfvPage(FormularioBase):
         clave = next(k for k, v in _NOMBRES_CLASIFICACION.items() if v is resultado.clasificacion)
         self.poner("clasificacion", clave)
         self._on_clasificacion()
-        texto = f"Resultado: {clave.replace('_', ' ')}."
+        texto = f"Resultado: {ETIQUETAS_CLASIFICACION.get(clave, clave).lower()}."
         if resultado.paredes_dominantes:
             texto += f" Abertura dominante en: {', '.join(resultado.paredes_dominantes)}."
         if clave in ("parcialmente_abierto", "parcialmente_cerrado"):
@@ -234,19 +272,41 @@ class EdificioSprfvPage(FormularioBase):
         self._campos["beta"].setEnabled(flexible)
 
     def _build_resultados(self) -> QWidget:
+        # Tarjetas con los números clave, al día con cada edición (no hace falta «Calcular» para verlos).
+        self.tarjetas = {
+            "qh": TarjetaResultado("Presión dinámica qh", "qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.8-1), en kN/m²", True),
+            "g": TarjetaResultado("Factor de ráfaga", "G o Gf según el método elegido (Art. 1.9)"),
+            "gcpi": TarjetaResultado("Presión interna GCpi", "Tabla 1.11-1 según el cerramiento"),
+            "pmax": TarjetaResultado("Presión máx.", "Mayor p neta positiva de todos los casos (kN/m²)"),
+            "pmin": TarjetaResultado("Succión máx.", "Mayor p neta negativa de todos los casos (kN/m²)"),
+        }
+        fila_tarjetas = QHBoxLayout()
+        fila_tarjetas.setSpacing(8)
+        for t in self.tarjetas.values():
+            fila_tarjetas.addWidget(t, 1)
+
         self.tabs = QTabWidget()
 
-        self.vista = MplCanvas((8, 3.2))
-        vista = QWidget()
-        lv = QVBoxLayout(vista)
-        ayuda = QLabel("Se actualiza sola a medida que cambiás cumbrera, normal a cumbrera, altura "
-                       "o θ. En el 3D: botón izquierdo rota, derecho desplaza, rueda hace zoom y doble clic restablece; también hay vistas predefinidas abajo.")
-        ayuda.setStyleSheet("color: #6b7280;")
-        ayuda.setWordWrap(True)
-        lv.addWidget(ayuda)
-        lv.addWidget(self.vista, 1)
-        self.tabs.addTab(vista, "Vista de la nave")
+        self.visor = Visor3D()
+        self.tab_modelo = QWidget()
+        lm = QVBoxLayout(self.tab_modelo)
+        lm.setContentsMargins(0, 6, 0, 0)
+        lm.addWidget(self.visor, 1)
+        lm.addWidget(nota("Arrastrá para girar · clic derecho o Mayús para desplazar · rueda para acercar · "
+                          "doble clic restablece · pasá el mouse sobre una cara para ver Cp, q y p."))
+        self.tabs.addTab(self.tab_modelo, "Modelo 3D")
 
+        self.presiones = MplCanvas((9, 6))
+        self.tabs.addTab(self.presiones, "Zonas en planta")
+
+        self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
+        self.tabs.addTab(self.reporte, "Memoria de cálculo")
+        self.reporte.setPlainText(TEXTO_INICIAL)
+
+        # Caso de carga mostrado (vale para el 3D y la planta de zonas): arriba de las pestañas, solo en ellas.
+        self.modo_3d = Segmentado(list(MODOS_3D))
+        self.modo_3d.elegir(MODO_PRESIONES)
+        self.modo_3d.cambio.connect(lambda _t: self._on_modo())
         self.combo_direccion = QComboBox()
         self.combo_direccion.addItems(list(DIRECCIONES_VISTA))
         self.combo_gcpi = QComboBox()
@@ -254,46 +314,42 @@ class EdificioSprfvPage(FormularioBase):
         self.combo_techo = QComboBox()
         self.combo_techo.addItems(["Succión", "Presión"])
         sel = QHBoxLayout()
-        for texto, combo in (("Dirección de viento:", self.combo_direccion),
-                             ("Presión interna:", self.combo_gcpi),
-                             ("Caso de cubierta:", self.combo_techo)):
-            sel.addWidget(QLabel(texto))
+        sel.setContentsMargins(0, 0, 0, 0)
+        sel.addWidget(self.modo_3d)
+        sel.addSpacing(12)
+        self._controles_caso = []
+        for texto, combo in (("Viento", self.combo_direccion), ("Presión interna", self.combo_gcpi),
+                             ("Cubierta", self.combo_techo)):
+            etiqueta = QLabel(texto)
+            etiqueta.setStyleSheet("color: #64738a;")
+            sel.addWidget(etiqueta)
             sel.addWidget(combo)
+            self._controles_caso += [etiqueta, combo]
         sel.addStretch(1)
-        self.presiones = MplCanvas((11, 4.6))
-        self.tabs.addTab(self.presiones, "Esquema de presiones")
-
-        # Vista 3D grande con flechas proporcionales a |p| (idea de la calculadora web «CIRSOC Viento»).
-        self.presiones_3d = MplCanvas((11, 6.2))
-        p3d = QWidget()
-        l3 = QVBoxLayout(p3d)
-        ayuda_3d = QLabel("Flechas normales a cada cara, de largo proporcional a |p|: la presión empuja la cara, "
-                          "la succión sale de ella. Botón izquierdo rota; doble clic restablece.")
-        ayuda_3d.setStyleSheet("color: #6b7280;")
-        ayuda_3d.setWordWrap(True)
-        l3.addWidget(ayuda_3d)
-        l3.addWidget(self.presiones_3d, 1)
-        self.tabs.addTab(p3d, "Presiones en 3D")
-
-        self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
-        self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
-        self.reporte.setPlainText(TEXTO_INICIAL)
-
-        # El caso de carga mostrado (dirección, GCpi, cubierta) vale para las dos vistas de presiones: va arriba
-        # de las pestañas y solo se ve en ellas.
         self.barra_caso = QWidget()
         self.barra_caso.setLayout(sel)
         self.tabs.currentChanged.connect(self._on_pestana)
+
         contenedor = QWidget()
         lc = QVBoxLayout(contenedor)
-        lc.setContentsMargins(0, 0, 0, 0)
+        lc.setContentsMargins(6, 0, 0, 0)
+        lc.addLayout(fila_tarjetas)
         lc.addWidget(self.barra_caso)
         lc.addWidget(self.tabs, 1)
         self._on_pestana()
         return contenedor
 
     def _on_pestana(self) -> None:
-        self.barra_caso.setVisible(self.tabs.currentWidget() in (self.presiones, self.presiones_3d.parentWidget()))
+        actual = self.tabs.currentWidget()
+        self.barra_caso.setVisible(actual in (self.tab_modelo, self.presiones))
+        self.modo_3d.setVisible(actual is self.tab_modelo)
+        self._on_modo()
+
+    def _on_modo(self) -> None:
+        en_geometria = self.tabs.currentWidget() is self.tab_modelo and self.modo_3d.actual() == MODO_GEOMETRIA
+        for w in self._controles_caso:
+            w.setEnabled(not en_geometria)
+        self._mostrar_3d()
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
@@ -350,8 +406,7 @@ class EdificioSprfvPage(FormularioBase):
         if all(v is not None for v in valores.values()):
             geo = visual_edificio.geometria_valida(
                 valores["cumbrera"], valores["normal_cumbrera"], valores["altura"], valores["theta"])
-        visual_edificio.dibujar(self.vista.figura, geo)
-        self.vista.redibujar()
+        self._geo = geo
 
         try:
             self._ultimo_resultado = calcular_resultados(self.armar_args())
@@ -365,12 +420,39 @@ class EdificioSprfvPage(FormularioBase):
         zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
         visual_edificio.dibujar_esquema_presiones(
             self.presiones.figura, geo, zonas, direccion,
-            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión")
+            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False)
         self.presiones.redibujar()
-        visual_edificio.dibujar_presiones_3d(
-            self.presiones_3d.figura, geo, zonas, direccion,
-            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión")
-        self.presiones_3d.redibujar()
+        self._mostrar_3d()
+        self._actualizar_tarjetas()
+
+    def _mostrar_3d(self) -> None:
+        if not hasattr(self, "visor"):
+            return
+        geo = getattr(self, "_geo", None)
+        if self.modo_3d.actual() == MODO_GEOMETRIA:
+            self.visor.mostrar(escena_3d.escena_nave(geo))
+            return
+        direccion = DIRECCIONES_VISTA[self.combo_direccion.currentText()]
+        zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
+        self.visor.mostrar(escena_3d.escena_presiones(
+            geo, zonas, direccion, self.combo_gcpi.currentText() == "GCpi+",
+            self.combo_techo.currentText() == "Succión"))
+
+    def _actualizar_tarjetas(self) -> None:
+        r = self._ultimo_resultado
+        if r is None:
+            for t in self.tarjetas.values():
+                t.poner("—", "revisá los datos")
+            return
+        todas = [z for zs in r.resultados.values() for z in zs]
+        gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
+        pmax = max((z.p_neta for z in todas), default=0.0)
+        pmin = min((z.p_neta for z in todas), default=0.0)
+        self.tarjetas["qh"].poner(f"{r.qh / 1000:.3f} kN/m²", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
+        self.tarjetas["g"].poner(f"{r.g:.3f}", self.valor("metodo_g").split(" (")[0])
+        self.tarjetas["gcpi"].poner(f"± {gcpi:.2f}", ETIQUETAS_CLASIFICACION.get(self.valor("clasificacion"), ""))
+        self.tarjetas["pmax"].poner(f"{pmax / 1000:+.2f} kN/m²", "presión (empuja)")
+        self.tarjetas["pmin"].poner(f"{pmin / 1000:+.2f} kN/m²", "succión (tira)")
 
     # ---------------------------------------------------------------- acciones
     def calcular(self) -> None:

@@ -30,7 +30,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-import matplotlib
 import matplotlib.patches as mpatches
 from matplotlib.figure import Figure
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -233,10 +232,6 @@ def _dibujar_3d(eje, geo: GeometriaValida, vista_3d: tuple[float, float] = _VIST
 # de zonificación de viento que se usan en la práctica -- p. ej. ZondaPro).
 # ---------------------------------------------------------------------------
 
-_CMAP_PRESION = matplotlib.colormaps["RdBu_r"]
-"""Rojo = presión (empuja hacia la superficie), azul = succión (tira de
-la superficie) -- convención habitual en diagramas de este tipo."""
-
 _ETIQUETAS_BANDA = ["0 a h/2", "h/2 a h", "h a 2h", "> 2h"]
 """Mismas 4 franjas que ``ensamblado._distancias_borde_por_defecto``:
 un punto representativo de cada tramo de la tabla de baja pendiente
@@ -262,10 +257,8 @@ def _buscar_zona(zonas: list[ZonaPresion], sufijo_gcpi: str, *tokens: str) -> Zo
 
 
 def _color_presion(p_neta: float, p_max_abs: float):
-    if p_max_abs <= 0:
-        return _CMAP_PRESION(0.5)
-    norm = 0.5 + 0.5 * max(-1.0, min(1.0, p_neta / p_max_abs))
-    return _CMAP_PRESION(norm)
+    # Misma paleta fría/cálida (neutra en 0) que la vista 3D, para que planta, 3D y PDF se lean igual.
+    return color_presion_3d(p_neta, p_max_abs)
 
 
 def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) -> None:
@@ -277,6 +270,7 @@ def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) 
         va="center",
         fontsize=7,
         color="#1a1a1a",
+        bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="none", alpha=0.85),
     )
 
 
@@ -344,8 +338,9 @@ def dibujar_esquema_presiones(
     direccion: DireccionViento,
     caso_gcpi_positivo: bool,
     caso_techo_succion: bool,
+    con_3d: bool = True,
 ) -> None:
-    """Dibuja, en planta y en 3D lado a lado, las zonas de presión del
+    """Dibuja, en planta y en 3D lado a lado (``con_3d=False``: solo la planta, a todo el ancho), las zonas de presión del
     SPRFV (paredes + cubierta) para la dirección de viento y el caso
     de carga elegidos.
 
@@ -383,6 +378,10 @@ def dibujar_esquema_presiones(
         fontsize=9,
     )
 
+    if not con_3d:
+        _dibujar_presiones_planta(fig.add_subplot(111), geo, datos)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        return
     grilla = fig.add_gridspec(1, 2, width_ratios=[1, 1.4])
     eje_planta = fig.add_subplot(grilla[0, 0])
     eje_3d = fig.add_subplot(grilla[0, 1], projection="3d")
@@ -483,7 +482,7 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -
     eje.text(
         0.0,
         -0.06,
-        "Rojo = presión (hacia la superficie)   Azul = succión (alejándose de la superficie)",
+        "Cálido = presión (hacia la superficie)   Frío = succión (alejándose de la superficie)",
         transform=eje.transAxes,
         fontsize=7,
         color="#555555",

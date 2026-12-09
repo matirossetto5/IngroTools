@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 867 tests** (al 2026-12-09; antes 832)
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 875 tests** (al 2026-12-09; antes 832)
 (575 del núcleo `viento102/` y 257 de los runners y la interfaz en `gui/`, al
 2026-10-20), todos pasando. Correr con:
 
