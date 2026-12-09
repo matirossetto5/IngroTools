@@ -27,7 +27,7 @@ normativa: los dibujos de `reportes/visual_edificio.py` son solo ilustrativos.
 |---|---|
 | `PROMPT_edificio_SPRFV_CIRSOC102-2025.md` | Especificación original de este bloque (pipeline, requisitos no negociables, orden de validación por bloques). Sigue vigente como contrato de trabajo. |
 | `Reglamento-CIRSOC-102-25.pdf` | **Fuente de verdad normativa única.** Nunca asumir un valor de memoria ni tomarlo de un resumen sin verificarlo contra este PDF. |
-| `CIRSOC INPRES 102 - Acción del Viento sobre Construcciones.pdf` | Edición anterior (2005/INPRES), no usar como fuente — solo por si hace falta comparar. |
+| *(edición 2005/INPRES)* | **No está en el repo.** Haría falta para el comparador 2005/2025 (Fase 6, punto 5); no usar como fuente del cálculo. |
 | `ESTADO_PROYECTO.md` | Este archivo. |
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |
@@ -77,8 +77,8 @@ Comando para renderizar páginas del PDF como imagen (ajustar el rango de págin
 y la carpeta de salida al `scratchpad` de la sesión activa):
 
 ```python
-import fitz  # pip install pymupdf
-doc = fitz.open('Reglamento-CIRSOC-102-25.pdf')
+import pymupdf  # pip install pymupdf
+doc = pymupdf.open('Reglamento-CIRSOC-102-25.pdf')
 for i in range(N, M):  # 0-indexed
     pix = doc[i].get_pixmap(dpi=200)
     pix.save(f'pagina_{i+1}.png')
@@ -89,8 +89,8 @@ antes de decidir si hace falta la imagen), extraer el PDF completo a un .txt una
 vez por sesión:
 
 ```python
-import fitz
-doc = fitz.open('Reglamento-CIRSOC-102-25.pdf')
+import pymupdf
+doc = pymupdf.open('Reglamento-CIRSOC-102-25.pdf')
 with open('cirsoc102.txt', 'w', encoding='utf-8') as f:
     for i, p in enumerate(doc):
         f.write(f'\n===PAGE {i+1}===\n')
@@ -111,9 +111,9 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 897 tests** (al 2026-12-09; antes 896)
-(575 del núcleo `viento102/` y 257 de los runners y la interfaz en `gui/`, al
-2026-10-20), todos pasando. Correr con:
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 935 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
+necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
 ```bash
 cd viento102/..   # raíz del proyecto (donde está este archivo)
@@ -143,6 +143,14 @@ El detalle de cada bloque vive en `estado/` (un archivo por bloque):
 - [Bloque PS-1: Paneles solares de bajo perfil sobre techos — Art. 4.5.3 (Cap. 4) + Art. 5.11 (Cap. 5) — terminado](estado/11-bloque-ps-1.md)
 - [Bloque PS-2: cierre de "Paneles solares" — Art. 4.5.4 (Cap. 4) + Art. 4.5.5 (Cap. 4, sin parte dinámica) + Art. 5.12 (Cap. 5) — terminado](estado/12-bloque-ps-2.md)
 - [Contraste con la calculadora web «CIRSOC Viento» (2026-12-09): 4 correcciones, clasificación de cerramiento por aberturas y G/Gf elegible en la interfaz](estado/13-contraste-cirsoc-viento-web.md)
+
+### Validación de entradas (2026-12-09)
+
+`validar_datos_viento` (`gui/ejecutar_edificio_sprfv.py`, común a todos los runners) rechaza con `ErrorEntrada`:
+V, Kzt, altitud, G o altura de abertura no finitos; Kzt < 1 o > 5; altitud fuera de [-500, 6000] m; G forzado
+fuera de (0, 3]; categoría de riesgo inexistente (antes caía en silencio a la II). Avisa, sin bloquear, si la
+abertura está más alta que h. Los topes (5, ±, 3) son criterio de ingeniería, no del reglamento; son constantes
+`KZT_MAXIMO`, `ALTITUD_MIN/MAX` y `G_FORZADO_MAX`. En la pestaña SPRFV el motivo se ve en rojo sobre las tarjetas.
 
 ## 6. Correcciones encontradas contra el prompt original (verificadas contra el PDF)
 
@@ -236,6 +244,11 @@ o al responsable técnico antes de tocar código):
 - **Presión mínima de C&R (Art. 5.2.2)**: solo se aplica en edificios de h ≤ 20 m; no
   en la Parte 2, cubierta aislada, silos ni paneles. Confirmar si el artículo es
   general para todos los C&R.
+
+> **Nota (2026-12-09):** de acá en adelante este archivo es el **diario histórico** de las sesiones. Cuando habla de
+> `gui_edificio.py`, tkinter, `FigureCanvasTkAgg` o conteos de tests (561, 568, 580…), describe lo que era cierto en
+> ese momento: la ventana Tkinter se retiró el 2026-10-08 (la interfaz vigente es `ui/`, PySide6) y el total actual está
+> en la sección 5.
 
 ## 9. Plan de lo que falta (verificado contra el índice completo del PDF)
 

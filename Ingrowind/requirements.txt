@@ -1,4 +1,4 @@
 # Ingrowind: acción del viento sobre construcciones (CIRSOC 102-25).
 PySide6>=6.7
 matplotlib>=3.8
-PyMuPDF>=1.24        # enlaces al reglamento (módulo `pymupdf`; el viejo `fitz` está deprecado)
+PyMuPDF>=1.24.3        # enlaces al reglamento (módulo `pymupdf`; el viejo `fitz` está deprecado)
