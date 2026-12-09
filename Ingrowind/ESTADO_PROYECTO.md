@@ -121,6 +121,12 @@ python -m pytest            # todo; los de PySide6 se saltean si no está instal
 python -m pytest viento102/ # solo el núcleo
 ```
 
+**Empaquetado y CI.** `pyproject.toml` es la fuente de las dependencias (`requirements.txt` las replica) y de la
+configuración de pytest (`testpaths = viento102, gui`; ya no existe `pytest.ini`). `ingro_brand` no se empaqueta: vive en
+`../shared` y `ui/app.py` lo agrega al `sys.path`. El job `wind` de `.github/workflows/tests.yml` valida que
+`pyproject.toml` y `requirements.txt` coincidan, hace un humo (`--help` de los 8 runners + ventana con 8 pestañas) y
+corre `python -m pytest -q`.
+
 El pipeline completo (Bloques 1a-1f) está funcionalmente terminado. Lo que sigue
 NO es parte de este pipeline: es el siguiente tramo del roadmap (ver sección 8).
 
@@ -281,7 +287,7 @@ de improvisar el roadmap bloque a bloque:
 | Cap. | Contenido | Estado |
 |---|---|---|
 | 1 | Requisitos generales (V, Kd, exposición, Kzt, G/Gf, GCpi, Ke, qz/qh) | ✅ Completo (Bloques 1a-1d) |
-| 2 | Edificio, SPRFV, Procedimiento Direccional | ✅ Completo para edificio cerrado (Bloques 1e-1f, + Arts. 2.4.4/2.4.5 "voladizos"/"parapetos" — nótese: son ARTÍCULOS, con punto, distintos de las FIGURAS 2.4-4/5/6 con guion, ver abajo). **Pendiente**: Figs. 2.4-2 (cúpulas), 2.4-3 (abovedadas/arcos) y Figs. 2.4-4/2.4-5/2.4-6 (cubierta aislada, ítem 4 del plan más abajo) |
+| 2 | Edificio, SPRFV, Procedimiento Direccional | ✅ Completo para edificio cerrado (Bloques 1e-1f, + Arts. 2.4.4/2.4.5 "voladizos"/"parapetos" — nótese: son ARTÍCULOS, con punto, distintos de las FIGURAS 2.4-4/5/6 con guion, ver abajo). Figs. 2.4-2 (cúpulas) y 2.4-3 (abovedadas/arcos) hechas el 2026-12-09 (ver «Cubiertas curvas del SPRFV»). Figs. 2.4-4/5/6/7 (cubierta aislada) hechas: ver ítem 4 del plan más abajo. |
 | 3 | Procedimiento envolvente (SPRFV, alternativa al Cap. 2) | ❌ No implementado — **el propio INTI-CIRSOC lo sacó de la parte prescriptiva** (Art. 3.1: "no está contemplado en el presente Reglamento", se movió al Apéndice C, no adjunto). Prioridad mínima, no forma parte del reglamento activo. |
 | 4 | Accesorios de edificios y OTRAS ESTRUCTURAS, SPRFV, Proc. Direccional: Carteles (4.4), equipos sobre techo/silos/paneles solares (4.5), parapetos (4.6), voladizos (4.7), cargas mínimas (4.8) | Art. 4.4 ✅, 4.5.1 ✅, 4.5.2 ✅ (caso aislado + agrupado SPRFV), 4.5.3 ✅ (Bloque PS-1), 4.5.4 ✅ (Bloque PS-2), 4.5.5 🟡 (Bloque PS-2, parte ESTÁTICA completa; parte dinámica Fig. 4.5-11 ❌), 4.6-4.8 ✅ |
 | 5 | C&R | Parte 1 (h<=20m) ✅, Parte 2 (h>20m) ✅, Parte 3 (edificios abiertos, Art. 5.5) ✅ (Bloque CA-1), Parte 4 (parapetos/voladizos/equipos/aleros, Arts. 5.6-5.9) ✅, Parte 5 (Art. 5.10 silos ✅ completo — Bloque ST-1; Art. 5.11 paneles solares ✅ Bloque PS-1, dispatch a 4.5.3; Art. 5.12 solados ✅ Bloque PS-2, dispatch a Figs. 5.3-2A/5.4-1), Parte 6 (procedimiento simplificado, Art. 5.13) ❌ |
