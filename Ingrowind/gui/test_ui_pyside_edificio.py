@@ -683,3 +683,37 @@ def test_secciones_con_ampersand_no_pierden_la_letra(qapp):
     titulos = [s.boton.text() for s in ventana.silos._secciones]
     assert "Presión interna y C&&R" in titulos
     ventana.close()
+
+
+def test_alturas_por_columna_y_cumbrera(pagina):
+    pagina.poner("modo_alturas", "columna_cumbrera")
+    pagina.poner("normal_cumbrera", "20")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("altura_cumbrera", "9")
+    args = pagina.armar_args()
+    assert args.theta == pytest.approx(16.699, abs=1e-3)
+    assert args.altura == pytest.approx(7.5)
+    assert pagina._campos["altura"].isReadOnly() and not pagina._campos["altura_columna"].isReadOnly()
+
+
+def test_alturas_por_columna_y_pendiente(pagina):
+    pagina.poner("modo_alturas", "columna_theta")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("theta", "5")
+    args = pagina.armar_args()
+    assert args.altura == 6.0 and args.theta == 5.0
+    assert float(pagina.valor("altura_cumbrera")) == pytest.approx(6 + 10 * 0.0874887, abs=1e-3)
+
+
+def test_alturas_el_modo_h_theta_muestra_alero_y_cumbrera(pagina):
+    pagina.poner("altura", "8")
+    pagina.poner("theta", "15")
+    assert float(pagina.valor("altura_columna")) < 8 < float(pagina.valor("altura_cumbrera"))
+
+
+def test_alturas_cumbrera_bajo_la_columna_es_error(pagina):
+    pagina.poner("modo_alturas", "columna_cumbrera")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("altura_cumbrera", "5")
+    with pytest.raises(ErrorEntrada, match="cumbrera"):
+        pagina.armar_args()
