@@ -19,10 +19,9 @@ Viento» (beta, 2026-12-09), con la que se contrastó Ingrowind (``estado/13-con
 La precedencia es abierto → cerrado → parcialmente cerrado → parcialmente abierto (el abierto prevalece,
 Art. 1.10.5 según la web).
 
-**PENDIENTE DE VERIFICAR CONTRA EL PDF**: los umbrales (0,8; 0,4 m²; 0,01; 1,10; 0,20) se tomaron de la
-calculadora web y coinciden con las definiciones de ASCE 7-22 (Sec. 26.2, con 4 ft² ≈ 0,37 m² redondeado
-a 0,4 m²), en la que se basa la edición 2025. No se releyeron en el PDF del reglamento en esta sesión
-(no está en el repositorio).
+**Verificado contra el PDF** (2026-12-09, pág. 27 / Cap. 1-9): abierto Ao ≥ 0,8·Ag; parcialmente cerrado
+Ao > 1,10·Aoi y Ao > min(0,4 m²; 0,01·Ag) y Aoi/Agi ≤ 0,20; parcialmente abierto es el que no cumple ninguna
+de las otras. Los umbrales coinciden con los implementados.
 
 Comparaciones con tolerancia relativa (como la web): solo para no cambiar de categoría por redondeo de
 coma flotante justo en un límite inclusivo/estricto.

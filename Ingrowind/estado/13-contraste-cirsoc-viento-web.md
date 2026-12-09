@@ -36,8 +36,8 @@ queda marcado **«pendiente de verificar contra el PDF»** (regla 6 de `ESTADO_P
 |---|---|---|---|---|
 | 1 | Aviso de V fuera de rango | Avisaba si V > 70 m/s | — | **Bug**: la propia Fig. 1.5-1D llega a 88,7 m/s (Comodoro Rivadavia) y 6 ciudades más superan 70 en Cat. III/IV, así que el aviso saltaba con valores del reglamento. Rango llevado a [30, 90]. |
 | 2 | Altura sobre zg | Kz = 2,41 sin aviso | Corta el cálculo (C 1.13.1) | Aviso no bloqueante `aviso_altura_gradiente` en el SPRFV. |
-| 3 | C&R vertiente única, curva positiva | 5.3-5A: +0,1 → +0,2; 5.3-5B: +0,4 → +0,5 (crecientes con A) | 5.3-5A: +0,3 → +0,2; 5.3-5B: +0,4 → +0,3 | Las dos lecturas no pueden ser ciertas a la vez, y un GCp positivo que crece con el área es atípico. Sin el PDF se adoptó la **envolvente**: 5.3-5A pasa a +0,3 → +0,2 (la de la web, mayor); 5.3-5B se deja en +0,4 → +0,5 (la propia, mayor). **Pendiente de verificar contra el PDF** (págs. 195-196). |
-| 4 | Kd de silos y tanques | 0,85 (fila de edificios) | 1,0 (redondos), 0,95 con sistema resistente simétrico declarado | Solo se había transcripto la fila de edificios de la Tabla 1.6-1. Se adoptó 1,0 (`obtener_kd_tanque_redondo`): qz de silos sube ~18 %. Conservador aunque el PDF dijera 0,95. **Pendiente de verificar contra el PDF** (pág. 27). Cartel, cubierta aislada, paneles y equipos siguen con 0,85, que coincide con la web. |
+| 3 | C&R vertiente única, curva positiva | 5.3-5A: +0,1 → +0,2; 5.3-5B: +0,4 → +0,5 (crecientes con A) | 5.3-5A: +0,3 → +0,2; 5.3-5B: +0,4 → +0,3 | Las dos lecturas no pueden ser ciertas a la vez, y un GCp positivo que crece con el área es atípico. Sin el PDF se adoptó la **envolvente**: 5.3-5A pasa a +0,3 → +0,2 (la de la web, mayor); 5.3-5B se deja en +0,4 → +0,5 (la propia, mayor). **Verificado en la sección 5** (5.3-5B se corrigió a +0,4 → +0,3). |
+| 4 | Kd de silos y tanques | 0,85 (fila de edificios) | 1,0 (redondos), 0,95 con sistema resistente simétrico declarado | Solo se había transcripto la fila de edificios de la Tabla 1.6-1. Se adoptó 1,0 (`obtener_kd_tanque_redondo`): qz de silos sube ~18 %. Conservador aunque el PDF dijera 0,95. **Verificado en la sección 5** (pág. 45). Cartel, cubierta aislada, paneles y equipos siguen con 0,85, que coincide con la web. |
 
 ## 3. Funciones de la web incorporadas a Ingrowind
 
@@ -46,7 +46,7 @@ queda marcado **«pendiente de verificar contra el PDF»** (regla 6 de `ESTADO_P
    nave, aplica las definiciones del Art. 1.2/1.10. Los umbrales son abierto Ao ≥ 0,8·Ag; cerrado Ao ≤ min(0,4 m²; 0,01·Ag);
    parcialmente cerrado Ao > 1,10·Aoi, Ao > min(0,4; 0,01·Ag) y Aoi/Agi ≤ 0,20; parcialmente abierto es el residuo.
    El resultado se vuelca en el combo de clasificación. Umbrales tomados de la web (iguales a ASCE 7-22 Sec. 26.2):
-   **pendiente de verificar contra el PDF**.
+   **verificados contra el PDF (sección 5)**.
 2. **Factor de ráfaga elegible** (runner y pestaña SPRFV): G = 0,85 fijo (como antes, por defecto); G calculado para
    edificio rígido (Ec. 1.9-6); Gf para flexible (Ec. 1.9-10) con n1 dato o estimada por el Art. 1.9.3 y β en %.
    Como G depende de B y L, se calcula para las dos direcciones y se adopta la envolvente; la memoria muestra el
@@ -80,11 +80,19 @@ Ordenadas por valor estimado para Ingrowind:
 7. **Trazabilidad por paso**: cada valor de la web guarda fórmula, sustitución y cita; Ingrowind lo hace en el texto
    de la memoria. No hace falta cambiarlo.
 
-## 5. Para el revisor técnico (agregar a la lista de la Fase 6)
+## 5. Verificación contra el PDF (2026-12-09)
 
-- Fig. 5.3-5A/5.3-5B: curva positiva (punto 3 de la sección 2).
-- Tabla 1.6-1: fila de tanques y estructuras redondas (punto 4).
-- Art. 1.2/1.10: umbrales de clasificación de cerramiento (0,4 m², 0,01, 0,8, 1,10, 0,20).
+Los tres puntos que habían quedado «pendientes de verificar» se releyeron en el PDF del reglamento:
+
+- **Fig. 5.3-5A/5B (págs. 195-196):** medición de píxeles a 400 dpi. La curva positiva decrece con el área:
+  +0,3 → +0,2 (5.3-5A) y **+0,4 → +0,3** (5.3-5B). La lectura propia de 5.3-5B (+0,4 → +0,5) era incorrecta y se
+  corrigió; la web tenía razón. Las curvas negativas ya coincidían.
+- **Tabla 1.6-1 (pág. 45):** Kd de redondas y octogonales = 1,00 (0,95 con sistema estructural no asimétrico, nota α):
+  el Kd de silos queda confirmado. Cuadradas 0,90 y hexagonales 0,95 (no usadas hoy).
+- **Art. 1.2 (pág. 27):** los umbrales de clasificación de cerramiento coinciden exactamente.
+
+La sección anterior («Para el revisor técnico») queda cerrada; el resto de los valores sin verificar sigue en
+`ESTADO_PROYECTO.md` y en los archivos de `estado/`.
 
 ## 6. Rediseño de la pestaña «Edificio — SPRFV» (visor 3D propio)
 
