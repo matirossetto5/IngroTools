@@ -35,8 +35,15 @@ def pagina_mapa(ciudad_personalizada: bool, categoria_riesgo: str) -> int:
     return PAGINA_MAPA_POR_RIESGO[categoria_riesgo] if ciudad_personalizada else PAGINA_TABLA_CIUDADES
 
 
-def renderizar_pagina(pagina: int, dpi: int = 150, ruta: Path = RUTA_REGLAMENTO) -> bytes:
+def _ruta(ruta: Path | None) -> Path:
+    """`RUTA_REGLAMENTO` se lee en cada llamada (no como valor por defecto fijado al importar), así una ruta
+    reemplazada después —en los tests o desde la configuración— vale para todas las funciones."""
+    return Path(ruta) if ruta is not None else RUTA_REGLAMENTO
+
+
+def renderizar_pagina(pagina: int, dpi: int = 150, ruta: Path | None = None) -> bytes:
     """PNG de la página `pagina` (1-based). Levanta FileNotFoundError si falta el PDF."""
+    ruta = _ruta(ruta)
     if not ruta.exists():
         raise FileNotFoundError(f"No está el archivo:\n{ruta}")
     doc = _pymupdf().open(ruta)
@@ -90,8 +97,9 @@ def _firma(ruta: Path) -> list[int]:
     return [st.st_size, int(st.st_mtime)]
 
 
-def construir_indice(ruta: Path = RUTA_REGLAMENTO, cache: Path | None = ARCHIVO_INDICE) -> dict[str, int]:
+def construir_indice(ruta: Path | None = None, cache: Path | None = ARCHIVO_INDICE) -> dict[str, int]:
     """Lee el PDF una vez y guarda el índice en `cache` (se rehace si el PDF cambia)."""
+    ruta = _ruta(ruta)
     if not ruta.exists():
         raise FileNotFoundError(f"No está el archivo:\n{ruta}")
     firma = _firma(ruta)
@@ -119,14 +127,14 @@ def construir_indice(ruta: Path = RUTA_REGLAMENTO, cache: Path | None = ARCHIVO_
 _INDICE_EN_MEMORIA: dict[Path, dict[str, int]] = {}
 
 
-def pagina_de_cita(cita: Cita, ruta: Path = RUTA_REGLAMENTO) -> int | None:
+def pagina_de_cita(cita: Cita, ruta: Path | None = None) -> int | None:
     """Página física del PDF donde está la cita, o None si no se pudo ubicar.
     Orden: páginas verificadas a mano > índice automático del PDF. Levanta FileNotFoundError si falta el PDF
     y la cita no está entre las verificadas."""
     fija = semillas().get(cita.clave)
     if fija is not None:
         return fija
-    clave = Path(ruta)
+    clave = ruta = _ruta(ruta)
     if clave not in _INDICE_EN_MEMORIA:
         # un índice por PDF: antes el primero que se leía valía para cualquier otra ruta
         _INDICE_EN_MEMORIA[clave] = construir_indice(ruta)
@@ -138,7 +146,10 @@ def olvidar_indice() -> None:
     _INDICE_EN_MEMORIA.clear()
 
 
-def total_paginas(ruta: Path = RUTA_REGLAMENTO) -> int:
+def total_paginas(ruta: Path | None = None) -> int:
+    ruta = _ruta(ruta)
+    if not ruta.exists():
+        raise FileNotFoundError(f"No está el archivo:\n{ruta}")
     doc = _pymupdf().open(ruta)
     try:
         return doc.page_count
