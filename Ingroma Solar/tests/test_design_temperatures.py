@@ -70,7 +70,7 @@ def test_compliance_flags_a_string_that_only_fails_at_the_site_minimum(site_rosa
     limits_default = compute_string_limits(sample_panel, sample_inverter)
     n = limits_default.max_panels_per_string  # válido a -10 °C ...
     project = Project(name="Frío", installation_type=InstallationType.RESIDENTIAL, site=site_rosario)
-    cfg = StringConfiguration(panels_per_string=n, strings_per_mppt=1, n_panels=n)
+    cfg = StringConfiguration(panels_per_string=n, strings_per_inverter=1, n_panels=n)
 
     def issues(t_min):
         context = DesignContext(

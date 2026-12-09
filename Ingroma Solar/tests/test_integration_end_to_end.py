@@ -88,7 +88,7 @@ def test_commercial_industrial_end_to_end(
     first_group = sizing.inverter_groups[0]
     diagram = generate_single_line_diagram_svg(
         SingleLineDiagramData(
-            array_kwp=sizing.array_kwp, n_strings=first_group.string_configuration.strings_per_mppt,
+            array_kwp=sizing.array_kwp, n_strings=first_group.string_configuration.strings_per_inverter,
             panels_per_string=first_group.string_configuration.panels_per_string,
             panel_name=sample_panel.name, panel_voc_v=sample_panel.v_oc_ref,
             panel_isc_a=sample_panel.i_sc_ref, inverter_name=sample_inverter.name,

@@ -31,8 +31,9 @@ def system_summary_rows(
     sizing: SystemSizing, panel: PVModule, inverter: Inverter, battery: Battery | None = None
 ) -> dict[str, str]:
     cfg_lines = [
-        f"{g.count} × inversor con {_strings(g.string_configuration.strings_per_mppt)} × "
+        f"{g.count} × inversor con {_strings(g.string_configuration.strings_per_inverter)} × "
         f"{g.string_configuration.panels_per_string} paneles"
+        + (f" en {g.string_configuration.mppt_inputs} MPPT" if g.string_configuration.mppt_inputs > 1 else "")
         for g in sizing.inverter_groups
     ]
     ac_kw = sizing.n_inverters * inverter.pac_max_w / 1000
@@ -101,15 +102,18 @@ def monthly_hourly_matrix(series_kwh: pd.Series, timezone: str) -> list[list[flo
 
 def loss_rows(
     losses: LossParameters, summary: AnnualProductionSummary, thermal_mounting: ThermalMounting | None = None,
-    shading_loss: float | None = None,
+    shading_loss: float | None = None, wiring_from_cables: bool = False,
 ) -> list[list[str]]:
-    """Tabla de pérdidas del sistema y el resultado global (Performance Ratio)."""
+    """Tabla de pérdidas del sistema y el resultado global (Performance Ratio).
+    `wiring_from_cables`: el cableado DC/AC salió de la caída de tensión de los
+    cables calculados (y no de un valor típico o cargado a mano)."""
+    origin = " (caída de tensión de los cables calculados)" if wiring_from_cables else ""
     items = [
         ("Suciedad (soiling)", losses.soiling, "Reduce la irradiancia que llega a la celda"),
         ("Dispersión entre módulos (mismatch)", losses.mismatch, "Reduce la potencia DC"),
-        ("Cableado DC", losses.dc_wiring, "Reduce la potencia DC"),
+        ("Cableado DC", losses.dc_wiring, "Reduce la potencia DC" + origin),
         ("Degradación inicial (LID)", losses.light_induced_degradation, "Reduce la potencia DC el primer año"),
-        ("Cableado AC", losses.ac_wiring, "Reduce la potencia AC"),
+        ("Cableado AC", losses.ac_wiring, "Reduce la potencia AC" + origin),
         ("Indisponibilidad", losses.availability, "Reduce la potencia AC"),
     ]
     rows = [[name, f"{num(value * 100, 1)} %", effect] for name, value, effect in items]
@@ -122,6 +126,16 @@ def loss_rows(
         rows.append([
             "Montaje (temperatura de celda)", f"Uc = {num(thermal_mounting.u_c)} W/m²K",
             f"{thermal_mounting.label}: cuanto menos se ventila, más se calienta y menos produce",
+        ])
+    if summary.bifacial_gain > 0:
+        rows.insert(0, [
+            "Ganancia bifacial (cara trasera)", f"+{num(summary.bifacial_gain * 100, 1)} %",
+            "Irradiancia extra que capta la cara de atrás (suma, no resta)",
+        ])
+    if summary.inverter_standby_kwh > 0:
+        rows.append([
+            "Consumo nocturno de los inversores", f"{num(summary.inverter_standby_kwh, 1)} kWh/año",
+            "Lo que toman de la red en espera; descontado de la producción",
         ])
     rows.append(["Degradación anual (desde el año 2)", f"{num(losses.annual_degradation * 100, 2)} %", "Reduce la producción cada año"])
     rows.append(["Performance Ratio resultante", f"{num(summary.performance_ratio * 100, 1)} %", "Incluye además temperatura, reflexión e inversor"])

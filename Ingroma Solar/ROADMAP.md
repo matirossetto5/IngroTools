@@ -60,8 +60,9 @@ tests/      tests del motor y la UI
 ### Etapa 4 — Cálculo eléctrico
 - Strings, caída de tensión, protecciones, cortocircuito, puesta a tierra
 
-### Etapa 5 — Cálculo estructural/mecánico
-- Cargas de viento/nieve (CIRSOC), estructura de soporte, anclajes
+### Etapa 5 — Cálculo estructural/mecánico (retirada)
+- Retirada el 2026-12-07: la app se usa solo para el diseño eléctrico (sin cargas de viento ni nieve).
+  El cálculo de viento sobre paneles sigue en Ingrowind.
 
 ### Etapa 6 — Simulación energética y pérdidas
 - Modelo de un diodo horario, pérdidas (temperatura, soiling, mismatch, cableado,
@@ -96,7 +97,7 @@ tests/      tests del motor y la UI
 - [x] Etapa 2 — completa
 - [x] Etapa 3 — completa
 - [x] Etapa 4 — completa
-- [x] Etapa 5 — completa
+- [x] Etapa 5 — retirada (solo diseño eléctrico)
 - [x] Etapa 6 — completa
 - [x] Etapa 7 — completa
 - [x] Etapa 8 — completa

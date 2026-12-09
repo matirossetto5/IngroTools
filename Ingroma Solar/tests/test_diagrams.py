@@ -157,16 +157,22 @@ def test_battery_datasheet_reports_usable_capacity(sample_battery):
     assert "kWh" in fields["Capacidad útil"]
 
 
-def test_structure_datasheet_handles_missing_snow_load():
+def test_structure_datasheet_has_no_wind_or_snow_rows():
+    """Viento y nieve no se consideran (la app es solo para el diseño eléctrico)."""
     from engine.catalog.structure import MountingStructure, MountingType
 
-    structure = MountingStructure(
-        name="Estructura sin dato de nieve",
-        mounting_type=MountingType.GROUND_FIXED,
-        max_wind_speed_kmh=150,
-    )
+    structure = MountingStructure(name="Estructura", mounting_type=MountingType.GROUND_FIXED)
     fields = build_structure_datasheet(structure)
-    assert fields["Carga de nieve máxima admisible"] == "—"
+    assert not any("viento" in k.lower() or "nieve" in k.lower() for k in fields)
+
+
+def test_structure_with_old_wind_and_snow_columns_still_loads():
+    """Catálogos propios guardados antes tienen columnas de viento y nieve: se ignoran."""
+    from engine.catalog.structure import MountingStructure
+
+    structure = MountingStructure.model_validate(
+        {"name": "Vieja", "mounting_type": "roof_flat", "max_wind_speed_kmh": 150, "max_snow_load_kg_m2": 50})
+    assert structure.name == "Vieja"
 
 
 def test_render_datasheet_text_includes_title_and_fields(sample_panel):

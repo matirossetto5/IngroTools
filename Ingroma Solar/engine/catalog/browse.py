@@ -13,6 +13,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 ORIGIN_CEC = "Base CEC"
@@ -74,6 +75,9 @@ PANEL_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("i_mp", "Imp", "number", 2, "A"),
     ColumnSpec("cells", "Celdas", "number", 0),
     ColumnSpec("gamma_pmp", "Coef. temp. Pmp", "number", 2, "%/°C"),
+    ColumnSpec("max_system_v", "Tensión máx. sistema", "number", 0, "V"),
+    ColumnSpec("max_series_fuse_a", "Fusible serie máx.", "number", 0, "A"),
+    ColumnSpec("bifaciality", "Bifacialidad", "number", 2),
     ColumnSpec("length_m", "Largo", "number", 3, "m"),
     ColumnSpec("width_m", "Ancho", "number", 3, "m"),
     ColumnSpec("area_m2", "Área", "number", 2, "m²"),
@@ -97,6 +101,8 @@ INVERTER_COLUMNS: tuple[ColumnSpec, ...] = (
     ColumnSpec("mppt_low_v", "MPPT mín.", "number", 0, "V"),
     ColumnSpec("mppt_high_v", "MPPT máx.", "number", 0, "V"),
     ColumnSpec("idc_max_a", "Corriente DC máx.", "number", 1, "A"),
+    ColumnSpec("n_mppt", "MPPT", "number", 0),
+    ColumnSpec("mppt_current_a", "Corriente por MPPT", "number", 1, "A"),
     ColumnSpec("vac_v", "Tensión AC", "number", 0, "V"),
     ColumnSpec("origin", "Origen", "choice"),
 )
@@ -202,6 +208,11 @@ def _cec_panel_table(catalog) -> pd.DataFrame:
             "gamma_pmp": pd.to_numeric(raw["gamma_r"], errors="coerce").to_numpy(),
             "beta_oc": pd.to_numeric(raw["beta_oc"], errors="coerce").to_numpy(),
             "alpha_sc": pd.to_numeric(raw["alpha_sc"], errors="coerce").to_numpy(),
+            # La base CEC no trae tensión máxima del sistema ni fusible serie:
+            # vacíos (el diseño supone 1000 V, ver `DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V`).
+            "max_system_v": np.nan,
+            "max_series_fuse_a": np.nan,
+            "bifaciality": np.nan,
             "length_m": length.to_numpy(),
             "width_m": width.to_numpy(),
             "area_m2": area.to_numpy(),
@@ -232,6 +243,9 @@ def _custom_panel_table(items) -> pd.DataFrame:
                 "gamma_pmp": p.gamma_r,
                 "beta_oc": p.beta_oc,
                 "alpha_sc": p.alpha_sc,
+                "max_system_v": p.max_system_voltage_v if p.max_system_voltage_v is not None else float("nan"),
+                "max_series_fuse_a": p.max_series_fuse_a if p.max_series_fuse_a is not None else float("nan"),
+                "bifaciality": p.bifaciality if p.bifaciality is not None else float("nan"),
                 "length_m": p.length_m if p.length_m is not None else float("nan"),
                 "width_m": p.width_m if p.width_m is not None else float("nan"),
                 "area_m2": area if area is not None else float("nan"),
@@ -266,6 +280,9 @@ def _cec_inverter_table(catalog) -> pd.DataFrame:
             "mppt_low_v": pd.to_numeric(raw["Mppt_low"], errors="coerce").to_numpy(),
             "mppt_high_v": pd.to_numeric(raw["Mppt_high"], errors="coerce").to_numpy(),
             "idc_max_a": pd.to_numeric(raw["Idcmax"], errors="coerce").to_numpy(),
+            # La base CEC no trae la cantidad de MPPT: se toma 1 con toda la corriente.
+            "n_mppt": 1,
+            "mppt_current_a": pd.to_numeric(raw["Idcmax"], errors="coerce").to_numpy(),
             "vac_v": pd.to_numeric(raw["Vac"], errors="coerce").to_numpy(),
         }
     )
@@ -287,6 +304,8 @@ def _custom_inverter_table(items) -> pd.DataFrame:
             "mppt_low_v": i.mppt_low_v,
             "mppt_high_v": i.mppt_high_v,
             "idc_max_a": i.idc_max_a,
+            "n_mppt": i.n_mppt,
+            "mppt_current_a": i.mppt_current_limit_a,
             "vac_v": i.vac_nominal_v,
         }
         for i in items

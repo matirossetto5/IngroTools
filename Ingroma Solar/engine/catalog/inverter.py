@@ -35,10 +35,28 @@ class Inverter(BaseModel):
     pnt_w: float = Field(ge=0, description="Consumo standby/nocturno (Pnt)")
 
     vdc_max_v: float = Field(gt=0)
-    idc_max_a: float = Field(gt=0)
+    idc_max_a: float = Field(gt=0, description="Corriente DC máxima de entrada, total del inversor")
     mppt_low_v: float = Field(gt=0)
     mppt_high_v: float = Field(gt=0)
     vac_nominal_v: float = Field(gt=0)
+
+    n_mppt: int = Field(default=1, ge=1, description="Cantidad de entradas MPPT independientes")
+    mppt_max_current_a: float | None = Field(
+        default=None, gt=0, description="Corriente máxima de entrada por MPPT (ficha); sin dato = total / MPPT")
+    mppt_max_isc_a: float | None = Field(
+        default=None, gt=0, description="Corriente de cortocircuito máxima por MPPT (ficha)")
+
+    @property
+    def mppt_current_limit_a(self) -> float:
+        """Corriente con la que se limita la Isc de los strings de UNA entrada
+        MPPT: la de cortocircuito por MPPT de la ficha si está; si no, la de
+        entrada por MPPT; si tampoco, la total repartida entre los MPPT (la
+        base CEC solo trae la total, y para ella `n_mppt` = 1)."""
+        if self.mppt_max_isc_a is not None:
+            return self.mppt_max_isc_a
+        if self.mppt_max_current_a is not None:
+            return self.mppt_max_current_a
+        return self.idc_max_a / self.n_mppt
 
     @property
     def nominal_efficiency_pct(self) -> float:

@@ -1,7 +1,6 @@
 import pytest
 
 from engine.catalog.cabling import CableSpec, ProtectionDevice, ProtectionType
-from engine.catalog.structure import MountingStructure, MountingType
 from engine.models import CountryCode, InstallationType, Project, Site
 from engine.regulations import DesignContext, get_regulation_package
 from engine.sizing.string_config import StringConfiguration
@@ -70,7 +69,7 @@ def test_grounding_passes_when_adequate():
 def test_missing_string_fuse_flagged_when_three_or_more_strings():
     package = get_regulation_package(CountryCode.ARGENTINA)
     context = _bare_context()
-    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=3, n_panels=24)
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_inverter=3, n_panels=24)
 
     issues = package.check_compliance(context)
     assert any(issue.code == "ar_missing_string_fuse" for issue in issues)
@@ -79,7 +78,7 @@ def test_missing_string_fuse_flagged_when_three_or_more_strings():
 def test_string_fuse_not_required_with_two_strings():
     package = get_regulation_package(CountryCode.ARGENTINA)
     context = _bare_context()
-    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=2, n_panels=16)
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_inverter=2, n_panels=16)
 
     issues = package.check_compliance(context)
     assert not any(issue.code == "ar_missing_string_fuse" for issue in issues)
@@ -88,7 +87,7 @@ def test_string_fuse_not_required_with_two_strings():
 def test_string_fuse_present_clears_the_issue():
     package = get_regulation_package(CountryCode.ARGENTINA)
     context = _bare_context()
-    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_mppt=3, n_panels=24)
+    context.string_configuration = StringConfiguration(panels_per_string=8, strings_per_inverter=3, n_panels=24)
     context.protections = [
         ProtectionDevice(name="Fusible string", protection_type=ProtectionType.FUSE, rated_current_a=15)
     ]
@@ -146,23 +145,6 @@ def test_surge_protection_not_evaluated_below_threshold():
     assert not any(issue.code == "ar_missing_surge_protection" for issue in issues)
 
 
-# --- cargas estructurales (delega en Etapa 5) ------------------------------
-
-
-def test_structural_check_is_delegated_and_flags_exceedance():
-    package = get_regulation_package(CountryCode.ARGENTINA)
-    context = _bare_context()
-    context.structure = MountingStructure(
-        name="Estructura liviana",
-        mounting_type=MountingType.ROOF_FLAT,
-        max_wind_speed_kmh=100,
-    )
-    context.design_wind_speed_kmh = 130
-
-    issues = package.check_compliance(context)
-    assert any(issue.code == "wind_exceeds_structure_rating" for issue in issues)
-
-
 # --- techo de potencia (Ley 27.424) ----------------------------------------
 
 
@@ -202,7 +184,7 @@ def test_too_long_string_is_an_overvoltage_error(sample_panel, sample_inverter):
     context = _bare_context()
     context.panel, context.inverter = sample_panel, sample_inverter
     n = int(sample_inverter.vdc_max_v // sample_panel.v_oc_ref) + 1  # supera Vdc máx. aun a 25 °C
-    context.string_configuration = StringConfiguration(panels_per_string=n, strings_per_mppt=1, n_panels=n)
+    context.string_configuration = StringConfiguration(panels_per_string=n, strings_per_inverter=1, n_panels=n)
     assert "ar_string_overvoltage" in _codes(context)
 
 
@@ -210,15 +192,15 @@ def test_too_short_string_is_below_mppt(sample_panel, sample_inverter):
     context = _bare_context()
     high_mppt = sample_inverter.model_copy(update={"mppt_low_v": 300})
     context.panel, context.inverter = sample_panel, high_mppt
-    context.string_configuration = StringConfiguration(panels_per_string=2, strings_per_mppt=1, n_panels=2)
+    context.string_configuration = StringConfiguration(panels_per_string=2, strings_per_inverter=1, n_panels=2)
     assert "ar_string_below_mppt" in _codes(context)
 
 
 def test_every_inverter_group_is_checked(sample_panel, sample_inverter):
     context = _bare_context()
     context.panel, context.inverter = sample_panel, sample_inverter
-    ok = StringConfiguration(panels_per_string=6, strings_per_mppt=1, n_panels=6)
-    many_parallel = StringConfiguration(panels_per_string=6, strings_per_mppt=3, n_panels=18)
+    ok = StringConfiguration(panels_per_string=6, strings_per_inverter=1, n_panels=6)
+    many_parallel = StringConfiguration(panels_per_string=6, strings_per_inverter=3, n_panels=18)
     context.string_configuration = ok
     context.string_configurations = [ok, many_parallel]
     codes = _codes(context)

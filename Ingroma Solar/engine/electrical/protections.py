@@ -23,7 +23,9 @@ def requires_string_overcurrent_protection(strings_per_mppt: int) -> bool:
     """Un string individual no necesita fusible propio si hay a lo sumo 2
     strings en paralelo por MPPT (la corriente de falla que puede aportarle
     el resto del arreglo no supera su propia Isc). Con 3 o más strings en
-    paralelo sí se requiere protección por string."""
+    paralelo sí se requiere protección por string. `strings_per_mppt` son los
+    strings en paralelo en UNA entrada MPPT: los de entradas distintas no se
+    aportan corriente inversa entre sí."""
     return strings_per_mppt >= MIN_PARALLEL_STRINGS_REQUIRING_OCPD
 
 
@@ -37,6 +39,24 @@ def size_dc_string_fuse_a(
     W/m2 + servicio continuo)."""
     raw = i_sc_module_a * safety_factor
     return round_up_protection_rating(raw) if round_to_standard else raw
+
+
+def string_fuse_exceeds_module_rating(fuse_a: float | None, max_series_fuse_a: float | None) -> bool:
+    """IEC 60364-7-712: el fusible de string no puede superar el fusible serie
+    máximo de la ficha del panel (su corriente inversa admisible). `False` si
+    no hay fusible o la ficha no trae el dato (no se puede verificar)."""
+    return fuse_a is not None and max_series_fuse_a is not None and fuse_a > max_series_fuse_a
+
+
+def string_fuse_conflict_message(i_sc_module_a: float, fuse_a: float, max_series_fuse_a: float) -> str:
+    """Explicación para el usuario cuando el fusible de string necesario no
+    entra bajo el fusible serie máximo del panel."""
+    return (
+        f"El fusible de string necesario ({fuse_a:g} A, ≥ 1,56 × Isc = {i_sc_module_a * DC_STRING_FUSE_SAFETY_FACTOR:.1f} A) "
+        f"supera el fusible serie máximo de la ficha del panel ({max_series_fuse_a:g} A) (IEC 60364-7-712): "
+        "no hay fusible que proteja el string sin dañar el panel. Usá como máximo 2 strings en paralelo por MPPT "
+        "(no llevan fusible) o un panel con mayor fusible serie admisible."
+    )
 
 
 def max_dc_short_circuit_current_a(
@@ -131,10 +151,18 @@ class ReferenceProtections:
     """Interruptor AC de salida [A] (1,25 × corriente nominal del inversor)."""
     ac_nominal_current_a: float
     ac_phases: int
+    module_max_series_fuse_a: float | None = None
+    """Fusible serie máximo de la ficha del panel [A]; `None` si no se conoce."""
+
+    @property
+    def string_fuse_exceeds_module(self) -> bool:
+        """El fusible de string supera el fusible serie máximo del panel."""
+        return string_fuse_exceeds_module_rating(self.string_fuse_a, self.module_max_series_fuse_a)
 
 
 def recommend_reference_protections(
     i_sc_module_a: float, strings_per_mppt: int, inverter_ac_power_w: float, inverter_ac_voltage_v: float,
+    module_max_series_fuse_a: float | None = None,
 ) -> ReferenceProtections:
     """Calcula los valores de referencia a partir de datos que el diseño ya tiene.
     La red AC se supone trifásica si la tensión nominal del inversor es de línea
@@ -147,4 +175,5 @@ def recommend_reference_protections(
         ac_breaker_a=size_breaker_a(i_ac),
         ac_nominal_current_a=i_ac,
         ac_phases=phases,
+        module_max_series_fuse_a=module_max_series_fuse_a,
     )

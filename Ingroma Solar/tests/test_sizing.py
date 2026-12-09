@@ -31,7 +31,7 @@ def test_pick_string_configuration_uses_all_panels(sample_panel, sample_inverter
     limits = compute_string_limits(sample_panel, sample_inverter)
     n_panels = limits.min_panels_per_string * 2
     config = pick_string_configuration(n_panels, limits)
-    assert config.panels_per_string * config.strings_per_mppt >= n_panels
+    assert config.panels_per_string * config.strings_per_inverter >= n_panels
     assert config.n_panels == n_panels
 
 
@@ -49,8 +49,8 @@ def test_pick_string_configuration_uneven_division_reports_real_panel_count():
     limits = StringLimits(min_panels_per_string=4, max_panels_per_string=6, max_strings_per_mppt=10)
     config = pick_string_configuration(13, limits)
     assert config.panels_per_string == 5
-    assert config.strings_per_mppt == 3
-    assert config.n_panels == config.panels_per_string * config.strings_per_mppt
+    assert config.strings_per_inverter == 3
+    assert config.n_panels == config.panels_per_string * config.strings_per_inverter
     assert config.n_panels >= 13
 
 
@@ -59,7 +59,7 @@ def test_pick_string_configuration_never_doubles_the_array():
     # daban 2 x 15 = 30; lo mínimo admisible es 2 x 9 = 18.
     limits = StringLimits(min_panels_per_string=9, max_panels_per_string=15, max_strings_per_mppt=4)
     config = pick_string_configuration(16, limits)
-    assert (config.panels_per_string, config.strings_per_mppt) == (9, 2)
+    assert (config.panels_per_string, config.strings_per_inverter) == (9, 2)
 
 
 def test_pick_string_configuration_matches_exhaustive_search():
@@ -74,7 +74,7 @@ def test_pick_string_configuration_matches_exhaustive_search():
                     ]
                     total, strings, _ = min(options)
                     config = pick_string_configuration(n, limits)
-                    assert (config.n_panels, config.strings_per_mppt) == (total, strings), (lo, hi, max_strings, n)
+                    assert (config.n_panels, config.strings_per_inverter) == (total, strings), (lo, hi, max_strings, n)
                     assert lo <= config.panels_per_string <= hi
 
 

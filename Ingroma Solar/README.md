@@ -26,7 +26,7 @@ utility-scale con estructura fija o seguidores de 1 y 2 ejes, aislado e
 híbrido): crear proyecto, elegir panel/inversor del catálogo, cargar el
 consumo (total, facturas, artefactos o curva de medidor), dimensionar,
 simular producción hora a hora, calcular economía con tarifa real,
-chequear normativa (eléctrica, viento CIRSOC 102-25, estructura), generar la
+chequear la normativa eléctrica, generar la
 memoria técnica en HTML/PDF y guardar versiones.
 
 Requiere `pvlib >= 0.13` (con versiones anteriores la descarga de PVGIS

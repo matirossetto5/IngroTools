@@ -33,6 +33,20 @@ def build_pv_module_datasheet(panel: PVModule) -> OrderedDict[str, str]:
                 f"{panel.length_m:.3f} x {panel.width_m:.3f} m" if panel.area_m2 else "—",
             ),
             ("Bifacial", "Sí" if panel.bifacial else "No"),
+            *(
+                [("Bifacialidad", f"{panel.bifaciality:.2f}" if panel.bifaciality
+                  else f"Sin dato (se supone {panel.design_bifaciality:.2f})")]
+                if panel.bifacial else []
+            ),
+            (
+                "Tensión máxima del sistema",
+                f"{panel.max_system_voltage_v:.0f} V" if panel.max_system_voltage_v
+                else f"Sin dato (se supone {panel.design_max_system_voltage_v:.0f} V)",
+            ),
+            (
+                "Fusible serie máximo",
+                f"{panel.max_series_fuse_a:.0f} A" if panel.max_series_fuse_a else "Sin dato",
+            ),
         ]
     )
 
@@ -47,6 +61,12 @@ def build_inverter_datasheet(inverter: Inverter) -> OrderedDict[str, str]:
             ("Potencia DC de referencia (Pdco)", f"{inverter.pdc0_w:.0f} W"),
             ("Tensión DC máxima", f"{inverter.vdc_max_v:.0f} V"),
             ("Corriente DC máxima", f"{inverter.idc_max_a:.1f} A"),
+            ("Entradas MPPT", str(inverter.n_mppt)),
+            (
+                "Corriente máxima por MPPT",
+                f"{inverter.mppt_current_limit_a:.1f} A"
+                + ("" if inverter.mppt_max_isc_a or inverter.mppt_max_current_a else " (total / MPPT, sin dato en la ficha)"),
+            ),
             ("Rango de tensión MPPT", f"{inverter.mppt_low_v:.0f} - {inverter.mppt_high_v:.0f} V"),
             ("Tensión AC nominal", f"{inverter.vac_nominal_v:.0f} V"),
             ("Consumo standby/nocturno (Pnt)", f"{inverter.pnt_w:.1f} W"),
@@ -79,11 +99,6 @@ def build_structure_datasheet(structure: MountingStructure) -> OrderedDict[str, 
             ("Fabricante", structure.manufacturer or "—"),
             ("Tipo de montaje", structure.mounting_type.value),
             ("Material", structure.material),
-            ("Velocidad de viento máxima admisible", f"{structure.max_wind_speed_kmh:.0f} km/h"),
-            (
-                "Carga de nieve máxima admisible",
-                f"{structure.max_snow_load_kg_m2:.1f} kg/m2" if structure.max_snow_load_kg_m2 else "—",
-            ),
             ("Rango de inclinación", f"{structure.min_tilt_deg:.0f}° - {structure.max_tilt_deg:.0f}°"),
         ]
     )

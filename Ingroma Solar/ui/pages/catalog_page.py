@@ -85,6 +85,14 @@ _PANEL_FIELDS = [
     FieldSpec("gamma_r", "Coef. de temperatura de Pmp", kind="number", suffix=" %/°C", default=-0.35, minimum=-1, maximum=1, decimals=3),
     FieldSpec("length_m", "Largo", kind="number", suffix=" m", default=2.28, maximum=3, decimals=3),
     FieldSpec("width_m", "Ancho", kind="number", suffix=" m", default=1.13, maximum=3, decimals=3),
+    FieldSpec(
+        "max_system_voltage_v", "Tensión máxima del sistema", kind="choice",
+        choices=[(1000.0, "1000 V"), (1500.0, "1500 V"), (None, "Sin dato (se supone 1000 V)")],
+    ),
+    FieldSpec("max_series_fuse_a", "Fusible serie máximo (0 = sin dato)", kind="number", suffix=" A",
+              default=25, maximum=100, decimals=0),
+    FieldSpec("bifaciality", "Bifacialidad (0 = sin dato; se supone 0,70)", kind="number",
+              default=0, maximum=1, decimals=2),
 ]
 
 _INVERTER_FIELDS = [
@@ -98,7 +106,12 @@ _INVERTER_FIELDS = [
     ),
     FieldSpec("vdc0_v", "Tensión DC nominal", kind="number", suffix=" V", default=360, maximum=1500),
     FieldSpec("vdc_max_v", "Tensión DC máxima admisible", kind="number", suffix=" V", default=550, maximum=1500),
-    FieldSpec("idc_max_a", "Corriente DC máxima", kind="number", suffix=" A", default=20, maximum=200),
+    FieldSpec("idc_max_a", "Corriente DC máxima (total)", kind="number", suffix=" A", default=20, maximum=2000),
+    FieldSpec("n_mppt", "Entradas MPPT", kind="number", default=1, minimum=1, maximum=50, decimals=0),
+    FieldSpec("mppt_max_current_a", "Corriente máx. por MPPT (0 = total / MPPT)", kind="number", suffix=" A",
+              default=0, maximum=500, decimals=1),
+    FieldSpec("mppt_max_isc_a", "Cortocircuito máx. por MPPT (0 = sin dato)", kind="number", suffix=" A",
+              default=0, maximum=500, decimals=1),
     FieldSpec("mppt_low_v", "Tensión mínima de rango MPPT", kind="number", suffix=" V", default=200, maximum=1500),
     FieldSpec("mppt_high_v", "Tensión máxima de rango MPPT", kind="number", suffix=" V", default=500, maximum=1500),
     FieldSpec("vac_nominal_v", "Tensión AC nominal", kind="number", suffix=" V", default=230, maximum=1000),
@@ -159,6 +172,9 @@ def _build_panel(data: dict[str, Any]) -> PVModule:
         adjust=0.0,
         length_m=data["length_m"] or None,
         width_m=data["width_m"] or None,
+        max_system_voltage_v=data.get("max_system_voltage_v"),
+        max_series_fuse_a=data.get("max_series_fuse_a") or None,
+        bifaciality=data.get("bifaciality") or None,
     )
 
 
@@ -206,6 +222,9 @@ def _build_inverter(data: dict[str, Any]) -> Inverter:
         mppt_low_v=data["mppt_low_v"],
         mppt_high_v=data["mppt_high_v"],
         vac_nominal_v=data["vac_nominal_v"],
+        n_mppt=int(data.get("n_mppt") or 1),
+        mppt_max_current_a=data.get("mppt_max_current_a") or None,
+        mppt_max_isc_a=data.get("mppt_max_isc_a") or None,
     )
 
 _MOUNTING_LABELS = {
@@ -235,7 +254,6 @@ _STRUCTURE_FIELDS = [
     FieldSpec("manufacturer", "Fabricante"),
     FieldSpec("mounting_type", "Tipo de montaje", kind="choice", choices=list(_MOUNTING_LABELS.items())),
     FieldSpec("material", "Material", default="aluminio"),
-    FieldSpec("max_wind_speed_kmh", "Viento máx. admisible", kind="number", suffix=" km/h", default=150, maximum=400),
     FieldSpec("min_tilt_deg", "Inclinación mínima", kind="number", suffix=" °", default=0, maximum=90),
     FieldSpec("max_tilt_deg", "Inclinación máxima", kind="number", suffix=" °", default=35, maximum=90),
 ]

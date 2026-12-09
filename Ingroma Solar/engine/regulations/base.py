@@ -17,7 +17,7 @@ class ComplianceIssue(BaseModel):
 class RegulationPackage(ABC):
     """Paquete normativo de un país. Cada país agrega uno nuevo sin tocar el core
     del motor (Etapa 8). Reúne las constantes y reglas de verificación que dependen
-    de la normativa local (eléctrica, estructural, de conexión a red)."""
+    de la normativa local (eléctrica, de conexión a red)."""
 
     country: CountryCode
 

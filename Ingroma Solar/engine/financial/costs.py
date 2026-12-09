@@ -45,6 +45,10 @@ class OpexParameters:
     Los inversores suelen durar 10-15 años, menos que la vida útil del sistema."""
     inverter_replacement_cost: float = 0.0
     """Costo del reemplazo a precios de hoy; escala igual que el O&M."""
+    battery_replacement_years: tuple[int, ...] = ()
+    """Años (1-indexados) en que se reemplaza el banco de baterías."""
+    battery_replacement_cost: float = 0.0
+    """Costo de cada reemplazo de baterías a precios de hoy; escala igual que el O&M."""
 
     def __post_init__(self) -> None:
         if self.annual_om_cost < 0:
@@ -55,12 +59,18 @@ class OpexParameters:
             raise ValueError("inverter_replacement_cost no puede ser negativo")
         if self.inverter_replacement_year is not None and self.inverter_replacement_year < 1:
             raise ValueError("inverter_replacement_year debe ser 1 o mayor")
+        if self.battery_replacement_cost < 0:
+            raise ValueError("battery_replacement_cost no puede ser negativo")
+        if any(year < 1 for year in self.battery_replacement_years):
+            raise ValueError("Los años de reemplazo de baterías deben ser 1 o mayores")
 
     def annual_cost(self, capex_total: float, year: int) -> float:
-        """Costo total de O&M + seguro (+ reemplazo de inversores, el año que
-        corresponda) para el año dado (1-indexado)."""
+        """Costo total de O&M + seguro (+ reemplazo de inversores y de baterías,
+        los años que correspondan) para el año dado (1-indexado)."""
         escalation = (1 + self.om_cost_escalation) ** (year - 1)
         om = self.annual_om_cost * escalation
         insurance = capex_total * self.insurance_rate_of_capex
         replacement = self.inverter_replacement_cost * escalation if year == self.inverter_replacement_year else 0.0
+        if year in self.battery_replacement_years:
+            replacement += self.battery_replacement_cost * escalation
         return om + insurance + replacement

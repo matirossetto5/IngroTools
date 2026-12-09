@@ -5,11 +5,12 @@ compra a la red) y aislados (el resto queda sin servir)."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import pandas as pd
 
-from engine.catalog.battery import Battery
+from engine.catalog.battery import Battery, BatteryChemistry
 from engine.consumption.load_profile import EnergyBalance, balance_from_flows
 
 
@@ -41,6 +42,7 @@ def simulate_battery_dispatch(
 
     soc = capacity * initial_soc_fraction
     served = []
+    discharged = 0.0
     for prod, load in zip(production_kwh.to_numpy(), load_kwh.to_numpy(), strict=True):
         direct = min(prod, load)
         surplus = prod - direct
@@ -52,6 +54,41 @@ def simulate_battery_dispatch(
         if deficit > 0 and soc > 0:
             delivered = min(deficit, max_discharge, soc * eta)
             soc -= delivered / eta
+            discharged += delivered
         served.append(direct + delivered)
 
-    return balance_from_flows(production_kwh, load_kwh, pd.Series(served, index=index), timezone)
+    balance = balance_from_flows(production_kwh, load_kwh, pd.Series(served, index=index), timezone)
+    return dataclasses.replace(balance, battery_discharged_kwh=discharged)
+
+
+DEFAULT_CYCLE_LIFE = {
+    BatteryChemistry.LFP: 6000, BatteryChemistry.NMC: 4000, BatteryChemistry.LEAD_ACID: 1200,
+    BatteryChemistry.OTHER: 3000,
+}
+"""Ciclos hasta fin de vida (≈ 70-80 % de capacidad) cuando la ficha no los trae."""
+
+CALENDAR_LIFE_YEARS = {
+    BatteryChemistry.LFP: 15, BatteryChemistry.NMC: 12, BatteryChemistry.LEAD_ACID: 6, BatteryChemistry.OTHER: 10,
+}
+"""Vida por envejecimiento aunque casi no se cicle."""
+
+
+def battery_life_years(battery: Battery, n_batteries: int, discharged_kwh_per_year: float) -> float:
+    """Años hasta reemplazar el banco: lo que llegue primero entre los ciclos
+    de la ficha (o típicos de la química) al ritmo de ciclos equivalentes
+    simulado (energía entregada / capacidad útil) y la vida calendario."""
+    calendar = float(CALENDAR_LIFE_YEARS[battery.chemistry])
+    usable = battery.usable_capacity_kwh * max(1, n_batteries)
+    cycles_per_year = discharged_kwh_per_year / usable if usable > 0 else 0.0
+    if cycles_per_year <= 0:
+        return calendar
+    cycle_life = battery.cycle_life or DEFAULT_CYCLE_LIFE[battery.chemistry]
+    return min(calendar, cycle_life / cycles_per_year)
+
+
+def battery_replacement_years(life_years: float, project_lifetime_years: int) -> tuple[int, ...]:
+    """Años (1-indexados) en que se reemplaza el banco dentro de la vida del
+    proyecto: al final de cada período de vida, redondeado hacia abajo (del
+    lado conservador). Sin reemplazos si dura todo el proyecto."""
+    interval = max(1, math.floor(life_years))
+    return tuple(range(interval, project_lifetime_years, interval))

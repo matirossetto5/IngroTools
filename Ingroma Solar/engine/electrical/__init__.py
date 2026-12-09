@@ -13,6 +13,8 @@ from engine.electrical.protections import (
     select_protection_device,
     size_breaker_a,
     size_dc_string_fuse_a,
+    string_fuse_conflict_message,
+    string_fuse_exceeds_module_rating,
 )
 from engine.electrical.standard_sizes import (
     STANDARD_CROSS_SECTIONS_MM2,
@@ -46,4 +48,6 @@ __all__ = [
     "size_breaker_a",
     "size_cable_cross_section_mm2",
     "size_dc_string_fuse_a",
+    "string_fuse_conflict_message",
+    "string_fuse_exceeds_module_rating",
 ]

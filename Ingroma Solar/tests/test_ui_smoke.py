@@ -621,18 +621,19 @@ def test_hybrid_and_off_grid_need_a_battery(qapp, state, rosario_project, ui_tes
     assert state.design.sizing_result is None
 
 
-def test_wind_calculation_feeds_structure_check_and_report(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+def test_no_wind_or_snow_in_design_and_old_inputs_are_ignored(qapp, state, rosario_project, ui_test_inverter,
+                                                              monkeypatch):
+    """Viento y nieve se retiraron (la app es solo para el diseño eléctrico): un
+    proyecto guardado con esos campos abre igual y la memoria no los menciona."""
+    rosario_project.design_inputs = {"wind_speed_ms_spin": 45.0, "design_snow_load_spin": 30.0,
+                                     "structure_combo": "Vieja"}
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    assert not hasattr(page, "wind_speed_ms_spin") and not hasattr(page, "design_snow_load_spin")
     page._run_sizing()
     QTest.qWait(200)
-    page._run_wind()  # sin velocidad: avisa y no calcula
-    assert page._wind_result is None
-    page.wind_speed_ms_spin.setValue(45)
-    page._run_wind()
-    assert page._wind_result is not None and page.wind_table.rowCount() >= 8
-    assert page.design_wind_speed_spin.value() == pytest.approx(162)
+    page._run_compliance()
     html = page._build_report_html()
-    assert "CIRSOC 102-25" in html and "Succión de diseño" in html
+    assert "CIRSOC" not in html and "viento" not in html.lower().replace("viento medio", "")
 
 
 def test_tiered_tariff_and_financing_change_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
@@ -1153,8 +1154,7 @@ def test_design_inputs_are_saved_with_the_project_and_restored_on_reopen(qapp, s
     page.tariff_spin.setValue(185.5)
     page.losses_group.setChecked(True)
     page.loss_spins["soiling"].setValue(4.0)
-    page.wind_speed_ms_spin.setValue(47)
-    page.wind_exposure_combo.setCurrentIndex(2)
+    page.dc_length_spin.setValue(47)
     assert page._inputs_timer.isActive()  # se guarda solo, con una pequeña demora
     page.flush_design_inputs()
 
@@ -1170,8 +1170,7 @@ def test_design_inputs_are_saved_with_the_project_and_restored_on_reopen(qapp, s
     assert reopened.tariff_spin.value() == pytest.approx(185.5)
     assert reopened.losses_group.isChecked()
     assert reopened.loss_spins["soiling"].value() == pytest.approx(4.0)
-    assert reopened.wind_speed_ms_spin.value() == pytest.approx(47)
-    assert reopened.wind_exposure_combo.currentIndex() == 2
+    assert reopened.dc_length_spin.value() == pytest.approx(47)
     assert reopened.panel_combo.currentText() == "Advance_Power_API_M310"
     assert reopened.inverter_combo.currentText() == ui_test_inverter.name
     assert not reopened._inputs_timer.isActive()  # restaurar no dispara otro guardado

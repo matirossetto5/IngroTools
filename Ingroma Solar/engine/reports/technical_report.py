@@ -76,8 +76,6 @@ class TechnicalReportData:
     protection_rows: list[list[str]] | None = None
     electrical_inputs: dict[str, str] | None = None
     electrical_warnings: list[str] = field(default_factory=list)
-    wind_rows: dict[str, str] | None = None
-    wind_warnings: list[str] = field(default_factory=list)
     loss_rows: list[list[str]] | None = None
     sun_path_svg: str | None = None
     """Recorrido del sol con los obstáculos cercanos (solo si se cargaron obstáculos)."""
@@ -289,15 +287,6 @@ def _economic_section(data: TechnicalReportData) -> str:
     return section("Análisis económico-financiero", body)
 
 
-def _wind_section(data: TechnicalReportData) -> str:
-    if not data.wind_rows:
-        return ""
-    body = key_value_table(data.wind_rows)
-    if data.wind_warnings:
-        body += "<ul>" + "".join(f"<li>{esc(w)}</li>" for w in data.wind_warnings) + "</ul>"
-    return section("Cargas de viento sobre los paneles (CIRSOC 102-25)", body)
-
-
 def _electrical_section(data: TechnicalReportData) -> str:
     if not data.cable_rows:
         return ""
@@ -388,7 +377,6 @@ def generate_technical_report_html(data: TechnicalReportData) -> str:
         + _consumption_section(data)
         + _economic_section(data)
         + _electrical_section(data)
-        + _wind_section(data)
         + _compliance_section(data)
         + _bom_section(data)
         + _footer_html(data)

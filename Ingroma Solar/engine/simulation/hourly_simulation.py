@@ -20,6 +20,7 @@ from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingType
 from engine.climate.plane_of_array import DEFAULT_TRACKER_GCR, plane_of_array_irradiance
 from engine.climate.weather import WeatherSeries
+from engine.simulation.bifacial import BifacialParameters, rear_irradiance_w_m2
 from engine.simulation.cell_temperature import (
     DEFAULT_THERMAL_MOUNTING,
     ThermalMounting,
@@ -37,7 +38,10 @@ DEFAULT_IAM_B = 0.05
 class HourlySimulationResult:
     timeseries: pd.DataFrame
     """Índice horario con columnas: poa_global, effective_irradiance,
-    cell_temperature, dc_power_w, ac_power_w (para todo el arreglo)."""
+    cell_temperature, dc_power_w, ac_power_w e inverter_standby_w (para todo
+    el arreglo). `ac_power_w` es lo que entregan los inversores (≥ 0);
+    `inverter_standby_w` lo que consumen en espera, de noche o con muy poca
+    potencia DC (Pnt del modelo Sandia), y que se toma de la red."""
     array_kwp: float
     n_panels: int
     n_inverters: int
@@ -54,6 +58,9 @@ class ModuleOperatingPoint:
     cell_temperature_c: pd.Series
     p_mp_w: pd.Series
     v_mp_v: pd.Series
+    rear_effective_w_m2: pd.Series | None = None
+    """Aporte de la cara trasera ya multiplicado por la bifacialidad y sus pérdidas
+    (incluido en `effective_irradiance_w_m2`); `None` si el panel no es bifacial."""
 
 
 def _effective_irradiance_w_m2(
@@ -102,10 +109,18 @@ def module_operating_point(
     gcr: float = DEFAULT_TRACKER_GCR,
     thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
     shading: NearShading | None = None,
+    bifacial: BifacialParameters | None = None,
 ) -> ModuleOperatingPoint:
+    """`bifacial`: geometría de las filas para sumar la cara trasera; solo se
+    usa si el panel es bifacial (`PVModule.design_bifaciality` > 0)."""
     poa_global, effective_irradiance = _effective_irradiance_w_m2(
         weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr, shading
     )
+    rear_effective = None
+    if bifacial is not None and panel.design_bifaciality > 0:
+        rear = rear_irradiance_w_m2(weather, tilt_deg, azimuth_deg, mounting_type, bifacial, albedo)
+        rear_effective = rear * panel.design_bifaciality * (1 - bifacial.rear_loss) * losses.irradiance_derate
+        effective_irradiance = effective_irradiance + rear_effective
     cell_temperature = compute_cell_temperature(
         poa_global, weather.data["temp_air"], weather.data["wind_speed"], thermal_mounting,
         module_efficiency=_module_efficiency(panel),
@@ -126,6 +141,7 @@ def module_operating_point(
         cell_temperature_c=cell_temperature,
         p_mp_w=pd.Series(np.nan_to_num(p_mp), index=index),
         v_mp_v=pd.Series(np.nan_to_num(v_mp), index=index),
+        rear_effective_w_m2=rear_effective,
     )
 
 
@@ -138,10 +154,11 @@ def simulate_inverter_group(
 ) -> tuple[pd.Series, pd.Series]:
     """Potencia DC y AC [W] de `n_inverters` inversores iguales, cada uno con
     `string_configuration`. El inversor recorta su salida en su potencia AC
-    nominal (modelo Sandia)."""
+    nominal (modelo Sandia). El consumo en espera se obtiene aparte con
+    `inverter_standby_power_w`."""
     if n_inverters <= 0:
         raise ValueError("n_inverters debe ser positivo")
-    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_mppt
+    panels_per_inverter = string_configuration.panels_per_string * string_configuration.strings_per_inverter
     dc_power_per_inverter_w = operating_point.p_mp_w * panels_per_inverter * losses.dc_power_derate
     v_dc_per_inverter = operating_point.v_mp_v * string_configuration.panels_per_string
 
@@ -153,6 +170,17 @@ def simulate_inverter_group(
     ac_power_w = ac_power_per_inverter_w * n_inverters * losses.ac_power_derate
     dc_power_w = dc_power_per_inverter_w * n_inverters
     return dc_power_w, ac_power_w
+
+
+def inverter_standby_power_w(dc_power_w: pd.Series, inverter: Inverter, n_inverters: int) -> pd.Series:
+    """Consumo en espera [W] de `n_inverters` inversores: Pnt en cada instante
+    en que la potencia DC por inversor no alcanza la de arranque (Pso), como
+    el modelo Sandia (que en esos instantes da −Pnt y la simulación recorta a 0)."""
+    per_inverter_dc = dc_power_w / n_inverters
+    return pd.Series(
+        np.where(per_inverter_dc.to_numpy() < inverter.pso_w, inverter.pnt_w * n_inverters, 0.0),
+        index=dc_power_w.index,
+    )
 
 
 def run_hourly_simulation(
@@ -182,16 +210,19 @@ def run_hourly_simulation(
         weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr, thermal_mounting
     )
     dc_power_w, ac_power_w = simulate_inverter_group(point, inverter, string_configuration, n_inverters, losses)
-    n_panels = string_configuration.panels_per_string * string_configuration.strings_per_mppt * n_inverters
+    standby_w = inverter_standby_power_w(dc_power_w, inverter, n_inverters)
+    n_panels = string_configuration.panels_per_string * string_configuration.strings_per_inverter * n_inverters
     return HourlySimulationResult(
-        timeseries=build_timeseries(point, dc_power_w, ac_power_w),
+        timeseries=build_timeseries(point, dc_power_w, ac_power_w, standby_w),
         array_kwp=n_panels * panel.stc_power_w / 1000,
         n_panels=n_panels,
         n_inverters=n_inverters,
     )
 
 
-def build_timeseries(point: ModuleOperatingPoint, dc_power_w: pd.Series, ac_power_w: pd.Series) -> pd.DataFrame:
+def build_timeseries(
+    point: ModuleOperatingPoint, dc_power_w: pd.Series, ac_power_w: pd.Series, standby_w: pd.Series | None = None,
+) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "poa_global_w_m2": point.poa_global_w_m2,
@@ -199,5 +230,7 @@ def build_timeseries(point: ModuleOperatingPoint, dc_power_w: pd.Series, ac_powe
             "cell_temperature_c": point.cell_temperature_c,
             "dc_power_w": dc_power_w,
             "ac_power_w": ac_power_w,
+            "inverter_standby_w": standby_w if standby_w is not None else 0.0,
+            "rear_effective_w_m2": point.rear_effective_w_m2 if point.rear_effective_w_m2 is not None else 0.0,
         }
     )

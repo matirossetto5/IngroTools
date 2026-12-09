@@ -37,6 +37,8 @@ from engine.electrical.protections import (
     requires_string_overcurrent_protection,
     size_breaker_a,
     size_dc_string_fuse_a,
+    string_fuse_conflict_message,
+    string_fuse_exceeds_module_rating,
 )
 from engine.electrical.standard_sizes import STANDARD_CROSS_SECTIONS_MM2, round_up_protection_rating
 from engine.electrical.voltage_drop import compute_voltage_drop_percent
@@ -114,6 +116,9 @@ class InverterGroupElectrical:
     dc_cable: CableSizing
     ac_cable: CableSizing
     protections: list[ProtectionSizing]
+    n_panels: int = 0
+    """Paneles de todo el grupo (para ponderar la pérdida DC entre grupos)."""
+    n_inverters: int = 0
 
 
 @dataclass
@@ -122,6 +127,20 @@ class ElectricalDesign:
     groups: list[InverterGroupElectrical]
     pe_section_mm2: float
     warnings: list[str] = field(default_factory=list)
+
+    def wiring_loss_fractions(self) -> tuple[float, float]:
+        """Pérdidas de cableado DC y AC (fracciones) a partir de la caída de
+        tensión calculada de cada circuito a su corriente de operación,
+        ponderadas por los paneles (DC) y los inversores (AC) de cada grupo.
+        Es la pérdida a potencia nominal: aplicada como fracción constante a
+        toda hora queda del lado conservador (con menos sol la corriente es
+        menor y la pérdida resistiva, que va con I², también)."""
+        def weighted(pairs):
+            total = sum(w for _, w in pairs)
+            return sum(v * w for v, w in pairs) / total if total > 0 else 0.0
+        dc = weighted([(g.dc_cable.voltage_drop_pct, g.n_panels or 1) for g in self.groups])
+        ac = weighted([(g.ac_cable.voltage_drop_pct, g.n_inverters or 1) for g in self.groups])
+        return dc / 100.0, ac / 100.0
 
     @property
     def dc_cable(self) -> CableSpec:
@@ -217,10 +236,11 @@ def design_electrical_system(
     multiple = len(groups) > 1
 
     for index, (cfg, n_inverters) in enumerate(groups, start=1):
-        n_strings = cfg.strings_per_mppt * n_inverters
+        n_strings = cfg.strings_per_inverter * n_inverters
+        parallel = cfg.max_strings_per_mppt  # en la entrada MPPT más cargada
         string_voc = voc_cold * cfg.panels_per_string
         string_vmp = panel.v_mp_ref * cfg.panels_per_string
-        fuse_needed = requires_string_overcurrent_protection(cfg.strings_per_mppt)
+        fuse_needed = requires_string_overcurrent_protection(parallel)
         fuse_a = size_dc_string_fuse_a(panel.i_sc_ref) if fuse_needed else None
         dc_design = max(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref, fuse_a or 0.0)
         dc = _size_cable(
@@ -234,6 +254,19 @@ def design_electrical_system(
             inputs.ac_max_drop_pct, ac_table, inputs.derating, MIN_AC_SECTION_MM2, n_inverters,
             1000.0, "Cable IRAM NM 247-3" if ac_phases == 1 else "Cable IRAM NM 247-3 (3F+N)",
         )
+        if string_fuse_exceeds_module_rating(fuse_a, panel.max_series_fuse_a):
+            warnings.append(string_fuse_conflict_message(panel.i_sc_ref, fuse_a, panel.max_series_fuse_a))
+        elif fuse_a is not None and panel.max_series_fuse_a is None:
+            warnings.append(
+                f"Fusible de string {fuse_a:g} A: verificá que no supere el fusible serie máximo de la ficha del "
+                "panel (el catálogo no tiene ese dato)"
+            )
+        if string_voc > panel.design_max_system_voltage_v:
+            origen = " (supuesta: la ficha no trae el dato)" if panel.max_system_voltage_assumed else ""
+            warnings.append(
+                f"La Voc del string en frío ({num(string_voc)} V) supera la tensión máxima del sistema del panel "
+                f"({num(panel.design_max_system_voltage_v)} V{origen})"
+            )
         if string_voc > SOLAR_CABLE_MAX_DC_V:
             warnings.append(
                 f"La Voc del string en frío ({num(string_voc)} V) supera los {num(SOLAR_CABLE_MAX_DC_V)} V del cable "
@@ -247,13 +280,14 @@ def design_electrical_system(
                 ProtectionDevice(name=f"Fusible gPV {fuse_a:g} A", protection_type=ProtectionType.FUSE,
                                  rated_current_a=fuse_a, rated_voltage_v=_round_voltage(string_voc)),
                 n_strings * 2,
-                f"{cfg.strings_per_mppt} strings en paralelo por MPPT: 1,5 × Isc ≤ In ≤ 2,4 × Isc y no más "
+                f"{parallel} strings en paralelo por MPPT: 1,5 × Isc ≤ In ≤ 2,4 × Isc y no más "
                 "que el fusible máximo en serie de la ficha del panel",
             ))
-        dc_switch_a = round_up_protection_rating(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref * cfg.strings_per_mppt)
+        dc_switch_a = round_up_protection_rating(CONTINUOUS_DUTY_FACTOR * panel.i_sc_ref * parallel)
+        inputs_text = f" por entrada ({cfg.mppt_inputs} entradas MPPT)" if cfg.mppt_inputs > 1 else ""
         protections.append(ProtectionSizing(
             "Lado DC, antes del inversor",
-            ProtectionDevice(name=f"Seccionador DC bajo carga {dc_switch_a:g} A",
+            ProtectionDevice(name=f"Seccionador DC bajo carga {dc_switch_a:g} A{inputs_text}",
                              protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=dc_switch_a,
                              rated_voltage_v=_round_voltage(string_voc)),
             n_inverters,
@@ -294,10 +328,11 @@ def design_electrical_system(
         ))
         title = f"Grupo {index}: " if multiple else ""
         title += (
-            f"{n_inverters} × inversor, {cfg.strings_per_mppt} string{'s' if cfg.strings_per_mppt != 1 else ''} × "
-            f"{cfg.panels_per_string} paneles"
+            f"{n_inverters} × inversor, {cfg.strings_per_inverter} string{'s' if cfg.strings_per_inverter != 1 else ''} × "
+            f"{cfg.panels_per_string} paneles" + (f" en {cfg.mppt_inputs} MPPT" if cfg.mppt_inputs > 1 else "")
         )
-        out_groups.append(InverterGroupElectrical(title, string_voc, dc, ac, protections))
+        out_groups.append(InverterGroupElectrical(
+            title, string_voc, dc, ac, protections, n_panels=cfg.n_panels * n_inverters, n_inverters=n_inverters))
 
     largest_phase = max(max(g.dc_cable.section_mm2, g.ac_cable.section_mm2) for g in out_groups)
     pe = max(required_grounding_conductor_mm2(largest_phase), MIN_FRAME_BONDING_MM2)
