@@ -18,7 +18,7 @@ if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QMessageBox
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada
 from ui.main_window import MainWindow
@@ -822,3 +822,65 @@ def test_curvas_3d_y_pdf(curvas, tmp_path):
     curvas.generar_pdf(str(ruta))
     assert ruta.stat().st_size > 5000
     assert renderizar is not None
+
+
+# ------------------------------------------------------------------ asistente de Kzt
+def _asistente(qapp, exposicion="C", **previos):
+    from ui.widgets.asistente_kzt import AsistenteKzt
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    return AsistenteKzt(CategoriaExposicion(exposicion), None, previos or None)
+
+
+def test_asistente_kzt_calcula_y_coincide_con_el_nucleo(qapp):
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    from viento102.edificio_sprfv.topografia import (DatosTopograficos, FormaTopografica, PosicionCresta,
+                                                     calcular_kzt)
+    d = _asistente(qapp)
+    assert d.kzt is None and not d.botones.button(QDialogButtonBox.Ok).isEnabled()      # sin H ni Lh todavía
+    d.campos["H"].setText("30"); d.campos["Lh"].setText("100"); d.campos["x"].setText("20"); d.campos["z"].setText("8")
+    esperado = calcular_kzt(DatosTopograficos(FormaTopografica.LOMA_BIDIMENSIONAL, True, 30, 100, 20,
+                                              PosicionCresta.BARLOVENTO, 8), CategoriaExposicion.C)
+    assert d.kzt == pytest.approx(esperado) and esperado > 1
+    assert d.botones.button(QDialogButtonBox.Ok).isEnabled() and "Kzt" in d.resultado.text()
+
+
+def test_asistente_kzt_condicion_incumplida_da_1_y_lo_explica(qapp):
+    d = _asistente(qapp, "B")
+    d.campos["H"].setText("10"); d.campos["Lh"].setText("100")                    # H < 20 m en B y H/Lh < 0,2
+    assert d.kzt == 1.0 and "Condición 3" in d.resultado.text() and "Condición 2" in d.resultado.text()
+    d.zona_valida.setChecked(False)
+    assert "Condición 1" in d.resultado.text()
+
+
+def test_asistente_kzt_datos_invalidos_bloquean_el_boton(qapp):
+    d = _asistente(qapp)
+    d.campos["H"].setText("-5"); d.campos["Lh"].setText("100")
+    assert d.kzt is None and not d.botones.button(QDialogButtonBox.Ok).isEnabled()
+    d.campos["H"].setText("abc")
+    assert not d.botones.button(QDialogButtonBox.Ok).isEnabled()
+
+
+def test_asistente_kzt_recuerda_los_datos_y_sugiere_z(qapp):
+    from ui.widgets.asistente_kzt import AsistenteKzt
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    d = AsistenteKzt(CategoriaExposicion.C, 8.0, None)
+    assert d.campos["z"].text() == "8"
+    d.campos["H"].setText("30"); d.campos["Lh"].setText("100")
+    d2 = AsistenteKzt(CategoriaExposicion.C, 12.0, d.datos())
+    assert d2.campos["H"].text() == "30" and d2.campos["z"].text() == "8"          # lo recordado gana a la sugerencia
+
+
+def test_boton_del_asistente_carga_kzt_en_todas_las_pestanas(qapp, monkeypatch):
+    from ui.widgets import asistente_kzt
+    ventana = MainWindow()
+    visto = {}
+    def falso(exposicion, z_sugerida, previos, parent=None):
+        visto["z"] = z_sugerida
+        return 1.234, {"H": "30"}
+    monkeypatch.setattr(asistente_kzt, "pedir_kzt", falso)
+    for i in range(ventana.tabs.count()):
+        pagina = ventana.tabs.widget(i)
+        pagina.abrir_asistente_kzt()
+        assert pagina.valor("kzt") == "1.234", ventana.tabs.tabText(i)
+    assert visto["z"] is not None                                               # al menos una pestaña tiene altura h
+    ventana.close()

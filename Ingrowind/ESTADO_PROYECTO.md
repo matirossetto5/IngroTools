@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 979 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 987 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
@@ -156,6 +156,16 @@ Pestaña «Cubiertas curvas» (`ui/pages/cubiertas_curvas_page.py`, runner `gui/
   (menos: Fig. 2.4-1, no incluida). **Pendiente de revisión técnica:** la lectura del gráfico, y que en la vista 3D el
   ángulo θ se toma lineal con la posición a lo largo de la dirección del viento (esquemático).
 - Fuera de alcance: C&R de estas cubiertas (ya están en Edificio — C&R, Figs. 5.3-7 y 5.3-8).
+
+### Asistente de Kzt (2026-12-09)
+
+Botón «Asistente de Kzt…» bajo el campo Kzt de las 8 pestañas (`ui/widgets/asistente_kzt.py`, núcleo
+`topografia.evaluar_kzt`). Pide forma del relieve (loma, escarpa, colina), H, Lh, lado de la cresta, x, z y la
+condición 1 del Art. 1.8.1 (la confirma la persona: no se deriva); muestra K1, K2, K3 y Kzt = (1 + K1·K2·K3)², las
+condiciones que fallan (entonces Kzt = 1,0) y las notas aplicadas (Nota 2 de la Fig. 1.8-1, fuera de influencia).
+Usa la exposición del formulario y sugiere z = h cuando la pestaña tiene h. **Limitación:** el Kzt cargado es único
+para toda la estructura (el núcleo ya evalúa un Kzt por z, pero los runners aplican uno solo); z = 0 es conservador.
+Kzt variable con z y por dirección de viento queda como mejora.
 
 ### Validación de entradas (2026-12-09)
 

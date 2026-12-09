@@ -277,3 +277,57 @@ def calcular_kzt(
     k2 = calcular_k2(datos)
     k3 = calcular_k3(datos)
     return (1.0 + k1 * k2 * k3) ** 2
+
+
+# ----------------------------------------------------------------------------------- evaluación con detalle
+@dataclass(frozen=True)
+class EvaluacionKzt:
+    """Resultado paso a paso de Kzt (para el asistente de la interfaz y la memoria)."""
+
+    aplica: bool
+    """False si no se cumplen las condiciones del Art. 1.8.1 (entonces Kzt = 1,0)."""
+
+    motivos: tuple[str, ...]
+    """Condiciones del Art. 1.8.1 que NO se cumplen."""
+
+    notas: tuple[str, ...]
+    h_sobre_lh: float
+    """H/Lh usado para K1 (con el tope de 0,5 de la Nota 2)."""
+
+    lh_efectivo: float
+    """Lh usado para K2 y K3 (2H si H/Lh > 0,5, Nota 2)."""
+
+    k1: float
+    k2: float
+    k3: float
+    kzt: float
+
+
+def evaluar_kzt(datos: DatosTopograficos, categoria_exposicion: CategoriaExposicion) -> EvaluacionKzt:
+    """Kzt con el detalle de K1, K2, K3, las condiciones del Art. 1.8.1 que fallan y las notas aplicadas.
+
+    Fuente: CIRSOC 102-25, Art. 1.8 y Fig. 1.8-1 (ver las funciones ``calcular_k*``). Si alguna condición no se
+    cumple, ``kzt`` = 1,0 pero K1, K2 y K3 igual se informan (como referencia)."""
+
+    h_sobre_lh, lh_efectivo = _h_sobre_lh_y_lh_efectivo(datos)
+    motivos: list[str] = []
+    if not datos.ubicado_en_zona_valida:
+        motivos.append("Condición 1: el edificio debe estar en la mitad superior de la loma o colina, o cerca de la "
+                       "cresta de la escarpa (Fig. 1.8-1).")
+    if datos.H / datos.Lh < 0.2:
+        motivos.append(f"Condición 2: H/Lh = {datos.H / datos.Lh:.3f} es menor que 0,2.")
+    altura_minima = 20.0 if categoria_exposicion == CategoriaExposicion.B else 5.0
+    if datos.H < altura_minima:
+        motivos.append(f"Condición 3: H = {datos.H:g} m es menor que {altura_minima:g} m "
+                       f"(exposición {categoria_exposicion.value}).")
+    notas: list[str] = []
+    if datos.H / datos.Lh > 0.5:
+        notas.append(f"Nota 2 de la Fig. 1.8-1: H/Lh = {datos.H / datos.Lh:.2f} > 0,5; se usa H/Lh = 0,5 para K1 y "
+                     f"Lh = 2H = {lh_efectivo:g} m para K2 y K3.")
+    parametros = _PARAMETROS_POR_FORMA[datos.forma]
+    mu = parametros.mu_barlovento if datos.posicion == PosicionCresta.BARLOVENTO else parametros.mu_sotavento
+    if datos.x >= mu * lh_efectivo:
+        notas.append(f"x = {datos.x:g} m ≥ μ·Lh = {mu * lh_efectivo:g} m: fuera de la zona de influencia, K2 = 0.")
+    k1, k2, k3 = calcular_k1(datos, categoria_exposicion), calcular_k2(datos), calcular_k3(datos)
+    kzt = calcular_kzt(datos, categoria_exposicion)
+    return EvaluacionKzt(not motivos, tuple(motivos), tuple(notas), h_sobre_lh, lh_efectivo, k1, k2, k3, kzt)

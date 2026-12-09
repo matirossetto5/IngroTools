@@ -202,3 +202,34 @@ def test_nota_2_sustituye_lh_por_2h_en_k2_y_k3_cuando_h_sobre_lh_excede_0_5():
     k3 = calcular_k3(datos)
     assert k2 == pytest.approx(1 - 40.0 / (1.5 * 160.0))
     assert k3 == pytest.approx(math.exp(-3.0 * 20.0 / 160.0))
+
+
+# --- evaluar_kzt: detalle para el asistente de la interfaz --------------------------------------------
+def test_evaluar_kzt_coincide_con_calcular_kzt_y_detalla_los_factores():
+    from viento102.edificio_sprfv.topografia import evaluar_kzt
+    datos = DatosTopograficos(FormaTopografica.LOMA_BIDIMENSIONAL, True, H=30.0, Lh=100.0, x=20.0,
+                              posicion=PosicionCresta.BARLOVENTO, z=8.0)
+    ev = evaluar_kzt(datos, CategoriaExposicion.C)
+    assert ev.aplica and ev.motivos == ()
+    assert ev.kzt == pytest.approx(calcular_kzt(datos, CategoriaExposicion.C))
+    assert ev.kzt == pytest.approx((1 + ev.k1 * ev.k2 * ev.k3) ** 2)
+    assert ev.h_sobre_lh == pytest.approx(0.3) and ev.lh_efectivo == 100.0
+
+
+def test_evaluar_kzt_condiciones_que_fallan_dan_kzt_1():
+    from viento102.edificio_sprfv.topografia import evaluar_kzt
+    datos = DatosTopograficos(FormaTopografica.ESCARPA_BIDIMENSIONAL, False, H=10.0, Lh=100.0, x=0.0,
+                              posicion=PosicionCresta.BARLOVENTO, z=5.0)
+    ev = evaluar_kzt(datos, CategoriaExposicion.B)
+    assert not ev.aplica and len(ev.motivos) == 3 and ev.kzt == 1.0       # cond. 1, 2 (H/Lh = 0,1) y 3 (H < 20 m en B)
+    assert ev.k1 > 0                                                      # los factores se informan igual
+
+
+def test_evaluar_kzt_nota_2_y_fuera_de_influencia():
+    from viento102.edificio_sprfv.topografia import evaluar_kzt
+    datos = DatosTopograficos(FormaTopografica.LOMA_BIDIMENSIONAL, True, H=40.0, Lh=40.0, x=500.0,
+                              posicion=PosicionCresta.SOTAVENTO, z=0.0)
+    ev = evaluar_kzt(datos, CategoriaExposicion.C)
+    assert ev.h_sobre_lh == 0.5 and ev.lh_efectivo == 80.0
+    assert ev.k2 == 0.0 and ev.kzt == 1.0
+    assert any("Nota 2" in n for n in ev.notas) and any("K2 = 0" in n for n in ev.notas)

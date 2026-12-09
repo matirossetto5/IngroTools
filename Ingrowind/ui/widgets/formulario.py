@@ -165,7 +165,27 @@ class FormularioBase(QWidget):
 
         form.addRow("Categoría de exposición", self._combo("exposicion", ["B", "C", "D"]))
         form.addRow("Factor topográfico Kzt (1,0 = sin efectos)", self._texto("kzt"))
+        asistente = QPushButton("Asistente de Kzt…")
+        asistente.setToolTip("Calcula Kzt de una loma, escarpa o colina (Art. 1.8, Fig. 1.8-1)")
+        asistente.clicked.connect(self.abrir_asistente_kzt)
+        form.addRow(asistente)
         form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
+
+    def abrir_asistente_kzt(self) -> None:
+        """Abre el asistente de Kzt y, si se acepta, deja el valor en el campo del formulario."""
+        from viento102.edificio_sprfv.tipos import CategoriaExposicion
+
+        from .asistente_kzt import pedir_kzt
+
+        try:
+            exposicion = CategoriaExposicion(self.valor("exposicion"))
+        except ValueError:
+            return
+        z_sugerida = a_float(self.valor("altura")) if "altura" in self._campos else None
+        resultado = pedir_kzt(exposicion, z_sugerida, getattr(self, "_datos_asistente_kzt", None), self)
+        if resultado is not None:
+            kzt, self._datos_asistente_kzt = resultado
+            self.poner("kzt", f"{kzt:.3f}")
 
     def agregar_campos_cerramiento(self, form: QFormLayout, con_abertura: bool = True) -> None:
         """Clasificación de cerramiento (Art. 1.10) y, si corresponde, la altura de la abertura más alta."""
