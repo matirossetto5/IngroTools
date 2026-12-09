@@ -18,16 +18,22 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Callable, Sequence
 from datetime import date
 
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
-from reportes import visual_edificio
+from reportes import escena_3d, visual_edificio
 from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 _TAMAÑO_A4 = (8.27, 11.69)
+
+# Convierte una escena 3D en una imagen RGB(A) (arreglo alto x ancho x 3|4). La interfaz pasa el visor de Qt
+# (``ui.widgets.visor_3d.renderizar``) para que el PDF muestre el mismo 3D que la pantalla; sin él se usan los
+# dibujos de matplotlib de siempre. Así este módulo no depende de Qt.
+Renderizador = Callable[[escena_3d.Escena], object]
 
 _CONSIDERACIONES = [
     (
@@ -170,16 +176,41 @@ def _pagina_diagramas_geometricos(geo: visual_edificio.GeometriaValida) -> Figur
     return fig
 
 
+def _pagina_imagen(titulo: str, imagen, apaisada: bool = True, pie: str = "") -> Figure:
+    """Página con una imagen del visor 3D a todo el ancho."""
+    fig = Figure(figsize=(_TAMAÑO_A4[1], _TAMAÑO_A4[0]) if apaisada else _TAMAÑO_A4)
+    if titulo:
+        fig.suptitle(titulo, fontsize=13, weight="bold", color="#1a3b5d", y=0.97)
+    eje = fig.add_axes((0.03, 0.06 if pie else 0.03, 0.94, 0.86 if pie else 0.89))
+    eje.imshow(imagen, interpolation="lanczos")
+    eje.axis("off")
+    if pie:
+        fig.text(0.5, 0.025, pie, ha="center", fontsize=8, color="#555555")
+    return fig
+
+
+def _pagina_geometria_3d(geo: visual_edificio.GeometriaValida, renderizar: Renderizador) -> Figure:
+    fig = Figure(figsize=_TAMAÑO_A4)
+    fig.suptitle("Geometría de la nave (esquema ilustrativo)", fontsize=13, weight="bold", color="#1a3b5d")
+    eje = fig.add_axes((0.04, 0.42, 0.92, 0.5))
+    eje.imshow(renderizar(escena_3d.escena_nave(geo)), interpolation="lanczos")
+    eje.axis("off")
+    visual_edificio._dibujar_planta(fig.add_axes((0.08, 0.06, 0.4, 0.3)), geo)
+    visual_edificio._dibujar_gablete(fig.add_axes((0.55, 0.06, 0.4, 0.3)), geo)
+    return fig
+
+
 def _pagina_esquema_presiones(
     geo: visual_edificio.GeometriaValida,
     r: ResultadoCalculo,
     direccion: DireccionViento,
     caso_gcpi_positivo: bool,
     caso_techo_succion: bool,
+    con_3d: bool = True,
 ) -> Figure:
     fig = Figure(figsize=(_TAMAÑO_A4[1], _TAMAÑO_A4[0]))  # apaisado, más lugar para los 2 esquemas
     visual_edificio.dibujar_esquema_presiones(
-        fig, geo, r.resultados[direccion], direccion, caso_gcpi_positivo, caso_techo_succion
+        fig, geo, r.resultados[direccion], direccion, caso_gcpi_positivo, caso_techo_succion, con_3d=con_3d
     )
     return fig
 
@@ -196,6 +227,10 @@ def _pagina_presiones_3d(
         fig, geo, r.resultados[direccion], direccion, caso_gcpi_positivo, caso_techo_succion
     )
     return fig
+
+
+_PIE_3D = ("Flechas normales a cada cara, de largo proporcional a |p|: la presión llega a la cara, la succión "
+           "sale de ella. Valores de p neta en kN/m².")
 
 
 _PATRON_SECCION = re.compile(r"^\d+\.\s")
@@ -278,6 +313,7 @@ def generar_memoria_pdf(
     direccion_esquema: DireccionViento,
     caso_gcpi_positivo: bool,
     caso_techo_succion: bool,
+    renderizar: Renderizador | None = None,
 ) -> None:
     """Arma el PDF completo en ``ruta``: portada, diagramas geométricos,
     esquema de presiones y vista 3D con flechas por dirección, memoria de cálculo en texto
@@ -289,7 +325,15 @@ def generar_memoria_pdf(
 
     with PdfPages(ruta) as pdf:
         pdf.savefig(_pagina_portada(args, r))
-        if geo is not None:
+        if geo is not None and renderizar is not None:
+            pdf.savefig(_pagina_geometria_3d(geo, renderizar))
+            for direccion in DireccionViento:
+                pdf.savefig(_pagina_esquema_presiones(geo, r, direccion, caso_gcpi_positivo, caso_techo_succion,
+                                                      con_3d=False))
+                escena = escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, caso_gcpi_positivo,
+                                                    caso_techo_succion)
+                pdf.savefig(_pagina_imagen("", renderizar(escena), pie=_PIE_3D))
+        elif geo is not None:
             pdf.savefig(_pagina_diagramas_geometricos(geo))
             for direccion in DireccionViento:
                 pdf.savefig(
@@ -301,3 +345,55 @@ def generar_memoria_pdf(
         for pagina in _paginas_texto(texto):
             pdf.savefig(pagina)
         pdf.savefig(_pagina_consideraciones())
+
+
+# --------------------------------------------------------------------------------------------- otras tipologías
+def _pagina_portada_generica(titulo: str, subtitulo: str, datos: Sequence[tuple[str, str]],
+                             resultados: Sequence[tuple[str, str]]) -> Figure:
+    fig = Figure(figsize=_TAMAÑO_A4)
+    eje = fig.add_axes((0, 0, 1, 1))
+    eje.axis("off")
+    eje.set_xlim(0, 1)
+    eje.set_ylim(0, 1)
+    eje.text(0.5, 0.93, "MEMORIA DE CÁLCULO — ACCIÓN DEL VIENTO", fontsize=15, weight="bold", color="#1a3b5d",
+             ha="center")
+    eje.text(0.5, 0.9, titulo, fontsize=12.5, color="#33475b", ha="center")
+    eje.text(0.5, 0.875, f"{subtitulo} · {date.today().strftime('%d/%m/%Y')}", fontsize=9, color="#666666",
+             ha="center")
+    eje.plot([0.08, 0.92], [0.86, 0.86], color="#1a3b5d", linewidth=1.0)
+    y = 0.82
+    for encabezado, filas in (("Datos de entrada", datos), ("Resultados principales", resultados)):
+        if not filas:
+            continue
+        eje.text(0.08, y, encabezado, fontsize=11, weight="bold", color="#1a3b5d")
+        y -= 0.03
+        for clave, valor in filas:
+            eje.text(0.1, y, clave, fontsize=9, color="#33475b")
+            eje.text(0.9, y, valor, fontsize=9, color="#111111", ha="right", weight="bold")
+            eje.plot([0.1, 0.9], [y - 0.007, y - 0.007], color="#e3e7ed", linewidth=0.6)
+            y -= 0.024
+        y -= 0.025
+    eje.text(0.5, 0.06, "Este documento es una ayuda de cálculo interna. La verificación final y la\n"
+             "responsabilidad profesional del diseño quedan a cargo del ingeniero actuante.",
+             ha="center", fontsize=8, color="#888888", style="italic")
+    return fig
+
+
+def generar_memoria_generica(
+    ruta: str,
+    titulo: str,
+    subtitulo: str,
+    texto: str,
+    datos: Sequence[tuple[str, str]] = (),
+    resultados: Sequence[tuple[str, str]] = (),
+    imagenes: Sequence[tuple[str, object]] = (),
+    pie_imagenes: str = "",
+) -> None:
+    """PDF de una tipología cualquiera: portada con datos y resultados, una página por imagen 3D (ya
+    renderizada por la interfaz) y el reporte de texto con el mismo formato que la memoria del SPRFV."""
+    with PdfPages(ruta) as pdf:
+        pdf.savefig(_pagina_portada_generica(titulo, subtitulo, datos, resultados))
+        for nombre, imagen in imagenes:
+            pdf.savefig(_pagina_imagen(nombre, imagen, pie=pie_imagenes))
+        for pagina in _paginas_texto(texto):
+            pdf.savefig(pagina)

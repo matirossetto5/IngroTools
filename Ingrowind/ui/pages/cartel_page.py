@@ -11,15 +11,11 @@ import logging
 
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
-    QHBoxLayout,
 )
 
 from gui.ejecutar_cartel import (
@@ -29,9 +25,13 @@ from gui.ejecutar_cartel import (
     generar_reporte_cartel,
 )
 
+from reportes.escenas_tipologias import casos_cartel, escena_cartel
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
+from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,17 @@ def dibujar_cartel(fig, r: ResultadoCartel | None) -> None:
     fig.tight_layout()
 
 
-class CartelPage(FormularioBase):
+class CartelPage(PaginaTipologia, FormularioBase):
+    TITULO = "Cartel / pared libre — SPRFV (Art. 4.4.1)"
+    SUBTITULO = "Carteles y paredes libres llenas: fuerza de los Casos A, B y C (Fig. 4.4-1). Se recalcula al editar."
+    ARCHIVO = "memoria_cartel"
+    TARJETAS = {
+        "f": ("F Casos A y B", "Fuerza resultante F = qh·G·Cf·As (Art. 4.4.1)"),
+        "cf": ("Cf de diseño", "Coeficiente de fuerza neta (Fig. 4.4-1)"),
+        "qh": ("qh", "Presión dinámica a la altura h"),
+        "c": ("Caso C", "Mayor fuerza por franja (obligatorio si B/s ≥ 2)"),
+    }
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo = None
@@ -93,45 +103,28 @@ class CartelPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
 
-    def _build_formulario(self) -> QWidget:
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)    # etiquetas largas sobre el campo, sin scroll horizontal
-        form.addRow("Ancho del cartel B [m]", self._texto("ancho"))
-        form.addRow("Dimensión vertical s [m]", self._texto("alto"))
-        form.addRow("Altura h del borde superior sobre el terreno [m]", self._texto("altura"))
-        form.addRow("Solidez ε (vacío = lleno; 0,70 a 1,00) — Nota 1", self._texto("solidez"))
-        form.addRow("Espesor t, cartel de 2 caras cerradas (vacío = no) — Nota 2", self._texto("espesor"))
-        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
-        form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
+    def _build_formulario(self) -> None:
+        geo = self.seccion("Cartel")
+        geo.form.addRow("Ancho B [m]", self._texto("ancho"))
+        geo.form.addRow("Dimensión vertical s [m]", self._texto("alto"))
+        geo.form.addRow("Altura h del borde superior [m]", self._texto("altura"))
+        geo.form.addRow("Solidez ε (vacío = lleno)", self._texto("solidez"))
+        geo.form.addRow("Espesor t, 2 caras (vacío = no)", self._texto("espesor"))
+        geo.form.addRow(nota("Solidez entre 0,70 y 1,00 (Nota 1 de la Fig. 4.4-1); el espesor solo para carteles "
+                             "de dos caras cerradas (Nota 2)."))
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+        rafaga = self.seccion("Factor de ráfaga", abierta=False)
+        rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
+        rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(form)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(430)
-        scroll.setMaximumWidth(520)
-        return scroll
-
-    def _build_resultados(self) -> QWidget:
+    def _build_resultados(self) -> QTabWidget:
         self.tabs = QTabWidget()
         self.resumen = QLabel("")
         self.resumen.setWordWrap(True)
@@ -146,6 +139,27 @@ class CartelPage(FormularioBase):
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
+
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_cartel(r)
+
+    def escena_3d(self, r, caso: str):
+        return escena_cartel(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        c = ("no aplica", f"B/s = {r.b_s:.1f} < 2")
+        if r.caso_c:
+            mayor = max(r.caso_c, key=lambda f: f.fuerza_n)
+            c = (f"{mayor.fuerza_n / 1000:.2f} kN", f"franja {mayor.region} · B/s = {r.b_s:.1f}")
+        elif r.caso_c_nota:
+            c = ("ver memoria", "no definido para este B/s")
+        return {
+            "f": (f"{r.fuerza_ab_n / 1000:.2f} kN", f"Caso B: e = {r.excentricidad_m:.2f} m"),
+            "cf": (f"{r.cf_diseno:.2f}", "Fig. 4.4-1"),
+            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"{r.qh:.0f} N/m²"),
+            "c": c,
+        }
 
     def armar_args(self) -> argparse.Namespace:
         return argparse.Namespace(
@@ -196,6 +210,7 @@ class CartelPage(FormularioBase):
         dibujar_cartel(self.esquema.figura, r)
         self.esquema.redibujar()
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; color: #b45309;")
@@ -203,6 +218,7 @@ class CartelPage(FormularioBase):
         dibujar_cartel(self.esquema.figura, None)
         self.esquema.redibujar()
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo is None:

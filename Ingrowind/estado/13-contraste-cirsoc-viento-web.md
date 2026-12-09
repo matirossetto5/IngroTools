@@ -93,9 +93,33 @@ Ordenadas por valor estimado para Ingrowind:
   grilla y sombra, flechas repartidas sobre cada cara (largo ∝ |p|, con largo mínimo legible), un rótulo por zona,
   flechas tenues de las caras ocultas, flecha de viento, leyenda fría/cálida, ejes de referencia, vistas
   predefinidas y cartel con Cp, GCpi, q, qi y p al pasar el mouse. Modo «Geometría» con cotas (L, B, alero,
-  cumbrera y θ) y modo «Presiones». Reemplaza los 3D de matplotlib de la pantalla (el PDF sigue con matplotlib).
+  cumbrera y θ) y modo «Presiones». Reemplaza los 3D de matplotlib de la pantalla (ver §7 para el PDF).
 - **Formulario en secciones numeradas y plegables** (1 Geometría, 2 Viento y terreno, 3 Cerramiento con las
   aberturas plegadas, 4 Factor de ráfaga), acciones fijas al pie y clasificación de cerramiento con etiquetas
   legibles (los archivos guardados con la clave se siguen abriendo).
 - **Tarjetas de resultados en vivo**: qh (con Kh, Kd, Ke), G, GCpi, presión y succión máximas.
 - Pestañas: Modelo 3D · Zonas en planta (solo la planta, a todo el ancho, con la misma paleta) · Memoria de cálculo.
+
+## 7. El mismo diseño en las demás pestañas y en el PDF
+
+- **Edificio — C&R, Cartel, Cubierta aislada, Silos, Otras estructuras y Paneles solares** usan ahora el diseño de
+  SPRFV (`ui/widgets/pagina.py`): secciones numeradas y plegables (las que dependen del modo se ocultan y la
+  numeración se corre), acciones fijas al pie (Exportar PDF · Exportar texto · Restablecer), cuatro tarjetas de
+  resultados en vivo y la pestaña «Modelo 3D» con selector de caso. Las tablas y pestañas de resultados anteriores
+  se mantienen; la última es «Memoria de cálculo».
+- **Escenas 3D por tipología** (`reportes/escenas_tipologias.py`, sin Qt): cartel (Casos A, B con la excentricidad
+  y C por franjas), cubierta aislada (cada fila de CN con viento normal γ = 0°/180° y el caso paralelo por franjas),
+  C&R de edificio (mapa de zonas de succión y de presión), silo (pared con p(α) de la Fig. 5.10-1, techo con las
+  zonas 1/2 y la fuerza de arrastre), otras estructuras (equipo con Fh/Fv, parapeto Casos A/B, voladizo, alero) y
+  paneles solares (por zona sobre techo, Fn sobre el terreno).
+- **Esquemáticos (no son la figura del reglamento):** las zonas C&R se dibujan con ancho a (y el mapa solo para
+  cubiertas a dos aguas; las otras formas muestran el volumen con una nota); las zonas de paneles, el voladizo y el
+  alero tienen dimensiones ilustrativas; en la cubierta de vertiente única el borde alto se toma a barlovento para
+  γ = 0°, inferido del signo de los CN. **PENDIENTE DE VERIFICAR CONTRA EL PDF** la orientación γ de las
+  Figs. 2.4-4/2.4-6.
+- **PDF de todas las pestañas** (`memoria_pdf.generar_memoria_generica`): portada con los datos visibles del
+  formulario y las tarjetas, una página por caso con la vista 3D (renderizada con el mismo visor) y la memoria de
+  texto. El PDF de SPRFV también usa ahora el visor propio: geometría con cotas y, por dirección, la planta de
+  zonas más la vista 3D de presiones.
+- Silos: la tarjeta principal es la fuerza de arrastre del SPRFV (Ec. 4.5-1, la misma de la flecha del 3D) y debajo
+  el empuje total de C&R Fe (Ec. 5.10-7); son dos magnitudes distintas.

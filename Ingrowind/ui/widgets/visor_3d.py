@@ -78,7 +78,10 @@ class Visor3D(QWidget):
             b.setStyleSheet(estilo)
             b.setCursor(Qt.PointingHandCursor)
             b.setToolTip(f"Vista {texto.lower()}")
-            b.clicked.connect(lambda _=False, g=giro, i=incl: self.ir_a_vista(g, i))
+            if texto == "3D":
+                b.clicked.connect(self.restablecer)
+            else:
+                b.clicked.connect(lambda _=False, g=giro, i=incl: self.ir_a_vista(g, i))
             fila.addWidget(b)
         b = QPushButton("⟲")
         b.setStyleSheet(estilo)
@@ -91,8 +94,12 @@ class Visor3D(QWidget):
         return QSize(900, 600)
 
     def mostrar(self, escena: Escena) -> None:
+        # Al cambiar de tipo de vista (otra orientación inicial) se encuadra de nuevo; si no, se respeta la cámara.
+        cambia = escena.vista != self.escena.vista and escena.caras
         self.escena = escena
         self._sobre = None
+        if cambia:
+            self.restablecer()
         self.update()
 
     def ir_a_vista(self, giro: float, inclinacion: float) -> None:
@@ -101,13 +108,15 @@ class Visor3D(QWidget):
         self.update()
 
     def restablecer(self) -> None:
-        self.ir_a_vista(VISTAS[0][1], VISTAS[0][2])
+        self.ir_a_vista(*(self.escena.vista or VISTAS[0][1:]))
 
-    def imagen(self, ancho: int = 1400, alto: int = 900) -> QImage:
-        """Render a imagen (para exportar o probar sin ventana)."""
-        img = QImage(ancho, alto, QImage.Format_ARGB32_Premultiplied)
+    def imagen(self, ancho: int = 1400, alto: int = 900, escala: float = 1.0) -> QImage:
+        """Render a imagen (para exportar o probar sin ventana); ``escala`` > 1 da más resolución con el mismo
+        aspecto (texto y trazos escalan juntos)."""
+        img = QImage(round(ancho * escala), round(alto * escala), QImage.Format_ARGB32_Premultiplied)
         img.fill(Qt.white)
         p = QPainter(img)
+        p.scale(escala, escala)
         self._pintar(p, ancho, alto)
         p.end()
         return img
@@ -212,8 +221,23 @@ class Visor3D(QWidget):
             if f.normal_cara is not None and not self.camara.ve(f.normal_cara):
                 self._flecha(p, proy, f, alfa=70, rotular=False)
 
-        orden = sorted(visibles, key=lambda i: sum(proy.profundidad(q) for q in esc.caras[i].poligono)
-                       / len(esc.caras[i].poligono))
+        def prof(cara) -> float:
+            return sum(proy.profundidad(q) for q in cara.poligono) / len(cara.poligono)
+
+        # Orden del pintor por capa, luego por cuerpo (sólidos enteros) y luego por cara.
+        prof_cuerpo: dict[int, list[float]] = {}
+        for cara in esc.caras:
+            if cara.cuerpo is not None:
+                prof_cuerpo.setdefault(cara.cuerpo, []).append(prof(cara))
+
+        def clave(i: int) -> tuple[int, float, float]:
+            cara = esc.caras[i]
+            propia = prof(cara)
+            cuerpo = (sum(prof_cuerpo[cara.cuerpo]) / len(prof_cuerpo[cara.cuerpo])
+                      if cara.cuerpo is not None else propia)
+            return cara.capa, cuerpo, propia
+
+        orden = sorted(visibles, key=clave)
         self._poligonos = []
         for i in orden:
             cara = esc.caras[i]
@@ -221,8 +245,10 @@ class Visor3D(QWidget):
             n = cara.normal
             intensidad = 0.78 + 0.26 * max(0.0, n[0] * luz[0] + n[1] * luz[1] + n[2] * luz[2])
             p.setBrush(_sombrear(cara.color, intensidad))
-            borde = QColor(51, 71, 91, 200)
-            p.setPen(QPen(borde, 1.1, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            if cara.borde:
+                p.setPen(QPen(QColor(51, 71, 91, 200), 1.1, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            else:  # sin arista: se repite el relleno para tapar la junta entre caras vecinas
+                p.setPen(QPen(_sombrear(cara.color, intensidad), 0.8))
             p.drawPolygon(pol)
             self._poligonos.insert(0, (i, pol))
         if self._sobre is not None:
@@ -241,9 +267,10 @@ class Visor3D(QWidget):
         rotulados: set[int] = set()
         for f in esc.flechas:
             if f.normal_cara is None or self.camara.ve(f.normal_cara):
-                rotular = bool(f.rotulo) and f.grupo not in rotulados
+                grupo = f.grupo if f.grupo is not None else id(f)
+                rotular = bool(f.rotulo) and grupo not in rotulados
                 if rotular:
-                    rotulados.add(f.grupo)
+                    rotulados.add(grupo)
                 self._flecha(p, proy, f, rotular=rotular)
         if esc.viento is not None:
             self._flecha(p, proy, esc.viento, punta=20.0)
@@ -302,6 +329,9 @@ class Visor3D(QWidget):
             punta = min(punta, largo * 0.5)
             ancho_punta = punta * 0.5
             base = QPointF(b.x() - ux * punta, b.y() - uy * punta)
+            if alfa == 255:  # halo claro: la flecha se lee también sobre caras del mismo color
+                p.setPen(QPen(QColor(255, 255, 255, 170), f.grosor + 2.4, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(a, base)
             p.setPen(QPen(color, f.grosor, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(a, base)
             p.setPen(Qt.NoPen)
@@ -396,19 +426,19 @@ class Visor3D(QWidget):
         p.drawText(QRectF(x0, y0 - 18, w, 14), Qt.AlignCenter, ley.titulo)
 
     def _ejes(self, p: QPainter, proy: Proyector, alto: int) -> None:
-        """Ejes de referencia abajo a la izquierda: x = cumbrera, y = normal, z = altura."""
-        o = QPointF(44, alto - 40)
-        for eje, texto, color in (((1, 0, 0), "cumbrera", QColor("#b45309")), ((0, 1, 0), "normal", QColor("#047857")),
+        """Ejes de referencia x, y, z abajo a la izquierda."""
+        o = QPointF(48, alto - 44)
+        p.setFont(QFont(p.font().family(), 8))
+        for eje, texto, color in (((1, 0, 0), "x", QColor("#b45309")), ((0, 1, 0), "y", QColor("#047857")),
                                   ((0, 0, 1), "z", QColor("#1d4ed8"))):
-            dx = 26 * sum(eje[k] * proy.derecha[k] for k in range(3))
-            dy = -26 * sum(eje[k] * proy.arriba[k] for k in range(3))
+            dx = 24 * sum(eje[k] * proy.derecha[k] for k in range(3))
+            dy = -24 * sum(eje[k] * proy.arriba[k] for k in range(3))
             fin = QPointF(o.x() + dx, o.y() + dy)
             p.setPen(QPen(color, 2, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(o, fin)
             if math.hypot(dx, dy) > 6:
-                p.setFont(QFont(p.font().family(), 8))
-                p.drawText(QPointF(fin.x() + (4 if dx >= 0 else -4 - 7 * len(texto) * 0.7), fin.y() + (10 if dy > 0 else -2)),
-                           texto)
+                m = math.hypot(dx, dy)
+                p.drawText(QRectF(fin.x() + dx / m * 8 - 6, fin.y() + dy / m * 8 - 7, 12, 14), Qt.AlignCenter, texto)
 
 
 def _paso_grilla(extension: float) -> float:
@@ -418,3 +448,19 @@ def _paso_grilla(extension: float) -> float:
         if crudo <= m * pot:
             return m * pot
     return 10 * pot
+
+
+def renderizar(escena: Escena, camara: Camara | None = None, ancho: int = 1150, alto: int = 720,
+               escala: float = 2.5):
+    """Escena -> arreglo numpy RGBA (alto x ancho x 4) para insertar en el PDF con matplotlib."""
+    import numpy as np
+
+    visor = Visor3D()
+    if camara is not None:
+        visor.camara = camara
+    visor.mostrar(escena)
+    img = visor.imagen(ancho, alto, escala).convertToFormat(QImage.Format_RGBA8888)
+    visor.deleteLater()
+    ptr = img.constBits()
+    arr = np.frombuffer(ptr, dtype=np.uint8, count=img.sizeInBytes()).reshape(img.height(), img.bytesPerLine())
+    return arr[:, : img.width() * 4].reshape(img.height(), img.width(), 4).copy()

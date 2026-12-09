@@ -596,3 +596,58 @@ def test_clasificacion_muestra_etiquetas_legibles(pagina):
     assert combo.currentText() == "Parcialmente abierto"
     pagina.poner("clasificacion", "Abierto")                   # ... o por etiqueta
     assert pagina.valor("clasificacion") == "abierto"
+
+
+# ------------------------------------------------------------------ diseño común de las tipologías
+PAGINAS_TIPOLOGIA = ("cartel", "cubierta_aislada", "silos", "edificio_cr", "otras", "paneles")
+
+
+@pytest.mark.parametrize("nombre", PAGINAS_TIPOLOGIA)
+def test_tipologias_tienen_modelo_3d_tarjetas_y_pdf(qapp, monkeypatch, tmp_path, nombre):
+    """Todas las pestañas usan el diseño de SPRFV: secciones, tarjetas, pestaña «Modelo 3D» primero, memoria al
+    final, y exportan la memoria a PDF con las vistas 3D."""
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    pagina = getattr(ventana, nombre)
+    assert pagina.tabs.tabText(0) == "Modelo 3D" and pagina.tabs.widget(0) is pagina.vista
+    assert pagina.tabs.tabText(pagina.tabs.count() - 1) == "Memoria de cálculo"
+    assert pagina._secciones and all(s.form.rowCount() for s in pagina._secciones)
+    # Numeración corrida solo de las secciones visibles.
+    visibles = [s.insignia.text() for s in pagina._secciones if not s.isHidden()]
+    assert visibles == [str(i) for i in range(1, len(visibles) + 1)]
+    # Tarjetas y modelo 3D al día con el cálculo inicial.
+    assert pagina.resultado_actual() is not None
+    assert all(t.valor.text() != "—" for t in list(pagina.tarjetas.values())[:2])
+    escena = pagina.vista.visor.escena
+    assert escena.caras and escena.flechas and not escena.aviso       # (el equipo solo lleva fuerzas, sin leyenda)
+    casos = pagina.vista.casos()
+    assert casos and pagina.vista.combo.isHidden() == (len(casos) == 1)
+    for caso in casos:
+        assert pagina.vista.escena(caso).caras
+    # PDF: portada + una página por caso + memoria.
+    ruta = tmp_path / "memoria.pdf"
+    pagina.generar_pdf(str(ruta))
+    assert ruta.read_bytes()[:4] == b"%PDF" and ruta.stat().st_size > 20_000
+    datos = dict(pagina.datos_formulario())
+    assert "Velocidad básica del viento V [m/s]" in datos and "Ciudad (Fig. 1.5-1D, opcional)" not in datos
+    ventana.close()
+
+
+@pytest.mark.parametrize("nombre", PAGINAS_TIPOLOGIA)
+def test_tipologias_con_datos_invalidos_vacian_3d_y_tarjetas(qapp, nombre):
+    ventana = MainWindow()
+    pagina = getattr(ventana, nombre)
+    pagina.poner("v", "abc")
+    pagina.actualizar()
+    assert pagina.resultado_actual() is None
+    assert not pagina.vista.visor.escena.caras and pagina.vista.visor.escena.aviso
+    assert all(t.valor.text() == "—" for t in pagina.tarjetas.values())
+    ventana.close()
+
+
+def test_secciones_con_ampersand_no_pierden_la_letra(qapp):
+    ventana = MainWindow()
+    titulos = [s.boton.text() for s in ventana.silos._secciones]
+    assert "Presión interna y C&&R" in titulos
+    ventana.close()

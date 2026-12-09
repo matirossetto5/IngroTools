@@ -14,13 +14,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -37,8 +32,12 @@ from gui.ejecutar_edificio_cr import (
     generar_reporte_cr,
 )
 
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from reportes.escenas_tipologias import casos_cr, escena_cr
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
+from ..widgets.pagina import PaginaTipologia
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +92,21 @@ def _tabla() -> QTableWidget:
     return t
 
 
-class EdificioCrPage(FormularioBase):
+class EdificioCrPage(PaginaTipologia, FormularioBase):
+    TITULO = "Edificio — Componentes y revestimientos (Cap. 5)"
+    SUBTITULO = ("Presiones de diseño por zona para el área tributaria de cada elemento (Partes 1 y 2 del "
+                 "Cap. 5). Se recalcula al editar.")
+    ARCHIVO = "memoria_cr_edificio"
+    TARJETAS = {
+        "neg": ("p (−) máx.", "Mayor succión de diseño entre todas las zonas"),
+        "pos": ("p (+) máx.", "Mayor presión de diseño entre todas las zonas"),
+        "qh": ("qh", "Presión dinámica a la altura media h"),
+        "a": ("Distancia de borde a", "Ancho de las zonas de borde y esquina"),
+    }
+
+    def resultado_actual(self):
+        return self._ultimo_resultado
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo_resultado = None
@@ -102,19 +115,12 @@ class EdificioCrPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
 
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
-
-    def _grupo(self, titulo: str):
-        g = QGroupBox(titulo)
-        f = QFormLayout(g)
-        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        return g, f
 
     def _mostrar_grupos(self) -> None:
         """Muestra solo los datos que la forma y la altura elegidas necesitan."""
@@ -132,53 +138,58 @@ class EdificioCrPage(FormularioBase):
         for clave in ("hb", "ancho_pared"):
             self._campos[clave].setEnabled(self.marcado("elevado"))
 
-    def _build_formulario(self) -> QWidget:
-        form = QFormLayout()
-        form.addRow("Dimensión paralela a la cumbrera [m]", self._texto("cumbrera"))
-        form.addRow("Dimensión normal a la cumbrera [m]", self._texto("normal_cumbrera"))
-        form.addRow("Altura media de cubierta h [m] (> 20: Parte 2, Art. 5.4)", self._texto("altura"))
-        form.addRow("Ángulo de cubierta θ [grados]", self._texto("theta"))
-        form.addRow("Forma de cubierta", self._combo("forma", [ETIQUETA_FORMA[f] for f in FORMAS_CUBIERTA]))
-        form.addRow(self._check("voladizo", "Con voladizo (solo θ ≤ 7°, Nota 7 de la Fig. 5.3-2A)"))
-        form.addRow(self._check("zona_1_prima", "Incluir zona 1' (franja central, edificios grandes, θ ≤ 7°)"))
-        form.addRow("Área tributaria efectiva del elemento [m²]", self._texto("area"))
+    def _build_formulario(self) -> None:
+        geo = self.seccion("Geometría")
+        geo.form.addRow("Dimensión paralela a la cumbrera [m]", self._texto("cumbrera"))
+        geo.form.addRow("Dimensión normal a la cumbrera [m]", self._texto("normal_cumbrera"))
+        geo.form.addRow("Altura media h [m]", self._texto("altura"))
+        geo.form.addRow("Ángulo de cubierta θ [°]", self._texto("theta"))
+        geo.form.addRow("Forma de cubierta", self._combo("forma", [ETIQUETA_FORMA[f] for f in FORMAS_CUBIERTA]))
+        geo.form.addRow(self._check("voladizo", "Con voladizo (θ ≤ 7°, Nota 7 Fig. 5.3-2A)"))
+        geo.form.addRow(self._check("zona_1_prima", "Incluir zona 1' (edificios grandes, θ ≤ 7°)"))
+        geo.form.addRow(nota("h > 20 m pasa a la Parte 2 (Art. 5.4)."))
+        elemento = self.seccion("Elemento")
+        elemento.form.addRow("Área tributaria efectiva [m²]", self._texto("area"))
+        elemento.form.addRow(nota("Define el GCp de cada zona por las curvas de área de las Figs. 5.3-x."))
 
-        self.g_forma, f = self._grupo("Datos de la forma de cubierta")
-        f.addRow("Módulo de la sierra (zona 3)", self._combo("modulo_sierra", list(ETIQUETA_SIERRA.values())))
-        f.addRow("Menor dimensión horizontal de un módulo [m] (vacío = la del edificio)", self._texto("modulo_menor_dim"))
-        f.addRow("r = flecha / luz (0 < r ≤ 0,5)", self._texto("r_flecha"))
-        f.addRow("hD+f: altura total del domo [m] (para q, Nota 1)", self._texto("z_domo"))
-        self.g_elevado, f = self._grupo("Edificio elevado (Fig. 5.3-1A)")
-        f.addRow(self._check("elevado", "Agregar la superficie horizontal inferior"))
-        f.addRow("hB: altura de la superficie inferior sobre el suelo [m] (≥ 0,60)", self._texto("hb"))
-        f.addRow("Ancho de la pared adyacente [m] (para aB)", self._texto("ancho_pared"))
-        self.g_parte2, f = self._grupo("Edificio alto, h > 20 m (Art. 5.4)")
-        f.addRow("z: altura del punto en la pared a barlovento [m] (vacío = h)", self._texto("z_punto"))
-        f.addRow("Altura de la abertura más alta [m] (parcialmente cerrado o abierto)", self._texto("altura_abertura"))
-        f.addRow("Altura del parapeto [m] (≥ 1 m con θ ≤ 10°: la zona 3 pasa a zona 2)", self._texto("parapeto"))
-        self.agregar_bloque_viento(form, con_abertura=False)
+        self.g_forma = f = self.seccion("Datos de la forma de cubierta")
+        f.form.addRow("Módulo de la sierra (zona 3)", self._combo("modulo_sierra", list(ETIQUETA_SIERRA.values())))
+        f.form.addRow("Menor dimensión de un módulo [m]", self._texto("modulo_menor_dim"))
+        f.form.addRow("r = flecha / luz (0 < r ≤ 0,5)", self._texto("r_flecha"))
+        f.form.addRow("hD+f, altura total del domo [m]", self._texto("z_domo"))
+        f.form.addRow(nota("Módulo vacío = la menor dimensión del edificio. hD+f se usa para q (Nota 1, Fig. 5.3-7)."))
+        self.g_elevado = f = self.seccion("Edificio elevado (Fig. 5.3-1A)", abierta=False)
+        f.form.addRow(self._check("elevado", "Agregar la superficie horizontal inferior"))
+        f.form.addRow("hB, superficie inferior [m] (≥ 0,60)", self._texto("hb"))
+        f.form.addRow("Ancho de la pared adyacente [m]", self._texto("ancho_pared"))
+        self.g_parte2 = f = self.seccion("Edificio alto, h > 20 m (Art. 5.4)")
+        f.form.addRow("z del punto a barlovento [m] (vacío = h)", self._texto("z_punto"))
+        f.form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
+        f.form.addRow("Altura del parapeto [m]", self._texto("parapeto"))
+        f.form.addRow(nota("Parapeto ≥ 1 m con θ ≤ 10°: la zona 3 pasa a zona 2. La abertura solo para "
+                           "parcialmente cerrado o abierto."))
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+        cerr = self.seccion("Cerramiento")
+        self.agregar_campos_cerramiento(cerr.form, con_abertura=False)
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(form)
-        for g in (self.g_forma, self.g_elevado, self.g_parte2):
-            lay.addWidget(g)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(430)
-        scroll.setMaximumWidth(520)
-        return scroll
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_cr(r)
+
+    def escena_3d(self, r, caso: str):
+        return escena_cr(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        filas = r.filas + r.inferior
+        neg = min(filas, key=lambda f: f.p_negativa_dis, default=None)
+        pos = max(filas, key=lambda f: f.p_positiva_dis, default=None)
+        return {
+            "neg": (f"{neg.p_negativa_dis / 1000:+.3f} kN/m²", f"{neg.elemento} · {neg.zona}") if neg else ("—", ""),
+            "pos": (f"{pos.p_positiva_dis / 1000:+.3f} kN/m²", f"{pos.elemento} · {pos.zona}") if pos else ("—", ""),
+            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"Parte {r.parte} · GCpi = ±{r.gcpi.positivo:g}"),
+            "a": (f"{r.a:.2f} m", r.figura_cubierta),
+        }
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -190,11 +201,11 @@ class EdificioCrPage(FormularioBase):
         lp = QVBoxLayout(pres)
         lp.addWidget(self.resumen)
         lp.addWidget(self.tabla, 1)
-        nota = QLabel("Naranja = elevada al mínimo de 0,80 kN/m² (Art. 5.2.2). Cada componente se diseña para "
+        aclaracion = QLabel("Naranja = elevada al mínimo de 0,80 kN/m² (Art. 5.2.2). Cada componente se diseña para "
                       "la presión positiva y la negativa. Ubicá el elemento en su zona según las figuras.")
-        nota.setWordWrap(True)
-        nota.setStyleSheet("color: #6b7280;")
-        lp.addWidget(nota)
+        aclaracion.setWordWrap(True)
+        aclaracion.setStyleSheet("color: #6b7280;")
+        lp.addWidget(aclaracion)
         self.tabs.addTab(pres, "Presiones de diseño")
 
         self.tabla_areas = _tabla()
@@ -271,6 +282,7 @@ class EdificioCrPage(FormularioBase):
         _llenar_tabla(self.tabla, r.filas + r.inferior)
         _llenar_tabla(self.tabla_areas, r.tabla_areas)
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; color: #b45309;")
@@ -278,6 +290,7 @@ class EdificioCrPage(FormularioBase):
         self.tabla.setRowCount(0)
         self.tabla_areas.setRowCount(0)
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo_resultado is None:

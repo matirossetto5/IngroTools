@@ -47,7 +47,7 @@ from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, Formu
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.reporte import ReporteTexto, resaltar_citas
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
-from ..widgets.visor_3d import Visor3D
+from ..widgets.visor_3d import Visor3D, renderizar
 
 logger = logging.getLogger(__name__)
 
@@ -479,7 +479,8 @@ class EdificioSprfvPage(FormularioBase):
         try:
             memoria_pdf.generar_memoria_pdf(
                 ruta, args, resultado, DIRECCIONES_VISTA[self.combo_direccion.currentText()],
-                self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión")
+                self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión",
+                renderizar=renderizar)
         except OSError as exc:
             QMessageBox.critical(self, "No se pudo guardar el PDF", str(exc))
             return

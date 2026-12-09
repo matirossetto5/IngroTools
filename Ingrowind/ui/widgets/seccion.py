@@ -3,6 +3,8 @@ segmentado. Usan los estilos de la marca (``#prelimCard*``, acento #3d5a80)."""
 
 from __future__ import annotations
 
+import html
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -36,8 +38,8 @@ class Seccion(QFrame):
         self.boton.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.boton.setStyleSheet("QToolButton { border: none; background: transparent; text-align: left;"
                                  " font-weight: 600; font-size: 14px; color: #1c2531; padding: 0; }")
-        self.boton.setText(titulo)
-        insignia = QLabel(str(numero))
+        self.boton.setText(titulo.replace("&", "&&"))
+        self.insignia = insignia = QLabel(str(numero))
         insignia.setFixedSize(22, 22)
         insignia.setAlignment(Qt.AlignCenter)
         insignia.setStyleSheet(f"background: {_ACENTO}; color: white; border-radius: 11px; font-weight: 700;"
@@ -84,9 +86,19 @@ class Seccion(QFrame):
     def abierta(self) -> bool:
         return self.boton.isChecked()
 
+    def numerar(self, numero: int) -> None:
+        self.insignia.setText(str(numero))
+
+
+def _seguro(etiqueta: QLabel, texto: str) -> None:
+    """Texto plano mostrado como rico y escapado: un «&» (C&R) nunca se lee como atajo de teclado."""
+    etiqueta.setTextFormat(Qt.RichText)
+    etiqueta.setText(html.escape(texto))
+
 
 def nota(texto: str) -> QLabel:
-    etiqueta = QLabel(texto)
+    etiqueta = QLabel()
+    _seguro(etiqueta, texto)
     etiqueta.setWordWrap(True)
     etiqueta.setStyleSheet("color: #6b7280; font-size: 12px;")
     return etiqueta
@@ -102,9 +114,11 @@ class TarjetaResultado(QFrame):
         self.valor.setObjectName("prelimCardValue")
         self.valor.setProperty("accent", acento)
         self.valor.setStyleSheet("font-size: 17px;")
-        self.leyenda = QLabel(leyenda)
+        self.leyenda = QLabel()
+        _seguro(self.leyenda, leyenda)
         self.leyenda.setObjectName("prelimCardCaption")
         self.detalle = QLabel("")
+        self.detalle.setTextFormat(Qt.RichText)
         self.detalle.setObjectName("prelimCardDetail")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 8, 12, 8)
@@ -116,8 +130,8 @@ class TarjetaResultado(QFrame):
             self.setToolTip(ayuda)
 
     def poner(self, valor: str, detalle: str = "") -> None:
-        self.valor.setText(valor)
-        self.detalle.setText(detalle)
+        _seguro(self.valor, valor)
+        _seguro(self.detalle, detalle)
 
 
 class Segmentado(QWidget):

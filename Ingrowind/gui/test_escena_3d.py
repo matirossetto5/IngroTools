@@ -59,3 +59,11 @@ def test_paleta_neutra_en_cero_y_simetrica():
     assert color_presion(0, 1) == (245, 247, 250)
     assert color_presion(1, 1) == (178, 44, 68)
     assert color_presion(-1, 1) == (95, 61, 157)
+
+
+# ------------------------------------------------------------------ escenas por tipología
+def test_escenas_de_tipologias_sin_resultado_son_vacias():
+    from reportes import escenas_tipologias as et
+    for escena in (et.escena_cartel(None), et.escena_cubierta_aislada(None), et.escena_cr(None),
+                   et.escena_silo(None), et.escena_otras(None), et.escena_paneles(None)):
+        assert not escena.caras and escena.aviso

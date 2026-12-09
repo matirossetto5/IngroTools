@@ -11,6 +11,7 @@ la succión sale de ella), ocultamiento de caras traseras y leyenda con la escal
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -97,6 +98,9 @@ class Cara:
     titulo: str = ""
     detalle: str = ""
     es_techo: bool = False
+    cuerpo: int | None = None  # caras de un mismo sólido se ordenan juntas (None = la cara sola)
+    capa: int = 0  # 1 = apoyado sobre otro cuerpo (equipos, parapetos, paneles): se dibuja después
+    borde: bool = True
 
 
 @dataclass
@@ -107,7 +111,7 @@ class Flecha:
     normal_cara: Punto | None = None  # para ocultar las de caras que no se ven
     grosor: float = 2.0
     rotulo: str = ""
-    grupo: int = 0  # flechas del mismo grupo (zona) se rotulan una sola vez entre las visibles
+    grupo: int | None = None  # flechas del mismo grupo (zona) se rotulan una sola vez entre las visibles
 
 
 @dataclass
@@ -144,6 +148,7 @@ class Escena:
     subtitulo: str = ""
     aviso: str = ""  # si no hay nada que dibujar
     huella: list[Punto] = field(default_factory=list)  # contorno en planta (sombra en el piso)
+    vista: tuple[float, float] | None = None  # (giro, inclinación) inicial; None = la de la cámara por defecto
 
     def puntos(self) -> list[Punto]:
         pts = [p for c in self.caras for p in c.poligono]
@@ -315,6 +320,52 @@ def _puntos_en_cara(poligono: list[Punto], normal: Punto, paso: float, maximo: i
     return puntos or [_centroide(poligono)]
 
 
+def agregar_flechas(escena: Escena, poligono: list[Punto], normal: Punto, p: float, p_max_abs: float,
+                    largo_max: float, paso: float, grupo: int, maximo: int = 4, rotulo: str | None = None) -> None:
+    """Flechas repartidas sobre una cara, normales a ella y de largo ∝ |p| (con un mínimo legible). Presión: llegan
+    a la cara desde afuera; succión: salen. La más cercana al centro lleva el rótulo (por defecto p en kN/m²)."""
+    if not p or p_max_abs <= 0:
+        return
+    color = COLOR_FLECHA_PRESION if p > 0 else COLOR_FLECHA_SUCCION
+    largo = largo_max * max(_FRACCION_MINIMA_FLECHA, min(1.0, abs(p) / p_max_abs))
+    base = _puntos_en_cara(poligono, normal, paso, maximo)
+    cg = _centroide(poligono)
+    principal = min(base, key=lambda q: math.dist(q, cg))
+    texto = f"{p / 1000:+.2f}" if rotulo is None else rotulo
+    for q in base:
+        afuera = _suma(q, normal, largo)
+        desde, hasta = (afuera, q) if p > 0 else (q, afuera)
+        es_principal = q is principal
+        escena.flechas.append(Flecha(desde, hasta, color, normal, 1.7 if es_principal else 1.3,
+                                     texto if es_principal else "", grupo))
+
+
+def normal_exterior(poligono: list[Punto], centro: Punto) -> Punto:
+    return _normal_exterior(poligono, centro)
+
+
+_CUERPOS = itertools.count(1)
+
+
+def nuevo_cuerpo() -> int:
+    return next(_CUERPOS)
+
+
+def caja(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, color: RGB, titulo: str = "",
+         detalle: str = "", sin_base: bool = True, capa: int = 0) -> list[Cara]:
+    """Prisma recto como caras con normales exteriores (sin la cara de abajo, que apoya)."""
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    caras = [
+        ([v[0], v[1], v[5], v[4]], (0, -1, 0)), ([v[1], v[2], v[6], v[5]], (1, 0, 0)),
+        ([v[2], v[3], v[7], v[6]], (0, 1, 0)), ([v[3], v[0], v[4], v[7]], (-1, 0, 0)),
+        ([v[4], v[5], v[6], v[7]], (0, 0, 1)),
+    ]
+    if not sin_base:
+        caras.append(([v[0], v[3], v[2], v[1]], (0, 0, -1)))
+    cuerpo = nuevo_cuerpo()
+    return [Cara(pol, color, n, titulo, detalle, cuerpo=cuerpo, capa=capa) for pol, n in caras]
+
+
 def _detalle_zona(z: ZonaPresion) -> str:
     return (f"Cp = {z.cp:+.2f}   ·   GCpi = {z.gcpi_utilizado:+.2f}\n"
             f"q = {z.q_utilizado / 1000:.3f} kN/m²   ·   qi = {z.qi_utilizado / 1000:.3f} kN/m²\n"
@@ -349,19 +400,7 @@ def escena_presiones(
         nombre = z.nombre.rsplit(" (GCpi", 1)[0]
         escena.caras.append(Cara(c.poligono, color_presion(z.p_neta, datos.p_max_abs), n, nombre,
                                  _detalle_zona(z), c.es_techo))
-        if not z.p_neta:
-            continue
-        color = COLOR_FLECHA_PRESION if z.p_neta > 0 else COLOR_FLECHA_SUCCION
-        largo = largo_max * max(_FRACCION_MINIMA_FLECHA, min(1.0, abs(z.p_neta) / datos.p_max_abs))
-        base = _puntos_en_cara(c.poligono, n, paso)
-        # El valor va en la flecha más cercana al centro de la cara; el visor lo muestra una vez por zona.
-        cg = _centroide(c.poligono)
-        principal = min(base, key=lambda p: math.dist(p, cg))
-        for p in base:
-            afuera = _suma(p, n, largo)
-            desde, hasta = (afuera, p) if z.p_neta > 0 else (p, afuera)
-            rotulo = f"{z.p_neta / 1000:+.2f}" if p is principal else ""
-            escena.flechas.append(Flecha(desde, hasta, color, n, 1.7 if rotulo else 1.3, rotulo, id(z)))
+        agregar_flechas(escena, c.poligono, n, z.p_neta, datos.p_max_abs, largo_max, paso, id(z))
 
     # Flecha de viento: frente a la cara de barlovento, más allá de las flechas de presión.
     cerca, lejos = 1.25 * largo_max, 1.25 * largo_max + 0.3 * max(L, W)
