@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 987 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1003 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
@@ -120,6 +120,13 @@ cd viento102/..   # raíz del proyecto (donde está este archivo)
 python -m pytest            # todo; los de PySide6 se saltean si no está instalado
 python -m pytest viento102/ # solo el núcleo
 ```
+
+**Mapa de zonas de C&R y área efectiva.** La pestaña «Edificio — C&R» tiene un sub-panel «Mapa de zonas» (2D, `reportes/mapa_zonas_cr.py`):
+planta de la cubierta y elevaciones de la pared larga y del hastial, cada zona con su p de diseño (succión o presión) y un
+cuadrado a escala del área efectiva elegida. Solo para cubiertas a dos aguas o planas (las demás formas, Figs. 5.3-3 a
+5.3-8, tienen otra zonificación y muestran un aviso). Es esquemático: franjas de ancho `a`. Junto al campo de área hay un
+asistente (`viento102/edificio_cr/area_efectiva.py`): área efectiva = luz × ancho efectivo, con ancho ≥ luz/3 en tramos entre
+apoyos (Cap. 1, definición y Comentario); solo sirve para elegir (GCp), la carga va sobre el área tributaria real.
 
 **Empaquetado y CI.** `pyproject.toml` es la fuente de las dependencias (`requirements.txt` las replica) y de la
 configuración de pytest (`testpaths = viento102, gui`; ya no existe `pytest.ini`). `ingro_brand` no se empaqueta: vive en

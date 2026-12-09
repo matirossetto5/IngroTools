@@ -13,8 +13,11 @@ import logging
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
     QMessageBox,
     QTableWidget,
     QTableWidgetItem,
@@ -32,10 +35,13 @@ from gui.ejecutar_edificio_cr import (
     generar_reporte_cr,
 )
 
-from reportes.escenas_tipologias import casos_cr, escena_cr
+from reportes.escenas_tipologias import CASOS_CR, casos_cr, escena_cr
+from reportes.mapa_zonas_cr import dibujar_mapa_zonas_cr
+from viento102.edificio_cr.area_efectiva import TIPO_TRAMO, TIPO_TRIBUTARIA, area_efectiva_viento
 
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
+from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla, rotular_encabezados
 from ..widgets.seccion import nota
@@ -49,6 +55,10 @@ ETIQUETA_FORMA = {
     "diente_sierra": "En diente de sierra (Fig. 5.3-6)", "cupula": "Cúpula (Fig. 5.3-7)",
     "abovedada": "Abovedada (Fig. 5.3-8)",
 }
+ETIQUETA_TIPO_COMP = {
+    TIPO_TRAMO: "Tramo entre apoyos (correa, montante, panel)",
+    TIPO_TRIBUTARIA: "Área tributaria directa (vidrio, sujetador)",
+}
 ETIQUETA_SIERRA = {"A": "Módulo A (a barlovento)", "BCD": "Módulos B, C, D"}
 DEFECTOS = {
     "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "forma": "A dos aguas (o plana)",
@@ -56,6 +66,7 @@ DEFECTOS = {
     "modulo_sierra": ETIQUETA_SIERRA["A"], "modulo_menor_dim": "", "r_flecha": "0.3", "z_domo": "",
     "elevado": "", "hb": "1.5", "ancho_pared": "10",
     "z_punto": "", "altura_abertura": "", "parapeto": "",
+    "luz_comp": "", "ancho_comp": "", "tipo_comp": "Tramo entre apoyos (correa, montante, panel)",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},   # C&R no usa la abertura
 }
 COLUMNAS = ["Elemento", "Zona", "A [m²]", "GCp (+)", "GCp (−)", "p (+) [N/m²]", "p (−) [N/m²]", "Fuente"]
@@ -122,6 +133,9 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
 
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
+        for clave in ("luz_comp", "ancho_comp"):   # el asistente responde al instante, sin esperar al recálculo
+            self._campos[clave].textChanged.connect(self._rotular_area_calculada)
+        self._campos["tipo_comp"].currentIndexChanged.connect(self._rotular_area_calculada)
         self.actualizar()
 
     def _mostrar_grupos(self) -> None:
@@ -153,6 +167,17 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         elemento = self.seccion("Elemento")
         elemento.form.addRow("Área tributaria efectiva [m²]", self._texto("area"))
         elemento.form.addRow(nota("Define el GCp de cada zona por las curvas de área de las Figs. 5.3-x."))
+        elemento.form.addRow(nota("¿No sabés el área efectiva? Calculala con la luz y el ancho tributario del "
+                                  "componente (Cap. 1: ancho efectivo ≥ luz/3 en tramos):"))
+        elemento.form.addRow("Tipo de componente", self._combo("tipo_comp", list(ETIQUETA_TIPO_COMP.values())))
+        elemento.form.addRow("Luz entre apoyos [m]", self._texto("luz_comp"))
+        elemento.form.addRow("Ancho tributario [m]", self._texto("ancho_comp"))
+        self.res_area_comp = QLabel("")
+        self.res_area_comp.setWordWrap(True)
+        self.btn_usar_area = QPushButton("Usar como área efectiva")
+        self.btn_usar_area.clicked.connect(self.usar_area_calculada)
+        elemento.form.addRow(self.res_area_comp)
+        elemento.form.addRow(self.btn_usar_area)
 
         self.g_forma = f = self.seccion("Datos de la forma de cubierta")
         f.form.addRow("Módulo de la sierra (zona 3)", self._combo("modulo_sierra", list(ETIQUETA_SIERRA.values())))
@@ -212,9 +237,57 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self.tabla_areas = _tabla()
         self.tabs.addTab(self.tabla_areas, "Sensibilidad al área")
 
+        mapa = QWidget()
+        lm = QVBoxLayout(mapa)
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Caso"))
+        self.caso_mapa = QComboBox()
+        self.caso_mapa.addItems(CASOS_CR)
+        self.caso_mapa.currentIndexChanged.connect(self._dibujar_mapa)
+        fila.addWidget(self.caso_mapa)
+        fila.addStretch(1)
+        lm.addLayout(fila)
+        self.mapa = MplCanvas((9, 7))
+        lm.addWidget(self.mapa, 1)
+        self.tabs.addTab(mapa, "Mapa de zonas")
+
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
+
+    # ------------------------------------------------------- área efectiva y mapa
+    def _area_calculada(self):
+        """AreaEfectiva del asistente, None si faltan datos, o el texto del error si son inválidos."""
+        luz, ancho = a_float(self.valor("luz_comp")), a_float(self.valor("ancho_comp"))
+        if luz is None or ancho is None:
+            return None
+        tipo = next(k for k, v in ETIQUETA_TIPO_COMP.items() if v == self.valor("tipo_comp"))
+        try:
+            return area_efectiva_viento(luz, ancho, tipo)
+        except ValueError as exc:
+            return str(exc)
+
+    def _rotular_area_calculada(self) -> None:
+        res = self._area_calculada()
+        self.btn_usar_area.setEnabled(res is not None and not isinstance(res, str))
+        if res is None:
+            self.res_area_comp.setText("")
+        elif isinstance(res, str):
+            self.res_area_comp.setText(res)
+        else:
+            extra = (f" (ancho ampliado a {res.ancho_efectivo_m:.2f} m = luz/3; tributaria real "
+                     f"{res.area_tributaria_m2:g} m²)" if res.ajustada else "")
+            self.res_area_comp.setText(f"Área efectiva = {res.area_m2:.3g} m²{extra}")
+
+    def usar_area_calculada(self) -> None:
+        res = self._area_calculada()
+        if res is None or isinstance(res, str):
+            return
+        self.poner("area", f"{res.area_m2:.4g}")
+
+    def _dibujar_mapa(self, *_args) -> None:
+        dibujar_mapa_zonas_cr(self.mapa.figura, self._ultimo_resultado, self.caso_mapa.currentText())
+        self.mapa.redibujar()
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
@@ -261,6 +334,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
 
     def actualizar(self) -> None:
         self._rotular_aclaracion()
+        self._rotular_area_calculada()
         """Recalcula con el formulario actual. Datos inválidos o fuera de alcance se muestran como
         aviso (nunca como excepción: se dispara en cada tecla)."""
         self._timer.stop()
@@ -290,6 +364,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         _llenar_tabla(self.tabla_areas, r.tabla_areas)
         self.reporte.setPlainText(reporte)
         self.al_actualizar(r)
+        self._dibujar_mapa()
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; color: #b45309;")
@@ -298,6 +373,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self.tabla_areas.setRowCount(0)
         self.reporte.setPlainText(mensaje)
         self.al_actualizar(None)
+        self._dibujar_mapa()
 
     def exportar_texto(self) -> None:
         if self._ultimo_resultado is None:

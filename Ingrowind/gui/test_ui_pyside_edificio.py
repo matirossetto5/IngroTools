@@ -884,3 +884,40 @@ def test_boton_del_asistente_carga_kzt_en_todas_las_pestanas(qapp, monkeypatch):
         assert pagina.valor("kzt") == "1.234", ventana.tabs.tabText(i)
     assert visto["z"] is not None                                               # al menos una pestaña tiene altura h
     ventana.close()
+
+
+# ------------------------------------------------------------------ C&R: asistente de área efectiva y mapa de zonas
+def test_cr_asistente_de_area_efectiva_aplica_la_regla_de_un_tercio(cr):
+    cr.poner("luz_comp", "6")
+    cr.poner("ancho_comp", "0,5")
+    cr.poner("ancho_comp", "0.5")
+    assert "12" in cr.res_area_comp.text() and "luz/3" in cr.res_area_comp.text()
+    assert cr.btn_usar_area.isEnabled()
+    cr.usar_area_calculada()
+    cr.actualizar()
+    assert float(cr.valor("area")) == pytest.approx(12.0)
+    assert cr._ultimo_resultado.args.area == pytest.approx(12.0)
+
+
+def test_cr_asistente_de_area_efectiva_datos_invalidos_bloquean_el_boton(cr):
+    cr.poner("luz_comp", "-2")
+    cr.poner("ancho_comp", "1")
+    assert not cr.btn_usar_area.isEnabled()
+    assert "positivo" in cr.res_area_comp.text()
+    cr.poner("luz_comp", "")
+    assert cr.res_area_comp.text() == ""
+
+
+def test_cr_mapa_de_zonas_dibuja_planta_y_elevaciones(cr):
+    textos = " ".join(t.get_text() for ax in cr.mapa.figura.axes for t in ax.texts)
+    assert "Z1" in textos and "Z4" in textos and "Z5" in textos
+    assert len(cr.mapa.figura.axes) == 3
+    cr.caso_mapa.setCurrentIndex(1)
+    assert "presión" in cr.mapa.figura._suptitle.get_text()
+
+
+def test_cr_mapa_de_zonas_otras_formas_avisa(cr):
+    cr.poner("forma", "A cuatro aguas")
+    cr.actualizar()
+    textos = " ".join(t.get_text() for ax in cr.mapa.figura.axes for t in ax.texts)
+    assert "dos aguas" in textos
