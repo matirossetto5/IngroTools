@@ -59,6 +59,26 @@ def test_dato_invalido_no_rompe_las_vistas(pagina):
         pagina.armar_args()
 
 
+def test_dato_invalido_muestra_el_motivo_y_se_limpia(pagina):
+    # Antes el error de validación se tragaba y la pantalla quedaba en «—» sin explicación.
+    assert not pagina.aviso_calculo.isVisibleTo(pagina)
+    pagina.poner("kzt", "9")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None
+    assert pagina.aviso_calculo.isVisibleTo(pagina) and "Kzt" in pagina.aviso_calculo.text()
+    pagina.poner("kzt", "1")
+    pagina.actualizar_vistas()
+    assert not pagina.aviso_calculo.isVisibleTo(pagina) and pagina.aviso_calculo.text() == ""
+
+
+def test_error_inesperado_muestra_aviso(pagina, monkeypatch):
+    from ui.pages import edificio_sprfv_page as mod
+    monkeypatch.setattr(mod, "calcular_resultados", lambda a: (_ for _ in ()).throw(RuntimeError("boom")))
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None
+    assert "inesperado" in pagina.aviso_calculo.text().lower()
+
+
 def test_clasificacion_parcial_exige_abertura(pagina):
     pagina.poner("clasificacion", "parcialmente_cerrado")
     assert pagina._campos["altura_abertura"].isEnabled()

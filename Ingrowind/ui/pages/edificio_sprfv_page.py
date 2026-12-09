@@ -366,6 +366,11 @@ class EdificioSprfvPage(FormularioBase):
         for t in self.tarjetas.values():
             fila_tarjetas.addWidget(t, 1)
 
+        self.aviso_calculo = QLabel("")
+        self.aviso_calculo.setWordWrap(True)
+        self.aviso_calculo.setStyleSheet("color: #b42318; font-size: 12px; padding: 2px 4px;")
+        self.aviso_calculo.setVisible(False)
+
         self.tabs = QTabWidget()
 
         self.visor = Visor3D()
@@ -414,6 +419,7 @@ class EdificioSprfvPage(FormularioBase):
         contenedor = QWidget()
         lc = QVBoxLayout(contenedor)
         lc.setContentsMargins(6, 0, 0, 0)
+        lc.addWidget(self.aviso_calculo)
         lc.addLayout(fila_tarjetas)
         lc.addWidget(self.barra_caso)
         lc.addWidget(self.tabs, 1)
@@ -491,13 +497,17 @@ class EdificioSprfvPage(FormularioBase):
                 valores["cumbrera"], valores["normal_cumbrera"], valores["altura"], valores["theta"])
         self._geo = geo
 
+        motivo = ""
         try:
             self._ultimo_resultado = calcular_resultados(self.armar_args())
-        except ErrorEntrada:
+        except ErrorEntrada as exc:
             self._ultimo_resultado = None
+            motivo = self.mensaje_error(exc).replace("\n\n", " ")
         except Exception:  # noqa: BLE001 -- se dispara en cada tecla: nunca debe romper la interfaz
             logger.exception("Error inesperado al actualizar las vistas")
             self._ultimo_resultado = None
+            motivo = "Error inesperado al calcular: revisá los datos (el detalle quedó en el registro)."
+        self.poner_aviso_calculo(motivo)
 
         direccion = DIRECCIONES_VISTA[self.combo_direccion.currentText()]
         zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
@@ -520,6 +530,12 @@ class EdificioSprfvPage(FormularioBase):
         self.visor.mostrar(escena_3d.escena_presiones(
             geo, zonas, direccion, self.combo_gcpi.currentText() == "GCpi+",
             self.combo_techo.currentText() == "Succión"))
+
+    def poner_aviso_calculo(self, texto: str = "") -> None:
+        """Muestra (o esconde, con texto vacío) el motivo por el que no hay resultado: dato inválido o error
+        inesperado. Sin esto la pantalla quedaba con «—» y el usuario no sabía qué corregir."""
+        self.aviso_calculo.setText(texto)
+        self.aviso_calculo.setVisible(bool(texto))
 
     def _actualizar_tarjetas(self) -> None:
         r = self._ultimo_resultado
