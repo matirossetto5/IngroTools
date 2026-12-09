@@ -124,6 +124,13 @@ def _parsear_argumentos() -> argparse.Namespace:
         help="Clasificación de cerramiento del edificio (Tabla 1.11-1).",
     )
     parser.add_argument("--kzt", type=float, default=1.0, help="Factor topográfico Kzt (Art. 1.8). 1,0 = sin efectos topográficos.")
+    parser.add_argument("--kzt-paralela", type=float, default=None, dest="kzt_paralela",
+                        help="Kzt a la altura h para viento PARALELO a la cumbrera (vacío = igual a --kzt, que rige para "
+                        "el viento normal).")
+    parser.add_argument("--kzt-abertura", type=float, default=None, dest="kzt_abertura",
+                        help="Kzt a la altura de la abertura (K3 decrece con z; vacío = igual al de h), viento normal.")
+    parser.add_argument("--kzt-abertura-paralela", type=float, default=None, dest="kzt_abertura_paralela",
+                        help="Kzt a la altura de la abertura para viento paralelo (vacío = el de h para ese viento).")
     parser.add_argument("--altitud", type=float, default=0.0, help="Altitud del terreno sobre el nivel del mar, en m (Art. 1.12).")
     parser.add_argument(
         "--altura-abertura",
@@ -204,20 +211,28 @@ def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     típicamente km/h cargados como m/s)."""
 
     for nombre, etiqueta in (("v", "V"), ("kzt", "Kzt"), ("altitud", "La altitud"), ("g", "G"), ("altura_abertura", "La altura de la abertura"),
-                             ("rumbo_cumbrera", "El rumbo de la cumbrera")):
+                             ("rumbo_cumbrera", "El rumbo de la cumbrera"),
+                             ("kzt_paralela", "Kzt (viento paralelo)"), ("kzt_abertura", "Kzt a la altura de la abertura"),
+                             ("kzt_abertura_paralela", "Kzt a la abertura (viento paralelo)")):
         valor = getattr(args, nombre, None)
         if valor is not None and not math.isfinite(valor):
             raise ErrorEntrada(f"{etiqueta} no es un número finito ({valor}).", "Revisá que el campo tenga un número válido.")
-    if args.kzt < 1.0:
-        raise ErrorEntrada(
-            f"Kzt = {args.kzt:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
-            "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
-        )
-    if args.kzt > KZT_MAXIMO:
-        raise ErrorEntrada(
-            f"Kzt = {args.kzt:g} supera {KZT_MAXIMO:g}: no es un valor físicamente razonable (Ec. 1.8-1).",
-            "Verificá K1, K2 y K3 (Art. 1.8); Kzt suele estar entre 1,0 y 2,5.",
-        )
+    for nombre, etiqueta in (("kzt", "Kzt"), ("kzt_paralela", "Kzt (viento paralelo)"),
+                             ("kzt_abertura", "Kzt a la altura de la abertura"),
+                             ("kzt_abertura_paralela", "Kzt a la abertura (viento paralelo)")):
+        valor = getattr(args, nombre, None)
+        if valor is None:
+            continue
+        if valor < 1.0:
+            raise ErrorEntrada(
+                f"{etiqueta} = {valor:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
+                "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
+            )
+        if valor > KZT_MAXIMO:
+            raise ErrorEntrada(
+                f"{etiqueta} = {valor:g} supera {KZT_MAXIMO:g}: no es un valor físicamente razonable (Ec. 1.8-1).",
+                "Verificá K1, K2 y K3 (Art. 1.8); Kzt suele estar entre 1,0 y 2,5.",
+            )
     altitud = getattr(args, "altitud", None)
     if altitud is not None and not (ALTITUD_MIN <= altitud <= ALTITUD_MAX):
         raise ErrorEntrada(
@@ -363,6 +378,35 @@ class ResultadoCalculo:
     resultados: dict[DireccionViento, list[ZonaPresion]]
     avisos: list[str] = field(default_factory=list)
     detalle_g: list[str] = field(default_factory=list)
+    # Kzt, qh y qz de la abertura por dirección (iguales en ambas salvo que se hayan dado Kzt distintos).
+    kzt_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
+    qh_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
+    qz_abertura_por_direccion: dict[DireccionViento, float | None] = field(default_factory=dict)
+
+    @property
+    def kzt_variable(self) -> bool:
+        """True si el Kzt a la altura h difiere entre direcciones o el de la abertura difiere del de h."""
+        return len(set(self.kzt_por_direccion.values())) > 1 or any(
+            getattr(self.args, n, None) is not None for n in ("kzt_abertura", "kzt_abertura_paralela"))
+
+
+def kzt_por_direccion(args: argparse.Namespace) -> dict[DireccionViento, float]:
+    """Kzt a la altura h por dirección: ``kzt`` rige el viento normal a la cumbrera y, salvo que se dé
+    ``kzt_paralela``, también el paralelo."""
+    paralela = getattr(args, "kzt_paralela", None)
+    return {DireccionViento.NORMAL_A_CUMBRERA: args.kzt,
+            DireccionViento.PARALELA_A_CUMBRERA: args.kzt if paralela is None else paralela}
+
+
+def kzt_abertura_por_direccion(args: argparse.Namespace) -> dict[DireccionViento, float]:
+    """Kzt a la altura de la abertura por dirección (K3 decrece con z, Fig. 1.8-1): si no se da, vale el de h de esa
+    dirección (sin variación con la altura)."""
+    base = kzt_por_direccion(args)
+    normal = getattr(args, "kzt_abertura", None)
+    paralela = getattr(args, "kzt_abertura_paralela", None)
+    return {DireccionViento.NORMAL_A_CUMBRERA: base[DireccionViento.NORMAL_A_CUMBRERA] if normal is None else normal,
+            DireccionViento.PARALELA_A_CUMBRERA:
+                base[DireccionViento.PARALELA_A_CUMBRERA] if paralela is None else paralela}
 
 
 def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
@@ -407,15 +451,20 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     try:
         kh = calcular_kz(args.altura, exposicion)
 
-        qz_abertura = None
+        kzt_dir = kzt_por_direccion(args)
+        qz_abertura_dir: dict[DireccionViento, float | None] = {d: None for d in DireccionViento}
         if args.altura_abertura is not None:
-            qz_abertura = calcular_qz(args.altura_abertura, args.v, args.kzt, kd, ke, exposicion)
+            kzt_ab = kzt_abertura_por_direccion(args)
+            qz_abertura_dir = {d: calcular_qz(args.altura_abertura, args.v, kzt_ab[d], kd, ke, exposicion)
+                               for d in DireccionViento}
+        qz_abertura = qz_abertura_dir[DireccionViento.NORMAL_A_CUMBRERA]
 
         resultados = ensamblar_edificio(
-            planta, args.v, args.kzt, kd, ke, exposicion, clasificacion, g, qz_abertura=qz_abertura
+            planta, args.v, kzt_dir, kd, ke, exposicion, clasificacion, g, qz_abertura=qz_abertura_dir
         )
 
-        qh = calcular_qz(args.altura, args.v, args.kzt, kd, ke, exposicion)
+        qh_dir = {d: calcular_qz(args.altura, args.v, kzt_dir[d], kd, ke, exposicion) for d in DireccionViento}
+        qh = qh_dir[DireccionViento.NORMAL_A_CUMBRERA]
     except ValueError as exc:
         sugerencia = None
         if "qz_abertura" in str(exc) or clasificacion in (
@@ -442,6 +491,9 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
         resultados=resultados,
         avisos=avisos,
         detalle_g=detalle_g,
+        kzt_por_direccion=kzt_dir,
+        qh_por_direccion=qh_dir,
+        qz_abertura_por_direccion=qz_abertura_dir,
     )
 
 
@@ -508,6 +560,19 @@ def _subtitulo(texto: str) -> list[str]:
     return ["", texto, "─" * _ANCHO]
 
 
+def _texto_kzt(r: ResultadoCalculo) -> str:
+    if not r.kzt_variable:
+        return f"{r.args.kzt:.3f}"
+    normal, paralela = (r.kzt_por_direccion[d] for d in DireccionViento)
+    texto = f"{normal:.3f} (viento normal a la cumbrera) / {paralela:.3f} (paralelo), a la altura h"
+    ab = kzt_abertura_por_direccion(r.args)
+    if r.args.altura_abertura is not None and any(
+            getattr(r.args, n, None) is not None for n in ("kzt_abertura", "kzt_abertura_paralela")):
+        texto += (f"; a la abertura (z = {r.args.altura_abertura:g} m): "
+                  f"{ab[DireccionViento.NORMAL_A_CUMBRERA]:.3f} / {ab[DireccionViento.PARALELA_A_CUMBRERA]:.3f}")
+    return texto
+
+
 def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
     """Sección 2 de la memoria: Kd, Ke, Kh, qh y G, paso a paso con
     sustitución numérica y cita del artículo/tabla de origen. No
@@ -554,6 +619,16 @@ def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
         "      qh = 0,613 · Kh · Kzt · Kd · Ke · V²",
         f"      qh = 0,613 · {r.kh:.4f} · {args.kzt:.3f} · {r.kd:.3f} · {r.ke:.4f} · {args.v:.1f}²"
         f" = {r.qh:.1f} N/m²",
+    ]
+    if r.kzt_variable:
+        lineas.append("      Kzt varía con la dirección y/o la altura (K3 decrece con z, Fig. 1.8-1); qh por dirección:")
+        for d in DireccionViento:
+            lineas.append(f"        {_NOMBRES_DIRECCION[d]:<34}: Kzt(h) = {r.kzt_por_direccion[d]:.3f} → "
+                          f"qh = {r.qh_por_direccion[d]:.1f} N/m²")
+            if r.qz_abertura_por_direccion.get(d) is not None:
+                lineas.append(f"        {'':<34}  qz(abertura) = {r.qz_abertura_por_direccion[d]:.1f} N/m² "
+                              f"con Kzt(z abertura) = {kzt_abertura_por_direccion(args)[d]:.3f}")
+    lineas += [
         "",
         "  2.5 G — Factor de ráfaga",
     ]
@@ -626,7 +701,7 @@ def generar_reporte(args: argparse.Namespace) -> str:
         f"  Velocidad básica V         : {args.v:.1f} m/s",
         f"  Categoría de exposición    : {r.exposicion.value}",
         f"  Clasificación de cerramiento: {r.clasificacion.value}",
-        f"  Factor topográfico Kzt     : {args.kzt:.3f}",
+        f"  Factor topográfico Kzt     : {_texto_kzt(r)}",
         f"  Altitud                    : {args.altitud:.0f} m s.n.m.",
     ]
     rumbo = getattr(args, "rumbo_cumbrera", None)

@@ -95,7 +95,7 @@ ABERTURAS = {
 }
 DEFECTOS = {
     "modo_alturas": "media", "altura_columna": "", "altura_cumbrera": "",
-    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "", "rumbo_cumbrera": "",
+    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "", "rumbo_cumbrera": "", "kzt_paralela": "", "kzt_abertura": "", "kzt_abertura_paralela": "",
     "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
     **{clave: "" for clave in ABERTURAS},
     **DEFECTOS_VIENTO,
@@ -185,6 +185,26 @@ class EdificioSprfvPage(FormularioBase):
 
         sitio = Seccion(2, "Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
+                               "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
+                               "cumbrera)."))
+        for clave, etiqueta, destino, contexto in (
+                ("kzt_paralela", "Kzt viento paralelo a la cumbrera, a h", "kzt_paralela",
+                 "viento paralelo a la cumbrera, a la altura h"),
+                ("kzt_abertura", "Kzt a la altura de la abertura (normal)", "kzt_abertura",
+                 "viento normal a la cumbrera, a la altura de la abertura"),
+                ("kzt_abertura_paralela", "Kzt a la abertura (paralelo)", "kzt_abertura_paralela",
+                 "viento paralelo a la cumbrera, a la altura de la abertura")):
+            fila = QHBoxLayout()
+            fila.setContentsMargins(0, 0, 0, 0)
+            fila.addWidget(self._texto(clave), 1)
+            boton = QPushButton("Asistente…")
+            boton.setToolTip("Calcula este Kzt con el asistente (Art. 1.8): usá la misma altura z indicada")
+            boton.clicked.connect(lambda _=False, d=destino, c=contexto: self._asistente_kzt_extra(d, c))
+            fila.addWidget(boton)
+            contenedor = QWidget()
+            contenedor.setLayout(fila)
+            sitio.form.addRow(etiqueta, contenedor)
 
         cerr = Seccion(3, "Cerramiento (Art. 1.10)")
         self.agregar_campos_cerramiento(cerr.form)
@@ -431,6 +451,11 @@ class EdificioSprfvPage(FormularioBase):
         self._on_pestana()
         return contenedor
 
+    def _asistente_kzt_extra(self, destino: str, contexto: str) -> None:
+        """Asistente de Kzt para un campo variable: a h (paralelo) o a la altura de la abertura."""
+        z = a_float(self.valor("altura_abertura")) if "abertura" in destino else None
+        self.abrir_asistente_kzt(destino, z, contexto)
+
     def rumbo_cumbrera(self) -> float | None:
         """Rumbo de la cumbrera ingresado (° desde el Norte), o None si está vacío o no es un número finito."""
         valor = a_float(self.valor("rumbo_cumbrera"))
@@ -474,6 +499,9 @@ class EdificioSprfvPage(FormularioBase):
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
             rumbo_cumbrera=self._leer_float_opcional("rumbo_cumbrera", "Rumbo de la cumbrera"),
+            kzt_paralela=self._leer_float_opcional("kzt_paralela", "Kzt (viento paralelo)"),
+            kzt_abertura=self._leer_float_opcional("kzt_abertura", "Kzt a la altura de la abertura"),
+            kzt_abertura_paralela=self._leer_float_opcional("kzt_abertura_paralela", "Kzt a la abertura (paralelo)"),
             altura_abertura=altura_abertura,
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
             **self._args_g(),
@@ -569,7 +597,11 @@ class EdificioSprfvPage(FormularioBase):
         gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
         pmax = max((z.p_neta for z in todas), default=0.0)
         pmin = min((z.p_neta for z in todas), default=0.0)
-        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
+        sub = f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}"
+        if r.kzt_variable:
+            paralela = r.qh_por_direccion[DireccionViento.PARALELA_A_CUMBRERA]
+            sub = f"normal · paralelo: {un.fmt(paralela, 3, signo=False)} {un.actual()} (Kzt variable)"
+        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", sub)
         self.tarjetas["g"].poner(f"{r.g:.3f}", self.valor("metodo_g").split(" (")[0])
         self.tarjetas["gcpi"].poner(f"± {gcpi:.2f}", ETIQUETAS_CLASIFICACION.get(self.valor("clasificacion"), ""))
         self.tarjetas["pmax"].poner(f"{un.fmt(pmax, 2)} {un.actual()}", "presión (empuja)")

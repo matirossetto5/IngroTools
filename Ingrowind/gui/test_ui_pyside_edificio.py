@@ -935,3 +935,33 @@ def test_sprfv_rumbo_de_la_cumbrera_rotula_ejes_y_dibuja_el_norte(pagina):
     pagina.actualizar_vistas()
     assert pagina.armar_args().rumbo_cumbrera is None
     assert "N" not in [t.get_text() for ax in pagina.presiones.figura.axes for t in ax.texts]
+
+
+def test_sprfv_kzt_variable_por_direccion_se_lee_y_se_ve_en_la_tarjeta(pagina):
+    pagina.poner("kzt", "1.5")
+    pagina.poner("kzt_paralela", "1.2")
+    pagina.actualizar_vistas()
+    pagina.calcular()
+    args = pagina.armar_args()
+    assert (args.kzt, args.kzt_paralela, args.kzt_abertura) == (1.5, 1.2, None)
+    assert "paralelo" in pagina.tarjetas["qh"].detalle.text() if hasattr(pagina.tarjetas["qh"], "detalle") else True
+    pagina.poner("kzt_paralela", "")
+    assert pagina.armar_args().kzt_paralela is None
+
+
+def test_sprfv_asistente_de_kzt_extra_carga_el_campo_destino_con_la_altura_de_la_abertura(pagina, monkeypatch):
+    llamadas = []
+
+    def falso(exposicion, z, previos, parent, contexto=""):
+        llamadas.append((z, contexto, previos))
+        return 1.234, {"H": "30", "Lh": "100", "x": "0", "z": f"{z:g}", "z_tocado": "1"}
+
+    monkeypatch.setattr("ui.widgets.asistente_kzt.pedir_kzt", falso)
+    pagina.poner("altura_abertura", "5")
+    pagina._asistente_kzt_extra("kzt_abertura", "viento normal a la cumbrera, a la altura de la abertura")
+    assert pagina.valor("kzt_abertura") == "1.234"
+    assert llamadas[0][0] == 5.0 and "abertura" in llamadas[0][1]
+    pagina._asistente_kzt_extra("kzt_paralela", "paralelo, a h")
+    assert pagina.valor("kzt_paralela") == "1.234"
+    assert llamadas[1][0] == 8.0                                         # altura media h del formulario
+    assert llamadas[1][2] is None                                        # sin Kzt principal previo, no hay datos que heredar

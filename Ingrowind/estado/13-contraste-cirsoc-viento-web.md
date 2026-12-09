@@ -68,7 +68,7 @@ Ordenadas por valor estimado para Ingrowind:
 2. **Geometría por alero y cumbrera**: la web pide altura de alero y de cumbrera y deriva θ y h (h = alero si
    θ ≤ 10°, media si no; Art. 1.2). Ingrowind pide h y θ: evita errores de quien confunde h con el alero. También
    tiene un agua (con borde alto elegible) y cuatro aguas con θ < 10° para el SPRFV.
-3. **Kzt variable con z y por dirección**: la web evalúa Kzt a cada altura (K3 depende de z) y permite perfiles
+3. ~~**Kzt variable con z y por dirección**~~ (hecho el 2026-12-09 en el SPRFV: Kzt por dirección y a la altura de la abertura; la pared a barlovento sigue con Kzt a z = h) — la web evalúa Kzt a cada altura (K3 depende de z) y permite perfiles
    distintos por dirección, o deriva los sentidos desde la ubicación en el relieve. Ingrowind usa un Kzt único
    ingresado. Agregaría un asistente de Kzt (el núcleo `topografia.py` ya existe) a la pestaña.
 4. **Carga mínima calculada** (Art. 2.1.5): la web integra 0,75/0,40 kN/m² sobre las proyecciones de pared y

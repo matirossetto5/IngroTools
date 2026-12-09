@@ -171,8 +171,12 @@ class FormularioBase(QWidget):
         form.addRow(asistente)
         form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
 
-    def abrir_asistente_kzt(self) -> None:
-        """Abre el asistente de Kzt y, si se acepta, deja el valor en el campo del formulario."""
+    def abrir_asistente_kzt(self, destino: str = "kzt", z_sugerida: float | None = None, contexto: str = "") -> None:
+        """Abre el asistente de Kzt y, si se acepta, deja el valor en el campo ``destino`` del formulario.
+
+        ``z_sugerida`` (por defecto la altura media h del formulario) es la altura a la que se evalúa K3 y ``contexto``
+        rotula para qué se calcula (dirección del viento, altura de la abertura…). Cada destino recuerda sus datos;
+        uno nuevo parte de los del Kzt principal (mismo relieve) con la altura propia."""
         from viento102.edificio_sprfv.tipos import CategoriaExposicion
 
         from .asistente_kzt import pedir_kzt
@@ -181,11 +185,23 @@ class FormularioBase(QWidget):
             exposicion = CategoriaExposicion(self.valor("exposicion"))
         except ValueError:
             return
-        z_sugerida = a_float(self.valor("altura")) if "altura" in self._campos else None
-        resultado = pedir_kzt(exposicion, z_sugerida, getattr(self, "_datos_asistente_kzt", None), self)
+        if z_sugerida is None and "altura" in self._campos:
+            z_sugerida = a_float(self.valor("altura"))
+        memoria = self.__dict__.setdefault("_datos_asistente_kzt_por_destino", {})
+        previos = memoria.get(destino)
+        if previos is None and destino != "kzt":
+            base = dict(getattr(self, "_datos_asistente_kzt", None) or {})
+            base.pop("z", None)
+            base.pop("z_tocado", None)
+            previos = base or None
+        resultado = (pedir_kzt(exposicion, z_sugerida, previos, self, contexto) if contexto
+                     else pedir_kzt(exposicion, z_sugerida, previos, self))
         if resultado is not None:
-            kzt, self._datos_asistente_kzt = resultado
-            self.poner("kzt", f"{kzt:.3f}")
+            kzt, datos = resultado
+            memoria[destino] = datos
+            if destino == "kzt":
+                self._datos_asistente_kzt = datos
+            self.poner(destino, f"{kzt:.3f}")
 
     def agregar_campos_cerramiento(self, form: QFormLayout, con_abertura: bool = True) -> None:
         """Clasificación de cerramiento (Art. 1.10) y, si corresponde, la altura de la abertura más alta."""

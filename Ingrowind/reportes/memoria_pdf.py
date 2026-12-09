@@ -130,7 +130,8 @@ def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[st
         ("Velocidad básica V", f"{args.v:.1f} m/s"),
         ("Categoría de exposición", r.exposicion.value),
         ("Clasificación de cerramiento", r.clasificacion.value),
-        ("Factor topográfico Kzt", f"{args.kzt:.3f}"),
+        ("Factor topográfico Kzt", f"{args.kzt:.3f}" if not r.kzt_variable else
+         " / ".join(f"{k:.3f}" for k in r.kzt_por_direccion.values()) + " (normal / paralelo, a h; ver memoria)"),
         ("Altitud", f"{args.altitud:.0f} m s.n.m."),
         *([("Rumbo de la cumbrera", f"{args.rumbo_cumbrera % 180:g}° desde el Norte")]
           if getattr(args, "rumbo_cumbrera", None) is not None else []),

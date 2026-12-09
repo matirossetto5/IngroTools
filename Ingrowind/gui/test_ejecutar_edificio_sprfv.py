@@ -254,3 +254,57 @@ def test_rumbo_cumbrera_no_finito_se_rechaza_y_el_valido_aparece_en_la_memoria()
     txt = generar_reporte(_ap.Namespace(**base, rumbo_cumbrera=30.0))
     assert "Orientación" in txt and "NNE" in txt
     assert "Orientación" not in generar_reporte(_ap.Namespace(**base))
+
+
+# ------------------------------------------------------------------ Kzt variable (por dirección y con la altura)
+def _args_kzt(**kw):
+    base = dict(cumbrera=40, normal_cumbrera=20, altura=8, theta=15, v=45, exposicion="C", clasificacion="cerrado",
+                kzt=1.5, altitud=0, altura_abertura=None, g=None)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def test_kzt_sin_variacion_es_identico_al_comportamiento_anterior():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    r = calcular_resultados(_args_kzt())
+    assert not r.kzt_variable
+    assert set(r.kzt_por_direccion.values()) == {1.5}
+    assert r.qh_por_direccion[DireccionViento.NORMAL_A_CUMBRERA] == pytest.approx(r.qh)
+    assert r.qh_por_direccion[DireccionViento.PARALELA_A_CUMBRERA] == pytest.approx(r.qh)
+    assert "Kzt varía" not in generar_reporte(_args_kzt())
+
+
+def test_kzt_por_direccion_escala_q_y_presiones_de_cada_direccion():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    r1 = calcular_resultados(_args_kzt(kzt=1.5))
+    r2 = calcular_resultados(_args_kzt(kzt=1.5, kzt_paralela=1.2))
+    assert r2.kzt_variable
+    normal, paralela = DireccionViento.NORMAL_A_CUMBRERA, DireccionViento.PARALELA_A_CUMBRERA
+    assert r2.qh == pytest.approx(r1.qh)                                   # el normal no cambia
+    assert r2.qh_por_direccion[paralela] == pytest.approx(r1.qh * 1.2 / 1.5)
+    # Las presiones del viento normal no cambian; las del paralelo bajan en proporción a q (cerrado: sin qi propio)
+    for z1, z2 in zip(r1.resultados[normal], r2.resultados[normal]):
+        assert z2.p_neta == pytest.approx(z1.p_neta)
+    z1, z2 = r1.resultados[paralela][0], r2.resultados[paralela][0]
+    assert z2.q_utilizado == pytest.approx(z1.q_utilizado * 1.2 / 1.5)
+    txt = generar_reporte(_args_kzt(kzt=1.5, kzt_paralela=1.2))
+    assert "Kzt varía con la dirección" in txt and "1.200" in txt
+
+
+def test_kzt_a_la_altura_de_la_abertura_cambia_qz_abertura_y_no_qh():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    kw = dict(clasificacion="parcialmente_cerrado", altura_abertura=4.0)
+    base = calcular_resultados(_args_kzt(**kw))
+    var = calcular_resultados(_args_kzt(kzt_abertura=1.3, **kw))
+    assert var.kzt_variable
+    assert var.qh == pytest.approx(base.qh)
+    assert var.qz_abertura == pytest.approx(base.qz_abertura * 1.3 / 1.5)
+    assert var.qz_abertura_por_direccion[DireccionViento.PARALELA_A_CUMBRERA] == pytest.approx(base.qz_abertura)
+    assert "qz(abertura)" in generar_reporte(_args_kzt(kzt_abertura=1.3, **kw))
+
+
+@pytest.mark.parametrize("campo,valor", [("kzt_paralela", 0.9), ("kzt_abertura", 9.0),
+                                          ("kzt_abertura_paralela", float("nan"))])
+def test_kzt_extra_invalido_se_rechaza(campo, valor):
+    with pytest.raises(ErrorEntrada):
+        validar_datos_viento(_args_kzt(**{campo: valor}))

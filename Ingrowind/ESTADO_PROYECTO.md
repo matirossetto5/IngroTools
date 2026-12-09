@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1019 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1028 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
@@ -120,6 +120,16 @@ cd viento102/..   # raíz del proyecto (donde está este archivo)
 python -m pytest            # todo; los de PySide6 se saltean si no está instalado
 python -m pytest viento102/ # solo el núcleo
 ```
+
+**Kzt variable (SPRFV).** Además del `Kzt` único (a la altura h, viento normal a la cumbrera), el runner acepta
+`kzt_paralela`, `kzt_abertura` y `kzt_abertura_paralela` (CLI: `--kzt-paralela`, `--kzt-abertura`,
+`--kzt-abertura-paralela`); lo que no se da vale el Kzt de h de esa dirección, de modo que sin esos campos el
+resultado es idéntico al anterior. `ensamblar_edificio` acepta `kzt` y `qz_abertura` como escalar o mapa por dirección
+(Art. 1.8: K3 decrece con z y el relieve puede afectar distinto a cada sentido). `ResultadoCalculo` suma
+`kzt_por_direccion`, `qh_por_direccion` y `qz_abertura_por_direccion` (`qh`/`qz_abertura` siguen siendo los del viento
+normal). La pestaña SPRFV tiene los tres campos con su botón «Asistente…» (el asistente recibe la altura z y la
+dirección). La memoria detalla Kzt y q por dirección cuando varían. **No** se estratifica la pared a barlovento con
+Kzt(z) (sigue usando qz a z = h, ver sección 8) y las otras tipologías conservan un único Kzt.
 
 **Orientación con brújula (SPRFV).** Campo opcional «Rumbo de la cumbrera [° desde el N]» en la Geometría: rotula con
 puntos cardinales los ejes de viento normal y paralelo (`viento102/orientacion.py`; cada dirección se evalúa en ambos

@@ -49,9 +49,9 @@ class AsistenteKzt(QDialog):
     recordarlo en la próxima apertura."""
 
     def __init__(self, exposicion: CategoriaExposicion, z_sugerida: float | None = None,
-                 previos: dict[str, str] | None = None, parent: QWidget | None = None) -> None:
+                 previos: dict[str, str] | None = None, parent: QWidget | None = None, contexto: str = "") -> None:
         super().__init__(parent)
-        self.setWindowTitle("Asistente de Kzt — Art. 1.8")
+        self.setWindowTitle("Asistente de Kzt — Art. 1.8" + (f" — {contexto}" if contexto else ""))
         self.setMinimumWidth(680)
         self.exposicion = exposicion
         self.kzt: float | None = None
@@ -87,8 +87,10 @@ class AsistenteKzt(QDialog):
         form.addRow(self.zona_valida)
 
         intro = QLabel(f"Exposición del formulario: <b>{html.escape(exposicion.value)}</b>. Kzt = (1 + K1·K2·K3)² "
-                       "(Ec. 1.8-1). El Kzt resultante se carga en el formulario y vale para toda la estructura: "
-                       "K3 baja con la altura, así que z = 0 es conservador y z = h da el valor a la altura media.")
+                       "(Ec. 1.8-1). " + (
+                           f"Se calcula para: <b>{html.escape(contexto)}</b>. " if contexto else
+                           "El Kzt resultante se carga en el formulario y vale para toda la estructura: ")
+                       + "K3 baja con la altura, así que z = 0 es conservador y z = h da el valor a la altura media.")
         intro.setWordWrap(True)
         intro.setStyleSheet("color: #64738a;")
         self.resultado = QLabel("")
@@ -151,9 +153,9 @@ class AsistenteKzt(QDialog):
 
 
 def pedir_kzt(exposicion: CategoriaExposicion, z_sugerida: float | None, previos: dict[str, str] | None,
-              parent: QWidget | None = None) -> tuple[float, dict[str, str]] | None:
+              parent: QWidget | None = None, contexto: str = "") -> tuple[float, dict[str, str]] | None:
     """Abre el asistente; devuelve (Kzt, datos ingresados) o None si se cancela."""
-    dialogo = AsistenteKzt(exposicion, z_sugerida, previos, parent)
+    dialogo = AsistenteKzt(exposicion, z_sugerida, previos, parent, contexto)
     if dialogo.exec() == QDialog.Accepted and dialogo.kzt is not None:
         return dialogo.kzt, dialogo.datos()
     return None

@@ -35,6 +35,7 @@ mayor precisión (p. ej. para columnas de gran altura).
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .coeficientes_presion import (
@@ -260,29 +261,40 @@ def ensamblar_cubierta(
     return resultados
 
 
+def _por_direccion(valor, direccion: DireccionViento):
+    """``valor`` puede ser un escalar (el mismo para ambas direcciones) o un mapa dirección → valor."""
+    if isinstance(valor, Mapping):
+        return valor[direccion]
+    return valor
+
+
 def ensamblar_edificio(
     planta: PlantaEdificio,
     v: float,
-    kzt: float,
+    kzt: float | Mapping[DireccionViento, float],
     kd: float,
     ke: float,
     categoria_exposicion: CategoriaExposicion,
     clasificacion: ClasificacionCerramiento,
     g: float,
-    qz_abertura: float | None = None,
+    qz_abertura: float | None | Mapping[DireccionViento, float | None] = None,
 ) -> dict[DireccionViento, list[ZonaPresion]]:
     """Ensamblado completo: presiones de pared + cubierta, para las 2
     direcciones normales de viento (Art. 2.4.6: el SPRFV se debe
     calcular para viento normal y paralelo a la cumbrera).
+
+    ``kzt`` y ``qz_abertura`` aceptan un valor por dirección (Art. 1.8: el factor topográfico depende de la
+    dirección del viento, p. ej. una escarpa que solo afecta al viento de un sentido); un escalar vale para ambas.
     """
 
     resultado: dict[DireccionViento, list[ZonaPresion]] = {}
     for direccion in DireccionViento:
+        kzt_d, qza_d = _por_direccion(kzt, direccion), _por_direccion(qz_abertura, direccion)
         paredes = ensamblar_paredes(
-            planta, direccion, v, kzt, kd, ke, categoria_exposicion, clasificacion, g, qz_abertura=qz_abertura
+            planta, direccion, v, kzt_d, kd, ke, categoria_exposicion, clasificacion, g, qz_abertura=qza_d
         )
         cubierta = ensamblar_cubierta(
-            planta, direccion, v, kzt, kd, ke, categoria_exposicion, clasificacion, g, qz_abertura=qz_abertura
+            planta, direccion, v, kzt_d, kd, ke, categoria_exposicion, clasificacion, g, qz_abertura=qza_d
         )
         resultado[direccion] = paredes + cubierta
     return resultado
