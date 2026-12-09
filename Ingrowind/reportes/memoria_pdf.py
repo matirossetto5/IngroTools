@@ -138,19 +138,21 @@ def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[st
 def _pagina_geometria(doc: Documento, geo: visual_edificio.GeometriaValida, renderizar: Renderizador | None) -> None:
     fig = doc.nueva_pagina()
     x0, y0, x1, _ = doc.area(fig)
-    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)")
+    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)") - doc._f(fig, 4)
     ancho = x1 - x0
-    medio = y0 + (tope - y0) * 0.42
+    alto = tope - y0
+    corte = y0 + alto * 0.36              # la vista 3D ocupa el 60 % superior; planta y gablete, el resto
     if renderizar is not None:
-        eje = fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01))
+        eje = fig.add_axes((x0, corte + 0.02, ancho, tope - corte - 0.02))
         eje.imshow(renderizar(escena_3d.escena_nave(geo)), interpolation="lanczos")
         eje.axis("off")
     else:
-        visual_edificio._dibujar_3d(fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01), projection="3d"),
-                                    geo)
-    visual_edificio._dibujar_planta(fig.add_axes((x0 + 0.02, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)), geo)
-    visual_edificio._dibujar_gablete(fig.add_axes((x0 + ancho * 0.54, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)),
-                                     geo)
+        visual_edificio._dibujar_3d(fig.add_axes((x0, corte + 0.01, ancho, tope - corte - 0.04),
+                                                 projection="3d"), geo)
+    base = y0 + doc._f(fig, 4)
+    visual_edificio._dibujar_planta(fig.add_axes((x0 + 0.03, base + 0.02, ancho * 0.42, corte - base - 0.07)), geo)
+    visual_edificio._dibujar_gablete(fig.add_axes((x0 + ancho * 0.56, base + 0.02, ancho * 0.42,
+                                                   corte - base - 0.07)), geo)
 
 
 def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: DireccionViento, gcpi_positivo: bool,
@@ -159,16 +161,21 @@ def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: Dire
               else "Viento paralelo a la cumbrera")
     fig = doc.nueva_pagina(apaisada=True)
     x0, y0, x1, y1 = doc.area(fig)
-    # El esquema limpia la figura: se dibuja primero y el título de la página después.
+    # El esquema limpia la figura: se dibuja primero y el título de la página después. La planta va siempre a todo
+    # el ancho (así los rótulos de las zonas entran sin pisarse); el 3D, en la hoja siguiente.
     visual_edificio.dibujar_esquema_presiones(fig, geo, r.resultados[direccion], direccion, gcpi_positivo,
-                                              techo_succion, con_3d=renderizar is None,
-                                              rect=(x0, y0, x1, y1 - 0.085))
+                                              techo_succion, con_3d=False, rect=(x0, y0, x1, y1 - 0.085))
     doc.encabezado(fig, f"Presiones — {nombre.lower()}", 0)
     fig.text(x0, y1 - 0.05, visual_edificio.titulo_esquema_presiones(direccion, gcpi_positivo, techo_succion)
              .replace("--", "—") + " · zonas en planta", fontsize=8.5, color="#64738a", va="top")
     if renderizar is not None:
         escena = escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion)
         doc.pagina_imagen(f"{nombre} — vista 3D", renderizar(escena), pie=_PIE_3D)
+    else:
+        fig3d = doc.nueva_pagina(apaisada=True)
+        visual_edificio.dibujar_esquema_presiones(fig3d, geo, r.resultados[direccion], direccion, gcpi_positivo,
+                                                  techo_succion, rect=(x0, y0, x1, y1 - 0.06), solo_3d=True)
+        doc.encabezado(fig3d, f"{nombre} — vista 3D", 1)
 
 
 def generar_memoria_pdf(
