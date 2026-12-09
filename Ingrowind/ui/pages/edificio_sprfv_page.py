@@ -8,6 +8,7 @@ cálculo: arma el mismo `argparse.Namespace` que la CLI y usa `gui.ejecutar_edif
 from __future__ import annotations
 
 import argparse
+import html
 import logging
 import re
 from datetime import date
@@ -43,6 +44,7 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
 )
 from viento102.edificio_sprfv.tipos import DireccionViento
 
+from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.reporte import ReporteTexto, resaltar_citas
@@ -471,6 +473,9 @@ class EdificioSprfvPage(FormularioBase):
         except ErrorEntrada as exc:
             QMessageBox.critical(self, "No se puede exportar", self.mensaje_error(exc))
             return
+        proyecto = pedir_datos_proyecto(self)
+        if proyecto is None:
+            return
         ruta, _ = QFileDialog.getSaveFileName(
             self, "Exportar memoria de cálculo",
             f"memoria_calculo_edificio_{date.today().isoformat()}.pdf", "Documento PDF (*.pdf)")
@@ -480,7 +485,9 @@ class EdificioSprfvPage(FormularioBase):
             memoria_pdf.generar_memoria_pdf(
                 ruta, args, resultado, DIRECCIONES_VISTA[self.combo_direccion.currentText()],
                 self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión",
-                renderizar=renderizar)
+                renderizar=renderizar, proyecto=proyecto,
+                resultados=[(html.unescape(t.leyenda.text()), html.unescape(t.valor.text()))
+                            for t in self.tarjetas.values()])
         except OSError as exc:
             QMessageBox.critical(self, "No se pudo guardar el PDF", str(exc))
             return

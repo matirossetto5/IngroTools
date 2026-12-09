@@ -123,3 +123,22 @@ Ordenadas por valor estimado para Ingrowind:
   zonas más la vista 3D de presiones.
 - Silos: la tarjeta principal es la fuerza de arrastre del SPRFV (Ec. 4.5-1, la misma de la flecha del 3D) y debajo
   el empuje total de C&R Fe (Ec. 5.10-7); son dos magnitudes distintas.
+
+## 8. Formato de las memorias PDF
+
+Todas las memorias (SPRFV y las seis tipologías) salen con el formato de `reportes/documento_pdf.py`:
+
+- A4 con márgenes fijos (20 mm laterales); las vistas 3D y los esquemas de planta van en hojas apaisadas.
+- Carátula con el logo INGROMA, el título, los **datos de la obra** (obra, comitente, ubicación, calculista,
+  revisión y fecha), los datos de entrada y los resultados principales.
+- **Índice** con números de página, enlaces a cada página y marcadores en el panel lateral del visor de PDF
+  (con PyMuPDF). Entran las secciones numeradas del reporte de texto.
+- Membrete en cada hoja (logo, título de la memoria, obra y comitente) y pie con «INGROMA · Ingrowind»,
+  revisión, fecha y «Página n de N». Metadatos del archivo: título, autor (el calculista), asunto.
+- El reporte de texto ya no se sale del margen: las líneas largas se cortan con sangría, y un título de sección
+  nunca queda solo al pie de una hoja. Cierra con «Alcance y limitaciones».
+- Al exportar se piden los datos de la obra en un diálogo que recuerda los últimos valores.
+
+**Pendiente:** la orientación γ de la vertiente única (§7) sigue **PENDIENTE DE VERIFICAR CONTRA EL PDF**. El
+reglamento no está en el repositorio (`Reglamento-CIRSOC-102-25.pdf` se espera en `Ingrowind/`) y la red del
+entorno de la nube no deja descargarlo.

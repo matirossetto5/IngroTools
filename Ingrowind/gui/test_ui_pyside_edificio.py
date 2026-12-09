@@ -80,10 +80,42 @@ def test_ciudad_completa_velocidad(pagina):
 
 def test_exportar_pdf(pagina, monkeypatch, tmp_path):
     from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
     destino = str(tmp_path / "m.pdf")
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra X"))
     pagina.exportar_pdf()
     assert os.path.getsize(destino) > 1000
+    texto = "".join(p.get_text() for p in pytest.importorskip("pymupdf").open(destino))
+    assert "Obra X" in texto and "Índice" in texto and "Alcance y limitaciones" in texto
+
+
+def test_exportar_pdf_cancelado_en_datos_de_obra_no_guarda(pagina, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    from ui.pages import edificio_sprfv_page
+    llamado = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: llamado.append(1) or ("", "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: None)
+    pagina.exportar_pdf()
+    assert not llamado
+
+
+def test_dialogo_datos_de_obra_recuerda_lo_ultimo(qapp, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+
+    from ui.widgets import datos_proyecto as dp
+    monkeypatch.setattr(dp, "_ajustes", lambda: QSettings(str(tmp_path / "a.ini"), QSettings.IniFormat))
+    dialogo = dp.DialogoDatosProyecto()
+    dialogo.campos["obra"].setText("Galpón Norte")
+    dialogo.campos["revision"].setText("")
+    assert dialogo.datos().revision == "0"
+    dialogo.accept()
+    assert dp.ultimos_datos().obra == "Galpón Norte"
+    otro = dp.DialogoDatosProyecto()
+    assert otro.campos["obra"].text() == "Galpón Norte"
 
 
 def test_restablecer(pagina):

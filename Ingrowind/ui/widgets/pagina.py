@@ -33,8 +33,10 @@ from PySide6.QtWidgets import (
 )
 
 from reportes import memoria_pdf
+from reportes.documento_pdf import DatosProyecto
 from reportes.escena_3d import Escena
 
+from .datos_proyecto import pedir_datos_proyecto
 from .seccion import Seccion, TarjetaResultado, nota
 from .visor_3d import Visor3D, renderizar
 
@@ -246,25 +248,30 @@ class PaginaTipologia:
         if r is None:
             QMessageBox.information(self, "Exportar", "Completá datos válidos antes de exportar.")
             return
+        proyecto = pedir_datos_proyecto(self)
+        if proyecto is None:
+            return
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar memoria de cálculo",
                                               f"{self.ARCHIVO}_{date.today().isoformat()}.pdf",
                                               "Documento PDF (*.pdf)")
         if not ruta:
             return
         try:
-            self.generar_pdf(ruta)
+            self.generar_pdf(ruta, proyecto)
         except OSError as exc:
             QMessageBox.critical(self, "No se pudo guardar el PDF", str(exc))
             return
         QMessageBox.information(self, "Memoria exportada", f"Se guardó la memoria de cálculo en:\n{ruta}")
 
-    def generar_pdf(self, ruta: str) -> None:
+    def generar_pdf(self, ruta: str, proyecto: DatosProyecto | None = None) -> None:
         r = self.resultado_actual()
         imagenes = [(caso if caso != "—" else "", renderizar(self.escena_3d(r, caso)))
                     for caso in self.casos_3d(r)]
         resultados = [(html.unescape(t.leyenda.text()), html.unescape(t.valor.text()))
                       for t in self.tarjetas.values()]
         memoria_pdf.generar_memoria_generica(
-            ruta, self.TITULO, "CIRSOC 102-25", self.reporte.toPlainText(), self.datos_formulario(), resultados,
-            imagenes, "Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
-            "llega a la cara, la succión sale de ella). Valores en kN/m² salvo indicación.")
+            ruta, self.TITULO, "CIRSOC 102-25 — Acción del viento sobre las construcciones",
+            self.reporte.toPlainText(), self.datos_formulario(), resultados, imagenes,
+            pie_imagenes="Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
+                         "llega a la cara, la succión sale de ella). Valores en kN/m² salvo indicación.",
+            proyecto=proyecto)

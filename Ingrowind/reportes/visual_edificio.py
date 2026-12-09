@@ -339,8 +339,12 @@ def dibujar_esquema_presiones(
     caso_gcpi_positivo: bool,
     caso_techo_succion: bool,
     con_3d: bool = True,
+    rect: tuple[float, float, float, float] | None = None,
 ) -> None:
-    """Dibuja, en planta y en 3D lado a lado (``con_3d=False``: solo la planta, a todo el ancho), las zonas de presión del
+    """``rect`` (izquierda, abajo, derecha, arriba, en fracción de figura) encierra el dibujo en esa área y omite
+    el título (lo pone la página del PDF con su membrete; ver ``titulo_esquema_presiones``).
+
+    Dibuja, en planta y en 3D lado a lado (``con_3d=False``: solo la planta, a todo el ancho), las zonas de presión del
     SPRFV (paredes + cubierta) para la dirección de viento y el caso
     de carga elegidos.
 
@@ -371,23 +375,26 @@ def dibujar_esquema_presiones(
 
     datos = _recolectar_datos_presion(geo, zonas, direccion, caso_gcpi_positivo, caso_techo_succion)
 
-    fig.suptitle(
-        f"Esquema de presiones -- {'Normal' if direccion == DireccionViento.NORMAL_A_CUMBRERA else 'Paralela'} "
-        f"a la cumbrera, GCpi{'+' if caso_gcpi_positivo else '-'}, cubierta en "
-        f"{'succión' if caso_techo_succion else 'presión'}",
-        fontsize=9,
-    )
+    if rect is None:
+        fig.suptitle(titulo_esquema_presiones(direccion, caso_gcpi_positivo, caso_techo_succion), fontsize=9)
+        rect = (0, 0, 1, 0.94)
 
     if not con_3d:
         _dibujar_presiones_planta(fig.add_subplot(111), geo, datos)
-        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.tight_layout(rect=rect)
         return
     grilla = fig.add_gridspec(1, 2, width_ratios=[1, 1.4])
     eje_planta = fig.add_subplot(grilla[0, 0])
     eje_3d = fig.add_subplot(grilla[0, 1], projection="3d")
     _dibujar_presiones_planta(eje_planta, geo, datos)
     _dibujar_presiones_3d(eje_3d, geo, datos, vista_3d)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.tight_layout(rect=rect)
+
+
+def titulo_esquema_presiones(direccion: DireccionViento, caso_gcpi_positivo: bool, caso_techo_succion: bool) -> str:
+    return (f"Esquema de presiones -- {'Normal' if direccion == DireccionViento.NORMAL_A_CUMBRERA else 'Paralela'} "
+            f"a la cumbrera, GCpi{'+' if caso_gcpi_positivo else '-'}, cubierta en "
+            f"{'succión' if caso_techo_succion else 'presión'}")
 
 
 def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -> None:
