@@ -67,3 +67,30 @@ def test_escenas_de_tipologias_sin_resultado_son_vacias():
     for escena in (et.escena_cartel(None), et.escena_cubierta_aislada(None), et.escena_cr(None),
                    et.escena_silo(None), et.escena_otras(None), et.escena_paneles(None)):
         assert not escena.caras and escena.aviso
+
+
+def test_vertiente_unica_gamma_0_llega_por_el_borde_alto():
+    """Fig. 2.4-4 (Cap. 2-90, verificada renderizando la página): con γ = 0° el viento llega por el borde ALTO del
+    faldón y CNW es la mitad alta; con γ = 180° llega por el borde bajo y CNW es la mitad baja."""
+    import argparse
+
+    from gui.ejecutar_cubierta_aislada import calcular_resultados_ca
+    from reportes import escenas_tipologias as et
+    args = argparse.Namespace(forma="vertiente_unica", theta=15.0, largo=10.0, ancho=8.0, altura=5.0, bloqueo=False,
+                              area=3.0, g=None, v=45.0, exposicion="C", kzt=1.0, altitud=0.0)
+    r = calcular_resultados_ca(args)
+
+    def z_media(escena, titulo):
+        zs = [p[2] for c in escena.caras if c.titulo == titulo for p in c.poligono]
+        return sum(zs) / len(zs)
+
+    for caso in et.casos_cubierta_aislada(r):
+        if not caso.startswith("Normal"):
+            continue
+        escena = et.escena_cubierta_aislada(r, caso)
+        barlovento, sotavento = z_media(escena, "Mitad a barlovento"), z_media(escena, "Mitad a sotavento")
+        viento = escena.viento
+        if "180" in caso:
+            assert barlovento < sotavento and viento.desde[0] > viento.hasta[0]     # desde +x, por el borde bajo
+        else:
+            assert barlovento > sotavento and viento.desde[0] < viento.hasta[0]     # desde −x, por el borde alto

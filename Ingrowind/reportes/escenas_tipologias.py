@@ -155,8 +155,8 @@ def _faldones_cubierta(forma: str, L: float, B: float, h: float, theta: float) -
     """Faldones como (x0, x1, z(x0), z(x1)); x en la dirección del viento normal, la cubierta ocupa y ∈ [0, B]."""
     t = math.tan(math.radians(theta))
     if forma == "vertiente_unica":
-        # Borde alto en x = 0: con γ = 0° el viento llega por el borde alto (CN negativos, levantamiento);
-        # con γ = 180° llega por el borde bajo y sube por la cubierta (CN positivos al crecer θ).
+        # Borde alto en x = 0. Fig. 2.4-4 (Cap. 2-90, verificada contra el PDF): con γ = 0° el viento llega por
+        # el borde alto y CNW es la mitad alta; con γ = 180° llega por el borde bajo y CNW es la mitad baja.
         return [(0.0, L, h + L / 2 * t, h - L / 2 * t)]
     dz = L / 4 * t
     if forma == "dos_aguas":        # cumbrera al medio

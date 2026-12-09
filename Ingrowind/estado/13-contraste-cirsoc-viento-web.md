@@ -114,9 +114,10 @@ Ordenadas por valor estimado para Ingrowind:
   paneles solares (por zona sobre techo, Fn sobre el terreno).
 - **Esquemáticos (no son la figura del reglamento):** las zonas C&R se dibujan con ancho a (y el mapa solo para
   cubiertas a dos aguas; las otras formas muestran el volumen con una nota); las zonas de paneles, el voladizo y el
-  alero tienen dimensiones ilustrativas; en la cubierta de vertiente única el borde alto se toma a barlovento para
-  γ = 0°, inferido del signo de los CN. **PENDIENTE DE VERIFICAR CONTRA EL PDF** la orientación γ de las
-  Figs. 2.4-4/2.4-6.
+  alero tienen dimensiones ilustrativas. En la cubierta de vertiente única el borde alto queda a barlovento con
+  γ = 0° — **verificado contra el PDF** (Fig. 2.4-4, Cap. 2-90: con γ = 0° el viento llega por el borde alto y
+  CNW es la mitad alta; con γ = 180°, por el borde bajo). Se revisaron además los 56 pares CNW/CNL de su tabla
+  contra el código: coinciden. La Fig. 2.4-6 (diedro negativo) es simétrica, con una sola tabla para γ = 0° y 180°.
 - **PDF de todas las pestañas** (`memoria_pdf.generar_memoria_generica`): portada con los datos visibles del
   formulario y las tarjetas, una página por caso con la vista 3D (renderizada con el mismo visor) y la memoria de
   texto. El PDF de SPRFV también usa ahora el visor propio: geometría con cotas y, por dirección, la planta de
@@ -138,7 +139,3 @@ Todas las memorias (SPRFV y las seis tipologías) salen con el formato de `repor
 - El reporte de texto ya no se sale del margen: las líneas largas se cortan con sangría, y un título de sección
   nunca queda solo al pie de una hoja. Cierra con «Alcance y limitaciones».
 - Al exportar se piden los datos de la obra en un diálogo que recuerda los últimos valores.
-
-**Pendiente:** la orientación γ de la vertiente única (§7) sigue **PENDIENTE DE VERIFICAR CONTRA EL PDF**. El
-reglamento no está en el repositorio (`Reglamento-CIRSOC-102-25.pdf` se espera en `Ingrowind/`) y la red del
-entorno de la nube no deja descargarlo.
