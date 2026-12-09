@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Exporta la memoria de cálculo del SPRFV de Edificio a un PDF
-multi-página (portada, diagramas de la nave, esquema de presiones,
-desarrollo del cálculo y alcance/limitaciones).
+"""Exporta las memorias de cálculo a PDF con el formato INGROMA de
+``documento_pdf`` (carátula, índice, membrete con logo, márgenes y
+numeración): la del SPRFV de Edificio (diagramas de la nave, esquemas
+de presiones, desarrollo del cálculo y alcance/limitaciones) y la
+genérica de las demás tipologías.
 
 Reusa exactamente los mismos datos que ya calcula
 ``ejecutar_edificio_sprfv.calcular_resultados`` y los mismos dibujos
@@ -17,17 +19,17 @@ proyecto (vistas 2D/3D) -- no hace falta instalar nada más.
 from __future__ import annotations
 
 import argparse
-import re
-from datetime import date
+from collections.abc import Callable, Sequence
 
-from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.figure import Figure
-
-from reportes import visual_edificio
+from reportes import escena_3d, visual_edificio
+from reportes.documento_pdf import DatosProyecto, Documento
 from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
 from viento102.edificio_sprfv.tipos import DireccionViento
 
-_TAMAÑO_A4 = (8.27, 11.69)
+# Convierte una escena 3D en una imagen RGB(A) (arreglo alto x ancho x 3|4). La interfaz pasa el visor de Qt
+# (``ui.widgets.visor_3d.renderizar``) para que el PDF muestre el mismo 3D que la pantalla; sin él se usan los
+# dibujos de matplotlib de siempre. Así este módulo no depende de Qt.
+Renderizador = Callable[[escena_3d.Escena], object]
 
 _CONSIDERACIONES = [
     (
@@ -42,10 +44,11 @@ _CONSIDERACIONES = [
     (
         "Factor de ráfaga G",
         [
-            "Se asume edificio rígido (G = 0,85 fijo, Art. 1.9.1) salvo que se fuerce",
-            "un valor manualmente. No se verificó si el edificio califica como rígido",
-            "(frecuencia natural ≥ 1 Hz, Art. 1.9.2) -- queda a criterio del profesional",
-            "actuante confirmar esa condición antes de usar este valor.",
+            "Según el método elegido: G = 0,85 fijo (Art. 1.9.1), G calculado para",
+            "edificio rígido (Ec. 1.9-6) o Gf para edificio flexible (Ec. 1.9-10, con n1",
+            "y β ingresados o n1 estimada por el Art. 1.9.3), o un valor forzado. Con G",
+            "de rígido no se verifica n1 ≥ 1 Hz; G y Gf se toman como la envolvente de",
+            "las dos direcciones. Ver el detalle en «Coeficientes generales».",
         ],
     ),
     (
@@ -98,27 +101,28 @@ _CONSIDERACIONES = [
 ]
 
 
-def _pagina_portada(args: argparse.Namespace, r: ResultadoCalculo) -> Figure:
-    fig = Figure(figsize=_TAMAÑO_A4)
-    eje = fig.add_axes((0, 0, 1, 1))
-    eje.axis("off")
-    eje.set_xlim(0, 1)
-    eje.set_ylim(0, 1)
+_PIE_3D = ("Flechas normales a cada cara, de largo proporcional a |p|: la presión llega a la cara, la succión "
+           "sale de ella. Valores de p neta en kN/m².")
 
-    eje.text(0.5, 0.86, "MEMORIA DE CÁLCULO", ha="center", fontsize=24, weight="bold", color="#1a3b5d")
-    eje.text(0.5, 0.815, "SPRFV de Edificio", ha="center", fontsize=16, color="#1a3b5d")
-    eje.text(
-        0.5,
-        0.78,
-        "CIRSOC 102-25 -- Reglamento Argentino de Acción del Viento sobre las Construcciones\n"
-        "(edición julio 2025), Capítulos 1 y 2 -- Procedimiento Direccional",
-        ha="center",
-        fontsize=10,
-        color="#444444",
-    )
-    eje.plot([0.15, 0.85], [0.74, 0.74], color="#1a3b5d", linewidth=1.2)
+_ALCANCE_GENERICO = [
+    ("Vistas 3D", [
+        "Las vistas son esquemáticas, para verificar de un vistazo los datos y el signo de las",
+        "acciones. No reemplazan las figuras del reglamento: la ubicación y el ancho de las zonas,",
+        "y las dimensiones de elementos auxiliares, pueden estar simplificados.",
+    ]),
+    ("Fuente normativa", [
+        "Todo valor y fórmula citados provienen del Reglamento CIRSOC 102-25. Ante cualquier",
+        "duda, verificar contra el artículo, tabla o figura citado en cada línea de la memoria.",
+    ]),
+    ("Responsabilidad", [
+        "Ayuda de cálculo. La verificación final y la responsabilidad profesional del diseño",
+        "quedan a cargo del ingeniero actuante.",
+    ]),
+]
 
-    datos = [
+
+def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[str, str]]:
+    return [
         ("Dimensión paralela a la cumbrera", f"{args.cumbrera:.2f} m"),
         ("Dimensión normal a la cumbrera", f"{args.normal_cumbrera:.2f} m"),
         ("Altura media de cubierta h", f"{args.altura:.2f} m"),
@@ -129,131 +133,42 @@ def _pagina_portada(args: argparse.Namespace, r: ResultadoCalculo) -> Figure:
         ("Factor topográfico Kzt", f"{args.kzt:.3f}"),
         ("Altitud", f"{args.altitud:.0f} m s.n.m."),
     ]
-    y = 0.66
-    for etiqueta, valor in datos:
-        eje.text(0.15, y, etiqueta, fontsize=9.5, color="#333333")
-        eje.text(0.68, y, valor, fontsize=9.5, weight="bold", color="#111111", ha="right")
-        y -= 0.03
-
-    eje.text(
-        0.5,
-        0.16,
-        "Herramienta propia de cálculo de cargas de viento -- INGROMA / Solana SRL",
-        ha="center",
-        fontsize=9,
-        color="#666666",
-    )
-    eje.text(0.5, 0.13, f"Generado el {date.today().strftime('%d/%m/%Y')}", ha="center", fontsize=9, color="#666666")
-    eje.text(
-        0.5,
-        0.06,
-        "Este documento es una ayuda de cálculo interna. La verificación final y la\n"
-        "responsabilidad profesional del diseño quedan a cargo del ingeniero actuante.",
-        ha="center",
-        fontsize=8,
-        color="#888888",
-        style="italic",
-    )
-    return fig
 
 
-def _pagina_diagramas_geometricos(geo: visual_edificio.GeometriaValida) -> Figure:
-    fig = Figure(figsize=_TAMAÑO_A4)
-    fig.suptitle("Geometría de la nave (esquema ilustrativo)", fontsize=13, weight="bold", color="#1a3b5d")
-    eje_planta = fig.add_axes((0.08, 0.55, 0.4, 0.32))
-    eje_gablete = fig.add_axes((0.55, 0.55, 0.4, 0.32))
-    eje_3d = fig.add_axes((0.15, 0.08, 0.7, 0.4), projection="3d")
-    visual_edificio._dibujar_planta(eje_planta, geo)
-    visual_edificio._dibujar_gablete(eje_gablete, geo)
-    visual_edificio._dibujar_3d(eje_3d, geo)
-    return fig
-
-
-def _pagina_esquema_presiones(
-    geo: visual_edificio.GeometriaValida,
-    r: ResultadoCalculo,
-    direccion: DireccionViento,
-    caso_gcpi_positivo: bool,
-    caso_techo_succion: bool,
-) -> Figure:
-    fig = Figure(figsize=(_TAMAÑO_A4[1], _TAMAÑO_A4[0]))  # apaisado, más lugar para los 2 esquemas
-    visual_edificio.dibujar_esquema_presiones(
-        fig, geo, r.resultados[direccion], direccion, caso_gcpi_positivo, caso_techo_succion
-    )
-    return fig
-
-
-_PATRON_SECCION = re.compile(r"^\d+\.\s")
-_PATRON_SUBSECCION = re.compile(r"^\s{2}\d+\.\d+\s")
-_PATRON_ZONA = re.compile(r"^\s*·\s")
-
-_LINEAS_POR_PAGINA = 62
-
-
-def _paginas_texto(texto: str) -> list[Figure]:
-    lineas = texto.split("\n")
-    paginas = [lineas[i : i + _LINEAS_POR_PAGINA] for i in range(0, len(lineas), _LINEAS_POR_PAGINA)]
-
-    figuras = []
-    total = len(paginas)
-    for n, bloque in enumerate(paginas, start=1):
-        fig = Figure(figsize=_TAMAÑO_A4)
-        eje = fig.add_axes((0, 0, 1, 1))
+def _pagina_geometria(doc: Documento, geo: visual_edificio.GeometriaValida, renderizar: Renderizador | None) -> None:
+    fig = doc.nueva_pagina()
+    x0, y0, x1, _ = doc.area(fig)
+    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)")
+    ancho = x1 - x0
+    medio = y0 + (tope - y0) * 0.42
+    if renderizar is not None:
+        eje = fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01))
+        eje.imshow(renderizar(escena_3d.escena_nave(geo)), interpolation="lanczos")
         eje.axis("off")
-        eje.set_xlim(0, 1)
-        eje.set_ylim(0, 1)
-
-        y = 0.97
-        paso = 0.95 / _LINEAS_POR_PAGINA
-        for linea in bloque:
-            despojada = linea.strip()
-            peso = "normal"
-            color = "#111111"
-            tamaño = 7.6
-            if despojada and set(despojada) in ({"═"}, {"─"}):
-                color = "#9aa5b1"
-            elif _PATRON_SECCION.match(linea) or despojada.startswith("MEMORIA DE CÁLCULO"):
-                peso, color, tamaño = "bold", "#1a3b5d", 8.4
-            elif _PATRON_SUBSECCION.match(linea):
-                peso, color = "bold", "#33475b"
-            elif _PATRON_ZONA.match(linea):
-                peso = "bold"
-            eje.text(
-                0.04,
-                y,
-                linea,
-                fontsize=tamaño,
-                fontfamily="monospace",
-                weight=peso,
-                color=color,
-                va="top",
-            )
-            y -= paso
-
-        eje.text(0.96, 0.015, f"Página {n} / {total}", fontsize=7, color="#888888", ha="right")
-        figuras.append(fig)
-    return figuras
+    else:
+        visual_edificio._dibujar_3d(fig.add_axes((x0, medio + 0.01, ancho, tope - medio - 0.01), projection="3d"),
+                                    geo)
+    visual_edificio._dibujar_planta(fig.add_axes((x0 + 0.02, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)), geo)
+    visual_edificio._dibujar_gablete(fig.add_axes((x0 + ancho * 0.54, y0 + 0.02, ancho * 0.44, medio - y0 - 0.05)),
+                                     geo)
 
 
-def _pagina_consideraciones() -> Figure:
-    fig = Figure(figsize=_TAMAÑO_A4)
-    eje = fig.add_axes((0, 0, 1, 1))
-    eje.axis("off")
-    eje.set_xlim(0, 1)
-    eje.set_ylim(0, 1)
-
-    eje.text(0.05, 0.96, "ALCANCE Y LIMITACIONES", fontsize=14, weight="bold", color="#1a3b5d")
-    eje.plot([0.05, 0.95], [0.935, 0.935], color="#1a3b5d", linewidth=1.0)
-
-    y = 0.90
-    for titulo, lineas in _CONSIDERACIONES:
-        eje.text(0.05, y, f"• {titulo}", fontsize=9.5, weight="bold", color="#33475b")
-        y -= 0.024
-        for linea in lineas:
-            eje.text(0.08, y, linea, fontsize=8, color="#222222")
-            y -= 0.0175
-        y -= 0.012
-    return fig
+def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: DireccionViento, gcpi_positivo: bool,
+                       techo_succion: bool, renderizar: Renderizador | None) -> None:
+    nombre = ("Viento normal a la cumbrera" if direccion == DireccionViento.NORMAL_A_CUMBRERA
+              else "Viento paralelo a la cumbrera")
+    fig = doc.nueva_pagina(apaisada=True)
+    x0, y0, x1, y1 = doc.area(fig)
+    # El esquema limpia la figura: se dibuja primero y el título de la página después.
+    visual_edificio.dibujar_esquema_presiones(fig, geo, r.resultados[direccion], direccion, gcpi_positivo,
+                                              techo_succion, con_3d=renderizar is None,
+                                              rect=(x0, y0, x1, y1 - 0.085))
+    doc.encabezado(fig, f"Presiones — {nombre.lower()}", 0)
+    fig.text(x0, y1 - 0.05, visual_edificio.titulo_esquema_presiones(direccion, gcpi_positivo, techo_succion)
+             .replace("--", "—") + " · zonas en planta", fontsize=8.5, color="#64738a", va="top")
+    if renderizar is not None:
+        escena = escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion)
+        doc.pagina_imagen(f"{nombre} — vista 3D", renderizar(escena), pie=_PIE_3D)
 
 
 def generar_memoria_pdf(
@@ -263,23 +178,45 @@ def generar_memoria_pdf(
     direccion_esquema: DireccionViento,
     caso_gcpi_positivo: bool,
     caso_techo_succion: bool,
+    renderizar: Renderizador | None = None,
+    proyecto: DatosProyecto | None = None,
+    resultados: Sequence[tuple[str, str]] = (),
 ) -> None:
-    """Arma el PDF completo en ``ruta``: portada, diagramas geométricos,
-    esquema de presiones por dirección, memoria de cálculo en texto
-    (mismo contenido que ``generar_reporte``) y alcance/limitaciones.
-    """
-
+    """Arma el PDF completo en ``ruta``: carátula, índice, geometría, presiones por dirección (planta de zonas y
+    vista 3D), memoria de cálculo en texto (mismo contenido que ``generar_reporte``) y alcance/limitaciones.
+    ``direccion_esquema`` se conserva por compatibilidad: el PDF trae las dos direcciones."""
+    del direccion_esquema
     geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
-    texto = generar_reporte(args)
+    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto)
+    doc.portada(_datos_sprfv(args, r), resultados)
+    if geo is not None:
+        _pagina_geometria(doc, geo, renderizar)
+        for direccion in DireccionViento:
+            _paginas_direccion(doc, geo, r, direccion, caso_gcpi_positivo, caso_techo_succion, renderizar)
+    doc.paginas_texto(generar_reporte(args))
+    doc.pagina_lista("Alcance y limitaciones", _CONSIDERACIONES)
+    doc.guardar(ruta)
 
-    with PdfPages(ruta) as pdf:
-        pdf.savefig(_pagina_portada(args, r))
-        if geo is not None:
-            pdf.savefig(_pagina_diagramas_geometricos(geo))
-            for direccion in DireccionViento:
-                pdf.savefig(
-                    _pagina_esquema_presiones(geo, r, direccion, caso_gcpi_positivo, caso_techo_succion)
-                )
-        for pagina in _paginas_texto(texto):
-            pdf.savefig(pagina)
-        pdf.savefig(_pagina_consideraciones())
+
+def generar_memoria_generica(
+    ruta: str,
+    titulo: str,
+    subtitulo: str,
+    texto: str,
+    datos: Sequence[tuple[str, str]] = (),
+    resultados: Sequence[tuple[str, str]] = (),
+    imagenes: Sequence[tuple[str, object]] = (),
+    pie_imagenes: str = "",
+    proyecto: DatosProyecto | None = None,
+) -> None:
+    """PDF de una tipología cualquiera: carátula con datos y resultados, índice, una página por vista 3D (ya
+    renderizada por la interfaz), la memoria de texto y el alcance."""
+    doc = Documento(titulo, subtitulo, proyecto)
+    doc.portada(datos, resultados)
+    for k, (nombre, imagen) in enumerate(imagenes):
+        doc.pagina_imagen(nombre or "Modelo 3D", imagen, pie=pie_imagenes, nivel=1 if len(imagenes) > 1 else 0)
+        if k == 0 and len(imagenes) > 1:
+            doc.agrupar("Vistas 3D por caso")
+    doc.paginas_texto(texto)
+    doc.pagina_lista("Alcance y limitaciones", _ALCANCE_GENERICO)
+    doc.guardar(ruta)

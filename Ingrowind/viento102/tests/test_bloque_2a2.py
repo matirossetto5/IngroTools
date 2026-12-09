@@ -129,7 +129,8 @@ def test_gcp_vertiente_unica_3_10_negativo(zona, area_m2, esperado):
 
 
 def test_gcp_vertiente_unica_3_10_positivo():
-    assert gcp_cubierta_vertiente_unica(7.0, ZonaCubiertaVertienteUnica.ZONA_1, 1.0).positivo == pytest.approx(0.1)
+    # Envolvente de dos lecturas de la figura (pendiente de verificar contra el PDF, ver estado/13).
+    assert gcp_cubierta_vertiente_unica(7.0, ZonaCubiertaVertienteUnica.ZONA_1, 1.0).positivo == pytest.approx(0.3)
     assert gcp_cubierta_vertiente_unica(7.0, ZonaCubiertaVertienteUnica.ZONA_1, 10.0).positivo == pytest.approx(0.2)
 
 

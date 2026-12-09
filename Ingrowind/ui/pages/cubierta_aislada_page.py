@@ -10,12 +10,8 @@ import logging
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -30,8 +26,12 @@ from gui.ejecutar_cubierta_aislada import (
     generar_reporte_ca,
 )
 
-from ..widgets.reporte import ReporteTexto
+from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_aislada
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
+from ..widgets.pagina import PaginaTipologia
+from ..widgets.reporte import ReporteTexto
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,18 @@ def _llenar(t: QTableWidget, filas: list[list[str]]) -> None:
     t.resizeColumnsToContents()
 
 
-class CubiertaAisladaPage(FormularioBase):
+class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
+    TITULO = "Cubierta aislada — SPRFV y C&R (Art. 2.4.3 / 5.5)"
+    SUBTITULO = ("Edificios abiertos y marquesinas de vertiente única, a dos aguas o en artesa: CN por mitad de "
+                 "cubierta (Figs. 2.4-4 a 2.4-7) y C&R (Figs. 5.5-1 a 5.5-3). Se recalcula al editar.")
+    ARCHIVO = "memoria_cubierta_aislada"
+    TARJETAS = {
+        "pmax": ("p neta máx. SPRFV", "Mayor |p| de las mitades W/L, viento normal (Ec. 2.4-3)"),
+        "qh": ("qh", "Presión dinámica a la altura media h"),
+        "a": ("Distancia de borde a", "Ancho de las zonas de borde C&R (Art. 5.5)"),
+        "cr": ("C&R p (−) máx.", "Mayor succión de componentes, banda de tu área"),
+    }
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo = None
@@ -72,45 +83,53 @@ class CubiertaAisladaPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
 
-    def _build_formulario(self) -> QWidget:
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.addRow("Forma de cubierta", self._combo("forma", ETIQUETA_FORMA))
-        form.addRow("Ángulo de cubierta θ [grados] (0 a 45)", self._texto("theta"))
-        form.addRow("L: dimensión horizontal en la dirección del viento [m]", self._texto("largo"))
-        form.addRow("B: dimensión horizontal normal al viento [m]", self._texto("ancho"))
-        form.addRow("h: altura media de cubierta [m] (0,25 ≤ h/L ≤ 1)", self._texto("altura"))
-        form.addRow(self._check("bloqueo", "Con bloqueo del flujo bajo la cubierta (figuras)"))
-        form.addRow("Área efectiva de viento del elemento (C&&R) [m²]", self._texto("area"))
-        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
-        form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
+    def _build_formulario(self) -> None:
+        geo = self.seccion("Geometría")
+        geo.form.addRow("Forma de cubierta", self._combo("forma", ETIQUETA_FORMA))
+        geo.form.addRow("Ángulo θ [°] (0 a 45)", self._texto("theta"))
+        geo.form.addRow("L, en dirección del viento [m]", self._texto("largo"))
+        geo.form.addRow("B, normal al viento [m]", self._texto("ancho"))
+        geo.form.addRow("h, altura media [m]", self._texto("altura"))
+        geo.form.addRow(self._check("bloqueo", "Con bloqueo del flujo bajo la cubierta"))
+        geo.form.addRow(nota("Rango de aplicación 0,25 ≤ h/L ≤ 1 (Figs. 2.4-4 a 2.4-7)."))
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+        cr = self.seccion("Componentes y revestimientos")
+        cr.form.addRow("Área efectiva del elemento [m²]", self._texto("area"))
+        cr.form.addRow(nota("Selecciona una de las tres bandas de área de las Figs. 5.5-1/2/3 (no se interpola)."))
+        rafaga = self.seccion("Factor de ráfaga", abierta=False)
+        rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
+        rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(form)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(430)
-        scroll.setMaximumWidth(520)
-        return scroll
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_cubierta_aislada(r)
+
+    def escena_3d(self, r, caso: str):
+        return escena_cubierta_aislada(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        fila = max(r.normal, key=lambda f: max(abs(f.pw), abs(f.pl)), default=None)
+        pmax = ("—", "")
+        if fila is not None:
+            p = fila.pw if abs(fila.pw) >= abs(fila.pl) else fila.pl
+            pmax = (f"{p / 1000:+.3f} kN/m²", f"{fila.direccion} · {fila.caso}")
+        cr = ("—", "")
+        if r.cr:
+            f = min(r.cr, key=lambda f: f.p_negativa)
+            cr = (f"{f.p_negativa / 1000:+.3f} kN/m²", f"{f.zona} · {f.area_m2_ref} m²")
+        return {
+            "pmax": pmax,
+            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g} · h/L = {r.h_l:.2f}"),
+            "a": (f"{r.a:.2f} m", "Art. 5.5"),
+            "cr": cr,
+        }
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -135,11 +154,11 @@ class CubiertaAisladaPage(FormularioBase):
         lp = QVBoxLayout(principal)
         lp.addWidget(self.resumen)
         lp.addWidget(self.tabla_normal, 1)
-        nota = QLabel("SPRFV con viento normal (Ec. 2.4-3, Figs. 2.4-4/5/6). W = mitad a barlovento, L = mitad a "
+        aclaracion = QLabel("SPRFV con viento normal (Ec. 2.4-3, Figs. 2.4-4/5/6). W = mitad a barlovento, L = mitad a "
                       "sotavento. Se verifican los casos de carga A y B (Nota 5).")
-        nota.setWordWrap(True)
-        nota.setStyleSheet("color: #6b7280;")
-        lp.addWidget(nota)
+        aclaracion.setWordWrap(True)
+        aclaracion.setStyleSheet("color: #6b7280;")
+        lp.addWidget(aclaracion)
         self.tabs.addTab(principal, "SPRFV — viento normal")
         self.tabs.addTab(pagina("", "SPRFV con viento paralelo a la cumbrera/generatriz (Fig. 2.4-7): un CN por franja "
                                     "de distancia x desde el borde de barlovento; mismo valor para las tres formas.",
@@ -205,6 +224,7 @@ class CubiertaAisladaPage(FormularioBase):
                    f"{f.p_negativa:+.0f}"] for f in r.cr_bandas]
         _llenar(self.tabla_cr, filas)
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px; color: #b45309;")
@@ -212,6 +232,7 @@ class CubiertaAisladaPage(FormularioBase):
         for t in (self.tabla_normal, self.tabla_paralelo, self.tabla_cr):
             t.setRowCount(0)
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo is None:

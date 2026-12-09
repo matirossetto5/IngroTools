@@ -10,13 +10,8 @@ import logging
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -31,8 +26,12 @@ from gui.ejecutar_paneles_solares import (
     generar_reporte_paneles,
 )
 
-from ..widgets.reporte import ReporteTexto
+from reportes.escenas_tipologias import casos_paneles, escena_paneles
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
+from ..widgets.pagina import PaginaTipologia
+from ..widgets.reporte import ReporteTexto
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +70,18 @@ def _llenar(t: QTableWidget, filas: list[list[str]]) -> None:
     t.resizeColumnsToContents()
 
 
-class PanelesSolaresPage(FormularioBase):
+class PanelesSolaresPage(PaginaTipologia, FormularioBase):
+    TITULO = "Paneles solares — Arts. 4.5.3 a 4.5.5"
+    SUBTITULO = ("Paneles de bajo perfil sobre techo, paralelos al techo o sobre el terreno con inclinación fija. "
+                 "Cada instalación muestra solo sus datos; se recalcula al editar.")
+    ARCHIVO = "memoria_paneles_solares"
+    TARJETAS = {
+        "neg": ("p (−) máx.", "Mayor succión de diseño sobre el panel"),
+        "pos": ("p (+) máx.", "Mayor presión de diseño sobre el panel"),
+        "qh": ("qh", "Presión dinámica de referencia"),
+        "extra": ("Instalación", "Tipo de instalación calculada"),
+    }
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo = None
@@ -80,9 +90,8 @@ class PanelesSolaresPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
         self.restablecer(avisar=False)
         self._campos["modo"].currentIndexChanged.connect(self._mostrar_grupos)
         self.conectar_cambios(lambda *_: self._timer.start())
@@ -90,80 +99,79 @@ class PanelesSolaresPage(FormularioBase):
         self.actualizar()
 
     # ---------------------------------------------------------------- formulario
-    def _grupo(self, titulo: str) -> tuple[QGroupBox, QFormLayout]:
-        g = QGroupBox(titulo)
-        f = QFormLayout(g)
-        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        return g, f
-
-    def _build_formulario(self) -> QWidget:
-        top = QFormLayout()
-        top.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        top.addRow("Instalación", self._combo("modo", ETIQUETA_MODO))
-        top.addRow("Área de viento efectiva del elemento [m²]", self._texto("area"))
+    def _build_formulario(self) -> None:
+        inst = self.seccion("Instalación")
+        inst.form.addRow("Instalación", self._combo("modo", ETIQUETA_MODO))
+        inst.form.addRow("Área efectiva del elemento [m²]", self._texto("area"))
 
         # --- sobre techo (4.5.3 y 4.5.4)
-        self.g_techo, f = self._grupo("Panel sobre techo")
-        f.addRow("h: altura media de cubierta del edificio [m]", self._texto("altura"))
-        f.addRow("ω: ángulo panel-techo [°] (4.5.3: 0 a 35; 4.5.4: ≤ 2)", self._texto("omega"))
-        f.addRow("θ del techo [°] (4.5.3: ≤ 7)", self._texto("theta_techo"))
-        f.addRow("h2: altura del borde superior del panel sobre el techo [m]", self._texto("h2"))
-        f.addRow("d0: distancia del panel al borde del techo [m]", self._texto("d0"))
-        f.addRow("d1 [m] (vacío = fila simple, sin fila siguiente)", self._texto("d1"))
-        f.addRow("d2 [m] (vacío = sin definir)", self._texto("d2"))
+        self.g_techo = f = self.seccion("Panel sobre techo")
+        f.form.addRow("h, altura media del edificio [m]", self._texto("altura"))
+        f.form.addRow("ω, ángulo panel–techo [°]", self._texto("omega"))
+        f.form.addRow("θ del techo [°]", self._texto("theta_techo"))
+        f.form.addRow("h2, borde superior del panel [m]", self._texto("h2"))
+        f.form.addRow("d0, distancia al borde del techo [m]", self._texto("d0"))
+        f.form.addRow("d1 [m] (vacío = fila simple)", self._texto("d1"))
+        f.form.addRow("d2 [m] (vacío = sin definir)", self._texto("d2"))
+        f.form.addRow(nota("ω de 0 a 35° y θ ≤ 7° en el Art. 4.5.3; ω ≤ 2° para paneles paralelos (Art. 4.5.4)."))
 
-        self.g_inclinado, f = self._grupo("Bajo perfil sobre techo (Art. 4.5.3)")
-        f.addRow("Lp: longitud de cuerda del panel [m] (≤ 2,10)", self._texto("cuerda"))
-        f.addRow("h1 [m] (≤ 0,65; vacío = no verificar)", self._texto("h1"))
-        f.addRow("hpt: altura del parapeto [m]", self._texto("parapeto"))
-        f.addRow("WL: mayor dimensión horizontal del edificio [m]", self._texto("wl"))
-        f.addRow("WS: menor dimensión horizontal del edificio [m]", self._texto("ws"))
-        f.addRow(self._check("cerca_del_borde", "El panel está a ≤ 1,5·Lp del borde expuesto de su fila (γE = 1,5)"))
+        self.g_inclinado = f = self.seccion("Bajo perfil sobre techo (Art. 4.5.3)")
+        f.form.addRow("Lp, cuerda del panel [m]", self._texto("cuerda"))
+        f.form.addRow("h1 [m] (vacío = no verificar)", self._texto("h1"))
+        f.form.addRow("hpt, altura del parapeto [m]", self._texto("parapeto"))
+        f.form.addRow("WL, mayor dimensión del edificio [m]", self._texto("wl"))
+        f.form.addRow("WS, menor dimensión del edificio [m]", self._texto("ws"))
+        f.form.addRow(self._check("cerca_del_borde", "A ≤ 1,5·Lp del borde expuesto de su fila (γE = 1,5)"))
+        f.form.addRow(nota("Lp ≤ 2,10 m y h1 ≤ 0,65 m."))
 
-        self.g_paralelo, f = self._grupo("Paralelo al techo (Art. 4.5.4): (GCp) del Cap. 5")
-        f.addRow("Forma de cubierta", self._combo("forma", list(FORMAS.values())))
-        f.addRow(self._check("voladizo", "Con voladizo (solo θ ≤ 7°)"))
-        f.addRow(self._check("zona_1_prima", "Incluir zona 1' (θ ≤ 7°)"))
+        self.g_paralelo = f = self.seccion("Paralelo al techo (Art. 4.5.4)")
+        f.form.addRow("Forma de cubierta", self._combo("forma", list(FORMAS.values())))
+        f.form.addRow(self._check("voladizo", "Con voladizo (solo θ ≤ 7°)"))
+        f.form.addRow(self._check("zona_1_prima", "Incluir zona 1' (θ ≤ 7°)"))
+        f.form.addRow(nota("Usa los (GCp) del Cap. 5 para la zona de techo donde está el panel."))
 
         # --- sobre el terreno (4.5.5)
-        self.g_terreno, f = self._grupo("Sobre el terreno (Art. 4.5.5, Fig. 4.5-9)")
-        f.addRow("Lc: cuerda del panel [m] (1,8 a 4,4)", self._texto("lc"))
-        f.addRow("Wg: ancho del conjunto [m] (Wg/Lc ≥ 7)", self._texto("wg"))
-        f.addRow("ω: ángulo panel-terreno [°] (0 a 60)", self._texto("omega_t"))
-        f.addRow("h: altura de referencia [m] (0,5 ≤ h/Lc ≤ 0,8; con ella se evalúa qh)", self._texto("h_conjunto"))
-        f.addRow("S: separación entre filas [m] (0,2 ≤ Lc/S ≤ 0,6)", self._texto("s_filas"))
-        f.addRow("Sp: huelgo entre paneles [m] (≤ 0,014·Lc)", self._texto("sp"))
-        f.addRow("SL: separación longitudinal [m] (≤ 0,25·Lc)", self._texto("s_l"))
-        f.addRow("ST: separación transversal [m] (≤ 2·S)", self._texto("s_t"))
-        f.addRow("Cantidad de filas (≥ 3)", self._texto("numero_filas"))
-        f.addRow("n: frecuencia natural [Hz] (opcional, para Ns)", self._texto("frecuencia"))
+        self.g_terreno = f = self.seccion("Sobre el terreno (Art. 4.5.5)")
+        f.form.addRow("Lc, cuerda del panel [m]", self._texto("lc"))
+        f.form.addRow("Wg, ancho del conjunto [m]", self._texto("wg"))
+        f.form.addRow("ω, ángulo panel–terreno [°]", self._texto("omega_t"))
+        f.form.addRow("h, altura de referencia [m]", self._texto("h_conjunto"))
+        f.form.addRow("S, separación entre filas [m]", self._texto("s_filas"))
+        f.form.addRow("Sp, huelgo entre paneles [m]", self._texto("sp"))
+        f.form.addRow("SL, separación longitudinal [m]", self._texto("s_l"))
+        f.form.addRow("ST, separación transversal [m]", self._texto("s_t"))
+        f.form.addRow("Cantidad de filas", self._texto("numero_filas"))
+        f.form.addRow("n, frecuencia natural [Hz]", self._texto("frecuencia"))
+        f.form.addRow(nota("Fig. 4.5-9: Lc 1,8 a 4,4 m; Wg/Lc ≥ 7; ω 0 a 60°; 0,5 ≤ h/Lc ≤ 0,8 (qh se evalúa "
+                           "en h); 0,2 ≤ Lc/S ≤ 0,6; Sp ≤ 0,014·Lc; SL ≤ 0,25·Lc; ST ≤ 2·S; ≥ 3 filas. n es "
+                           "opcional (para Ns)."))
 
-        viento = QFormLayout()
-        viento.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.agregar_bloque_viento(viento, con_abertura=False, con_cerramiento=False)
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(top)
-        for g in (self.g_techo, self.g_inclinado, self.g_paralelo, self.g_terreno):
-            lay.addWidget(g)
-        lay.addLayout(viento)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(450)
-        scroll.setMaximumWidth(540)
-        return scroll
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_paneles(r)
+
+    def escena_3d(self, r, caso: str):
+        return escena_paneles(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        modo = self.valor("modo").split(" (")[0]
+        qh = (f"{r.qh / 1000:.3f} kN/m²", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))
+        if r.filas:
+            neg = min(r.filas, key=lambda f: f.p_negativa)
+            pos = max(r.filas, key=lambda f: f.p_positiva)
+            return {"neg": (f"{neg.p_negativa / 1000:+.3f} kN/m²", neg.zona),
+                    "pos": (f"{pos.p_positiva / 1000:+.3f} kN/m²", pos.zona),
+                    "qh": qh, "extra": (modo, "")}
+        if r.filas_terreno:
+            fn = max(r.filas_terreno, key=lambda f: f.fn_n)
+            mc = max(r.filas_terreno, key=lambda f: f.mc_nm)
+            return {"neg": (f"±{fn.fn_n / 1000:.2f} kN", f"Fn máx. · {fn.zona}"),
+                    "pos": (f"±{mc.mc_nm / 1000:.2f} kN·m", f"Mc máx. · {mc.zona}"),
+                    "qh": qh, "extra": (modo, "")}
+        return {"qh": qh, "extra": (modo, "")}
 
     def _modo(self) -> str:
         return next(k for k, v in MODOS.items() if v == self.valor("modo"))
@@ -174,6 +182,7 @@ class PanelesSolaresPage(FormularioBase):
         self.g_inclinado.setVisible(modo == "techo_inclinado")
         self.g_paralelo.setVisible(modo == "techo_paralelo")
         self.g_terreno.setVisible(modo == "terreno")
+        self.renumerar()
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -268,6 +277,7 @@ class PanelesSolaresPage(FormularioBase):
                                       f"{f.fh_min_n:.0f}"] for f in r.filas_terreno])
         self.nota.setText("\n".join(r.avisos))
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px; color: #b45309;")
@@ -276,6 +286,7 @@ class PanelesSolaresPage(FormularioBase):
             t.setRowCount(0)
         self.nota.setText("")
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo is None:

@@ -10,12 +10,8 @@ import logging
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -31,8 +27,12 @@ from gui.ejecutar_silos import (
     generar_reporte_silo,
 )
 
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from reportes.escenas_tipologias import casos_silo, escena_silo
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
+from ..widgets.pagina import PaginaTipologia
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,19 @@ def _llenar(t: QTableWidget, filas: list[FilaSilo]) -> None:
     t.resizeColumnsToContents()
 
 
-class SilosPage(FormularioBase):
+class SilosPage(PaginaTipologia, FormularioBase):
+    TITULO = "Silos y tanques — SPRFV y C&R (Art. 4.5.2 / 5.10)"
+    SUBTITULO = ("Recipientes cilíndricos verticales aislados, agrupados o con espaciamiento intermedio: empuje "
+                 "total y presiones de C&R en pared, techo y fondo. Se recalcula al editar.")
+    ARCHIVO = "memoria_silos"
+    TARJETAS = {
+        "fe": ("F arrastre SPRFV", "Fuerza de arrastre sobre la pared (Ec. 4.5-1); abajo, el empuje total de "
+                                   "C&R Fe (Ec. 5.10-7)"),
+        "qh": ("qh", "Presión dinámica a la altura H"),
+        "pared": ("Pared p (−) máx.", "Mayor succión de C&R en la pared (Fig. 5.10-1)"),
+        "techo": ("Techo p (−) máx.", "Mayor succión de C&R en el techo"),
+    }
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo = None
@@ -79,48 +91,59 @@ class SilosPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
 
-    def _build_formulario(self) -> QWidget:
-        form = QFormLayout()
-        form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        form.addRow("Diámetro D [m] (≤ 40)", self._texto("diametro"))
-        form.addRow("Altura de la pared H [m] (≤ 40; 0,25 ≤ H/D ≤ 4)", self._texto("altura"))
-        form.addRow("Ángulo del techo θ [grados] (0 a 30)", self._texto("theta"))
-        form.addRow("Espaciamiento centro a centro s/D (vacío = aislado; ≥ 2 aislado, ≤ 1,25 agrupado)",
-                    self._texto("s_d"))
-        form.addRow("Caso de silos agrupados (Fig. 5.10-4)", self._combo("caso_agrupado", ETIQUETA_CASO))
-        form.addRow(self._check("abierto_arriba", "Abierto en la parte superior (GCpi por Ec. 5.10-5)"))
-        form.addRow("GCpi [si es cerrado; vacío = 0, solo presión externa]", self._texto("gcpi"))
-        form.addRow("Área efectiva de viento para C&&R [m²]", self._texto("area"))
-        form.addRow("Separación del fondo al suelo C [m] (vacío = apoyado en el suelo)", self._texto("separacion_fondo"))
-        self.agregar_bloque_viento(form, con_abertura=False, con_cerramiento=False)
-        form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
+    def _build_formulario(self) -> None:
+        geo = self.seccion("Geometría")
+        geo.form.addRow("Diámetro D [m]", self._texto("diametro"))
+        geo.form.addRow("Altura de pared H [m]", self._texto("altura"))
+        geo.form.addRow("Ángulo del techo θ [°]", self._texto("theta"))
+        geo.form.addRow("Separación fondo–suelo C [m]", self._texto("separacion_fondo"))
+        geo.form.addRow(nota("D y H ≤ 40 m, 0,25 ≤ H/D ≤ 4, θ entre 0 y 30° (Art. 5.10). C vacío = apoyado en "
+                             "el suelo."))
+        grupo = self.seccion("Agrupamiento")
+        grupo.form.addRow("Espaciamiento s/D", self._texto("s_d"))
+        grupo.form.addRow("Caso agrupado (Fig. 5.10-4)", self._combo("caso_agrupado", ETIQUETA_CASO))
+        grupo.form.addRow(nota("Vacío o ≥ 2 = aislado; ≤ 1,25 = agrupado; entre ambos se interpola."))
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+        interior = self.seccion("Presión interna y C&R")
+        interior.form.addRow(self._check("abierto_arriba", "Abierto en la parte superior (Ec. 5.10-5)"))
+        interior.form.addRow("GCpi si es cerrado (vacío = 0)", self._texto("gcpi"))
+        interior.form.addRow("Área efectiva C&&R [m²]", self._texto("area"))
+        rafaga = self.seccion("Factor de ráfaga", abierta=False)
+        rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
+        rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(form)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(430)
-        scroll.setMaximumWidth(520)
-        return scroll
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_silo(r)
+
+    def escena_3d(self, r, caso: str):
+        return escena_silo(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        fuerza = next((f for f in r.filas if f.seccion == "Fuerza total"), None)
+        arrastre = next((f for f in r.filas if f.seccion == "SPRFV" and f.unidad == "N"), None)
+
+        def minimo(seccion: str) -> tuple[str, str]:
+            filas = [f for f in r.filas if f.seccion == seccion and f.unidad.startswith("N/m")]
+            if not filas:
+                return ("—", "")
+            f = min(filas, key=lambda f: f.valor)
+            return (f"{f.valor / 1000:+.3f} kN/m²", f.elemento)
+
+        return {
+            "fe": (f"{arrastre.valor / 1000:.2f} kN" if arrastre else "—",
+                   (f"Fe C&R = {fuerza.valor / 1000:.1f} kN · " if fuerza else "") + f"H/D = {r.h_d:.2f}"),
+            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"GCpi = {r.gcpi:+.2f}"),
+            "pared": minimo("C&R paredes"),
+            "techo": minimo("C&R cubierta"),
+        }
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -136,11 +159,11 @@ class SilosPage(FormularioBase):
                 lay.addWidget(self.resumen)
             lay.addWidget(tabla, 1)
             if clave == "C&R paredes":
-                nota = QLabel("Paredes aisladas: se usa la tabla de la Fig. 5.10-1; la fórmula del Art. 5.10.2 NO la "
+                aviso = QLabel("Paredes aisladas: se usa la tabla de la Fig. 5.10-1; la fórmula del Art. 5.10.2 NO la "
                               "reproduce exactamente (hasta 0,2) y se muestra al lado. Revisar antes de usar en un proyecto.")
-                nota.setWordWrap(True)
-                nota.setStyleSheet("color: #b45309;")
-                lay.addWidget(nota)
+                aviso.setWordWrap(True)
+                aviso.setStyleSheet("color: #b45309;")
+                lay.addWidget(aviso)
             self.tabs.addTab(pagina, titulo)
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte")
@@ -201,6 +224,7 @@ class SilosPage(FormularioBase):
         for clave, _titulo in SECCIONES:
             _llenar(self.tablas[clave], [f for f in r.filas if f.seccion == clave])
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px; color: #b45309;")
@@ -208,6 +232,7 @@ class SilosPage(FormularioBase):
         for t in self.tablas.values():
             t.setRowCount(0)
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo is None:

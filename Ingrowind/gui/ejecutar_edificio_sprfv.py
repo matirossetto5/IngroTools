@@ -55,14 +55,26 @@ from viento102.edificio_sprfv.constantes_terreno import obtener_constantes_expos
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.ensamblado import ZonaPresion, ensamblar_edificio
-from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido
-from viento102.edificio_sprfv.presion_dinamica import calcular_kz, calcular_qz
+from viento102.edificio_sprfv.factor_rafaga import (
+    DatosDinamicos,
+    SistemaEstructuralAproximado,
+    altura_equivalente,
+    calcular_g_rigido,
+    calcular_g_rigido_completo,
+    calcular_gf_flexible,
+    estimar_frecuencia_natural_aproximada,
+    intensidad_turbulencia,
+    longitud_escala_turbulencia,
+    respuesta_base,
+)
+from viento102.edificio_sprfv.presion_dinamica import aviso_altura_gradiente, calcular_kz, calcular_qz
 from viento102.edificio_sprfv.tipos import (
     CategoriaExposicion,
     ClasificacionCerramiento,
     DireccionViento,
     CategoriaRiesgo,
     PlantaEdificio,
+    geometria_para_direccion,
 )
 from viento102.edificio_sprfv.velocidad_basica import validar_velocidad_basica
 
@@ -116,7 +128,41 @@ def _parsear_argumentos() -> argparse.Namespace:
         default=None,
         help="Factor de ráfaga G, si se quiere forzar un valor (por defecto: 0,85, edificio rígido, Art. 1.9.1).",
     )
+    parser.add_argument(
+        "--metodo-g",
+        choices=sorted(METODOS_G),
+        default="fijo_085",
+        dest="metodo_g",
+        help="Cómo obtener G si no se fuerza con --g: fijo_085 (Art. 1.9.1), rigido_calculado (Ec. 1.9-6) "
+        "o flexible (Gf, Ec. 1.9-10, requiere --n1 o --sistema-n1, y --beta).",
+    )
+    parser.add_argument("--n1", type=float, default=None, help="Frecuencia natural fundamental n1, en Hz (Art. 1.9.2).")
+    parser.add_argument(
+        "--sistema-n1",
+        choices=sorted(SISTEMAS_N1),
+        default=None,
+        dest="sistema_n1",
+        help="Si no se da --n1: estimarla con la frecuencia aproximada na del Art. 1.9.3 (Ecs. 1.9-2 a 1.9-4).",
+    )
+    parser.add_argument("--beta", type=float, default=0.01, help="Relación de amortiguamiento β (0,01 = 1 %%).")
     return parser.parse_args()
+
+
+METODOS_G = {
+    "fijo_085": "G = 0,85 (edificio rígido, Art. 1.9.1)",
+    "rigido_calculado": "G calculado, edificio rígido (Art. 1.9.4, Ec. 1.9-6)",
+    "flexible": "Gf, edificio flexible (Art. 1.9.5, Ec. 1.9-10)",
+}
+SISTEMAS_N1 = {
+    "portico_acero": SistemaEstructuralAproximado.PORTICO_ACERO_MOMENTO,
+    "portico_hormigon": SistemaEstructuralAproximado.PORTICO_HORMIGON_MOMENTO,
+    "otros": SistemaEstructuralAproximado.OTROS_SISTEMAS_RESISTENTES,
+}
+_ECUACION_N1 = {
+    "portico_acero": "Ec. 1.9-2, na = 8,58 / h^0,8 (pórticos de acero resistentes a momento)",
+    "portico_hormigon": "Ec. 1.9-3, na = 14,93 / h^0,9 (pórticos de hormigón resistentes a momento)",
+    "otros": "Ec. 1.9-4, na = 22,86 / h (otros sistemas resistentes)",
+}
 
 
 class ErrorEntrada(ValueError):
@@ -164,6 +210,93 @@ def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     return [str(w.message) for w in capturadas]
 
 
+def resolver_g(args: argparse.Namespace, planta: PlantaEdificio, exposicion: CategoriaExposicion) -> tuple[float, list[str], list[str]]:
+    """Factor de ráfaga según ``args.metodo_g`` (o el forzado con ``args.g``). Devuelve (G, líneas de la
+    memoria, avisos).
+
+    G y Gf dependen de B y L (Ecs. 1.9-8 y 1.9-15), que se intercambian entre las dos direcciones del
+    SPRFV (Art. 2.4.6). El ensamblado usa un único G para ambas, así que se adopta la ENVOLVENTE (el mayor
+    de los dos) y la memoria muestra los dos. Opciones incorporadas tras contrastar con la calculadora web
+    «CIRSOC Viento» (ver estado/13-contraste-cirsoc-viento-web.md); las funciones del núcleo ya estaban
+    verificadas contra la Tabla C 1.9-1 (test_bloque_1c.py).
+    """
+
+    if args.g is not None:
+        return args.g, ["      Forzado manualmente por el usuario (no calculado por Art. 1.9).", f"      G = {args.g:.3f}"], []
+    metodo = getattr(args, "metodo_g", None) or "fijo_085"
+    if metodo not in METODOS_G:
+        raise ErrorEntrada(f"Método de factor de ráfaga inválido: {metodo!r}")
+    if metodo == "fijo_085":
+        g = calcular_g_rigido()
+        return g, [
+            "      Fuente: Art. 1.9.1 (edificio rígido, valor fijo — no se verificó acá si",
+            "      el edificio califica como rígido, frecuencia natural ≥ 1 Hz).",
+            f"      G = {g:.3f}",
+        ], avisos_rigidez(args.altura, min(args.cumbrera, args.normal_cumbrera))
+
+    lineas: list[str] = []
+    avisos: list[str] = []
+    datos = None
+    if metodo == "flexible":
+        beta = getattr(args, "beta", None)
+        if beta is None or not (0 < beta < 1):
+            raise ErrorEntrada("Gf necesita la relación de amortiguamiento β entre 0 y 1 (p. ej. 0,01 = 1 %).",
+                               "Comentario C 1.9: orientativo 1 % acero, 1,5–2 % hormigón (nivel de servicio).")
+        n1 = getattr(args, "n1", None)
+        sistema = getattr(args, "sistema_n1", None)
+        if n1 is None:
+            if sistema is None:
+                raise ErrorEntrada("Gf necesita la frecuencia natural n1, o el sistema resistente para estimarla "
+                                   "con la frecuencia aproximada (Art. 1.9.3).")
+            try:
+                n1 = min(
+                    estimar_frecuencia_natural_aproximada(SISTEMAS_N1[sistema], geometria_para_direccion(planta, d))
+                    for d in DireccionViento
+                )
+            except ValueError as exc:
+                raise ErrorEntrada(str(exc)) from exc
+            lineas.append(f"      n1 estimada con la frecuencia aproximada, {_ECUACION_N1[sistema]}:")
+            lineas.append(f"      na = {n1:.3f} Hz  (límite inferior; Art. 1.9.2.1: h < 90 m y h < 4·Lef)")
+            if n1 < 1.0:
+                avisos.append(
+                    f"na = {n1:.3f} Hz < 1 Hz: la frecuencia aproximada no demuestra rigidez ni confirma "
+                    "flexibilidad; conviene verificar n1 con un análisis estructural."
+                )
+        elif n1 <= 0:
+            raise ErrorEntrada("La frecuencia natural n1 debe ser positiva.")
+        else:
+            lineas.append(f"      n1 = {n1:.3f} Hz (dato del usuario)")
+        if n1 >= 1.0:
+            avisos.append(f"n1 = {n1:.3f} Hz ≥ 1 Hz: el edificio es rígido; Gf es admisible (C 1.9) pero no obligatorio.")
+        datos = DatosDinamicos(frecuencia_natural=n1, relacion_amortiguamiento=beta)
+        lineas.append(f"      β = {beta:.4f} ({beta * 100:.2f} %)")
+
+    valores = {}
+    for direccion in DireccionViento:
+        geo = geometria_para_direccion(planta, direccion)
+        z_barra = altura_equivalente(geo, exposicion)
+        iz = intensidad_turbulencia(z_barra, exposicion)
+        lz = longitud_escala_turbulencia(z_barra, exposicion)
+        q = respuesta_base(geo, lz)
+        if datos is None:
+            valor = calcular_g_rigido_completo(geo, args.v, exposicion)
+        else:
+            valor = calcular_gf_flexible(geo, args.v, exposicion, datos)
+        valores[direccion] = valor
+        lineas.append(
+            f"      {_NOMBRES_DIRECCION[direccion]}: B = {geo.B:.2f} m, L = {geo.L:.2f} m, z̄ = {z_barra:.2f} m, "
+            f"Iz̄ = {iz:.4f}, Lz̄ = {lz:.1f} m, Q = {q:.4f} → {'G' if datos is None else 'Gf'} = {valor:.3f}"
+        )
+    g = max(valores.values())
+    if datos is None:
+        lineas.insert(0, "      Fuente: Art. 1.9.4, Ec. 1.9-6: G = 0,925·(1 + 1,7·gQ·Iz̄·Q)/(1 + 1,7·gv·Iz̄), gQ = gv = 3,4.")
+        avisos += avisos_rigidez(args.altura, min(args.cumbrera, args.normal_cumbrera))
+    else:
+        lineas.insert(0, "      Fuente: Art. 1.9.5, Ec. 1.9-10: Gf = 0,925·(1 + 1,7·Iz̄·√(gQ²Q² + gR²R²))/(1 + 1,7·gv·Iz̄).")
+    lineas.append(f"      Se adopta la envolvente de ambas direcciones: {'G' if datos is None else 'Gf'} = {g:.3f}")
+    return g, lineas, avisos
+
+
 @dataclass
 class ResultadoCalculo:
     """Resultado completo del pipeline, antes de convertirlo a texto.
@@ -185,6 +318,7 @@ class ResultadoCalculo:
     qz_abertura: float | None
     resultados: dict[DireccionViento, list[ZonaPresion]]
     avisos: list[str] = field(default_factory=list)
+    detalle_g: list[str] = field(default_factory=list)
 
 
 def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
@@ -216,9 +350,11 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     avisos = validar_datos_viento(args)
     kd = obtener_kd_edificio()
     ke = calcular_ke(args.altitud)
-    g = args.g if args.g is not None else calcular_g_rigido()
-    if args.g is None:
-        avisos += avisos_rigidez(args.altura, min(args.cumbrera, args.normal_cumbrera))
+    g, detalle_g, avisos_g = resolver_g(args, planta, exposicion)
+    avisos += avisos_g
+    aviso_zg = aviso_altura_gradiente(args.altura, exposicion)
+    if aviso_zg:
+        avisos.append(aviso_zg)
 
     # De acá en más, cualquier ValueError (incluido el que levanta
     # calcular_kz/calcular_qz si z queda fuera de [0, 1000] m, Art.
@@ -261,6 +397,7 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
         qz_abertura=qz_abertura,
         resultados=resultados,
         avisos=avisos,
+        detalle_g=detalle_g,
     )
 
 
@@ -324,13 +461,7 @@ def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
         "",
         "  2.5 G — Factor de ráfaga",
     ]
-    if args.g is None:
-        lineas.append("      Fuente: Art. 1.9.1 (edificio rígido, valor fijo — no se verificó acá si")
-        lineas.append("      el edificio califica como rígido, frecuencia natural ≥ 1 Hz).")
-        lineas.append(f"      G = {r.g:.3f}")
-    else:
-        lineas.append("      Forzado manualmente por el usuario (no calculado por Art. 1.9.1).")
-        lineas.append(f"      G = {r.g:.3f}")
+    lineas += r.detalle_g
     if r.qz_abertura is not None:
         lineas.append("")
         lineas.append("  2.6 qz en la abertura más alta — presión interna positiva (Art. 2.4.1)")

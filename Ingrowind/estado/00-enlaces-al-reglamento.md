@@ -14,8 +14,20 @@ subraya y, al hacer clic, abre en un visor la página del reglamento donde está
   «Fuente»: tablas de C&R de edificio, silos y otras estructuras). `ui/widgets/visor_pagina.py` — visor y avisos.
 - `python -m ui.verificar_citas` — con el PDF en su lugar, lista cada cita de los reportes con su página o «SIN UBICAR».
 
-**Limitación importante**: el PDF no está en el repositorio, así que el índice automático solo se probó contra un PDF
-sintético. Regla del índice: la primera página donde la cita aparece al *comienzo de una línea* (epígrafe o título),
-sin contar las líneas del índice general (puntos guía). Si el epígrafe de una figura es una imagen, esa figura queda sin
-ubicar: se carga a mano en `paginas_reglamento.json` (clave `fig:5.3-6`, `art:5.3.2`, `tabla:C5.3-1`). Conviene correr
-`ui.verificar_citas` una vez con el PDF real y cargar las que falten.
+**Contra el PDF real (2026-12-09)**: las 41 citas de los reportes tienen su página física en
+`paginas_reglamento.json`, cada una confirmada renderizando la página (encabezado del recuadro de la figura, epígrafe
+de la tabla o título del artículo, más el pie «Cap. N-M»). Un test (`test_todas_las_citas_de_los_reportes_tienen_pagina_verificada`)
+falla si un reporte suma una cita sin página verificada.
+
+Regla del índice automático (respaldo para lo que no está en el JSON): gana el **epígrafe** sobre la mención.
+- Figura: la línea «Figura X» sola (encabezado del recuadro). Una cita a la familia («Fig. 5.3-2») va a la primera
+  variante («Figura 5.3-2A»).
+- Tabla: «Tabla X. Título».
+- Artículo: «X. TÍTULO» con el título en la misma línea (en el índice general va en la línea siguiente).
+- Sin epígrafe en el texto, queda la primera mención al comienzo de una línea (sin las líneas con puntos guía).
+
+Antes valía la primera mención, y caía en comentarios, la lista de símbolos o tablas de ejemplo: Fig. 2.4-4 → 95
+(es 108), Fig. 2.4-1 → 69 (104), Fig. 4.5-5 → 125 (145), Fig. 5.5-1 → 159 (202), Fig. 5.3-2 → 163 (186),
+Tabla 1.6-1 → 33 (45), Tabla 1.9-1 → 31 (59); y los artículos no se ubicaban por el punto tras el número.
+Con la regla nueva, el índice automático coincide con las 41 páginas verificadas. Excepción conocida: el mapa
+Fig. 1.5-1A da 35 en el índice (es 38, en el JSON).

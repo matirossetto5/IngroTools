@@ -48,7 +48,7 @@ def test_calcular_llena_el_reporte(pagina):
     pagina.calcular()
     texto = pagina.reporte.toPlainText()
     assert "MEMORIA DE CÁLCULO" in texto.upper() or len(texto) > 500
-    assert pagina.tabs.currentIndex() == 2
+    assert pagina.tabs.currentWidget() is pagina.reporte
 
 
 def test_dato_invalido_no_rompe_las_vistas(pagina):
@@ -80,10 +80,42 @@ def test_ciudad_completa_velocidad(pagina):
 
 def test_exportar_pdf(pagina, monkeypatch, tmp_path):
     from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
     destino = str(tmp_path / "m.pdf")
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra X"))
     pagina.exportar_pdf()
     assert os.path.getsize(destino) > 1000
+    texto = "".join(p.get_text() for p in pytest.importorskip("pymupdf").open(destino))
+    assert "Obra X" in texto and "Índice" in texto and "Alcance y limitaciones" in texto
+
+
+def test_exportar_pdf_cancelado_en_datos_de_obra_no_guarda(pagina, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    from ui.pages import edificio_sprfv_page
+    llamado = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: llamado.append(1) or ("", "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: None)
+    pagina.exportar_pdf()
+    assert not llamado
+
+
+def test_dialogo_datos_de_obra_recuerda_lo_ultimo(qapp, monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+
+    from ui.widgets import datos_proyecto as dp
+    monkeypatch.setattr(dp, "_ajustes", lambda: QSettings(str(tmp_path / "a.ini"), QSettings.IniFormat))
+    dialogo = dp.DialogoDatosProyecto()
+    dialogo.campos["obra"].setText("Galpón Norte")
+    dialogo.campos["revision"].setText("")
+    assert dialogo.datos().revision == "0"
+    dialogo.accept()
+    assert dp.ultimos_datos().obra == "Galpón Norte"
+    otro = dp.DialogoDatosProyecto()
+    assert otro.campos["obra"].text() == "Galpón Norte"
 
 
 def test_restablecer(pagina):
@@ -528,4 +560,126 @@ def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
         pagina.restablecer(avisar=False)            # los defectos no deben tocar el combo ausente
     for pagina in (ventana.edificio, ventana.edificio_cr, ventana.otras):
         assert "clasificacion" in pagina._campos
+    ventana.close()
+
+
+def test_clasificar_por_aberturas_pone_el_combo(pagina):
+    # Portón de 30 m² en un hastial, el resto cerrado: parcialmente cerrado (Art. 1.10).
+    pagina.poner("ab_hastial1", "30")
+    assert pagina.clasificar_por_aberturas() == "parcialmente_cerrado"
+    assert pagina.valor("clasificacion") == "parcialmente_cerrado"
+    assert pagina._campos["altura_abertura"].isEnabled()
+    assert "Hastial 1" in pagina.resultado_aberturas.text()
+    # Sin aberturas vuelve a cerrado.
+    pagina.poner("ab_hastial1", "")
+    assert pagina.clasificar_por_aberturas() == "cerrado"
+    # Abertura mayor que la pared: avisa, no cambia el combo.
+    pagina.poner("ab_hastial1", "9999")
+    assert pagina.clasificar_por_aberturas() is None
+    assert pagina.valor("clasificacion") == "cerrado"
+
+
+def test_metodo_de_rafaga_flexible(pagina):
+    from gui.ejecutar_edificio_sprfv import METODOS_G
+    assert not pagina._campos["n1"].isEnabled()
+    pagina.poner("metodo_g", METODOS_G["flexible"])
+    assert pagina._campos["n1"].isEnabled()
+    pagina.poner("n1", "0.5")
+    pagina.poner("beta", "2")
+    args = pagina.armar_args()
+    assert (args.metodo_g, args.n1, args.beta) == ("flexible", 0.5, pytest.approx(0.02))
+    pagina.calcular()
+    assert "Ec. 1.9-10" in pagina.reporte.toPlainText()
+    # Estimar n1: el campo n1 se deshabilita y el runner usa el sistema.
+    pagina.poner("origen_n1", "Estimar: pórtico de acero (Ec. 1.9-2)")
+    assert not pagina._campos["n1"].isEnabled()
+    assert pagina.armar_args().sistema_n1 == "portico_acero"
+    pagina.restablecer(avisar=False)
+    assert pagina.armar_args().metodo_g == "fijo_085"
+
+
+def test_modelo_3d(pagina):
+    # El visor 3D muestra las presiones con flechas y la barra del caso de carga; la geometría lleva cotas.
+    assert pagina.visor.escena.caras and pagina.visor.escena.flechas
+    assert pagina.visor.escena.leyenda is not None
+    pagina.tabs.setCurrentWidget(pagina.tab_modelo)
+    assert not pagina.barra_caso.isHidden()
+    pagina.modo_3d.elegir("Geometría")
+    assert pagina.visor.escena.cotas and not pagina.visor.escena.flechas
+    assert not pagina.combo_direccion.isEnabled()
+    pagina.modo_3d.elegir("Presiones")
+    assert pagina.combo_direccion.isEnabled()
+    pagina.tabs.setCurrentWidget(pagina.reporte)
+    assert pagina.barra_caso.isHidden()
+    # Tarjetas de resultados al día con el formulario.
+    assert "kN/m²" in pagina.tarjetas["qh"].valor.text()
+    # Con datos inválidos deja el aviso en vez de romper.
+    pagina.poner("altura", "abc")
+    pagina.actualizar_vistas()
+    assert not pagina.visor.escena.caras and pagina.visor.escena.aviso
+    assert pagina.tarjetas["qh"].valor.text() == "—"
+    assert not pagina.visor.imagen(400, 300).isNull()
+
+
+def test_clasificacion_muestra_etiquetas_legibles(pagina):
+    combo = pagina._campos["clasificacion"]
+    assert combo.currentText() == "Cerrado" and pagina.valor("clasificacion") == "cerrado"
+    pagina.poner("clasificacion", "parcialmente_abierto")      # por clave (archivos viejos) ...
+    assert combo.currentText() == "Parcialmente abierto"
+    pagina.poner("clasificacion", "Abierto")                   # ... o por etiqueta
+    assert pagina.valor("clasificacion") == "abierto"
+
+
+# ------------------------------------------------------------------ diseño común de las tipologías
+PAGINAS_TIPOLOGIA = ("cartel", "cubierta_aislada", "silos", "edificio_cr", "otras", "paneles")
+
+
+@pytest.mark.parametrize("nombre", PAGINAS_TIPOLOGIA)
+def test_tipologias_tienen_modelo_3d_tarjetas_y_pdf(qapp, monkeypatch, tmp_path, nombre):
+    """Todas las pestañas usan el diseño de SPRFV: secciones, tarjetas, pestaña «Modelo 3D» primero, memoria al
+    final, y exportan la memoria a PDF con las vistas 3D."""
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    pagina = getattr(ventana, nombre)
+    assert pagina.tabs.tabText(0) == "Modelo 3D" and pagina.tabs.widget(0) is pagina.vista
+    assert pagina.tabs.tabText(pagina.tabs.count() - 1) == "Memoria de cálculo"
+    assert pagina._secciones and all(s.form.rowCount() for s in pagina._secciones)
+    # Numeración corrida solo de las secciones visibles.
+    visibles = [s.insignia.text() for s in pagina._secciones if not s.isHidden()]
+    assert visibles == [str(i) for i in range(1, len(visibles) + 1)]
+    # Tarjetas y modelo 3D al día con el cálculo inicial.
+    assert pagina.resultado_actual() is not None
+    assert all(t.valor.text() != "—" for t in list(pagina.tarjetas.values())[:2])
+    escena = pagina.vista.visor.escena
+    assert escena.caras and escena.flechas and not escena.aviso       # (el equipo solo lleva fuerzas, sin leyenda)
+    casos = pagina.vista.casos()
+    assert casos and pagina.vista.combo.isHidden() == (len(casos) == 1)
+    for caso in casos:
+        assert pagina.vista.escena(caso).caras
+    # PDF: portada + una página por caso + memoria.
+    ruta = tmp_path / "memoria.pdf"
+    pagina.generar_pdf(str(ruta))
+    assert ruta.read_bytes()[:4] == b"%PDF" and ruta.stat().st_size > 20_000
+    datos = dict(pagina.datos_formulario())
+    assert "Velocidad básica del viento V [m/s]" in datos and "Ciudad (Fig. 1.5-1D, opcional)" not in datos
+    ventana.close()
+
+
+@pytest.mark.parametrize("nombre", PAGINAS_TIPOLOGIA)
+def test_tipologias_con_datos_invalidos_vacian_3d_y_tarjetas(qapp, nombre):
+    ventana = MainWindow()
+    pagina = getattr(ventana, nombre)
+    pagina.poner("v", "abc")
+    pagina.actualizar()
+    assert pagina.resultado_actual() is None
+    assert not pagina.vista.visor.escena.caras and pagina.vista.visor.escena.aviso
+    assert all(t.valor.text() == "—" for t in pagina.tarjetas.values())
+    ventana.close()
+
+
+def test_secciones_con_ampersand_no_pierden_la_letra(qapp):
+    ventana = MainWindow()
+    titulos = [s.boton.text() for s in ventana.silos._secciones]
+    assert "Presión interna y C&&R" in titulos
     ventana.close()

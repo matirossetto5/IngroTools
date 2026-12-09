@@ -11,13 +11,8 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
-    QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
-    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -33,8 +28,12 @@ from gui.ejecutar_otras_estructuras import (
     generar_reporte_oe,
 )
 
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from reportes.escenas_tipologias import casos_otras, escena_otras
+
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
+from ..widgets.pagina import PaginaTipologia
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +54,18 @@ def _fmt_valor(f: FilaOE) -> str:
     return f"{f.valor:.2f} kN" if f.unidad == "kN" else f"{f.valor:+.0f} {f.unidad}"
 
 
-class OtrasEstructurasPage(FormularioBase):
+class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
+    TITULO = "Otras estructuras — equipos, parapetos, voladizos y aleros"
+    SUBTITULO = ("Elementos sobre o adosados a un edificio (Arts. 4.5.1, 4.8, 2.4.4/2.4.5 y 5.6 a 5.9). Cada "
+                 "elemento muestra solo sus datos; se recalcula al editar.")
+    ARCHIVO = "memoria_otras_estructuras"
+    TARJETAS = {
+        "sprfv": ("SPRFV", "Acción principal sobre el elemento"),
+        "cr": ("C&R |p| máx.", "Mayor presión o succión de componentes"),
+        "qh": ("qh", "Presión dinámica a la altura h del edificio"),
+        "elemento": ("Elemento", "Tipo de elemento calculado"),
+    }
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ultimo = None
@@ -64,9 +74,8 @@ class OtrasEstructurasPage(FormularioBase):
         self._timer.setInterval(RETARDO_MS)
         self._timer.timeout.connect(self.actualizar)
 
-        layout = QHBoxLayout(self)
-        layout.addWidget(self._build_formulario())
-        layout.addWidget(self._build_resultados(), 1)
+        self._build_formulario()
+        self.armar_pagina(self._build_resultados(), self.reporte)
         self.restablecer(avisar=False)
         self._campos["modo"].currentIndexChanged.connect(self._mostrar_grupos)
         self.conectar_cambios(lambda *_: self._timer.start())
@@ -74,68 +83,72 @@ class OtrasEstructurasPage(FormularioBase):
         self.actualizar()
 
     # ---------------------------------------------------------------- formulario
-    def _grupo(self, titulo: str) -> tuple[QGroupBox, QFormLayout]:
-        g = QGroupBox(titulo)
-        f = QFormLayout(g)
-        f.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        return g, f
+    def _build_formulario(self) -> None:
+        elemento = self.seccion("Elemento")
+        elemento.form.addRow("Elemento", self._combo("modo", list(MODOS.values())))
 
-    def _build_formulario(self) -> QWidget:
-        top = QFormLayout()
-        top.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        top.addRow("Elemento", self._combo("modo", list(MODOS.values())))
+        self.g_edificio = f = self.seccion("Edificio de apoyo")
+        f.form.addRow("h, altura media de cubierta [m]", self._texto("altura"))
+        f.form.addRow("θ de la cubierta [°]", self._texto("theta"))
 
-        self.g_edificio, f = self._grupo("Edificio de apoyo")
-        f.addRow("h: altura media de cubierta [m]", self._texto("altura"))
-        f.addRow("θ de la cubierta [°]", self._texto("theta"))
+        self.g_cubierta = f = self.seccion("Cubierta y zonas (Cap. 5, h ≤ 20 m)")
+        f.form.addRow("Forma de cubierta", self._combo("forma", list(FORMAS.values())))
+        f.form.addRow("Dimensión paralela al viento [m]", self._texto("normal_cumbrera"))
+        f.form.addRow("Área efectiva de viento [m²]", self._texto("area"))
+        f.form.addRow("Zona de pared del elemento", self._combo("zona_pared", ["4", "5"]))
+        f.form.addRow("Zona de cubierta del elemento", self._combo("zona_cubierta", ["1", "2", "3"]))
 
-        self.g_cubierta, f = self._grupo("Cubierta y zonas (GCp del Cap. 5, h ≤ 20 m)")
-        f.addRow("Forma de cubierta", self._combo("forma", list(FORMAS.values())))
-        f.addRow("Dimensión del edificio paralela al viento [m]", self._texto("normal_cumbrera"))
-        f.addRow("Área efectiva de viento [m²]", self._texto("area"))
-        f.addRow("Zona de pared donde está el elemento", self._combo("zona_pared", ["4", "5"]))
-        f.addRow("Zona de cubierta donde está el elemento", self._combo("zona_cubierta", ["1", "2", "3"]))
+        self.g_equipo = f = self.seccion("Equipo sobre techo (Art. 4.5.1)")
+        f.form.addRow("B del edificio, normal al viento [m]", self._texto("b"))
+        f.form.addRow("L del edificio, paralela al viento [m]", self._texto("l"))
+        f.form.addRow("Af, área proyectada vertical [m²]", self._texto("af"))
+        f.form.addRow("Ar, área proyectada horizontal [m²]", self._texto("ar"))
+        f.form.addRow("Área de cada pared del equipo [m²]", self._texto("area_pared_equipo"))
+        f.form.addRow(nota("El área de cada pared del equipo se usa para su C&R (Art. 5.8)."))
 
-        self.g_equipo, f = self._grupo("Equipo sobre techo (Art. 4.5.1)")
-        f.addRow("B: dimensión horizontal del edificio normal al viento [m]", self._texto("b"))
-        f.addRow("L: dimensión horizontal del edificio paralela al viento [m]", self._texto("l"))
-        f.addRow("Af: área proyectada vertical del equipo [m²]", self._texto("af"))
-        f.addRow("Ar: área proyectada horizontal del equipo [m²]", self._texto("ar"))
-        f.addRow("Área de cada pared del equipo (Art. 5.8) [m²]", self._texto("area_pared_equipo"))
+        self.g_parapeto = f = self.seccion("Parapeto")
+        f.form.addRow("Altura del parapeto [m]", self._texto("altura_parapeto"))
 
-        self.g_parapeto, f = self._grupo("Parapeto")
-        f.addRow("Altura del parapeto [m]", self._texto("altura_parapeto"))
+        self.g_alero = f = self.seccion("Alero adosado (Art. 5.9)")
+        f.form.addRow("hc/he", self._texto("hc_he"))
+        f.form.addRow(nota("hc = altura en el borde exterior, he = altura en el borde adosado."))
 
-        self.g_alero, f = self._grupo("Alero adosado (Art. 5.9)")
-        f.addRow("hc/he: altura en el borde exterior / en el borde adosado", self._texto("hc_he"))
+        sitio = self.seccion("Viento y terreno")
+        self.agregar_campos_sitio(sitio.form)
+        cerr = self.seccion("Cerramiento")
+        self.agregar_campos_cerramiento(cerr.form, con_abertura=False)
+        rafaga = self.seccion("Factor de ráfaga", abierta=False)
+        rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
+        rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
 
-        viento = QFormLayout()
-        viento.setRowWrapPolicy(QFormLayout.WrapLongRows)
-        self.agregar_bloque_viento(viento, con_abertura=False)
-        viento.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
+    # ------------------------------------------------------------ 3D y tarjetas
+    def casos_3d(self, r) -> list[str]:
+        return casos_otras(r)
 
-        restablecer = QPushButton("Restablecer valores")
-        restablecer.clicked.connect(self.restablecer)
-        exportar = QPushButton("Exportar reporte (texto)…")
-        exportar.clicked.connect(self.exportar_texto)
-        cuerpo = QWidget()
-        lay = QVBoxLayout(cuerpo)
-        titulo = QLabel("Datos de entrada")
-        titulo.setStyleSheet("font-weight: bold; font-size: 14px;")
-        lay.addWidget(titulo)
-        lay.addLayout(top)
-        for g in (self.g_edificio, self.g_cubierta, self.g_equipo, self.g_parapeto, self.g_alero):
-            lay.addWidget(g)
-        lay.addLayout(viento)
-        lay.addWidget(restablecer)
-        lay.addWidget(exportar)
-        lay.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(cuerpo)
-        scroll.setMinimumWidth(450)
-        scroll.setMaximumWidth(540)
-        return scroll
+    def escena_3d(self, r, caso: str):
+        return escena_otras(r, caso)
+
+    def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        def presion(f: FilaOE) -> tuple[str, str]:
+            return (f"{f.valor / 1000:+.3f} kN/m²", f.concepto.split(",")[0])
+
+        sprfv = [f for f in r.filas if f.seccion == "SPRFV"]
+        principal = ("—", "no aplica")
+        fuerzas = [f for f in sprfv if f.unidad in ("N", "kN")]
+        if fuerzas:
+            f = max(fuerzas, key=lambda f: abs(f.valor) * (1000 if f.unidad == "kN" else 1))
+            kn = f.valor / 1000 if f.unidad == "N" else f.valor
+            principal = (f"{kn:.2f} kN", f.concepto.split(",")[0].split(" = ")[0])
+        elif sprfv:
+            principal = presion(max(sprfv, key=lambda f: abs(f.valor)))
+        cr = [f for f in r.filas if f.seccion == "C&R" and f.unidad.startswith("N/m")]
+        cr_max = presion(max(cr, key=lambda f: abs(f.valor))) if cr else ("—", "no aplica")
+        return {
+            "sprfv": principal,
+            "cr": cr_max,
+            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g}"),
+            "elemento": (self.valor("modo").split(" (")[0], ""),
+        }
 
     def _modo(self) -> str:
         return next(k for k, v in MODOS.items() if v == self.valor("modo"))
@@ -149,6 +162,7 @@ class OtrasEstructurasPage(FormularioBase):
         self.g_parapeto.setVisible(m == "parapeto")
         self.g_alero.setVisible(m == "alero")
         self._campos["theta"].setEnabled(m != "equipo" and m != "alero")
+        self.renumerar()
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -225,6 +239,7 @@ class OtrasEstructurasPage(FormularioBase):
         self._llenar(r.filas)
         self.nota.setText("\n".join(r.avisos))
         self.reporte.setPlainText(reporte)
+        self.al_actualizar(r)
 
     def _llenar(self, filas: list[FilaOE]) -> None:
         self.tabla.setRowCount(len(filas))
@@ -246,6 +261,7 @@ class OtrasEstructurasPage(FormularioBase):
         self.tabla.setRowCount(0)
         self.nota.setText("")
         self.reporte.setPlainText(mensaje)
+        self.al_actualizar(None)
 
     def exportar_texto(self) -> None:
         if self._ultimo is None:

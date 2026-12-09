@@ -126,3 +126,56 @@ def test_avisos_rigidez_solo_para_edificios_altos_o_esbeltos():
     assert avisos_rigidez(15.0, 20.0) == []
     assert "flexible" in avisos_rigidez(150.0, 50.0)[0]
     assert "flexible" in avisos_rigidez(30.0, 6.0)[0]
+
+
+# --- Métodos de factor de ráfaga (agregados al contrastar con la calculadora web, estado/13) --------
+
+def _args_g(**extra):
+    import argparse
+    base = dict(cumbrera=40.0, normal_cumbrera=20.0, altura=8.0, theta=15.0, v=45.0, exposicion="C",
+                clasificacion="cerrado", kzt=1.0, altitud=0.0, altura_abertura=None, g=None)
+    base.update(extra)
+    return argparse.Namespace(**base)
+
+
+def test_g_por_defecto_sigue_siendo_0_85_sin_los_argumentos_nuevos():
+    from gui.ejecutar_edificio_sprfv import calcular_resultados
+    assert calcular_resultados(_args_g()).g == 0.85
+
+
+def test_g_rigido_calculado_es_la_envolvente_de_las_dos_direcciones():
+    from gui.ejecutar_edificio_sprfv import calcular_resultados
+    from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido_completo
+    from viento102.edificio_sprfv.tipos import (CategoriaExposicion, DireccionViento, PlantaEdificio,
+                                                geometria_para_direccion)
+    r = calcular_resultados(_args_g(metodo_g="rigido_calculado"))
+    planta = PlantaEdificio(dimension_cumbrera=40.0, dimension_normal_cumbrera=20.0, h=8.0, theta=15.0)
+    esperado = max(calcular_g_rigido_completo(geometria_para_direccion(planta, d), 45.0, CategoriaExposicion.C)
+                   for d in DireccionViento)
+    assert r.g == pytest.approx(esperado)
+    assert any("Ec. 1.9-6" in linea for linea in r.detalle_g)
+
+
+def test_gf_flexible_con_n1_dato_y_con_n1_estimada():
+    from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados
+    r = calcular_resultados(_args_g(altura=40.0, theta=5.0, metodo_g="flexible", n1=0.4, beta=0.01))
+    assert r.g > 0.85
+    estimada = calcular_resultados(_args_g(altura=40.0, theta=5.0, metodo_g="flexible",
+                                           n1=None, sistema_n1="portico_acero", beta=0.01))
+    assert any("Ec. 1.9-2" in linea for linea in estimada.detalle_g)
+    assert any("< 1 Hz" in aviso for aviso in estimada.avisos)
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args_g(metodo_g="flexible", n1=None, sistema_n1=None, beta=0.01))
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args_g(metodo_g="flexible", n1=0.5, beta=0.0))
+
+
+def test_g_forzado_tiene_prioridad_sobre_el_metodo():
+    from gui.ejecutar_edificio_sprfv import calcular_resultados
+    assert calcular_resultados(_args_g(g=0.9, metodo_g="flexible")).g == 0.9
+
+
+def test_aviso_de_altura_gradiente_en_el_reporte():
+    from gui.ejecutar_edificio_sprfv import calcular_resultados
+    r = calcular_resultados(_args_g(altura=620.0, theta=5.0, cumbrera=700.0, normal_cumbrera=700.0, exposicion="D"))
+    assert any("C 1.13.1" in aviso for aviso in r.avisos)

@@ -112,3 +112,26 @@ def calcular_qh(
     """
 
     return calcular_qz(h, v, kzt, kd, ke, categoria_exposicion)
+
+
+def aviso_altura_gradiente(z: float, categoria_exposicion: CategoriaExposicion) -> str | None:
+    """Aviso (no bloqueante) si la altura z supera la altura gradiente zg de la exposición.
+
+    Fuente: CIRSOC 102-25, Tabla 1.13-1 (Kz = 2,41 constante para z > zg) y Comentario C 1.13.1: por
+    encima de zg el perfil de viento deja de estar representado por la ley potencial y se requieren
+    estudios especiales. ``calcular_kz`` sigue devolviendo 2,41 (no se bloquea el cálculo); este aviso lo
+    deja asentado en el reporte. Solo puede ocurrir en exposición C (zg = 750 m) o D (zg = 590 m): en B,
+    zg = 1000 m coincide con el límite de validez del perfil.
+
+    Incorporado al contrastar con la calculadora web «CIRSOC Viento» (2026-12-09), que corta el cálculo
+    en ese punto (ver estado/13-contraste-cirsoc-viento-web.md).
+    """
+
+    zg = obtener_constantes_exposicion(categoria_exposicion).zg
+    if z > zg:
+        return (
+            f"La altura z = {z:g} m supera la altura gradiente zg = {zg:g} m de la exposición "
+            f"{categoria_exposicion.value}: Kz se toma = {KZ_MAXIMO:g} (Tabla 1.13-1), pero el Comentario "
+            "C 1.13.1 pide estudios especiales del perfil de viento para esta estructura."
+        )
+    return None

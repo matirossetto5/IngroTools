@@ -101,6 +101,46 @@ def test_indexar_paginas_ignora_el_indice_y_las_menciones():
     assert not any(k.startswith("art:0") for k in idx)           # «0.85 Cerrados» no es un artículo
 
 
+def test_indexar_paginas_prefiere_el_epigrafe_a_una_mencion_anterior():
+    # Casos reales del PDF (verificados renderizando las páginas): la mención en un comentario, en la lista de
+    # símbolos o en una tabla de ejemplo aparece ANTES que la figura/tabla.
+    paginas = [
+        "Kd factor de direccionalidad del viento en\nTabla 1.6-1",                         # lista de símbolos
+        "Tabla 1.6-1. Factor de direccionalidad de viento,\nTipo de estructura",           # epígrafe de la tabla
+        "Figuras 2.4-4 a 2.4-7.\nFiguras 5.5-1, 5.5-2 y 5.5-3 cubiertas",                  # comentario
+        "Figura 4.5-5: techos que tienen un ángulo de inclinación\nFigura 2.4-1(cont.)",  # comentario y celda
+        "Sistema principal resistente\nFigura 2.4-1\nCoeficientes de presión externa",     # recuadro de la figura
+        "Sistema principal resistente\nFigura 2.4-4  \nCoeficientes de presión neta",
+        "Componentes y revestimientos\nFigura 5.5-1\nCoeficientes de presión neta",
+    ]
+    idx = rg.indexar_paginas(paginas)
+    assert idx["tabla:1.6-1"] == 2
+    assert idx["fig:2.4-1"] == 5 and idx["fig:2.4-4"] == 6 and idx["fig:5.5-1"] == 7
+    assert idx["fig:4.5-5"] == 4                     # sin epígrafe en el texto: queda la mención como respaldo
+
+
+def test_indexar_paginas_cita_a_una_familia_de_figuras_va_a_la_primera_variante():
+    paginas = [
+        "Figuras 5.3-2 A-G, al coeficiente de presión positivo",
+        "Componentes y revestimientos\nFigura 5.3-2A  \nCoeficientes",
+        "Componentes y revestimientos\nFigura 5.3-2B\nCoeficientes",
+        "Figura 5.3-2B",                              # repetida más adelante: no la desplaza
+    ]
+    idx = rg.indexar_paginas(paginas)
+    assert idx["fig:5.3-2"] == 2 and idx["fig:5.3-2A"] == 2 and idx["fig:5.3-2B"] == 3
+
+
+def test_indexar_paginas_titulos_de_articulo_con_punto_final():
+    paginas = [
+        "1.12.\nFACTOR DE ALTITUD\n5.11.\nPANELES SOLARES SOBRE CUBIERTAS",   # índice general: título abajo
+        "importante ingreso de agua\n1.12. FACTOR DE ALTITUD\nC 1.12. FACTOR DE ALTITUD",
+        "4.5.3\ny\n5.11.  PANELES SOLARES SOBRE CUBIERTAS",                     # «4.5.3 y …» es una referencia
+        "4.5.3.  Paneles solares en techos de edificios",
+    ]
+    idx = rg.indexar_paginas(paginas)
+    assert idx["art:1.12"] == 2 and idx["art:5.11"] == 3 and idx["art:4.5.3"] == 4
+
+
 def test_construir_indice_lee_el_pdf_y_usa_cache(tmp_path):
     pdf, cache = tmp_path / "r.pdf", tmp_path / "cache.json"
     _pdf_sintetico(pdf, PAGINAS)
@@ -315,6 +355,15 @@ def test_verificar_citas_junta_las_citas_de_todos_los_reportes(qapp):
     assert len(claves) > 25
 
 
+def test_todas_las_citas_de_los_reportes_tienen_pagina_verificada(qapp):
+    """Cada cita de los reportes tiene su página FÍSICA verificada a mano (renderizando el PDF) en
+    `paginas_reglamento.json`; así el enlace funciona aunque cambie la heurística del índice. Si se agrega una
+    cita nueva a un reporte, ubicarla con `python -m ui.verificar_citas`, confirmarla viendo la página y cargarla."""
+    from ui.verificar_citas import citas_de_los_reportes
+    faltan = set(citas_de_los_reportes()) - set(rg.semillas())
+    assert not faltan, f"Sin página verificada en paginas_reglamento.json: {sorted(faltan)}"
+
+
 def test_verificar_citas_sin_pdf_avisa(monkeypatch, capsys, tmp_path):
     from ui import verificar_citas
     monkeypatch.setattr(verificar_citas.reglamento, "RUTA_REGLAMENTO", tmp_path / "no.pdf")
@@ -329,6 +378,7 @@ def test_verificar_citas_con_pdf_sintetico(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(verificar_citas.reglamento, "RUTA_REGLAMENTO", pdf)
     monkeypatch.setattr(rg, "RUTA_REGLAMENTO", pdf)
     monkeypatch.setattr(rg, "ARCHIVO_INDICE", tmp_path / "c.json")
+    monkeypatch.setattr(rg, "semillas", lambda: {})          # el repo ya tiene todas las citas verificadas
     monkeypatch.setattr(rg, "construir_indice", lambda ruta=pdf, cache=None: rg.indexar_paginas(["Figura 5.3-1 Paredes\n4.5.1 Estructuras"]))
     rg.olvidar_indice()
     assert verificar_citas.main() == 2                       # la mayoría de las citas no está en el PDF sintético

@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 832 tests**
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 897 tests** (al 2026-12-09; antes 896)
 (575 del núcleo `viento102/` y 257 de los runners y la interfaz en `gui/`, al
 2026-10-20), todos pasando. Correr con:
 
@@ -142,6 +142,7 @@ El detalle de cada bloque vive en `estado/` (un archivo por bloque):
 - [Bloque ST-1: Silos y Tanques, SPRFV + C&R — Arts. 4.5.2 y 5.10 — terminado](estado/10-bloque-st-1.md)
 - [Bloque PS-1: Paneles solares de bajo perfil sobre techos — Art. 4.5.3 (Cap. 4) + Art. 5.11 (Cap. 5) — terminado](estado/11-bloque-ps-1.md)
 - [Bloque PS-2: cierre de "Paneles solares" — Art. 4.5.4 (Cap. 4) + Art. 4.5.5 (Cap. 4, sin parte dinámica) + Art. 5.12 (Cap. 5) — terminado](estado/12-bloque-ps-2.md)
+- [Contraste con la calculadora web «CIRSOC Viento» (2026-12-09): 4 correcciones, clasificación de cerramiento por aberturas y G/Gf elegible en la interfaz](estado/13-contraste-cirsoc-viento-web.md)
 
 ## 6. Correcciones encontradas contra el prompt original (verificadas contra el PDF)
 
@@ -226,10 +227,10 @@ Del núcleo de Edificio SPRFV (Bloques 1a-1f):
 
 Pendientes de decisión, detectados en la revisión del 2026-10-20 (requieren el PDF
 o al responsable técnico antes de tocar código):
-- **G sin verificar rigidez**: los runners usan G = 0,85; desde el 2026-10-21 el reporte del
-  edificio SPRFV avisa cuando h > 60 m o h > 4× la menor dimensión (criterio orientativo).
-  `calcular_gf_flexible`, `datos_dinamicos_conservadores` y `calcular_g_rigido_completo` siguen
-  sin llegar a la interfaz (faltan n1 y amortiguamiento como datos de entrada).
+- **G sin verificar rigidez**: los runners usan G = 0,85 por defecto; desde el 2026-10-21 el reporte del
+  edificio SPRFV avisa cuando h > 60 m o h > 4× la menor dimensión (criterio orientativo). Desde el
+  2026-12-09 la pestaña SPRFV permite elegir G calculado (Ec. 1.9-6) o Gf (Ec. 1.9-10, con n1 dato o
+  estimada y β); las demás tipologías siguen con 0,85.
 - **Excepción de la distancia `a` (Fig. 5.3-1)**: corregida el 2026-10-21; ahora 0,8h es un
   tope sobre `a` (como ASCE 7), no un nuevo multiplicador. Confirmar la redacción contra el PDF.
 - **Presión mínima de C&R (Art. 5.2.2)**: solo se aplica en edificios de h ≤ 20 m; no

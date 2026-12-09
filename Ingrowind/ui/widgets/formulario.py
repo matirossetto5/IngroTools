@@ -33,6 +33,33 @@ DEFECTOS_VIENTO = {
 }
 
 
+# Texto visible de las claves de cerramiento (el valor interno sigue siendo la clave del runner).
+ETIQUETAS_CLASIFICACION = {
+    "cerrado": "Cerrado",
+    "parcialmente_cerrado": "Parcialmente cerrado",
+    "parcialmente_abierto": "Parcialmente abierto",
+    "abierto": "Abierto",
+}
+
+
+class ComboClaves(QComboBox):
+    """Combo que muestra etiquetas legibles pero trabaja con claves: ``clave()`` devuelve la clave elegida y
+    ``findText`` acepta la clave o la etiqueta (así se abren los archivos guardados con la clave)."""
+
+    def __init__(self, etiquetas: dict[str, str]) -> None:
+        super().__init__()
+        self._etiquetas = etiquetas
+        for clave, etiqueta in etiquetas.items():
+            self.addItem(etiqueta, clave)
+
+    def clave(self) -> str:
+        return self.currentData()
+
+    def findText(self, texto: str, *args) -> int:  # noqa: N802 -- API de Qt
+        i = self.findData(texto)
+        return i if i >= 0 else super().findText(texto, *args)
+
+
 def a_float(texto: str) -> float | None:
     try:
         return float(texto.strip().replace(",", "."))
@@ -57,6 +84,11 @@ class FormularioBase(QWidget):
         self._campos[clave] = combo
         return combo
 
+    def _combo_claves(self, clave: str, etiquetas: dict[str, str]) -> ComboClaves:
+        combo = ComboClaves(etiquetas)
+        self._campos[clave] = combo
+        return combo
+
     def _check(self, clave: str, texto: str) -> QCheckBox:
         check = QCheckBox(texto)
         self._campos[clave] = check
@@ -69,6 +101,8 @@ class FormularioBase(QWidget):
         w = self._campos[clave]
         if isinstance(w, QCheckBox):
             return "1" if w.isChecked() else ""
+        if isinstance(w, ComboClaves):
+            return w.clave()
         return w.currentText() if isinstance(w, QComboBox) else w.text()
 
     def poner(self, clave: str, valor: str) -> None:
@@ -105,6 +139,12 @@ class FormularioBase(QWidget):
                               con_cerramiento: bool = True) -> None:
         """`con_cerramiento=False` omite la clasificación de cerramiento en las tipologías que no la usan
         (cartel, cubierta aislada —abierta por definición—, silos —con su propio GCpi— y paneles)."""
+        self.agregar_campos_sitio(form, con_cerramiento=False)
+        if con_cerramiento:
+            self.agregar_campos_cerramiento(form, con_abertura)
+
+    def agregar_campos_sitio(self, form: QFormLayout, con_cerramiento: bool = False) -> None:
+        """V (con ciudad y categoría de riesgo), exposición, Kzt y altitud."""
         form.addRow("Velocidad básica del viento V [m/s]", self._texto("v"))
         # Ciudad + categoría de riesgo (Fig. 1.5-1D, Art. 1.5.1): completan V con la tabla del
         # propio reglamento. Para otras localidades, «Ver mapa de viento» abre el mapa real.
@@ -124,11 +164,14 @@ class FormularioBase(QWidget):
         form.addRow(fila)
 
         form.addRow("Categoría de exposición", self._combo("exposicion", ["B", "C", "D"]))
-        if con_cerramiento:
-            form.addRow("Clasificación de cerramiento",
-                        self._combo("clasificacion", sorted(_NOMBRES_CLASIFICACION)))
         form.addRow("Factor topográfico Kzt (1,0 = sin efectos)", self._texto("kzt"))
         form.addRow("Altitud del terreno s.n.m. [m]", self._texto("altitud"))
+
+    def agregar_campos_cerramiento(self, form: QFormLayout, con_abertura: bool = True) -> None:
+        """Clasificación de cerramiento (Art. 1.10) y, si corresponde, la altura de la abertura más alta."""
+        form.addRow("Clasificación de cerramiento",
+                    self._combo_claves("clasificacion",
+                                       {k: ETIQUETAS_CLASIFICACION.get(k, k) for k in _orden_clasificacion()}))
         if con_abertura:
             self._campos["clasificacion"].currentIndexChanged.connect(self._on_clasificacion)
             form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
@@ -183,3 +226,8 @@ class FormularioBase(QWidget):
     @staticmethod
     def mensaje_error(exc: ErrorEntrada) -> str:
         return str(exc) + (f"\n\n{exc.sugerencia}" if exc.sugerencia else "")
+
+
+def _orden_clasificacion() -> list[str]:
+    orden = [k for k in ETIQUETAS_CLASIFICACION if k in _NOMBRES_CLASIFICACION]
+    return orden + sorted(k for k in _NOMBRES_CLASIFICACION if k not in orden)

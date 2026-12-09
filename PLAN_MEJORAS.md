@@ -14,6 +14,12 @@
 | 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
 
+**Contraste con la calculadora web «CIRSOC Viento» (2026-12-09):** ver
+`Ingrowind/estado/13-contraste-cirsoc-viento-web.md`. Se corrigieron el aviso de V (> 70 m/s saltaba con ciudades
+del propio reglamento), el Kd de silos (0,85 → 1,0) y la curva positiva de C&R de vertiente única 5.3-5A
+(envolvente de dos lecturas); se agregaron la clasificación de cerramiento desde aberturas y G/Gf elegible en
+la pestaña SPRFV. Tres valores quedan para el revisor técnico (sección 5 de ese archivo).
+
 **Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
 no están en el repo) o decidir los puntos abiertos de Losetas (`NOTAS_TECNICAS.md`). Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las
 dudas acumuladas en `Ingrowind/estado/`.
