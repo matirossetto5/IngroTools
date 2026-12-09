@@ -1,6 +1,6 @@
 """Acceso al PDF del reglamento CIRSOC 102-25: páginas del mapa de viento y visor de páginas.
 
-El PDF no viene en el repositorio (`Reglamento-CIRSOC-102-25.pdf`, junto a `main.py`); se
+El PDF está en el repositorio (`Reglamento-CIRSOC-102-25.pdf`, junto a `main.py`); se
 extrae SOLO la página pedida como imagen para no buscarla entre las ~290 páginas."""
 
 from __future__ import annotations
@@ -59,8 +59,13 @@ ARCHIVO_INDICE = Path.home() / ".ingrowind" / "indice_reglamento.json"
 
 _HOJA_DE_RUTA = re.compile(r"\.{4,}|(?:\.\s){4,}")           # «Figura 5.3-1 ........ 166»: línea del índice general
 _RE_FIG = re.compile(r"^\s*Fig(?:ura)?s?\.?\s+(\d+\.\d+-\d+[A-Z]?)\b")
+_RE_FIG_EPIGRAFE = re.compile(r"^\s*Figura\s+(\d+\.\d+-\d+)([A-Z]?)\s*$")   # «Figura 2.4-4» sola: encabezado del recuadro
 _RE_TABLA = re.compile(r"^\s*Tabla\s+(C\s?)?(\d+\.\d+-\d+)\b")
-_RE_ART = re.compile(r"^\s*([1-6](?:\.\d+)+)\s+[A-ZÁÉÍÓÚÑ]")
+_RE_TABLA_EPIGRAFE = re.compile(r"^\s*Tabla\s+(?:C\s?)?\d+\.\d+-\d+\.\s+\S")   # «Tabla 1.6-1. Factor de …»
+_RE_ART = re.compile(r"^\s*([1-6](?:\.\d+)+)\.?\s+[A-ZÁÉÍÓÚÑ]")                # «1.12. FACTOR DE ALTITUD»
+
+# Prioridad de una aparición (menor = mejor): el epígrafe propio gana a la mención en el texto.
+_EPIGRAFE, _EPIGRAFE_DE_LA_FAMILIA, _MENCION = 0, 1, 2
 
 
 def semillas(ruta: Path = ARCHIVO_PAGINAS) -> dict[str, int]:
@@ -75,21 +80,38 @@ def semillas(ruta: Path = ARCHIVO_PAGINAS) -> dict[str, int]:
 def indexar_paginas(textos: list[str]) -> dict[str, int]:
     """Índice «cita -> página (1-based)» a partir del texto de cada página del PDF.
 
-    Una cita se ubica en la PRIMERA página donde aparece al comienzo de una línea (epígrafe de figura o tabla,
-    título de artículo), ignorando las líneas del índice general (con puntos guía). Es una heurística: si el
-    epígrafe es una imagen sin texto, la figura queda sin ubicar y conviene cargarla en `paginas_reglamento.json`."""
-    indice: dict[str, int] = {}
+    Una cita se ubica en la PRIMERA página donde aparece su epígrafe; solo si no hay epígrafe, en la primera
+    donde se la menciona al comienzo de una línea. Así no se cae en un comentario, en la lista de símbolos o en
+    una tabla de ejemplo que la nombra antes que la figura (verificado renderizando el PDF: Fig. 2.4-4 en la
+    p. 108 y no en la 95, Tabla 1.6-1 en la 45 y no en la 33). Epígrafes:
+      · figura: la línea «Figura X» sola (es el encabezado del recuadro); una cita a la familia («Fig. 5.3-2»)
+        va a la primera de sus variantes («Figura 5.3-2A»);
+      · tabla: «Tabla X. Título»;
+      · artículo: «X. TÍTULO» o «X Título» con el título en la misma línea (en el índice general va en la
+        siguiente, y esas líneas además se ignoran por los puntos guía).
+    Es una heurística: si el epígrafe es una imagen sin texto, conviene cargarla en `paginas_reglamento.json`."""
+    mejor: dict[str, tuple[int, int]] = {}
+
+    def anotar(clave: str, prioridad: int, pagina: int) -> None:
+        if clave not in mejor or (prioridad, pagina) < mejor[clave]:
+            mejor[clave] = (prioridad, pagina)
+
     for n, texto in enumerate(textos, 1):
         for linea in texto.splitlines():
             if _HOJA_DE_RUTA.search(linea):
                 continue
             if m := _RE_FIG.match(linea):
-                indice.setdefault(f"fig:{m.group(1)}", n)
+                anotar(f"fig:{m.group(1)}", _MENCION, n)
+                if e := _RE_FIG_EPIGRAFE.match(linea):
+                    anotar(f"fig:{e.group(1)}{e.group(2)}", _EPIGRAFE, n)
+                    if e.group(2):
+                        anotar(f"fig:{e.group(1)}", _EPIGRAFE_DE_LA_FAMILIA, n)
             elif m := _RE_TABLA.match(linea):
-                indice.setdefault(f"tabla:{(m.group(1) or '').strip()}{m.group(2)}", n)
+                clave = f"tabla:{(m.group(1) or '').strip()}{m.group(2)}"
+                anotar(clave, _EPIGRAFE if _RE_TABLA_EPIGRAFE.match(linea) else _MENCION, n)
             elif m := _RE_ART.match(linea):
-                indice.setdefault(f"art:{m.group(1)}", n)
-    return indice
+                anotar(f"art:{m.group(1)}", _EPIGRAFE, n)
+    return {clave: pagina for clave, (_, pagina) in mejor.items()}
 
 
 def _firma(ruta: Path) -> list[int]:
