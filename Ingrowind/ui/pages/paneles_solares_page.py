@@ -28,9 +28,10 @@ from gui.ejecutar_paneles_solares import (
 
 from reportes.escenas_tipologias import casos_paneles, escena_paneles
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto
+from ..widgets.reporte import ReporteTexto, rotular_encabezados
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ def _tabla(columnas: list[str]) -> QTableWidget:
 
 
 def _llenar(t: QTableWidget, filas: list[list[str]]) -> None:
+    rotular_encabezados(t)
     t.setRowCount(len(filas))
     for r, fila in enumerate(filas):
         for c, v in enumerate(fila):
@@ -158,12 +160,12 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
 
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         modo = self.valor("modo").split(" (")[0]
-        qh = (f"{r.qh / 1000:.3f} kN/m²", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))
+        qh = (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))
         if r.filas:
             neg = min(r.filas, key=lambda f: f.p_negativa)
             pos = max(r.filas, key=lambda f: f.p_positiva)
-            return {"neg": (f"{neg.p_negativa / 1000:+.3f} kN/m²", neg.zona),
-                    "pos": (f"{pos.p_positiva / 1000:+.3f} kN/m²", pos.zona),
+            return {"neg": (f"{un.fmt(neg.p_negativa, 3)} {un.actual()}", neg.zona),
+                    "pos": (f"{un.fmt(pos.p_positiva, 3)} {un.actual()}", pos.zona),
                     "qh": qh, "extra": (modo, "")}
         if r.filas_terreno:
             fn = max(r.filas_terreno, key=lambda f: f.fn_n)
@@ -262,7 +264,7 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
             return
         r = self._ultimo
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        texto = f"<b>qh = {r.qh:.0f} N/m²</b>"
+        texto = f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b>"
         texto += "".join(f" · {k} = {v:.2f}" for k, v in r.factores.items())
         if r.expuesto is not None:
             texto += f" · panel {'expuesto' if r.expuesto else 'no expuesto'}"
@@ -271,8 +273,8 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
         self.resumen.setText(texto)
         self.tabla_techo.setVisible(bool(r.filas))
         self.tabla_terreno.setVisible(bool(r.filas_terreno))
-        _llenar(self.tabla_techo, [[f.zona, f"{f.coef_positivo:+.3f}", f"{f.coef_negativo:+.3f}", f"{f.p_positiva:+.0f}",
-                                    f"{f.p_negativa:+.0f}", f.detalle] for f in r.filas])
+        _llenar(self.tabla_techo, [[f.zona, f"{f.coef_positivo:+.3f}", f"{f.coef_negativo:+.3f}", f"{un.fmt(f.p_positiva, 3)}",
+                                    f"{un.fmt(f.p_negativa, 3)}", f.detalle] for f in r.filas])
         _llenar(self.tabla_terreno, [[f.zona, f"{f.gcgn:.3f}", f"{f.gcgm:.3f}", f"{f.fn_n:.0f}", f"{f.mc_nm:.0f}",
                                       f"{f.fh_min_n:.0f}"] for f in r.filas_terreno])
         self.nota.setText("\n".join(r.avisos))

@@ -683,3 +683,82 @@ def test_secciones_con_ampersand_no_pierden_la_letra(qapp):
     titulos = [s.boton.text() for s in ventana.silos._secciones]
     assert "Presión interna y C&&R" in titulos
     ventana.close()
+
+
+def test_alturas_por_columna_y_cumbrera(pagina):
+    pagina.poner("modo_alturas", "columna_cumbrera")
+    pagina.poner("normal_cumbrera", "20")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("altura_cumbrera", "9")
+    args = pagina.armar_args()
+    assert args.theta == pytest.approx(16.699, abs=1e-3)
+    assert args.altura == pytest.approx(7.5)
+    assert pagina._campos["altura"].isReadOnly() and not pagina._campos["altura_columna"].isReadOnly()
+
+
+def test_alturas_por_columna_y_pendiente(pagina):
+    pagina.poner("modo_alturas", "columna_theta")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("theta", "5")
+    args = pagina.armar_args()
+    assert args.altura == 6.0 and args.theta == 5.0
+    assert float(pagina.valor("altura_cumbrera")) == pytest.approx(6 + 10 * 0.0874887, abs=1e-3)
+
+
+def test_alturas_el_modo_h_theta_muestra_alero_y_cumbrera(pagina):
+    pagina.poner("altura", "8")
+    pagina.poner("theta", "15")
+    assert float(pagina.valor("altura_columna")) < 8 < float(pagina.valor("altura_cumbrera"))
+
+
+def test_alturas_cumbrera_bajo_la_columna_es_error(pagina):
+    pagina.poner("modo_alturas", "columna_cumbrera")
+    pagina.poner("altura_columna", "6")
+    pagina.poner("altura_cumbrera", "5")
+    with pytest.raises(ErrorEntrada, match="cumbrera"):
+        pagina.armar_args()
+
+
+def test_unidad_de_presion_cambia_tarjetas_y_se_restablece(qapp, monkeypatch):
+    from reportes import unidades as un
+    ventana = MainWindow()
+    try:
+        pagina = ventana.edificio
+        base = pagina.tarjetas["pmax"].valor.text()
+        assert "kN/m²" in base
+        ventana.combo_unidad.setCurrentText("kg/m²")
+        assert "kg/m²" in pagina.tarjetas["pmax"].valor.text()
+        ventana.combo_unidad.setCurrentText("tn/m²")
+        assert "tn/m²" in pagina.tarjetas["qh"].valor.text()
+    finally:
+        un.poner("kN/m²")
+        ventana.close()
+
+
+def test_conversion_de_unidades():
+    from reportes import unidades as un
+    try:
+        un.poner("kg/m²")
+        assert un.fmt(1000, 2) == "+102"          # 1 kN/m² ≈ 101,97 kgf/m²
+        un.poner("tn/m²")
+        assert un.fmt(1000, 2) == "+0.102"
+    finally:
+        un.poner("kN/m²")
+
+
+def test_unidad_llega_a_tablas_y_resumenes_de_todas_las_pestanas(qapp):
+    from reportes import unidades as un
+    ventana = MainWindow()
+    try:
+        ventana.combo_unidad.setCurrentText("kg/m²")
+        cr = ventana.edificio_cr
+        assert "[kg/m²]" in cr.tabla.horizontalHeaderItem(5).text()
+        assert "kg/m²" in cr.resumen.text() and "N/m²" not in cr.resumen.text()
+        assert "kg/m²" in ventana.cubierta_aislada.resumen.text()
+        assert "[kg/m²]" in ventana.cubierta_aislada.tabla_normal.horizontalHeaderItem(4).text()
+        assert "[kg/m²]" in ventana.paneles.tabla_techo.horizontalHeaderItem(3).text()
+        ventana.combo_unidad.setCurrentText("kN/m²")
+        assert "[kN/m²]" in cr.tabla.horizontalHeaderItem(5).text()
+    finally:
+        un.poner("kN/m²")
+        ventana.close()

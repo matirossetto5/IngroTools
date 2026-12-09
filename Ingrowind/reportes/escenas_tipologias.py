@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 import re
 
+from . import unidades as un
 from .escena_3d import (
     COLOR_CUMBRERA,
     COLOR_PARED,
@@ -50,7 +51,7 @@ def _viento(escena: Escena, desde: Punto, hasta: Punto) -> None:
 
 
 def _kn(n: float) -> str:
-    return f"{n / 1000:.2f} kN"
+    return f"{un.fmt(n, 2, signo=False)} kN"
 
 
 def _pmax(*valores: float) -> float:
@@ -114,17 +115,17 @@ def escena_cartel(r, caso: str = "Caso A") -> Escena:
         for i, (f, p) in enumerate(zip(r.caso_c, ps)):
             pol = [(f.x_desde_m, 0, z0), (f.x_hasta_m, 0, z0), (f.x_hasta_m, 0, h), (f.x_desde_m, 0, h)]
             escena.caras.append(Cara(pol, color_presion(p, pmax), (0, -1, 0), f"Caso C · franja {f.region}",
-                                     f"Cf = {f.cf:.2f}   ·   F = {_kn(f.fuerza_n)}\np = {p / 1000:+.3f} kN/m² "
+                                     f"Cf = {f.cf:.2f}   ·   F = {_kn(f.fuerza_n)}\np = {un.fmt(p, 3)} {un.actual()} "
                                      f"(sobre {f.area_m2:g} m²)"))
             agregar_flechas(escena, pol, (0, -1, 0), p, pmax, largo_max, paso, i, maximo=2)
-        escena.subtitulo = "Caso C: franjas desde el borde de barlovento (Fig. 4.4-1) · p = F/A en kN/m²"
+        escena.subtitulo = "Caso C: franjas desde el borde de barlovento (Fig. 4.4-1) · p = F/A en " + un.actual()
     else:
         p = r.fuerza_ab_n / r.area_m2
         pmax = _pmax(p)
         pol = [(0, 0, z0), (B, 0, z0), (B, 0, h), (0, 0, h)]
         escena.caras.append(Cara(pol, color_presion(p, pmax), (0, -1, 0), caso,
-                                 f"Cf = {r.cf_diseno:.3f}   ·   qh = {r.qh / 1000:.3f} kN/m²   ·   G = {r.g:.2f}\n"
-                                 f"F = {_kn(r.fuerza_ab_n)}   ·   p = {p / 1000:+.3f} kN/m²"))
+                                 f"Cf = {r.cf_diseno:.3f}   ·   qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}   ·   G = {r.g:.2f}\n"
+                                 f"F = {_kn(r.fuerza_ab_n)}   ·   p = {un.fmt(p, 3)} {un.actual()}"))
         agregar_flechas(escena, pol, (0, -1, 0), p, pmax, largo_max, paso, 0, maximo=5)
         # Resultante: centrada (Caso A) o con la excentricidad horizontal (Caso B).
         xr = B / 2 + (r.excentricidad_m if caso == "Caso B" else 0.0)
@@ -134,10 +135,10 @@ def escena_cartel(r, caso: str = "Caso A") -> Escena:
                                                                     if caso == "Caso B" else "")))
         escena.subtitulo = (f"{caso}: p = F/As uniforme"
                             + (", resultante corrida e (Fig. 4.4-1)" if caso == "Caso B" else ", resultante centrada")
-                            + " · kN/m²")
+                            + f" · {un.actual()}")
     zv = z0 / 2 if z0 > s else h + 0.35 * s
     _viento(escena, (B * 0.12, -3.4 * largo_max, zv), (B * 0.12, -1.2 * largo_max, zv))
-    escena.leyenda = Leyenda(pmax / 1000)
+    escena.leyenda = Leyenda(un.valor(pmax))
     escena.titulo = "Cartel lleno — presión neta sobre la cara"
     return escena
 
@@ -208,7 +209,7 @@ def escena_cubierta_aislada(r, caso: str | None = None) -> Escena:
             for fx0, fx1, _z0, _z1 in faldones:  # partir en el quiebre de la cubierta si lo cruza
                 lo, hi = max(x0, fx0), min(x1, fx1)
                 if hi - lo > 1e-9:
-                    losa(lo, hi, 0, B, p, pmax, nombre, f"CN = {cn:+.2f}   ·   p = {p / 1000:+.3f} kN/m²\n"
+                    losa(lo, hi, 0, B, p, pmax, nombre, f"CN = {cn:+.2f}   ·   p = {un.fmt(p, 3)} {un.actual()}\n"
                          f"{r.figura_sprfv}, Caso {fila.caso}", g)
         escena.vista = None if desde_atras else VISTA_VIENTO_X
         zv = h * 0.6
@@ -216,7 +217,7 @@ def escena_cubierta_aislada(r, caso: str | None = None) -> Escena:
             _viento(escena, (L + 0.55 * L, B / 2, zv), (L + 0.12 * L, B / 2, zv))
         else:
             _viento(escena, (-0.55 * L, B / 2, zv), (-0.12 * L, B / 2, zv))
-        escena.subtitulo = f"{r.figura_sprfv} · {fila.direccion} · Caso {fila.caso} · p = qh·G·CN en kN/m²"
+        escena.subtitulo = f"{r.figura_sprfv} · {fila.direccion} · Caso {fila.caso} · p = qh·G·CN en {un.actual()}"
     else:
         caso_letra = caso[-1]
         filas = [f for f in r.paralelo if f.caso == caso_letra]
@@ -227,10 +228,10 @@ def escena_cubierta_aislada(r, caso: str | None = None) -> Escena:
                 continue
             for fx0, fx1, _z0, _z1 in faldones:
                 losa(fx0, fx1, y0, y1, f.p, pmax, f"Franja {f.banda}",
-                     f"CN = {f.cn:+.2f}   ·   p = {f.p / 1000:+.3f} kN/m²\nFig. 2.4-7, Caso {f.caso}", 10 + i)
+                     f"CN = {f.cn:+.2f}   ·   p = {un.fmt(f.p, 3)} {un.actual()}\nFig. 2.4-7, Caso {f.caso}", 10 + i)
         _viento(escena, (L / 2, -0.55 * B, h * 0.6), (L / 2, -0.12 * B, h * 0.6))
         escena.subtitulo = f"Fig. 2.4-7 · viento paralelo · Caso {caso_letra} · franjas desde el borde de barlovento"
-    escena.leyenda = Leyenda(pmax / 1000)
+    escena.leyenda = Leyenda(un.valor(pmax))
     escena.titulo = "Cubierta aislada — presión neta (CN)"
     return escena
 
@@ -286,8 +287,8 @@ def escena_cr(r, caso: str = CASOS_CR[0]) -> Escena:
             return None, "Sin dato"
         p = f.p_negativa_dis if succion else f.p_positiva_dis
         gcp = f.gcp_negativo if succion else f.gcp_positivo
-        extra = " (mínimo 0,80 kN/m², Art. 5.2.2)" if (p != (f.p_negativa if succion else f.p_positiva)) else ""
-        return p, (f"(GCp) = {gcp:+.2f}   ·   A = {f.area_m2:g} m²\np = {p / 1000:+.3f} kN/m²{extra}\n"
+        extra = f" (mínimo {un.fmt(800, 2, False)} {un.actual()}, Art. 5.2.2)" if (p != (f.p_negativa if succion else f.p_positiva)) else ""
+        return p, (f"(GCp) = {gcp:+.2f}   ·   A = {f.area_m2:g} m²\np = {un.fmt(p, 3)} {un.actual()}{extra}\n"
                    f"{f.articulo_ref}")
 
     todas = [p_de(e, z)[0] for e, z in (("Pared", "4"), ("Pared", "5"), ("Cubierta", "1"), ("Cubierta", "2"),
@@ -307,7 +308,7 @@ def escena_cr(r, caso: str = CASOS_CR[0]) -> Escena:
             return
         escena.caras.append(Cara(pol, color_presion(p, pmax), n, f"{elemento} · zona {zona}", detalle))
         agregar_flechas(escena, pol, n, p, pmax, largo_max, paso, hash((elemento, zona)), maximo=1,
-                        rotulo=f"Z{zona} {p / 1000:+.2f}")
+                        rotulo=f"Z{zona} {un.fmt(p, 2)}")
 
     da = r.a
     if a.forma not in ("dos_aguas",):
@@ -348,7 +349,7 @@ def escena_cr(r, caso: str = CASOS_CR[0]) -> Escena:
                 agregar([punto(xlo, dlo), punto(xhi, dlo), punto(xhi, dhi), punto(xlo, dhi)], "Cubierta", zona)
 
     escena.lineas.append(Linea((0, W / 2, hc), (L, W / 2, hc), COLOR_CUMBRERA, 1.4))
-    escena.leyenda = Leyenda(pmax / 1000, "p de diseño [kN/m²]")
+    escena.leyenda = Leyenda(un.valor(pmax), f"p de diseño [{un.actual()}]")
     escena.titulo = f"C&R — {'succión' if succion else 'presión'} de diseño por zona"
     escena.subtitulo = (f"{r.figura_cubierta} · a = {da:.2f} m · A = {a.area:g} m² · zonas dibujadas con ancho a "
                         "(esquemático)")
@@ -417,10 +418,10 @@ def escena_silo(r, caso: str | None = None) -> Escena:
         if tabla:
             p = _interpolar(tabla, alfa)
             escena.caras.append(Cara(pared, color_presion(p, pmax), normal, f"Pared, α ≈ {alfa:.0f}°",
-                                     f"p = {p / 1000:+.3f} kN/m² (interpolada de la Fig. 5.10-1)",
+                                     f"p = {un.fmt(p, 3)} {un.actual()} (interpolada de la Fig. 5.10-1)",
                                      cuerpo=cuerpo_silo, borde=False))
             if i % 2 == 0:
-                rot = f"{p / 1000:+.2f}" if round(alfa) % 45 == 0 or i in (0, _SEGMENTOS // 2) else ""
+                rot = f"{un.fmt(p, 2)}" if round(alfa) % 45 == 0 or i in (0, _SEGMENTOS // 2) else ""
                 agregar_flechas(escena, pared, normal, p, pmax, largo_max, 1e9, 100 + i, maximo=1, rotulo=rot)
         else:
             escena.caras.append(Cara(pared, COLOR_PARED, normal, "Pared", cuerpo=cuerpo_silo, borde=False))
@@ -432,7 +433,7 @@ def escena_silo(r, caso: str | None = None) -> Escena:
         f = techo.get(zona)
         if f is not None:
             escena.caras.append(Cara(cono, color_presion(f.valor, pmax), nc, zona,
-                                     f"Cp = {f.coef:+.2f}   ·   p = {f.valor / 1000:+.3f} kN/m²\n{f.ref}",
+                                     f"Cp = {f.coef:+.2f}   ·   p = {un.fmt(f.valor, 3)} {un.actual()}\n{f.ref}",
                                      cuerpo=cuerpo_silo, borde=False))
         else:
             escena.caras.append(Cara(cono, COLOR_TECHO, nc, "Techo", cuerpo=cuerpo_silo, borde=False))
@@ -442,18 +443,18 @@ def escena_silo(r, caso: str | None = None) -> Escena:
         largo = largo_max * max(0.18, abs(f.valor) / pmax)
         tope = (base[0], base[1], base[2] + largo)
         color = (163, 58, 41) if f.valor > 0 else (40, 90, 155)
-        escena.flechas.append(Flecha(tope, base, color, None, 1.7, f"{f.valor / 1000:+.2f}") if f.valor > 0 else
-                              Flecha(base, tope, color, None, 1.7, f"{f.valor / 1000:+.2f}"))
+        escena.flechas.append(Flecha(tope, base, color, None, 1.7, f"{un.fmt(f.valor, 2)}") if f.valor > 0 else
+                              Flecha(base, tope, color, None, 1.7, f"{un.fmt(f.valor, 2)}"))
     arrastre = next((f for f in r.filas if f.seccion == "SPRFV" and f.unidad == "N"), None)
     if arrastre is not None:
         zf = c + H / 2
         escena.flechas.append(Flecha((-R - 2.4 * largo_max, -R * 1.6, zf), (-R - 0.4 * largo_max, -R * 1.6, zf),
                                      COLOR_RESULTANTE, None, 3.0, f"F arrastre = {_kn(arrastre.valor)}"))
     _viento(escena, (-R - 2.6 * largo_max, 0, c + H * 0.75), (-R - 1.25 * largo_max, 0, c + H * 0.75))
-    escena.leyenda = Leyenda(pmax / 1000)
+    escena.leyenda = Leyenda(un.valor(pmax))
     escena.titulo = f"Silo {r.configuracion} — presiones externas"
     escena.subtitulo = (f"D = {D:g} m · H = {H:g} m · paredes: C&R, Fig. 5.10-1 · techo: SPRFV, Fig. 4.5-5 · "
-                        "kN/m²")
+                        + un.actual())
     return escena
 
 
@@ -530,14 +531,14 @@ def escena_otras(r, caso: str | None = None) -> Escena:
                 if exterior and p is not None:
                     cara.color = color_presion(p, pmax)
                     cara.titulo = "Parapeto a barlovento" if clave == "bar" else "Parapeto a sotavento"
-                    cara.detalle = f"{det[clave]}\np = {p / 1000:+.3f} kN/m²"
+                    cara.detalle = f"{det[clave]}\np = {un.fmt(p, 3)} {un.actual()}"
                     agregar_flechas(escena, cara.poligono, cara.normal, p, pmax, largo_max, max(By, hp) / 4,
                                     1 if clave == "bar" else 2, maximo=4)
             escena.caras += cuerpo
         escena.caras += caja(e, Lx - e, 0, e, h, h + hp, COLOR_ESTRUCTURA, "Parapeto", capa=1)
         escena.caras += caja(e, Lx - e, By - e, By, h, h + hp, COLOR_ESTRUCTURA, "Parapeto", capa=1)
         escena.titulo = f"Parapeto — {caso}"
-        escena.subtitulo = "Presión combinada sobre los parapetos de barlovento y sotavento (Arts. 2.4.5 / 5.6) · kN/m²"
+        escena.subtitulo = "Presión combinada sobre los parapetos de barlovento y sotavento (Arts. 2.4.5 / 5.6) · " + un.actual()
     elif modo == "voladizo":
         vol = max(1.0, 0.08 * Lx)
         f = _fila(r, "Voladizo a barlovento") or _fila(r, "Voladizo")
@@ -545,10 +546,10 @@ def escena_otras(r, caso: str | None = None) -> Escena:
         pmax = _pmax(p)
         pol = [(-vol, 0, h), (0, 0, h), (0, By, h), (-vol, By, h)]
         escena.caras.extend(_plano(pol, (0, 0, 1), color_presion(p, pmax), "Voladizo a barlovento",
-                                   (f.concepto if f else "") + f"\np = {p / 1000:+.3f} kN/m²", doble=True))
+                                   (f.concepto if f else "") + f"\np = {un.fmt(p, 3)} {un.actual()}", doble=True))
         agregar_flechas(escena, pol, (0, 0, 1), p, pmax, largo_max, By / 4, 1, maximo=4)
         escena.titulo = "Voladizo de cubierta — presión neta (SPRFV)"
-        escena.subtitulo = "Voladizo dibujado con un vuelo esquemático · kN/m²"
+        escena.subtitulo = "Voladizo dibujado con un vuelo esquemático · " + un.actual()
     else:  # alero adosado
         neg = caso.startswith("Neto negativo")
         f = _fila(r, "Neto", "negativo" if neg else "positivo")
@@ -559,11 +560,11 @@ def escena_otras(r, caso: str | None = None) -> Escena:
         vuelo = max(1.0, 0.25 * h)
         pol = [(-vuelo, 0.25 * By, hc), (0, 0.25 * By, hc), (0, 0.75 * By, hc), (-vuelo, 0.75 * By, hc)]
         escena.caras.extend(_plano(pol, (0, 0, 1), color_presion(p, pmax), "Alero adosado",
-                                   (f.concepto if f else "") + f"\np = {p / 1000:+.3f} kN/m²", doble=True))
+                                   (f.concepto if f else "") + f"\np = {un.fmt(p, 3)} {un.actual()}", doble=True))
         agregar_flechas(escena, pol, (0, 0, 1), p, pmax, largo_max, By / 6, 1, maximo=4)
         escena.titulo = "Alero adosado a pared — presión neta (Art. 5.9)"
-        escena.subtitulo = f"hc/he = {a.hc_he:g} · alero dibujado a media pared (esquemático) · kN/m²"
-    escena.leyenda = Leyenda(pmax / 1000)
+        escena.subtitulo = f"hc/he = {a.hc_he:g} · alero dibujado a media pared (esquemático) · {un.actual()}"
+    escena.leyenda = Leyenda(un.valor(pmax))
     return escena
 
 
@@ -645,13 +646,13 @@ def escena_paneles(r, caso: str | None = None) -> Escena:
         pol = _panel_inclinado(x0, d0, WS - d0, z0, cuerda, omega)
         nn = _cuad_normal(pol)
         detalle = (f"{fila.zona} ({fila.detalle})\ncoef. = {fila.coef_negativo if levanta else fila.coef_positivo:+.2f}"
-                   f"   ·   p = {p / 1000:+.3f} kN/m²") if fila else ""
+                   f"   ·   p = {un.fmt(p, 3)} {un.actual()}") if fila else ""
         escena.caras.extend(_plano(pol, nn, color_presion(p, pmax), f"Fila de paneles {i + 1}", detalle, doble=True,
                                    capa=1))
         agregar_flechas(escena, pol, nn, p, pmax, 0.08 * max(WL, WS), max(WS, cuerda) / 3, 1, maximo=3)
     _viento(escena, (-0.35 * WL, WS / 2, h * 0.6), (-0.06 * WL, WS / 2, h * 0.6))
-    escena.leyenda = Leyenda(pmax / 1000)
+    escena.leyenda = Leyenda(un.valor(pmax))
     escena.titulo = f"Paneles sobre techo — {caso}"
     escena.subtitulo = ("Todas las filas con el valor de la zona elegida; la ubicación de las zonas sigue la figura "
-                        "del artículo · kN/m²")
+                        "del artículo · " + un.actual())
     return escena

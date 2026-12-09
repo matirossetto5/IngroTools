@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from viento102.edificio_sprfv.ensamblado import ZonaPresion
 from viento102.edificio_sprfv.tipos import DireccionViento
 
+from . import unidades as un
 from .visual_edificio import (
     _PALETA_PRESION,
     _PALETA_SUCCION,
@@ -133,7 +134,7 @@ class Linea:
 @dataclass
 class Leyenda:
     p_max_kn: float
-    titulo: str = "p neta [kN/m²]"
+    titulo: str = field(default_factory=lambda: f"p neta [{un.actual()}]")
 
 
 @dataclass
@@ -323,7 +324,7 @@ def _puntos_en_cara(poligono: list[Punto], normal: Punto, paso: float, maximo: i
 def agregar_flechas(escena: Escena, poligono: list[Punto], normal: Punto, p: float, p_max_abs: float,
                     largo_max: float, paso: float, grupo: int, maximo: int = 4, rotulo: str | None = None) -> None:
     """Flechas repartidas sobre una cara, normales a ella y de largo ∝ |p| (con un mínimo legible). Presión: llegan
-    a la cara desde afuera; succión: salen. La más cercana al centro lleva el rótulo (por defecto p en kN/m²)."""
+    a la cara desde afuera; succión: salen. La más cercana al centro lleva el rótulo (por defecto p en la unidad elegida)."""
     if not p or p_max_abs <= 0:
         return
     color = COLOR_FLECHA_PRESION if p > 0 else COLOR_FLECHA_SUCCION
@@ -331,7 +332,7 @@ def agregar_flechas(escena: Escena, poligono: list[Punto], normal: Punto, p: flo
     base = _puntos_en_cara(poligono, normal, paso, maximo)
     cg = _centroide(poligono)
     principal = min(base, key=lambda q: math.dist(q, cg))
-    texto = f"{p / 1000:+.2f}" if rotulo is None else rotulo
+    texto = f"{un.fmt(p, 2)}" if rotulo is None else rotulo
     for q in base:
         afuera = _suma(q, normal, largo)
         desde, hasta = (afuera, q) if p > 0 else (q, afuera)
@@ -368,8 +369,8 @@ def caja(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, color
 
 def _detalle_zona(z: ZonaPresion) -> str:
     return (f"Cp = {z.cp:+.2f}   ·   GCpi = {z.gcpi_utilizado:+.2f}\n"
-            f"q = {z.q_utilizado / 1000:.3f} kN/m²   ·   qi = {z.qi_utilizado / 1000:.3f} kN/m²\n"
-            f"p neta = {z.p_neta / 1000:+.3f} kN/m²   ({z.articulo_ref})")
+            f"q = {un.fmt(z.q_utilizado, 3, signo=False)} {un.actual()}   ·   qi = {un.fmt(z.qi_utilizado, 3, signo=False)} {un.actual()}\n"
+            f"p neta = {un.fmt(z.p_neta, 3)} {un.actual()}   ({z.articulo_ref})")
 
 
 def escena_presiones(
@@ -410,8 +411,8 @@ def escena_presiones(
         desde, hasta = (-lejos, W / 2, he * 0.5), (-cerca, W / 2, he * 0.5)
     escena.viento = Flecha(desde, hasta, COLOR_VIENTO, None, 5.0, "Viento")
     escena.lineas.append(Linea((0, W / 2, hc), (L, W / 2, hc), COLOR_CUMBRERA, 1.6))
-    escena.leyenda = Leyenda(datos.p_max_abs / 1000)
+    escena.leyenda = Leyenda(un.valor(datos.p_max_abs))
     escena.titulo = f"Presiones netas — viento {'normal' if datos.eje_viento_y else 'paralelo'} a la cumbrera"
     escena.subtitulo = (f"GCpi{'+' if caso_gcpi_positivo else '−'}  ·  cubierta en "
-                        f"{'succión' if caso_techo_succion else 'presión'}  ·  valores en kN/m²")
+                        f"{'succión' if caso_techo_succion else 'presión'}  ·  valores en {un.actual()}")
     return escena

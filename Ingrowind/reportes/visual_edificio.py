@@ -37,6 +37,8 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from viento102.edificio_sprfv.ensamblado import ZonaPresion
 from viento102.edificio_sprfv.tipos import DireccionViento
 
+from . import unidades as un
+
 _COLOR_PARED = "#c9d6e3"
 _COLOR_TECHO = "#e3b98c"
 _COLOR_BORDE = "#33475b"
@@ -265,7 +267,7 @@ def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) 
     eje.text(
         x0 + ancho / 2,
         y0 + alto / 2,
-        f"{nombre_corto}\nCp={z.cp:.2f}\np={z.p_neta / 1000.0:+.3f} kN/m²",
+        f"{nombre_corto}\nCp={z.cp:.2f}\np={un.fmt(z.p_neta, 3)} {un.actual()}",
         ha="center",
         va="center",
         fontsize=7,
@@ -523,7 +525,7 @@ def _etiqueta_3d(eje, poligono: list[tuple[float, float, float]], nombre_corto: 
         x,
         y,
         zc,
-        f"{nombre_corto}\nCp={z.cp:.2f}\np={z.p_neta / 1000.0:+.2f} kN/m²",
+        f"{nombre_corto}\nCp={z.cp:.2f}\np={un.fmt(z.p_neta, 2)} {un.actual()}",
         ha="center",
         va="center",
         fontsize=6,
@@ -791,7 +793,7 @@ def dibujar_presiones_3d(
             rotuladas.add(id(cara.zona))
             # El valor va en el extremo exterior de la flecha (cola en presión, punta en succión).
             ext = f.desde if f.p_neta > 0 else f.hasta
-            eje.text(*ext, f"{f.p_neta / 1000.0:+.2f}", fontsize=8, color=color, ha="center", va="bottom",
+            eje.text(*ext, f"{un.fmt(f.p_neta, 2)}", fontsize=8, color=color, ha="center", va="bottom",
                      fontweight="bold", zorder=6)
 
     # Flecha de viento frente a la cara de barlovento, a media altura del alero.
@@ -829,9 +831,9 @@ def dibujar_presiones_3d(
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import Normalize
 
-    p_kn = datos.p_max_abs / 1000.0
+    p_kn = un.valor(datos.p_max_abs)
     barra = fig.add_axes((0.2, 0.1, 0.6, 0.025))
     cb = fig.colorbar(ScalarMappable(Normalize(-p_kn, p_kn), _CMAP_FRIO_CALIDO), cax=barra, orientation="horizontal")
-    cb.set_label("p neta [kN/m²]   ·   azul: succión (la flecha sale de la cara)   ·   rojo: presión (la flecha empuja la cara)",
+    cb.set_label(f"p neta [{un.actual()}]   ·   azul: succión (la flecha sale de la cara)   ·   rojo: presión (la flecha empuja la cara)",
                  fontsize=7)
     cb.ax.tick_params(labelsize=7)

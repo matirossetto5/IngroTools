@@ -88,3 +88,14 @@ def conectar_citas_en_tabla(tabla) -> None:
 
     tabla.cellDoubleClicked.connect(abrir_desde)
     tabla.setToolTip("Doble clic en una celda con una cita (Art., Fig., Tabla) abre esa página del reglamento.")
+
+
+def rotular_encabezados(tabla) -> None:
+    """Pone en los encabezados «[N/m²]» la unidad de presión elegida (recuerda los títulos originales)."""
+    from reportes import unidades as un
+    base = tabla.property("encabezados_base")
+    if base is None:
+        base = [tabla.horizontalHeaderItem(i).text() if tabla.horizontalHeaderItem(i) else ""
+                for i in range(tabla.columnCount())]
+        tabla.setProperty("encabezados_base", base)
+    tabla.setHorizontalHeaderLabels([un.rotular(h) for h in base])

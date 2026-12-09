@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
 from ingro_brand import app_icon, wordmark_pixmap
 from ingro_brand.archivo_datos import GestorDatos
+from reportes import unidades as un
 
 from .pages.cartel_page import CartelPage
 from .pages.cubierta_aislada_page import CubiertaAisladaPage
@@ -76,4 +77,23 @@ class MainWindow(QMainWindow):
         row.addWidget(producto)
         row.addWidget(sub)
         row.addStretch()
+        unidad = QLabel("Presiones en")
+        unidad.setStyleSheet("color: #64738a;")
+        self.combo_unidad = QComboBox()
+        self.combo_unidad.addItems(list(un.UNIDADES))
+        self.combo_unidad.setCurrentText(un.actual())
+        self.combo_unidad.setToolTip("Unidad con la que se rotulan los gráficos y las tarjetas. tn y kg son fuerza "
+                                     "(1 kgf = 9,80665 N). La memoria de cálculo sigue en kN/m².")
+        self.combo_unidad.currentTextChanged.connect(self._on_unidad)
+        row.addWidget(unidad)
+        row.addWidget(self.combo_unidad)
         return bar
+
+    def _on_unidad(self, nombre: str) -> None:
+        """Cambia la unidad de presión y redibuja todas las pestañas (gráficos y tarjetas)."""
+        un.poner(nombre)
+        for i in range(self.tabs.count()):
+            pagina = self.tabs.widget(i)
+            redibujar = getattr(pagina, "actualizar_vistas", None) or getattr(pagina, "actualizar", None)
+            if redibujar is not None:
+                redibujar()

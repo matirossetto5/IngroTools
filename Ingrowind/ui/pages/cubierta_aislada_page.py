@@ -28,9 +28,10 @@ from gui.ejecutar_cubierta_aislada import (
 
 from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_aislada
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto
+from ..widgets.reporte import ReporteTexto, rotular_encabezados
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ def _tabla(columnas: list[str]) -> QTableWidget:
 
 
 def _llenar(t: QTableWidget, filas: list[list[str]]) -> None:
+    rotular_encabezados(t)
     t.setRowCount(len(filas))
     for r, fila in enumerate(filas):
         for c, v in enumerate(fila):
@@ -119,14 +121,14 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         pmax = ("—", "")
         if fila is not None:
             p = fila.pw if abs(fila.pw) >= abs(fila.pl) else fila.pl
-            pmax = (f"{p / 1000:+.3f} kN/m²", f"{fila.direccion} · {fila.caso}")
+            pmax = (f"{un.fmt(p, 3)} {un.actual()}", f"{fila.direccion} · {fila.caso}")
         cr = ("—", "")
         if r.cr:
             f = min(r.cr, key=lambda f: f.p_negativa)
-            cr = (f"{f.p_negativa / 1000:+.3f} kN/m²", f"{f.zona} · {f.area_m2_ref} m²")
+            cr = (f"{un.fmt(f.p_negativa, 3)} {un.actual()}", f"{f.zona} · {f.area_m2_ref} m²")
         return {
             "pmax": pmax,
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g} · h/L = {r.h_l:.2f}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"G = {r.g:g} · h/L = {r.h_l:.2f}"),
             "a": (f"{r.a:.2f} m", "Art. 5.5"),
             "cr": cr,
         }
@@ -211,17 +213,17 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
             return
         r = self._ultimo
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        self.resumen.setText(f"<b>qh = {r.qh:.0f} N/m²</b> · G = {r.g:g} · h/L = {r.h_l:.2f} · "
+        self.resumen.setText(f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b> · G = {r.g:g} · h/L = {r.h_l:.2f} · "
                              f"distancia de borde <b>a = {r.a:.2f} m</b>")
-        _llenar(self.tabla_normal, [[f.direccion, f.caso, f"{f.cnw:+.2f}", f"{f.cnl:+.2f}", f"{f.pw:+.0f}",
-                                     f"{f.pl:+.0f}"] for f in r.normal])
+        _llenar(self.tabla_normal, [[f.direccion, f.caso, f"{f.cnw:+.2f}", f"{f.cnl:+.2f}", f"{un.fmt(f.pw, 3)}",
+                                     f"{un.fmt(f.pl, 3)}"] for f in r.normal])
         _llenar(self.tabla_paralelo, [
             [f.banda, (f"{f.x_desde_m:g} – {f.x_hasta_m:g}" if f.x_hasta_m is not None else f"> {f.x_desde_m:g}"),
-             f.caso, f"{f.cn:+.2f}", f"{f.p:+.0f}"] for f in r.paralelo])
+             f.caso, f"{f.cn:+.2f}", f"{un.fmt(f.p, 3)}"] for f in r.paralelo])
         filas = [[f"{f.banda_area}  ({f.area_m2_ref} m²) ◄ tu área", f.zona, f"{f.cn_positivo:+.2f}",
-                  f"{f.cn_negativo:+.2f}", f"{f.p_positiva:+.0f}", f"{f.p_negativa:+.0f}"] for f in r.cr]
-        filas += [[f.banda_area, f.zona, f"{f.cn_positivo:+.2f}", f"{f.cn_negativo:+.2f}", f"{f.p_positiva:+.0f}",
-                   f"{f.p_negativa:+.0f}"] for f in r.cr_bandas]
+                  f"{f.cn_negativo:+.2f}", f"{un.fmt(f.p_positiva, 3)}", f"{un.fmt(f.p_negativa, 3)}"] for f in r.cr]
+        filas += [[f.banda_area, f.zona, f"{f.cn_positivo:+.2f}", f"{f.cn_negativo:+.2f}", f"{un.fmt(f.p_positiva, 3)}",
+                   f"{un.fmt(f.p_negativa, 3)}"] for f in r.cr_bandas]
         _llenar(self.tabla_cr, filas)
         self.reporte.setPlainText(reporte)
         self.al_actualizar(r)

@@ -27,6 +27,7 @@ from gui.ejecutar_cartel import (
 
 from reportes.escenas_tipologias import casos_cartel, escena_cartel
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
@@ -157,7 +158,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         return {
             "f": (f"{r.fuerza_ab_n / 1000:.2f} kN", f"Caso B: e = {r.excentricidad_m:.2f} m"),
             "cf": (f"{r.cf_diseno:.2f}", "Fig. 4.4-1"),
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"{r.qh:.0f} N/m²"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"{r.qh:.0f} N/m²"),
             "c": c,
         }
 
@@ -200,7 +201,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         r = self._ultimo
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
         texto = (f"<b>F = {r.fuerza_ab_n / 1000:.2f} kN</b> (Casos A y B, Cf = {r.cf_diseno:.2f}, "
-                 f"qh = {r.qh:.0f} N/m²) · excentricidad Caso B e = {r.excentricidad_m:.2f} m")
+                 f"qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}) · excentricidad Caso B e = {r.excentricidad_m:.2f} m")
         if r.caso_c:
             mayor = max(r.caso_c, key=lambda f: f.fuerza_n)
             texto += f"<br>Caso C obligatorio (B/s = {r.b_s:.1f}): mayor franja {mayor.region} = {mayor.fuerza_n / 1000:.2f} kN"

@@ -42,8 +42,10 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
     areas_brutas_nave_dos_aguas,
     clasificar_cerramiento,
 )
+from viento102.edificio_sprfv import alturas_cubierta
 from viento102.edificio_sprfv.tipos import DireccionViento
 
+from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
@@ -54,6 +56,18 @@ from ..widgets.visor_3d import Visor3D, renderizar
 logger = logging.getLogger(__name__)
 
 CAMPOS_GEOMETRICOS = ("cumbrera", "normal_cumbrera", "altura", "theta")
+# Cómo se dan las alturas de la nave: clave -> (etiqueta, campos que se escriben; el resto se calcula).
+MODOS_ALTURAS = {
+    "media": ("Altura media h y pendiente θ", ("altura", "theta")),
+    "columna_theta": ("Altura de columna y pendiente θ", ("altura_columna", "theta")),
+    "columna_cumbrera": ("Altura de columna y de cumbrera", ("altura_columna", "altura_cumbrera")),
+}
+CAMPOS_ALTURAS = ("altura_columna", "altura_cumbrera", "altura", "theta")
+ESTILO_CALCULADO = "QLineEdit { background: #eef1f5; color: #4b5563; }"
+ETIQUETAS_ALTURAS = {
+    "altura_columna": "Altura de columna", "altura_cumbrera": "Altura de cumbrera",
+    "altura": "Altura media de cubierta", "theta": "Pendiente de cubierta",
+}
 RETARDO_REDIBUJADO_MS = 150
 DIRECCIONES_VISTA = {
     "Normal a la cumbrera": DireccionViento.NORMAL_A_CUMBRERA,
@@ -78,6 +92,7 @@ ABERTURAS = {
     "ab_cubierta": "Cubierta",
 }
 DEFECTOS = {
+    "modo_alturas": "media", "altura_columna": "", "altura_cumbrera": "",
     "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "",
     "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
     **{clave: "" for clave in ABERTURAS},
@@ -145,9 +160,23 @@ class EdificioSprfvPage(FormularioBase):
         geo = Seccion(1, "Geometría de la nave")
         geo.form.addRow("L — paralela a la cumbrera [m]", self._texto("cumbrera"))
         geo.form.addRow("B — normal a la cumbrera [m]", self._texto("normal_cumbrera"))
+        geo.form.addRow("Datos de altura", self._combo_claves(
+            "modo_alturas", {k: etiqueta for k, (etiqueta, _) in MODOS_ALTURAS.items()}))
+        geo.form.addRow("Altura de columna (alero) [m]", self._texto("altura_columna"))
+        geo.form.addRow("Altura de cumbrera [m]", self._texto("altura_cumbrera"))
         geo.form.addRow("h — altura media de cubierta [m]", self._texto("altura"))
         geo.form.addRow("θ — pendiente de cubierta [°]", self._texto("theta"))
-        geo.form.addRow(nota("Nave rectangular a dos aguas. Para θ ≤ 10° h es la altura de alero (Art. 1.3)."))
+        self.aviso_alturas = nota("")
+        self.aviso_alturas.setStyleSheet("color: #b42318; font-size: 12px;")
+        geo.form.addRow(self.aviso_alturas)
+        geo.form.addRow(nota("Nave rectangular a dos aguas. Para θ ≤ 10° h es la altura de alero; con θ > 10° es "
+                             "el promedio de alero y cumbrera (Art. 1.3). Los campos en gris se calculan."))
+        self._error_alturas = ""
+        self._sincronizando = False
+        for clave in CAMPOS_ALTURAS + ("normal_cumbrera", "modo_alturas"):
+            señal = (self._campos[clave].currentIndexChanged if clave == "modo_alturas"
+                     else self._campos[clave].textChanged)
+            señal.connect(self._sincronizar_alturas)
 
         sitio = Seccion(2, "Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
@@ -266,6 +295,56 @@ class EdificioSprfvPage(FormularioBase):
         self.resultado_aberturas.setText(texto + "\n" + "\n".join(resultado.resumen()))
         return clave
 
+    def _sincronizar_alturas(self) -> None:
+        """Completa los campos de altura que se calculan según el modo elegido (alero, cumbrera, h y θ)."""
+        if self._sincronizando:
+            return
+        self._sincronizando = True
+        try:
+            editables = MODOS_ALTURAS[self.valor("modo_alturas")][1]
+            for clave in CAMPOS_ALTURAS:
+                calculado = clave not in editables
+                self._campos[clave].setReadOnly(calculado)
+                self._campos[clave].setStyleSheet(ESTILO_CALCULADO if calculado else "")
+            entradas = [a_float(self.valor(c)) for c in editables]
+            b = a_float(self.valor("normal_cumbrera"))
+            self._error_alturas = ""
+            resultado = None
+            if b is not None and None not in entradas:
+                try:
+                    resultado = self._convertir_alturas(self.valor("modo_alturas"), entradas, b)
+                except ValueError as exc:
+                    self._error_alturas = str(exc)
+            valores = {} if resultado is None else {
+                "altura_columna": resultado.alero, "altura_cumbrera": resultado.cumbrera,
+                "altura": resultado.h, "theta": resultado.theta}
+            for clave in CAMPOS_ALTURAS:
+                if clave not in editables:
+                    self._campos[clave].setText(self._num(valores[clave]) if clave in valores else "")
+            self.aviso_alturas.setText(self._error_alturas)
+            self.aviso_alturas.setVisible(bool(self._error_alturas))
+        finally:
+            self._sincronizando = False
+
+    @staticmethod
+    def _convertir_alturas(modo: str, entradas: list[float], b: float) -> alturas_cubierta.AlturasNave:
+        if modo == "media":
+            return alturas_cubierta.desde_h_y_theta(entradas[0], entradas[1], b)
+        if modo == "columna_theta":
+            return alturas_cubierta.desde_columna_y_theta(entradas[0], entradas[1], b)
+        return alturas_cubierta.desde_columna_y_cumbrera(entradas[0], entradas[1], b)
+
+    @staticmethod
+    def _num(valor: float) -> str:
+        return f"{valor:.4f}".rstrip("0").rstrip(".")
+
+    def _validar_alturas(self) -> None:
+        """Levanta `ErrorEntrada` si los datos de altura del modo elegido faltan o no son compatibles."""
+        for clave in MODOS_ALTURAS[self.valor("modo_alturas")][1]:
+            self._leer_float(clave, ETIQUETAS_ALTURAS[clave])
+        if self._error_alturas:
+            raise ErrorEntrada(self._error_alturas)
+
     def _on_metodo_g(self) -> None:
         flexible = METODOS_G_UI.get(self.valor("metodo_g")) == "flexible"
         dato = SISTEMAS_N1_UI.get(self.valor("origen_n1")) is None
@@ -276,11 +355,11 @@ class EdificioSprfvPage(FormularioBase):
     def _build_resultados(self) -> QWidget:
         # Tarjetas con los números clave, al día con cada edición (no hace falta «Calcular» para verlos).
         self.tarjetas = {
-            "qh": TarjetaResultado("Presión dinámica qh", "qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.8-1), en kN/m²", True),
+            "qh": TarjetaResultado("Presión dinámica qh", "qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.8-1), en la unidad de presión elegida", True),
             "g": TarjetaResultado("Factor de ráfaga", "G o Gf según el método elegido (Art. 1.9)"),
             "gcpi": TarjetaResultado("Presión interna GCpi", "Tabla 1.11-1 según el cerramiento"),
-            "pmax": TarjetaResultado("Presión máx.", "Mayor p neta positiva de todos los casos (kN/m²)"),
-            "pmin": TarjetaResultado("Succión máx.", "Mayor p neta negativa de todos los casos (kN/m²)"),
+            "pmax": TarjetaResultado("Presión máx.", "Mayor p neta positiva de todos los casos"),
+            "pmin": TarjetaResultado("Succión máx.", "Mayor p neta negativa de todos los casos"),
         }
         fila_tarjetas = QHBoxLayout()
         fila_tarjetas.setSpacing(8)
@@ -356,6 +435,7 @@ class EdificioSprfvPage(FormularioBase):
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
         """Arma el `Namespace` del pipeline; levanta `ErrorEntrada` ante datos faltantes o inválidos."""
+        self._validar_alturas()
         clasificacion = self.valor("clasificacion")
         altura_abertura = self.altura_abertura()
         return argparse.Namespace(
@@ -393,6 +473,7 @@ class EdificioSprfvPage(FormularioBase):
     def restablecer(self, avisar: bool = True) -> None:
         for clave, valor in DEFECTOS.items():
             self.poner(clave, valor)
+        self._sincronizar_alturas()
         self._on_clasificacion()
         self._on_metodo_g()
         self.resultado_aberturas.setText("Vacío = sin aberturas en esa superficie.")
@@ -450,11 +531,11 @@ class EdificioSprfvPage(FormularioBase):
         gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
         pmax = max((z.p_neta for z in todas), default=0.0)
         pmin = min((z.p_neta for z in todas), default=0.0)
-        self.tarjetas["qh"].poner(f"{r.qh / 1000:.3f} kN/m²", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
+        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
         self.tarjetas["g"].poner(f"{r.g:.3f}", self.valor("metodo_g").split(" (")[0])
         self.tarjetas["gcpi"].poner(f"± {gcpi:.2f}", ETIQUETAS_CLASIFICACION.get(self.valor("clasificacion"), ""))
-        self.tarjetas["pmax"].poner(f"{pmax / 1000:+.2f} kN/m²", "presión (empuja)")
-        self.tarjetas["pmin"].poner(f"{pmin / 1000:+.2f} kN/m²", "succión (tira)")
+        self.tarjetas["pmax"].poner(f"{un.fmt(pmax, 2)} {un.actual()}", "presión (empuja)")
+        self.tarjetas["pmin"].poner(f"{un.fmt(pmin, 2)} {un.actual()}", "succión (tira)")
 
     # ---------------------------------------------------------------- acciones
     def calcular(self) -> None:

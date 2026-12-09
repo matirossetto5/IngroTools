@@ -30,6 +30,7 @@ from gui.ejecutar_otras_estructuras import (
 
 from reportes.escenas_tipologias import casos_otras, escena_otras
 
+from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
@@ -51,7 +52,7 @@ SECCIONES = ("SPRFV", "C&R", "Control")
 
 
 def _fmt_valor(f: FilaOE) -> str:
-    return f"{f.valor:.2f} kN" if f.unidad == "kN" else f"{f.valor:+.0f} {f.unidad}"
+    return f"{f.valor:.2f} kN" if f.unidad == "kN" else un.fmt_unidad(f.valor, f.unidad)
 
 
 class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
@@ -130,7 +131,7 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
 
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         def presion(f: FilaOE) -> tuple[str, str]:
-            return (f"{f.valor / 1000:+.3f} kN/m²", f.concepto.split(",")[0])
+            return (f"{un.fmt(f.valor, 3)} {un.actual()}", f.concepto.split(",")[0])
 
         sprfv = [f for f in r.filas if f.seccion == "SPRFV"]
         principal = ("—", "no aplica")
@@ -146,7 +147,7 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
         return {
             "sprfv": principal,
             "cr": cr_max,
-            "qh": (f"{r.qh / 1000:.3f} kN/m²", f"G = {r.g:g}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"G = {r.g:g}"),
             "elemento": (self.valor("modo").split(" (")[0], ""),
         }
 
@@ -232,9 +233,9 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
             return
         r = self._ultimo
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        texto = f"<b>qh = {r.qh:.0f} N/m²</b> · G = {r.g:g}"
+        texto = f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b> · G = {r.g:g}"
         if r.q_extra:
-            texto += f" · {r.q_extra[0]} = {r.q_extra[1]:.0f} N/m²"
+            texto += f" · {r.q_extra[0]} = {un.fmt(r.q_extra[1], 3, signo=False)} {un.actual()}"
         self.resumen.setText(texto)
         self._llenar(r.filas)
         self.nota.setText("\n".join(r.avisos))
