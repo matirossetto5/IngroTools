@@ -369,8 +369,15 @@ _DOS_AGUAS_MULTIPLE_30_45: dict[str, object] = {
 # resolución de las págs. 195 (Fig. 5.3-5A) y 196 (Fig. 5.3-5B) del PDF,
 # verificados pixel a pixel.
 
+# PENDIENTE DE VERIFICAR CONTRA EL PDF (2026-12-09): la curva positiva de las dos figuras no coincide con la
+# lectura de la calculadora web «CIRSOC Viento» (beta, CIRSOC 102-2025), que da +0,3 -> +0,2 (5.3-5A) y
+# +0,4 -> +0,3 (5.3-5B), decrecientes con el área como en el resto de las figuras de C&R. La lectura propia
+# anterior era +0,1 -> +0,2 (5.3-5A) y +0,4 -> +0,5 (5.3-5B), crecientes. Mientras no se relea la figura se
+# adopta la ENVOLVENTE (la mayor de las dos lecturas en cada figura): en 5.3-5A la de la web (sube el
+# positivo en áreas chicas, de 0,1 a 0,3); en 5.3-5B se conserva la propia. Ver
+# estado/13-contraste-cirsoc-viento-web.md.
 _VERTIENTE_UNICA_3_10: dict[str, object] = {
-    "positivo": [(1.0, 0.1), (10.0, 0.2)],
+    "positivo": [(1.0, 0.3), (10.0, 0.2)],
     "negativo": {
         ZonaCubiertaVertienteUnica.ZONA_1: [(1.0, -1.1), (10.0, -1.1)],  # constante
         ZonaCubiertaVertienteUnica.ZONA_2: [(1.0, -1.3), (10.0, -1.2)],

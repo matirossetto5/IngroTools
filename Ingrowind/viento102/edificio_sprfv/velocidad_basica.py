@@ -58,7 +58,10 @@ def figura_mapa_viento(categoria_riesgo: CategoriaRiesgo) -> str:
 
 
 _V_PLAUSIBLE_MIN = 30.0  # m/s — por debajo de esto es sospechoso de error de tipeo/unidad
-_V_PLAUSIBLE_MAX = 70.0  # m/s — el mapa de CIRSOC 102-25 no supera este orden de magnitud
+_V_PLAUSIBLE_MAX = 90.0  # m/s — la Fig. 1.5-1D llega a 88,7 m/s (Comodoro Rivadavia, Cat. III/IV)
+# Antes era 70 m/s: avisaba en falso para ciudades de la propia Fig. 1.5-1D (Comodoro Rivadavia 77,1/82,7/88,7;
+# Bahía Blanca, Rawson, Río Gallegos, Ushuaia y Viedma en Cat. III/IV). Detectado al contrastar con la
+# calculadora web «CIRSOC Viento» (2026-12-09, ver estado/13-contraste-cirsoc-viento-web.md).
 
 
 def validar_velocidad_basica(v: float, categoria_riesgo: CategoriaRiesgo) -> float:
@@ -70,7 +73,7 @@ def validar_velocidad_basica(v: float, categoria_riesgo: CategoriaRiesgo) -> flo
     lectura del mapa: este núcleo no digitaliza las Figuras 1.5-1 A/B/C.
 
     Además emite un `UserWarning` (no bloqueante) si `v` cae fuera del
-    rango [30, 70] m/s: el mapa normativo no digitalizado no se puede
+    rango [30, 90] m/s: el mapa normativo no digitalizado no se puede
     acotar con una excepción dura, pero un valor fuera de ese rango es en
     la práctica casi siempre un error de tipeo o de unidad (p. ej. cargar
     km/h en vez de m/s) y conviene advertirlo.

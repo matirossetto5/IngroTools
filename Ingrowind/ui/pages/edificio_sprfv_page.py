@@ -29,11 +29,18 @@ from PySide6.QtWidgets import (
 )
 
 from gui.ejecutar_edificio_sprfv import (
+    _NOMBRES_CLASIFICACION,
+    METODOS_G,
     ErrorEntrada,
     calcular_resultados,
     generar_reporte,
 )
 from reportes import memoria_pdf, visual_edificio
+from viento102.edificio_sprfv.clasificacion_cerramiento import (
+    Superficie,
+    areas_brutas_nave_dos_aguas,
+    clasificar_cerramiento,
+)
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
@@ -48,8 +55,26 @@ DIRECCIONES_VISTA = {
     "Normal a la cumbrera": DireccionViento.NORMAL_A_CUMBRERA,
     "Paralela a la cumbrera": DireccionViento.PARALELA_A_CUMBRERA,
 }
+# Factor de ráfaga (Art. 1.9): etiqueta visible -> clave de `METODOS_G` del runner.
+METODOS_G_UI = {etiqueta: clave for clave, etiqueta in METODOS_G.items()}
+SISTEMAS_N1_UI = {
+    "Dato: n1 ingresada": None,
+    "Estimar: pórtico de acero (Ec. 1.9-2)": "portico_acero",
+    "Estimar: pórtico de hormigón (Ec. 1.9-3)": "portico_hormigon",
+    "Estimar: otros sistemas (Ec. 1.9-4)": "otros",
+}
+# Aberturas por superficie para clasificar el cerramiento (Art. 1.10): clave -> etiqueta.
+ABERTURAS = {
+    "ab_long1": "Pared longitudinal 1",
+    "ab_long2": "Pared longitudinal 2",
+    "ab_hastial1": "Hastial 1",
+    "ab_hastial2": "Hastial 2",
+    "ab_cubierta": "Cubierta",
+}
 DEFECTOS = {
     "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "",
+    "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
+    **{clave: "" for clave in ABERTURAS},
     **DEFECTOS_VIENTO,
 }
 TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y la memoria de cálculo acá.'
@@ -117,7 +142,19 @@ class EdificioSprfvPage(FormularioBase):
         form.addRow("Altura media de cubierta h [m]", self._texto("altura"))
         form.addRow("Ángulo de cubierta θ [grados]", self._texto("theta"))
         self.agregar_bloque_viento(form)
-        form.addRow("Forzar factor de ráfaga G (vacío = 0,85, rígido)", self._texto("g"))
+        self._agregar_bloque_aberturas(form)
+        form.addRow("Factor de ráfaga (Art. 1.9)", self._combo("metodo_g", list(METODOS_G_UI)))
+        form.addRow("Frecuencia natural n1", self._combo("origen_n1", list(SISTEMAS_N1_UI)))
+        form.addRow("n1 [Hz]", self._texto("n1"))
+        form.addRow("Amortiguamiento β [%]", self._texto("beta"))
+        nota_g = QLabel("Gf usa n1 y β; con «Estimar» n1 sale de la frecuencia aproximada del Art. 1.9.3 "
+                        "(h < 90 m y h < 4·L). β orientativo (Coment. C 1.9): acero 1 %, hormigón 1,5–2 %.")
+        nota_g.setWordWrap(True)
+        nota_g.setStyleSheet("color: #6b7280;")
+        form.addRow(nota_g)
+        form.addRow("Forzar factor de ráfaga G (vacío = según el método)", self._texto("g"))
+        self._campos["metodo_g"].currentIndexChanged.connect(self._on_metodo_g)
+        self._campos["origen_n1"].currentIndexChanged.connect(self._on_metodo_g)
 
         calcular = QPushButton("Calcular")
         calcular.clicked.connect(self.calcular)
@@ -144,6 +181,57 @@ class EdificioSprfvPage(FormularioBase):
         scroll.setMinimumWidth(430)
         scroll.setMaximumWidth(520)
         return scroll
+
+    def _agregar_bloque_aberturas(self, form: QFormLayout) -> None:
+        """Áreas de aberturas por superficie y botón que deriva la clasificación de cerramiento (Art. 1.10)
+        con las áreas brutas de la nave; el resultado se vuelca en el combo «Clasificación de cerramiento»."""
+        titulo = QLabel("Clasificar el cerramiento desde las aberturas (Art. 1.10, opcional)")
+        titulo.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        form.addRow(titulo)
+        for clave, etiqueta in ABERTURAS.items():
+            form.addRow(f"Aberturas {etiqueta.lower()} [m²]", self._texto(clave))
+        boton = QPushButton("Clasificar con estas aberturas")
+        boton.clicked.connect(self.clasificar_por_aberturas)
+        form.addRow(boton)
+        self.resultado_aberturas = QLabel("Vacío = sin aberturas en esa superficie.")
+        self.resultado_aberturas.setWordWrap(True)
+        self.resultado_aberturas.setStyleSheet("color: #6b7280;")
+        form.addRow(self.resultado_aberturas)
+
+    def clasificar_por_aberturas(self) -> str | None:
+        """Calcula la clasificación y la pone en el combo; devuelve la clave elegida (o None si hay error)."""
+        try:
+            brutas, cubierta = areas_brutas_nave_dos_aguas(
+                self._leer_float("cumbrera", "Dimensión paralela a la cumbrera"),
+                self._leer_float("normal_cumbrera", "Dimensión normal a la cumbrera"),
+                self._leer_float("altura", "Altura media de cubierta"),
+                self._leer_float("theta", "Ángulo de cubierta"))
+            aberturas = {
+                etiqueta: self._leer_float_opcional(clave, f"Aberturas {etiqueta.lower()}") or 0.0
+                for clave, etiqueta in ABERTURAS.items()
+            }
+            paredes = {nombre: Superficie(area, aberturas[nombre]) for nombre, area in brutas.items()}
+            resultado = clasificar_cerramiento(paredes, Superficie(cubierta, aberturas["Cubierta"]))
+        except (ErrorEntrada, ValueError) as exc:
+            self.resultado_aberturas.setText(f"No se pudo clasificar: {exc}")
+            return None
+        clave = next(k for k, v in _NOMBRES_CLASIFICACION.items() if v is resultado.clasificacion)
+        self.poner("clasificacion", clave)
+        self._on_clasificacion()
+        texto = f"Resultado: {clave.replace('_', ' ')}."
+        if resultado.paredes_dominantes:
+            texto += f" Abertura dominante en: {', '.join(resultado.paredes_dominantes)}."
+        if clave in ("parcialmente_abierto", "parcialmente_cerrado"):
+            texto += " Completá la altura de la abertura más alta."
+        self.resultado_aberturas.setText(texto + "\n" + "\n".join(resultado.resumen()))
+        return clave
+
+    def _on_metodo_g(self) -> None:
+        flexible = METODOS_G_UI.get(self.valor("metodo_g")) == "flexible"
+        dato = SISTEMAS_N1_UI.get(self.valor("origen_n1")) is None
+        self._campos["origen_n1"].setEnabled(flexible)
+        self._campos["n1"].setEnabled(flexible and dato)
+        self._campos["beta"].setEnabled(flexible)
 
     def _build_resultados(self) -> QWidget:
         self.tabs = QTabWidget()
@@ -201,7 +289,21 @@ class EdificioSprfvPage(FormularioBase):
             altitud=self._leer_float("altitud", "Altitud"),
             altura_abertura=altura_abertura,
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
+            **self._args_g(),
         )
+
+    def _args_g(self) -> dict:
+        metodo = METODOS_G_UI.get(self.valor("metodo_g"), "fijo_085")
+        if metodo != "flexible":
+            return {"metodo_g": metodo, "n1": None, "sistema_n1": None, "beta": None}
+        sistema = SISTEMAS_N1_UI.get(self.valor("origen_n1"))
+        beta = self._leer_float("beta", "Amortiguamiento β")
+        return {
+            "metodo_g": metodo,
+            "n1": None if sistema else self._leer_float("n1", "Frecuencia natural n1"),
+            "sistema_n1": sistema,
+            "beta": beta / 100.0,
+        }
 
     # ---------------------------------------------------------------- reacciones
     def _programar(self) -> None:
@@ -211,6 +313,8 @@ class EdificioSprfvPage(FormularioBase):
         for clave, valor in DEFECTOS.items():
             self.poner(clave, valor)
         self._on_clasificacion()
+        self._on_metodo_g()
+        self.resultado_aberturas.setText("Vacío = sin aberturas en esa superficie.")
         if avisar:
             self.reporte.setPlainText(TEXTO_INICIAL)
 

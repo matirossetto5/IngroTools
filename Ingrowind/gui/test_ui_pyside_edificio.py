@@ -529,3 +529,38 @@ def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
     for pagina in (ventana.edificio, ventana.edificio_cr, ventana.otras):
         assert "clasificacion" in pagina._campos
     ventana.close()
+
+
+def test_clasificar_por_aberturas_pone_el_combo(pagina):
+    # Portón de 30 m² en un hastial, el resto cerrado: parcialmente cerrado (Art. 1.10).
+    pagina.poner("ab_hastial1", "30")
+    assert pagina.clasificar_por_aberturas() == "parcialmente_cerrado"
+    assert pagina.valor("clasificacion") == "parcialmente_cerrado"
+    assert pagina._campos["altura_abertura"].isEnabled()
+    assert "Hastial 1" in pagina.resultado_aberturas.text()
+    # Sin aberturas vuelve a cerrado.
+    pagina.poner("ab_hastial1", "")
+    assert pagina.clasificar_por_aberturas() == "cerrado"
+    # Abertura mayor que la pared: avisa, no cambia el combo.
+    pagina.poner("ab_hastial1", "9999")
+    assert pagina.clasificar_por_aberturas() is None
+    assert pagina.valor("clasificacion") == "cerrado"
+
+
+def test_metodo_de_rafaga_flexible(pagina):
+    from gui.ejecutar_edificio_sprfv import METODOS_G
+    assert not pagina._campos["n1"].isEnabled()
+    pagina.poner("metodo_g", METODOS_G["flexible"])
+    assert pagina._campos["n1"].isEnabled()
+    pagina.poner("n1", "0.5")
+    pagina.poner("beta", "2")
+    args = pagina.armar_args()
+    assert (args.metodo_g, args.n1, args.beta) == ("flexible", 0.5, pytest.approx(0.02))
+    pagina.calcular()
+    assert "Ec. 1.9-10" in pagina.reporte.toPlainText()
+    # Estimar n1: el campo n1 se deshabilita y el runner usa el sistema.
+    pagina.poner("origen_n1", "Estimar: pórtico de acero (Ec. 1.9-2)")
+    assert not pagina._campos["n1"].isEnabled()
+    assert pagina.armar_args().sistema_n1 == "portico_acero"
+    pagina.restablecer(avisar=False)
+    assert pagina.armar_args().metodo_g == "fijo_085"

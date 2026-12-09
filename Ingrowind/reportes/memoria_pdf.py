@@ -42,10 +42,11 @@ _CONSIDERACIONES = [
     (
         "Factor de ráfaga G",
         [
-            "Se asume edificio rígido (G = 0,85 fijo, Art. 1.9.1) salvo que se fuerce",
-            "un valor manualmente. No se verificó si el edificio califica como rígido",
-            "(frecuencia natural ≥ 1 Hz, Art. 1.9.2) -- queda a criterio del profesional",
-            "actuante confirmar esa condición antes de usar este valor.",
+            "Según el método elegido: G = 0,85 fijo (Art. 1.9.1), G calculado para",
+            "edificio rígido (Ec. 1.9-6) o Gf para edificio flexible (Ec. 1.9-10, con n1",
+            "y β ingresados o n1 estimada por el Art. 1.9.3), o un valor forzado. Con G",
+            "de rígido no se verifica n1 ≥ 1 Hz; G y Gf se toman como la envolvente de",
+            "las dos direcciones. Ver el detalle en «Coeficientes generales».",
         ],
     ),
     (

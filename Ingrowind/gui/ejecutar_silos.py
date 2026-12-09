@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada, validar_datos_viento
 from viento102.edificio_sprfv.altitud import calcular_ke
-from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
+from viento102.edificio_sprfv.direccionalidad import obtener_kd_tanque_redondo
 from viento102.edificio_sprfv.factor_rafaga import calcular_g_rigido
 from viento102.edificio_sprfv.presion_dinamica import calcular_qh, calcular_qz
 from viento102.edificio_sprfv.tipos import CategoriaExposicion
@@ -88,7 +88,9 @@ def calcular_resultados_silo(args: argparse.Namespace) -> ResultadoSilo:
         raise ErrorEntrada("La separación del fondo al suelo C no puede ser negativa.")
     try:
         exposicion = CategoriaExposicion(args.exposicion)
-        kd, ke = obtener_kd_edificio(), calcular_ke(args.altitud)
+        # Kd de tanques y estructuras similares redondas (Tabla 1.6-1), no el de edificios: ver
+        # direccionalidad.obtener_kd_tanque_redondo (corregido el 2026-12-09, estado/13).
+        kd, ke = obtener_kd_tanque_redondo(), calcular_ke(args.altitud)
         g = args.g if args.g is not None else calcular_g_rigido()
         # Con el fondo separado del suelo, el silo arranca a la altura C: qh va en la parte superior (C + H) y qz en
         # el centroide del área proyectada D·H (C + H/2), no a H y H/2 medidos desde el fondo.
@@ -224,6 +226,7 @@ def generar_reporte_silo(args: argparse.Namespace) -> str:
          f"  Área efectiva de viento (C&R): {a.area:g} m²",
          f"  GCpi = {r.gcpi:+.2f}  — {r.gcpi_nota}", "",
          "2. Coeficientes generales",
+         "  Kd = 1,00 (Tabla 1.6-1, tanques y estructuras similares redondas; a verificar contra el PDF)",
          f"  qh = {r.qh:.1f} N/m² (a C + H = {base + a.altura:g} m)    qz(C + H/2) = {r.qz_pared:.1f} N/m² "
          f"(centroide de D·H)    G = {r.g:g}"]
     if r.b_zona1 is not None:
