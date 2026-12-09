@@ -111,7 +111,7 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1003 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1019 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
 validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
 necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
@@ -120,6 +120,11 @@ cd viento102/..   # raíz del proyecto (donde está este archivo)
 python -m pytest            # todo; los de PySide6 se saltean si no está instalado
 python -m pytest viento102/ # solo el núcleo
 ```
+
+**Orientación con brújula (SPRFV).** Campo opcional «Rumbo de la cumbrera [° desde el N]» en la Geometría: rotula con
+puntos cardinales los ejes de viento normal y paralelo (`viento102/orientacion.py`; cada dirección se evalúa en ambos
+sentidos, por eso se rotulan ejes: «ESE–ONO»), dibuja la flecha del Norte en la planta de zonas (y en la memoria PDF)
+y agrega una línea «Orientación» a la memoria de texto. Solo presentación: no cambia ningún cálculo.
 
 **Mapa de zonas de C&R y área efectiva.** La pestaña «Edificio — C&R» tiene un sub-panel «Mapa de zonas» (2D, `reportes/mapa_zonas_cr.py`):
 planta de la cubierta y elevaciones de la pared larga y del hastial, cada zona con su p de diseño (succión o presión) y un

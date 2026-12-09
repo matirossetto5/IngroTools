@@ -16,7 +16,7 @@ import math
 
 import pytest
 
-from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte, validar_datos_viento
 
 
 def _args(**overrides) -> argparse.Namespace:
@@ -243,3 +243,14 @@ def calcular_carga_minima_de(r):
 
 def _avisos_reporte(args):
     return generar_reporte(args).splitlines()
+
+
+def test_rumbo_cumbrera_no_finito_se_rechaza_y_el_valido_aparece_en_la_memoria():
+    import argparse as _ap
+    base = dict(cumbrera=40, normal_cumbrera=20, altura=8, theta=15, v=45, exposicion="C", clasificacion="cerrado",
+                kzt=1.0, altitud=0, altura_abertura=None, g=None)
+    with pytest.raises(ErrorEntrada):
+        validar_datos_viento(_ap.Namespace(**base, rumbo_cumbrera=float("nan")))
+    txt = generar_reporte(_ap.Namespace(**base, rumbo_cumbrera=30.0))
+    assert "Orientación" in txt and "NNE" in txt
+    assert "Orientación" not in generar_reporte(_ap.Namespace(**base))

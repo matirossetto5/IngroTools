@@ -83,6 +83,7 @@ from viento102.edificio_sprfv.tipos import (
     geometria_para_direccion,
 )
 from viento102.edificio_sprfv.velocidad_basica import validar_velocidad_basica
+from viento102.orientacion import eje_viento
 
 KZT_MAXIMO = 5.0
 ALTITUD_MIN, ALTITUD_MAX = -500.0, 6000.0
@@ -202,7 +203,8 @@ def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     las advertencias no bloqueantes de ``validar_velocidad_basica`` (V fuera del rango habitual del mapa,
     típicamente km/h cargados como m/s)."""
 
-    for nombre, etiqueta in (("v", "V"), ("kzt", "Kzt"), ("altitud", "La altitud"), ("g", "G"), ("altura_abertura", "La altura de la abertura")):
+    for nombre, etiqueta in (("v", "V"), ("kzt", "Kzt"), ("altitud", "La altitud"), ("g", "G"), ("altura_abertura", "La altura de la abertura"),
+                             ("rumbo_cumbrera", "El rumbo de la cumbrera")):
         valor = getattr(args, nombre, None)
         if valor is not None and not math.isfinite(valor):
             raise ErrorEntrada(f"{etiqueta} no es un número finito ({valor}).", "Revisá que el campo tenga un número válido.")
@@ -627,6 +629,10 @@ def generar_reporte(args: argparse.Namespace) -> str:
         f"  Factor topográfico Kzt     : {args.kzt:.3f}",
         f"  Altitud                    : {args.altitud:.0f} m s.n.m.",
     ]
+    rumbo = getattr(args, "rumbo_cumbrera", None)
+    if rumbo is not None:
+        lineas.append(f"  Orientación                : cumbrera con rumbo {rumbo % 180:g}° desde el Norte; viento normal a la "
+                      f"cumbrera = eje {eje_viento(rumbo, True)}, paralelo = eje {eje_viento(rumbo, False)} (solo rótulo)")
 
     lineas += _seccion_coeficientes_generales(r)
 

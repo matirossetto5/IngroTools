@@ -921,3 +921,17 @@ def test_cr_mapa_de_zonas_otras_formas_avisa(cr):
     cr.actualizar()
     textos = " ".join(t.get_text() for ax in cr.mapa.figura.axes for t in ax.texts)
     assert "dos aguas" in textos
+
+
+def test_sprfv_rumbo_de_la_cumbrera_rotula_ejes_y_dibuja_el_norte(pagina):
+    pagina.poner("rumbo_cumbrera", "30")
+    pagina.actualizar_vistas()
+    assert "NNE" in pagina.nota_rumbo.text() and "ESE" in pagina.nota_rumbo.text()
+    textos = [t.get_text() for ax in pagina.presiones.figura.axes for t in ax.texts]
+    assert "N" in textos
+    assert "NNE–SSO" in pagina.presiones.figura.axes[0].get_title() or "ESE–ONO" in pagina.presiones.figura.axes[0].get_title()
+    assert pagina.armar_args().rumbo_cumbrera == 30.0
+    pagina.poner("rumbo_cumbrera", "")
+    pagina.actualizar_vistas()
+    assert pagina.armar_args().rumbo_cumbrera is None
+    assert "N" not in [t.get_text() for ax in pagina.presiones.figura.axes for t in ax.texts]

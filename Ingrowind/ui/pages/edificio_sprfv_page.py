@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import html
 import logging
+import math
 import re
 from datetime import date
 
@@ -44,6 +45,7 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
 )
 from viento102.edificio_sprfv import alturas_cubierta
 from viento102.edificio_sprfv.tipos import DireccionViento
+from viento102.orientacion import eje_viento
 
 from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
@@ -93,7 +95,7 @@ ABERTURAS = {
 }
 DEFECTOS = {
     "modo_alturas": "media", "altura_columna": "", "altura_cumbrera": "",
-    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "",
+    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "", "rumbo_cumbrera": "",
     "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
     **{clave: "" for clave in ABERTURAS},
     **DEFECTOS_VIENTO,
@@ -166,6 +168,9 @@ class EdificioSprfvPage(FormularioBase):
         geo.form.addRow("Altura de cumbrera [m]", self._texto("altura_cumbrera"))
         geo.form.addRow("h — altura media de cubierta [m]", self._texto("altura"))
         geo.form.addRow("θ — pendiente de cubierta [°]", self._texto("theta"))
+        geo.form.addRow("Rumbo de la cumbrera [° desde el N] (opcional)", self._texto("rumbo_cumbrera"))
+        self.nota_rumbo = nota("")
+        geo.form.addRow(self.nota_rumbo)
         self.aviso_alturas = nota("")
         self.aviso_alturas.setStyleSheet("color: #b42318; font-size: 12px;")
         geo.form.addRow(self.aviso_alturas)
@@ -426,6 +431,20 @@ class EdificioSprfvPage(FormularioBase):
         self._on_pestana()
         return contenedor
 
+    def rumbo_cumbrera(self) -> float | None:
+        """Rumbo de la cumbrera ingresado (° desde el Norte), o None si está vacío o no es un número finito."""
+        valor = a_float(self.valor("rumbo_cumbrera"))
+        return valor if valor is not None and math.isfinite(valor) else None
+
+    def _rotular_orientacion(self) -> None:
+        rumbo = self.rumbo_cumbrera()
+        if rumbo is None:
+            self.nota_rumbo.setText("Opcional: con el rumbo, las direcciones de viento se rotulan con puntos cardinales "
+                                    "y la planta muestra el Norte. No cambia el cálculo.")
+            return
+        self.nota_rumbo.setText(f"Viento normal a la cumbrera: eje {eje_viento(rumbo, True)} · paralelo: eje "
+                                f"{eje_viento(rumbo, False)} (cada dirección se evalúa en ambos sentidos).")
+
     def _on_pestana(self) -> None:
         actual = self.tabs.currentWidget()
         self.barra_caso.setVisible(actual in (self.tab_modelo, self.presiones))
@@ -454,6 +473,7 @@ class EdificioSprfvPage(FormularioBase):
             clasificacion=clasificacion,
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
+            rumbo_cumbrera=self._leer_float_opcional("rumbo_cumbrera", "Rumbo de la cumbrera"),
             altura_abertura=altura_abertura,
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
             **self._args_g(),
@@ -490,6 +510,7 @@ class EdificioSprfvPage(FormularioBase):
         """Redibuja la vista y el esquema de presiones con el formulario actual, sin esperar a
         «Calcular». Ante datos incompletos deja un aviso en vez de lanzar una excepción."""
         self._timer.stop()
+        self._rotular_orientacion()
         valores = {c: a_float(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
         geo = None
         if all(v is not None for v in valores.values()):
@@ -513,7 +534,8 @@ class EdificioSprfvPage(FormularioBase):
         zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
         visual_edificio.dibujar_esquema_presiones(
             self.presiones.figura, geo, zonas, direccion,
-            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False)
+            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False,
+            rumbo_cumbrera=self.rumbo_cumbrera())
         self.presiones.redibujar()
         self._mostrar_3d()
         self._actualizar_tarjetas()

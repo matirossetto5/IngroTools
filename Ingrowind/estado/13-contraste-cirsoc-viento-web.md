@@ -76,7 +76,7 @@ Ordenadas por valor estimado para Ingrowind:
 5. **Chimeneas circulares** (Kd 0,95/1,0, frecuencia de un tubo empotrado según C 1.9-11), **carteles adosados**,
    **marquesinas adosadas** en C&R y **mapa de zonas de C&R** con áreas efectivas por tipo de elemento (correa,
    fijación, abertura): tipologías o vistas que Ingrowind no tiene.
-6. **Orientación con brújula** (cara +X hacia un punto cardinal) para rotular las direcciones del viento.
+6. ~~**Orientación con brújula**~~ — hecho el 2026-12-09 en el SPRFV (rumbo de la cumbrera → ejes cardinales y flecha del Norte).
 7. **Trazabilidad por paso**: cada valor de la web guarda fórmula, sustitución y cita; Ingrowind lo hace en el texto
    de la memoria. No hace falta cambiarlo.
 
