@@ -154,41 +154,92 @@ class Documento:
             self.seccion(texto, nivel)
         return filete - 4 / self._mm(fig)[1]
 
+    def _caja(self, fig: Figure, x_mm: float, arriba_mm: float, ancho_mm: float, alto_mm: float, color: str) -> None:
+        """Rectángulo relleno, sin borde, con coordenadas en mm desde el borde superior izquierdo de la hoja."""
+        from matplotlib.patches import Rectangle
+        fig.add_artist(Rectangle((self.x(fig, x_mm), self.y(fig, arriba_mm + alto_mm)), self.x(fig, ancho_mm),
+                                 alto_mm / self._mm(fig)[1], transform=fig.transFigure, facecolor=color,
+                                 edgecolor="none"))
+
+    def _campo(self, fig: Figure, x_mm: float, arriba_mm: float, clave: str, valor: str) -> None:
+        """Dato apilado: rótulo chico gris arriba y valor en negrita debajo."""
+        fig.text(self.x(fig, x_mm), self.y(fig, arriba_mm), clave, fontsize=7.2, color=GRIS, va="top")
+        fig.text(self.x(fig, x_mm), self.y(fig, arriba_mm + 3.6), valor, fontsize=9.6, weight="bold",
+                 color="#111111", va="top")
+
+    def _titulo_bloque(self, fig: Figure, arriba_mm: float, texto: str) -> None:
+        x0, _, x1, _ = self.area(fig)
+        fig.text(x0, self.y(fig, arriba_mm), texto.upper(), fontsize=8.2, weight="bold", color=AZUL, va="top")
+        fig.add_artist(_linea(fig, x0, x1, self.y(fig, arriba_mm + 5.2), AZUL, 0.8))
+
     def portada(self, datos: Sequence[tuple[str, str]] = (), resultados: Sequence[tuple[str, str]] = (),
                 nota: str = "") -> Figure:
         fig = self.nueva_pagina()
         self._paginas[-1].portada = True
-        x0, _, x1, _ = self.area(fig)
+        ancho_mm = A4_MM[0]
+        izq, der = MARGEN_LATERAL_MM, A4_MM[0] - MARGEN_LATERAL_MM
+        ancho_util = der - izq
+        # Franja de marca a sangre en el borde superior.
+        self._caja(fig, 0, 0, ancho_mm, 9, AZUL)
         logo = _logo()
         if logo is not None:
-            alto_mm = 16
-            ancho_mm = alto_mm * logo.shape[1] / logo.shape[0]
-            eje = fig.add_axes((x0, self.y(fig, 22 + alto_mm), self.x(fig, ancho_mm), alto_mm / self._mm(fig)[1]))
+            alto_logo = 15
+            ancho_logo = alto_logo * logo.shape[1] / logo.shape[0]
+            eje = fig.add_axes((self.x(fig, izq), self.y(fig, 22 + alto_logo), self.x(fig, ancho_logo),
+                                alto_logo / self._mm(fig)[1]))
             eje.imshow(logo, interpolation="lanczos")
             eje.axis("off")
         else:
-            fig.text(x0, self.y(fig, 22), AUTOR, fontsize=26, weight="bold", color="#111111", va="top")
-        y = self.y(fig, 60)
-        fig.text(x0, y, "MEMORIA DE CÁLCULO", fontsize=22, weight="bold", color=AZUL, va="top")
-        fig.text(x0, y - self._f(fig, 11), self.titulo, fontsize=14, color=AZUL_MEDIO, va="top")
-        fig.text(x0, y - self._f(fig, 18), self.subtitulo, fontsize=9.5, color=GRIS, va="top")
-        y -= self._f(fig, 26)
-        fig.add_artist(_linea(fig, x0, x1, y, AZUL, 1.4))
-        y -= self._f(fig, 8)
-        for encabezado, filas in (("Datos de la obra", self.proyecto.filas()), ("Datos de entrada", datos),
-                                  ("Resultados principales", resultados)):
-            if not filas:
-                continue
-            fig.text(x0, y, encabezado, fontsize=11, weight="bold", color=AZUL, va="top")
-            y -= self._f(fig, 7)
-            for clave, valor in filas:
-                fig.text(x0 + self._fx(fig, 3), y, clave, fontsize=9, color=AZUL_MEDIO, va="top")
-                fig.text(x1, y, valor, fontsize=9, color="#111111", ha="right", weight="bold", va="top")
-                fig.add_artist(_linea(fig, x0 + self._fx(fig, 3), x1, y - self._f(fig, 4.2), "#e3e7ed", 0.6))
-                y -= self._f(fig, 5.6)
-            y -= self._f(fig, 5)
+            fig.text(self.x(fig, izq), self.y(fig, 22), AUTOR, fontsize=26, weight="bold", color="#111111", va="top")
+
+        # Título del documento.
+        fig.text(self.x(fig, izq), self.y(fig, 54), "MEMORIA DE CÁLCULO", fontsize=11, weight="bold", color=GRIS,
+                 va="top")
+        fig.text(self.x(fig, izq), self.y(fig, 62), self.titulo, fontsize=24, weight="bold", color=AZUL, va="top")
+        fig.text(self.x(fig, izq), self.y(fig, 77), self.subtitulo, fontsize=9.5, color=GRIS, va="top")
+        fig.add_artist(_linea(fig, self.x(fig, izq), self.x(fig, izq + 28), self.y(fig, 85), "#e0a526", 2.6))
+
+        # Tarjeta de la obra.
+        y = 94.0
+        p = self.proyecto
+        if p.filas():
+            alto = 36
+            self._caja(fig, izq, y, ancho_util, alto, "#f1f4f8")
+            self._caja(fig, izq, y, 1.8, alto, AZUL)
+            fig.text(self.x(fig, izq + 7), self.y(fig, y + 5), p.obra or "Obra sin nombre", fontsize=15,
+                     weight="bold", color=AZUL, va="top")
+            linea = " · ".join(t for t in (p.comitente, p.ubicacion) if t)
+            if linea:
+                fig.text(self.x(fig, izq + 7), self.y(fig, y + 13), linea, fontsize=9.5, color=AZUL_MEDIO, va="top")
+            otros = [(k, v) for k, v in p.filas() if k in ("Calculista", "Revisión", "Fecha")]
+            for n, (clave, valor) in enumerate(otros):
+                self._campo(fig, izq + 7 + n * 54, y + 23, clave, valor)
+            y += alto + 11
+
+        # Datos de entrada en dos columnas.
+        if datos:
+            self._titulo_bloque(fig, y, "Datos de entrada")
+            y += 9
+            mitad = (len(datos) + 1) // 2
+            for n, (clave, valor) in enumerate(datos):
+                col, fila = divmod(n, mitad)
+                self._campo(fig, izq + 3 + col * (ancho_util / 2 + 2), y + fila * 10.2, clave, valor)
+            y += mitad * 10.2 + 7
+
+        # Resultados principales: filas con fondo alternado y valores destacados.
+        if resultados:
+            self._titulo_bloque(fig, y, "Resultados principales")
+            y += 8
+            for n, (clave, valor) in enumerate(resultados):
+                if n % 2 == 0:
+                    self._caja(fig, izq, y - 1.2, ancho_util, 6.8, "#f1f4f8")
+                fig.text(self.x(fig, izq + 3), self.y(fig, y + 0.4), clave, fontsize=9, color=AZUL_MEDIO, va="top")
+                fig.text(self.x(fig, der - 3), self.y(fig, y + 0.2), valor, fontsize=10, color=AZUL, ha="right",
+                         weight="bold", va="top")
+                y += 6.8
+            y += 4
         if nota:
-            fig.text(x0, y, nota, fontsize=8, color=GRIS, va="top", wrap=True)
+            fig.text(self.x(fig, izq), self.y(fig, y), nota, fontsize=8, color=GRIS, va="top", wrap=True)
         fig.text(0.5, self.y(fig, A4_MM[1] - MARGEN_INFERIOR_MM - 2), AVISO_RESPONSABILIDAD, fontsize=7.5,
                  color="#888888", style="italic", ha="center", va="bottom")
         self.seccion("Carátula")
