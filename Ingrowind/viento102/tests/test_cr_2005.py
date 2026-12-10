@@ -239,3 +239,94 @@ def test_variacion_signos():
     assert FilaComparacionCR("X", "1", 0, 0, 0, 0, None, -100.0, None, 100.0).variacion_neg_pct == pytest.approx(200.0)
     assert comparar_cr([], []) == []
     assert calcular_resultados_cr(argparse.Namespace(**{**vars(_args()), "exposicion": "C"})).parte == 1
+
+
+# --- Otras formas de cubierta: Figs. 5C, 6, 7A y 7B ------------------------------------------------------------------
+from viento102.edificio_cr_2005 import otras_formas as of  # noqa: E402
+
+
+@pytest.mark.parametrize("theta,zona,a1,a10", [
+    (20, "1", -1.6, -1.4), (20, "2", -2.2, -1.7), (20, "3", -2.7, -1.7),
+    (40, "1", -2.0, -1.1), (40, "2", -2.5, -1.7), (40, "3", -2.6, -1.7),
+])
+def test_fig_6_vertices(theta, zona, a1, a10):
+    assert of.gcp_forma_2005("dos_aguas_multiple", theta, zona, 1.0).negativo == pytest.approx(a1)
+    assert of.gcp_forma_2005("dos_aguas_multiple", theta, zona, 10.0).negativo == pytest.approx(a10)
+    assert of.gcp_forma_2005("dos_aguas_multiple", 20, "1", 1.0).positivo == pytest.approx(0.6)
+    assert of.gcp_forma_2005("dos_aguas_multiple", 40, "1", 10.0).positivo == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("theta,zona,a1,a10", [
+    (7, "1", -1.1, -1.1), (7, "2", -1.3, -1.2), (7, "2'", -1.6, -1.5), (7, "3", -1.8, -1.2), (7, "3'", -2.6, -1.6),
+    (20, "1", -1.3, -1.1), (20, "2", -1.6, -1.2), (20, "3", -2.9, -2.0),
+])
+def test_fig_7a_vertices(theta, zona, a1, a10):
+    assert of.gcp_forma_2005("vertiente_unica", theta, zona, 1.0).negativo == pytest.approx(a1)
+    assert of.gcp_forma_2005("vertiente_unica", theta, zona, 10.0).negativo == pytest.approx(a10)
+
+
+def test_fig_7a_zonas_y_theta_bajo():
+    assert of.zonas_forma("vertiente_unica", 7)[0] == ["1", "2", "2'", "3", "3'"]
+    assert of.zonas_forma("vertiente_unica", 20)[0] == ["1", "2", "3"]
+    assert of.gcp_forma_2005("vertiente_unica", 2, "3", 1.0) == c.gcp_cubierta_2005(2, Zc.ZONA_3, 1.0)       # Nota 5: Fig. 5B
+    with pytest.raises(ValueError):
+        of.gcp_forma_2005("vertiente_unica", 20, "3'", 1.0)
+    with pytest.raises(ValueError):
+        of.zonas_forma("vertiente_unica", 35)
+
+
+def test_fig_7b_diente_de_sierra():
+    g = lambda z, ar, a=True: of.gcp_forma_2005("diente_sierra", 20, z, ar, a)  # noqa: E731
+    assert g("3", 1.0).negativo == pytest.approx(-4.1) and g("3", 10.0).negativo == pytest.approx(-3.7)
+    assert g("3", 50.0).negativo == pytest.approx(-2.1)
+    assert g("3", 1.0, False).negativo == pytest.approx(-2.6) and g("3", 50.0, False).negativo == pytest.approx(-1.9)
+    assert g("2", 1.0).negativo == pytest.approx(-3.2) and g("2", 50.0).negativo == pytest.approx(-1.6)
+    assert g("1", 1.0).negativo == pytest.approx(-2.2) and g("1", 50.0).negativo == pytest.approx(-1.1)
+    assert (g("1", 1.0).positivo, g("2", 1.0).positivo, g("3", 1.0).positivo) == (0.7, 1.1, 0.8)
+    assert g("1", 50.0).positivo == pytest.approx(0.4) and g("2", 10.0).positivo == pytest.approx(0.8)
+    assert of.gcp_forma_2005("diente_sierra", 8, "3", 1.0) == c.gcp_cubierta_2005(8, Zc.ZONA_3, 1.0)       # Nota 5
+
+
+def test_fig_5c_interseccion_y_franja_b():
+    g = of.gcp_escalonada_interseccion_2005("3", 1.0, 5)
+    assert g.negativo == pytest.approx(c.gcp_cubierta_2005(5, Zc.ZONA_2, 1.0).negativo)             # zona 3 como 2
+    assert of.gcp_escalonada_interseccion_2005("2", 1.0, 5).negativo == pytest.approx(c.gcp_cubierta_2005(5, Zc.ZONA_1, 1.0).negativo)
+    assert g.positivo == pytest.approx(c.gcp_pared_2005(Zp.ZONA_4, 1.0, 5).positivo)
+    assert of.ancho_franja_b(10) == 15 and of.ancho_franja_b(25) == 30
+    with pytest.raises(ValueError):
+        of.ancho_franja_b(2)
+
+
+def test_pipeline_otras_formas():
+    for forma, theta, n in (("vertiente_unica", 7, 5), ("vertiente_unica", 20, 3), ("dos_aguas_multiple", 20, 3),
+                            ("diente_sierra", 20, 3), ("escalonada", 5, 5)):
+        r = calcular_resultados_cr_2005(_args(forma=forma, theta=theta, modulo_menor_dim=10, escalon_h1=4))
+        assert len([f for f in r.filas if f.elemento == "Cubierta"]) == n, forma
+    r = calcular_resultados_cr_2005(_args(forma="escalonada", theta=5, escalon_h1=10))
+    assert any("b = min(1,5·h1, 30 m) = 15 m" in x for x in r.avisos)
+    m = calcular_resultados_cr_2005(_args(forma="diente_sierra", theta=20, modulo_menor_dim=100, altura=8))
+    assert m.a == pytest.approx(c.distancia_a_2005(100, 8))
+    s_a = calcular_resultados_cr_2005(_args(forma="diente_sierra", theta=20, modulo_sierra="A"))
+    s_b = calcular_resultados_cr_2005(_args(forma="diente_sierra", theta=20, modulo_sierra="BCD"))
+    z3 = lambda r: next(f for f in r.filas if f.zona == "Zona 3").gcp_negativo  # noqa: E731
+    assert z3(s_a) < z3(s_b)
+
+
+@pytest.mark.parametrize("kw,frag", [(dict(forma="escalonada", theta=15), "fuera del rango"), (dict(forma="vertiente_unica", theta=35), "fuera del rango"),
+                                     (dict(forma="vertiente_unica", altura=30), "h > 20"), (dict(forma="escalonada", theta=5, escalon_h1=2), "h1"),
+                                     (dict(forma="abovedada"), "no está disponible")])
+def test_pipeline_otras_formas_errores(kw, frag):
+    with pytest.raises(ErrorEntrada, match=frag):
+        calcular_resultados_cr_2005(_args(**kw))
+
+
+def test_procedimiento_alternativo_20_a_30():
+    base = dict(altura=25, cumbrera=40, normal_cumbrera=30, theta=15)
+    r = calcular_resultados_cr_2005(_args(proc_alternativo=True, **base))
+    assert r.parte == 1 and any("Art. 5.12.4.3" in x for x in r.avisos) and "Fig. 5B" in r.figura_cubierta
+    assert calcular_resultados_cr_2005(_args(**base)).parte == 2
+    r_vu = calcular_resultados_cr_2005(_args(proc_alternativo=True, forma="vertiente_unica", **{**base, "theta": 7}))
+    assert len([f for f in r_vu.filas if f.elemento == "Cubierta"]) == 5
+    for kw, frag in ((dict(altura=35), "20 m < h < 30"), (dict(altura=25, normal_cumbrera=20), "altura/ancho"), (dict(altura=10), "20 m < h < 30")):
+        with pytest.raises(ErrorEntrada, match=frag):
+            calcular_resultados_cr_2005(_args(proc_alternativo=True, **kw))

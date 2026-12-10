@@ -71,7 +71,7 @@ DEFECTOS = {
     "area": "2", "voladizo": "", "zona_1_prima": "",
     "modulo_sierra": ETIQUETA_SIERRA["A"], "modulo_menor_dim": "", "r_flecha": "0.3", "z_domo": "",
     "elevado": "", "hb": "1.5", "ancho_pared": "10",
-    "z_punto": "", "altura_abertura": "", "parapeto": "", "norma": "CIRSOC 102-25", "v_2005": "",
+    "z_punto": "", "altura_abertura": "", "parapeto": "", "norma": "CIRSOC 102-25", "v_2005": "", "escalon_h1": "", "proc_alternativo": "",
     "luz_comp": "", "ancho_comp": "", "tipo_comp": "Tramo entre apoyos (correa, montante, panel)",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},   # C&R no usa la abertura
 }
@@ -157,7 +157,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self._campos["modulo_menor_dim"].setEnabled(forma in ("diente_sierra", "dos_aguas_multiple"))
         self._campos["r_flecha"].setEnabled(forma == "abovedada")
         self._campos["z_domo"].setEnabled(forma == "cupula")
-        self.g_forma.setVisible(forma in ("diente_sierra", "dos_aguas_multiple", "abovedada", "cupula"))
+        self._campos["escalon_h1"].setEnabled(forma == "escalonada")
+        self.g_forma.setVisible(forma in ("diente_sierra", "dos_aguas_multiple", "abovedada", "cupula", "escalonada"))
         self._campos["voladizo"].setEnabled(forma in ("dos_aguas", "cuatro_aguas", "escalonada"))
         self._campos["zona_1_prima"].setEnabled(forma in ("dos_aguas", "cuatro_aguas", "escalonada"))
         self.g_parte2.setVisible(altura is not None and altura > H_MAXIMA_PARTE_1_M)
@@ -194,6 +195,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         f.form.addRow("Módulo de la sierra (zona 3)", self._combo("modulo_sierra", list(ETIQUETA_SIERRA.values())))
         f.form.addRow("Menor dimensión de un módulo [m]", self._texto("modulo_menor_dim"))
         f.form.addRow("r = flecha / luz (0 < r ≤ 0,5)", self._texto("r_flecha"))
+        f.form.addRow("h1, altura del escalón [m] (solo 2005, Fig. 5C)", self._texto("escalon_h1"))
         f.form.addRow("hD+f, altura total del domo [m]", self._texto("z_domo"))
         f.form.addRow(nota("Módulo vacío = la menor dimensión del edificio. hD+f se usa para q (Nota 1, Fig. 5.3-7)."))
         self.g_elevado = f = self.seccion("Edificio elevado (Fig. 5.3-1A)", abierta=False)
@@ -203,6 +205,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self.g_parte2 = f = self.seccion("Edificio alto, h > 20 m (Art. 5.4)")
         f.form.addRow("z del punto a barlovento [m] (vacío = h)", self._texto("z_punto"))
         f.form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
+        f.form.addRow(self._check("proc_alternativo", "Solo 2005, 20 < h < 30 m y h/B ≤ 1: Figs. 5 a 7 con la Ec. 18 (Art. 5.12.4.3)"))
         f.form.addRow("Altura del parapeto [m]", self._texto("parapeto"))
         f.form.addRow(nota("Parapeto ≥ 1 m con θ ≤ 10°: la zona 3 pasa a zona 2. La abertura solo para "
                            "parcialmente cerrado o abierto."))
@@ -340,6 +343,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
             categoria_riesgo=self.valor("categoria_riesgo"),
+            proc_alternativo=self.marcado("proc_alternativo") and self.norma() == "2005",
+            escalon_h1=self._leer_float_opcional("escalon_h1", "Altura del escalón h1"),
             v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
         )
 

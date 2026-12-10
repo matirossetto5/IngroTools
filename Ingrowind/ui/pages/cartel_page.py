@@ -26,6 +26,7 @@ from gui.ejecutar_cartel import (
 )
 
 from gui.ejecutar_cartel_2005 import (
+    TIPOS_2005,
     calcular_resultados_cartel_2005,
     generar_reporte_cartel_2005,
     generar_reporte_comparacion_cartel,
@@ -45,6 +46,7 @@ RETARDO_MS = 200
 NORMAS = {"CIRSOC 102-25": "2025", "CIRSOC 102-2005": "2005"}
 DEFECTOS = {
     "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "g": "", "norma": "CIRSOC 102-25", "v_2005": "",
+    "tipo": TIPOS_2005["lleno"], "elementos": "Caras planas", "diametro": "", "diagonal": "",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 COLORES_FRANJA = ["#f4b6b6", "#f7cfa6", "#f6e3a1", "#cfe5b0", "#b4dcd0", "#b9d0ea", "#cdc3e6"]
@@ -126,6 +128,12 @@ class CartelPage(PaginaTipologia, FormularioBase):
         geo.form.addRow("Altura h del borde superior [m]", self._texto("altura"))
         geo.form.addRow("Solidez ε (vacío = lleno)", self._texto("solidez"))
         geo.form.addRow("Espesor t, 2 caras (vacío = no)", self._texto("espesor"))
+        geo.form.addRow("Tipo de estructura (solo 2005)", self._combo("tipo", list(TIPOS_2005.values())))
+        geo.form.addRow("Elementos (abiertos / torres, 2005)", self._combo("elementos", ["Caras planas", "Circulares"]))
+        geo.form.addRow("Diámetro D de los elementos [m] (2005)", self._texto("diametro"))
+        geo.form.addRow(self._check("diagonal", "Viento en la diagonal (torre cuadrada, 2005)"))
+        geo.form.addRow(nota("2005, abiertos y torres: la solidez ε es obligatoria (Tabla 12: 0 a 0,70) y B × s es el área de "
+                             "una cara; en carteles llenos (Tabla 11) solo se usa si hay aberturas < 30 %."))
         geo.form.addRow(nota("Solidez entre 0,70 y 1,00 (Nota 1 de la Fig. 4.4-1); el espesor solo para carteles "
                              "de dos caras cerradas (Nota 2)."))
         sitio = self.seccion("Viento y terreno")
@@ -186,6 +194,10 @@ class CartelPage(PaginaTipologia, FormularioBase):
             altura=self._leer_float("altura", "Altura h"),
             solidez=self._leer_float_opcional("solidez", "Solidez ε"),
             espesor=self._leer_float_opcional("espesor", "Espesor t"),
+            tipo=next(k for k, v in TIPOS_2005.items() if v == self.valor("tipo")),
+            elementos="circulares" if self.valor("elementos") == "Circulares" else "planos",
+            diametro=self._leer_float_opcional("diametro", "Diámetro D"),
+            diagonal=self.marcado("diagonal"),
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
             v=self._leer_float("v", "Velocidad básica del viento"),
             exposicion=self.valor("exposicion"),

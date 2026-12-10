@@ -1091,3 +1091,35 @@ def test_cr_2005_pdf_avisa(cr, monkeypatch):
     cr.actualizar()
     cr.exportar_pdf()
     assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+
+def test_cartel_2005_abierto_y_torre(cartel):
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.poner("tipo", "Cartel abierto / reticulado (Tabla 12)")
+    cartel.poner("solidez", "0.2")
+    cartel.actualizar()
+    assert cartel._ultimo is not None and cartel._ultimo.tabla == "Tabla 12" and cartel._ultimo.cf == 1.8
+    cartel.poner("tipo", "Torre reticulada cuadrada (Tabla 13)")
+    cartel.actualizar()
+    assert cartel._ultimo.tabla == "Tabla 13"
+    cartel.poner("solidez", "")
+    cartel.actualizar()
+    assert cartel._ultimo is None and "solidez" in cartel.resumen.text()
+
+
+def test_cr_2005_otras_formas(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    for forma, filas in (("De vertiente única (Fig. 5.3-5)", 5), ("En diente de sierra (Fig. 5.3-6)", 3), ("A dos aguas múltiple (Fig. 5.3-4)", 3)):
+        cr.poner("forma", forma)
+        cr.poner("theta", "7" if "única" in forma else "20")
+        cr.actualizar()
+        assert cr.resultado_actual() is not None, forma
+        assert len([f for f in cr.resultado_actual().filas if f.elemento == "Cubierta"]) == filas, forma
+    cr.poner("forma", "Escalonada (Fig. 5.3-3)")
+    cr.poner("theta", "5")
+    cr.poner("escalon_h1", "10")
+    cr.actualizar()
+    assert cr.resultado_actual() is not None and "b = min" in cr.resumen.text().replace("1,5", "1,5")
+    cr.poner("forma", "Cúpula (Fig. 5.3-7)")
+    cr.actualizar()
+    assert cr.resultado_actual() is None

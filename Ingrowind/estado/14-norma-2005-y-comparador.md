@@ -76,3 +76,16 @@ Pestaña «Cartel»: selector de norma, V 2005, exposición A, categoría → I,
 Diferencias con la 2025: Cf de la Tabla 11 (más bajo que la Fig. 4.4-1 en los casos típicos: 1,2 vs ~1,76 para B = 12, s = 3, h = 8);
 qz al baricentro y no a h; sin Caso C ni reducciones por porosidad / dos caras. Exposición A se compara contra B.
 **No implementado:** carteles abiertos y reticulados (Tabla 12), torres (Tabla 13), carteles adosados a pared, PDF de la 2005.
+
+## Ampliación de Cartel y C&R (2005)
+**Cartel:** Tabla 12 (carteles abiertos y reticulados: filas de ε, elementos planos o circulares con D·√qz ≤ 5,3) y Tabla 13
+(torres cuadradas y triangulares, con los factores de las Notas 3 y 4). Af = ε·B·s. Comparación 2025 solo para carteles llenos.
+
+**C&R de Edificio:** se agregan cubiertas escalonadas (Fig. 5C, con la regla de intersección zona 3→2, 2→1 y la franja b = 1,5·h1),
+dos aguas múltiples (Fig. 6), vertiente única (Fig. 7A, zonas 1, 2, 2', 3, 3') y diente de sierra (Fig. 7B, vano A vs. B/C/D), todas
+para h ≤ 20 m (`viento102/edificio_cr_2005/otras_formas.py`), y el procedimiento alternativo del Art. 5.12.4.3 (20 < h < 30 m, h/B ≤ 1).
+Las curvas se leyeron de las figuras ampliadas; con θ ≤ 10° (3° en vertiente única) rige la Fig. 5B (Nota 5).
+
+**La 2005 no define** (no es una limitación del programa): GCp de C&R para cúpulas ni cubiertas abovedadas (solo Cp de SPRFV, Tabla 8),
+ni edificio elevado (superficie inferior). Esas formas dan error en modo 2005.
+**Sigue sin implementar:** cartel adosado a pared, Tabla 3 (método simplificado), edificios de baja altura por Fig. 4, Gf flexible, PDF 2005.

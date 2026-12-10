@@ -37,3 +37,43 @@ def cf_cartel_2005(B: float, s: float, h: float) -> tuple[float, str, float]:
         return _interpolar(TABLA_11_A_NIVEL, nu), "a nivel del terreno (ν = s/B)", nu
     mn = max(B, s) / min(B, s)
     return _interpolar(TABLA_11_SOBRE_NIVEL, mn), "sobre el nivel del terreno (M/N)", mn
+
+
+# --- Tabla 12: carteles abiertos y estructuras reticuladas ----------------------------------------------------------
+LIMITE_D_RAIZ_QZ = 5.3          # D·√qz, con D en m y qz en N/m²
+# (ε máximo de la fila, planas, circulares D√qz ≤ 5,3, circulares D√qz > 5,3)
+TABLA_12 = ((0.1, 2.0, 1.2, 0.8), (0.3, 1.8, 1.3, 0.9), (0.7, 1.6, 1.5, 1.1))
+EPSILON_MAXIMO_TABLA_12 = 0.7
+
+
+def cf_abierto_2005(epsilon: float, circulares: bool = False, d_raiz_qz: float = 0.0) -> float:
+    """Cf de la Tabla 12 por filas de ε (< 0,1; 0,1 a 0,29; 0,3 a 0,7), sin interpolar."""
+    if not (0.0 < epsilon <= EPSILON_MAXIMO_TABLA_12):
+        raise ValueError("ε debe estar entre 0 y 0,70 (Tabla 12).")
+    for limite, planas, circ_bajo, circ_alto in TABLA_12:
+        if epsilon < limite or (limite == 0.7 and epsilon <= limite):
+            if not circulares:
+                return planas
+            return circ_bajo if d_raiz_qz <= LIMITE_D_RAIZ_QZ else circ_alto
+    raise ValueError("ε fuera de la Tabla 12.")
+
+
+# --- Tabla 13: torres reticuladas -----------------------------------------------------------------------------------
+def cf_torre_2005(epsilon: float, seccion: str, diagonal: bool = False, circulares: bool = False) -> float:
+    """Cf de la Tabla 13 (cuadrada o triangular) con los factores de las Notas 3 (elementos circulares) y 4 (viento en la
+    diagonal de una torre cuadrada)."""
+    if not (0.0 < epsilon <= 1.0):
+        raise ValueError("ε debe estar entre 0 y 1.")
+    if seccion == "cuadrada":
+        cf = 4.0 * epsilon ** 2 - 5.9 * epsilon + 4.0
+    elif seccion == "triangular":
+        cf = 3.4 * epsilon ** 2 - 4.7 * epsilon + 3.4
+        if diagonal:
+            raise ValueError("El factor de diagonal (Nota 4) es solo para torres cuadradas.")
+    else:
+        raise ValueError(f"Sección de torre inválida: {seccion!r}")
+    if diagonal:
+        cf *= min(1.0 + 0.75 * epsilon, 1.2)
+    if circulares:
+        cf *= min(0.51 * epsilon ** 2 + 0.57, 1.0)
+    return cf

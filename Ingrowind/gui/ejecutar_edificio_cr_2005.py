@@ -25,13 +25,15 @@ from gui.ejecutar_edificio_sprfv import _titulo, _subtitulo
 from viento102.edificio_cr import parte2_h_mayor_20m as p2
 from viento102.edificio_cr.coeficientes_presion_cr import CasosCpCR, ZonaCubierta, ZonaPared
 from viento102.edificio_cr_2005 import coeficientes as c05
+from viento102.edificio_cr_2005 import otras_formas as of
 from viento102.edificio_cr_2005.comparador import comparar_cr
+from viento102.edificio_cr_2005.otras_formas import FORMAS_ADICIONALES_2005
 from viento102.edificio_sprfv.presion_interna import GCpi
 from viento102.edificio_sprfv.tipos import ClasificacionCerramiento, PlantaEdificio
 from viento102.edificio_sprfv_2005.constantes import KD_EDIFICIOS_2005, TABLA_4, ExposicionA05, gcpi_2005
 from viento102.edificio_sprfv_2005.presion_dinamica import calcular_qz_2005
 
-FORMAS_2005 = ("dos_aguas", "cuatro_aguas")
+FORMAS_2005 = ("dos_aguas", "cuatro_aguas") + FORMAS_ADICIONALES_2005
 ZONAS_CUBIERTA = (ZonaCubierta.ZONA_1, ZonaCubierta.ZONA_2, ZonaCubierta.ZONA_3)
 
 
@@ -46,6 +48,8 @@ def _fila(elemento: str, zona: str, area: float, gcp: CasosCpCR, q: float, gcpi:
 def _evaluar_parte_1(area: float, a: argparse.Namespace, qh: float, gcpi: GCpi) -> list[FilaCR]:
     filas = [_fila("Pared", f"Zona {z.value}", area, c05.gcp_pared_2005(z, area, a.theta), qh, gcpi, "Fig. 5A")
              for z in (ZonaPared.ZONA_4, ZonaPared.ZONA_5)]
+    if a.forma in FORMAS_ADICIONALES_2005:
+        return filas + _cubierta_otras_formas(area, a, qh, gcpi)
     fig = c05.figura_cubierta(a.theta)
     for z in ZONAS_CUBIERTA:
         zona = c05.zona_con_parapeto_2005(z, getattr(a, "parapeto", 0.0) or 0.0, a.theta)
@@ -55,6 +59,20 @@ def _evaluar_parte_1(area: float, a: argparse.Namespace, qh: float, gcpi: GCpi) 
             zona = c05.zona_con_parapeto_2005(z, getattr(a, "parapeto", 0.0) or 0.0, a.theta)
             filas.append(_fila("Alero", f"Zona {z.value}", area, c05.gcp_alero_2005(a.theta, zona, area), qh, gcpi,
                                c05.figura_cubierta(a.theta, alero=True)))
+    return filas
+
+
+def _cubierta_otras_formas(area: float, a: argparse.Namespace, qh: float, gcpi: GCpi) -> list[FilaCR]:
+    """Cubierta de las Figs. 5C, 6, 7A y 7B (h ≤ 20 m)."""
+    claves, fig = of.zonas_forma(a.forma, a.theta)
+    modulo_a = (getattr(a, "modulo_sierra", None) or "A") == "A"
+    filas = [_fila("Cubierta", f"Zona {k}", area, of.gcp_forma_2005(a.forma, a.theta, k, area, modulo_a), qh, gcpi, fig)
+             for k in claves]
+    if a.forma == "escalonada":
+        for k in ("2", "3"):       # Fig. 5C, Nota 1: intersección con el muro superior
+            gcp = of.gcp_escalonada_interseccion_2005(k, area, a.theta)
+            filas.append(_fila("Cubierta", f"Zona {k} (junto al muro)", area, gcp, qh, gcpi,
+                               "Fig. 5C, Nota 1 (zona 3 como 2, zona 2 como 1; GCp(+) de la Fig. 5A)"))
     return filas
 
 
@@ -91,7 +109,8 @@ def calcular_resultados_cr_2005(args: argparse.Namespace) -> ResultadoCR:
     a.forma = getattr(a, "forma", "dos_aguas")
     if a.forma not in FORMAS_2005:
         raise ErrorEntrada(f"La forma de cubierta {a.forma!r} no está disponible en la edición 2005.",
-                           "Por ahora: plana / dos aguas / cuatro aguas (Figs. 5A y 5B). Falta 5C, 6 y 7.")
+                           "La 2005 da GCp de C&R solo para cubiertas a dos / cuatro aguas, escalonadas, a dos aguas múltiples, "
+                           "de vertiente única y en diente de sierra (Figs. 5 a 7); no tiene cúpulas ni bóvedas.")
     try:
         planta = PlantaEdificio(a.cumbrera, a.normal_cumbrera, a.altura, a.theta)
     except ValueError as exc:
@@ -100,6 +119,8 @@ def calcular_resultados_cr_2005(args: argparse.Namespace) -> ResultadoCR:
         raise ErrorEntrada("El área tributaria efectiva debe ser mayor que cero.")
     if a.theta > c05.THETA_MAXIMO_2005:
         raise ErrorEntrada("θ > 45° está fuera del rango de la Figura 5B (2005).")
+    if a.forma in FORMAS_ADICIONALES_2005 and a.theta > of.THETA_MAX[a.forma]:
+        raise ErrorEntrada(f"θ = {a.theta:g}° fuera del rango de la cubierta {a.forma.replace('_', ' ')} (0° a {of.THETA_MAX[a.forma]:g}°).")
     if a.forma == "cuatro_aguas" and a.theta > 30.0:
         raise ErrorEntrada("La Fig. 5B (2005) cubre la cubierta a cuatro aguas solo hasta θ = 30°.")
     try:
@@ -119,6 +140,17 @@ def calcular_resultados_cr_2005(args: argparse.Namespace) -> ResultadoCR:
     if getattr(a, "altitud", 0):
         avisos.append("La altitud (Ke, Art. 1.12) es de la edición 2025: no interviene en el cálculo 2005.")
     parte = 1 if planta.h <= H_MAXIMA_PARTE_1_M else 2
+    alternativo = bool(getattr(a, "proc_alternativo", False))
+    if alternativo:
+        if parte != 2 or planta.h >= 30.0:
+            raise ErrorEntrada("El procedimiento alternativo del Art. 5.12.4.3 es solo para 20 m < h < 30 m.")
+        if planta.h / min(a.cumbrera, a.normal_cumbrera) > 1.0:
+            raise ErrorEntrada(f"Art. 5.12.4.3: la relación altura/ancho debe ser ≤ 1 (h/B = {planta.h / min(a.cumbrera, a.normal_cumbrera):.2f}).",
+                               "Con h/B > 1 usá la Fig. 8 (desmarcá el procedimiento alternativo).")
+        parte = 1          # Figs. 5 a 7 con la Ec. 18
+    if parte == 2 and a.forma in FORMAS_ADICIONALES_2005:
+        raise ErrorEntrada(f"Con h > 20 m la 2005 (Fig. 8) solo cubre cubiertas a dos / cuatro aguas o planas, no {a.forma.replace('_', ' ')}.",
+                           "Las Figs. 5C, 6 y 7 valen para h ≤ 20 m (el procedimiento alternativo 20 < h < 30 m no está implementado).")
     pos, neg = gcpi_2005(clasificacion)
     gcpi = GCpi(pos, neg)
     kd = KD_EDIFICIOS_2005
@@ -127,6 +159,15 @@ def calcular_resultados_cr_2005(args: argparse.Namespace) -> ResultadoCR:
     if a.altura > TABLA_4[exposicion].zg:
         avisos.append(f"h = {a.altura:g} m supera zg = {TABLA_4[exposicion].zg:g} m: Kz = 2,01 (Tabla 5).")
     menor = min(a.cumbrera, a.normal_cumbrera)
+    if a.forma in ("dos_aguas_multiple", "diente_sierra") and getattr(a, "modulo_menor_dim", None):
+        menor = a.modulo_menor_dim          # Figs. 6 y 7B: «a» sale de la menor dimensión horizontal del módulo
+    h1 = getattr(a, "escalon_h1", None)
+    if a.forma == "escalonada" and h1 is not None:
+        try:
+            b = of.ancho_franja_b(h1)
+        except ValueError as exc:
+            raise ErrorEntrada(str(exc)) from exc
+        avisos.append(f"Fig. 5C: franja de ancho b = min(1,5·h1, 30 m) = {b:g} m junto al muro del nivel superior (h1 = {h1:g} m).")
     r = ResultadoCR(a, planta, exposicion, kd, 1.0, qh, gcpi, c05.distancia_a_2005(menor, a.altura, parte), "", [], [], parte,
                     avisos=avisos, norma="2005", importancia=i)
     try:
@@ -149,6 +190,8 @@ def calcular_resultados_cr_2005(args: argparse.Namespace) -> ResultadoCR:
             r.avisos.append("h > 20 m: sin el procedimiento alternativo del Art. 5.12.4.3 (20 m < h < 30 m con las Figs. 5 a 7).")
     except ValueError as exc:
         raise ErrorEntrada(f"Error: {exc}") from exc
+    if alternativo:
+        r.avisos.append("Art. 5.12.4.3 (20 m < h < 30 m, h/B ≤ 1): se usaron las Figs. 5 a 7 con la Ec. 18 en lugar de la Fig. 8.")
     r.avisos.append("Presión mínima del Art. 1.4.2: 0,50 kN/m² (2005) en las columnas de diseño.")
     return r
 

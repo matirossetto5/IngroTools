@@ -76,3 +76,44 @@ def test_reportes_y_comparacion():
     t = generar_reporte_comparacion_cartel(_args())
     assert "COMPARACIÓN CARTEL" in t and "Caso C" in t
     assert r05.fuerza_n < calcular_comparacion_cartel(_args())[1].fuerza_ab_n      # Cf 2025 > Cf 2005 en este caso
+
+
+# --- Tablas 12 y 13: abiertos, reticulados y torres -----------------------------------------------------------------
+@pytest.mark.parametrize("eps,planas,c_bajo,c_alto", [(0.05, 2.0, 1.2, 0.8), (0.2, 1.8, 1.3, 0.9), (0.29, 1.8, 1.3, 0.9),
+                                                      (0.3, 1.6, 1.5, 1.1), (0.7, 1.6, 1.5, 1.1)])
+def test_tabla_12(eps, planas, c_bajo, c_alto):
+    assert c.cf_abierto_2005(eps) == planas
+    assert c.cf_abierto_2005(eps, True, 5.3) == c_bajo and c.cf_abierto_2005(eps, True, 5.31) == c_alto
+    with pytest.raises(ValueError):
+        c.cf_abierto_2005(0.75)
+
+
+def test_tabla_13_torres():
+    assert c.cf_torre_2005(0.2, "cuadrada") == pytest.approx(4.0 * 0.04 - 5.9 * 0.2 + 4.0)
+    assert c.cf_torre_2005(0.2, "triangular") == pytest.approx(3.4 * 0.04 - 4.7 * 0.2 + 3.4)
+    assert c.cf_torre_2005(0.2, "cuadrada", diagonal=True) == pytest.approx((4.0 * 0.04 - 5.9 * 0.2 + 4.0) * 1.15)
+    assert c.cf_torre_2005(0.5, "cuadrada", diagonal=True) == pytest.approx((4.0 * 0.25 - 5.9 * 0.5 + 4.0) * 1.2)   # tope 1,2
+    assert c.cf_torre_2005(0.2, "cuadrada", circulares=True) == pytest.approx((4.0 * 0.04 - 5.9 * 0.2 + 4.0) * (0.51 * 0.04 + 0.57))
+    with pytest.raises(ValueError):
+        c.cf_torre_2005(0.2, "triangular", diagonal=True)
+
+
+def test_runner_cartel_abierto():
+    r = calcular_resultados_cartel_2005(_args(tipo="abierto", solidez=0.2))
+    assert r.tabla == "Tabla 12" and r.cf == 1.8 and r.area_m2 == pytest.approx(12 * 3 * 0.2) and r.excentricidad_m == 0
+    qz = r.qz
+    rc = calcular_resultados_cartel_2005(_args(tipo="abierto", solidez=0.2, elementos="circulares", diametro=0.1))
+    assert rc.cf == (1.3 if 0.1 * qz ** 0.5 <= 5.3 else 0.9)
+    assert "Tabla 12" in generar_reporte_cartel_2005(_args(tipo="abierto", solidez=0.2))
+    assert "solo para carteles llenos" in generar_reporte_comparacion_cartel(_args(tipo="abierto", solidez=0.2))
+
+
+def test_runner_torre_y_errores():
+    r = calcular_resultados_cartel_2005(_args(tipo="torre_cuadrada", solidez=0.3, diagonal=True, ancho=2, alto=20, altura=21))
+    assert r.tabla == "Tabla 13" and r.cf == pytest.approx(c.cf_torre_2005(0.3, "cuadrada", True))
+    assert r.z_baricentro == 11
+    for kw, frag in ((dict(tipo="abierto"), "solidez"), (dict(tipo="abierto", solidez=0.9), "0 y 0,70"),
+                     (dict(tipo="abierto", solidez=0.2, elementos="circulares"), "diámetro"), (dict(tipo="x"), "inválido"),
+                     (dict(solidez=0.5), "cartel lleno")):
+        with pytest.raises(ErrorEntrada, match=frag):
+            calcular_resultados_cartel_2005(_args(**kw))
