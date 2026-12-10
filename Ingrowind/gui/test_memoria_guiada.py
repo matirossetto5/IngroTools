@@ -180,3 +180,15 @@ def test_memoria_incrusta_las_figuras():
     assert m.navegador.toHtml().count("<img") == 2
     m.poner_figuras([], None)
     assert "<img" not in m.navegador.toHtml()
+
+
+def test_figuras_van_en_su_paso_y_las_sueltas_al_principio():
+    figuras = [("Caso A", "fig:0", 400, "Coeficientes"), ("Caso B", "fig:1", 400, "Presiones"),
+               ("Caso C", "fig:2", 400, "no existe")]
+    pagina, _ = a_html(MUESTRA, True, figuras)
+    pos = {k: pagina.index(f'src="fig:{k}"') for k in range(3)}
+    paso2, paso3 = (pagina.index(t) for t in ('name="paso2"', 'name="paso3"'))
+    assert pagina.index('name="figuras"') < pos[2] < paso2 < pos[0] < paso3 < pos[1]  # C suelta; A en el 2; B en el 3
+    assert pagina.count("Figuras del modelo") >= 2  # índice + bloque de las sueltas
+    sin_sueltas, _ = a_html(MUESTRA, True, figuras[:2])
+    assert 'name="figuras"' not in sin_sueltas

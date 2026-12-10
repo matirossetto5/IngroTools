@@ -128,6 +128,9 @@ class SilosPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_silo(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "C&R paredes"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         fuerza = next((f for f in r.filas if f.seccion == "Fuerza total"), None)
         arrastre = next((f for f in r.filas if f.seccion == "SPRFV" and f.unidad == "N"), None)

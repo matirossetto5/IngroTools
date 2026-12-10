@@ -600,8 +600,12 @@ class EdificioSprfvPage(FormularioBase):
             return imagen_escena(escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, gcpi_pos,
                                                             succion))
 
+        def destino(caso: str) -> str:
+            return {"Geometría de la nave": "Datos de entrada", "Viento normal a la cumbrera": "viento normal",
+                    "Viento paralelo a la cumbrera": "viento paralelo"}.get(caso, "")
+
         self.reporte.poner_figuras(["Geometría de la nave", *(nombres[d] for d in r.resultados if d in nombres)],
-                                   fabrica)
+                                   fabrica, destino)
 
     def _actualizar_comparacion(self, motivo: str) -> None:
         """Pestaña de comparación: las dos ediciones con los datos actuales del formulario."""

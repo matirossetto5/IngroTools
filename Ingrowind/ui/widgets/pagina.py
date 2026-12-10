@@ -210,19 +210,25 @@ class PaginaTipologia:
             for t in self.tarjetas.values():
                 t.poner("—", "revisá los datos")
             self.vista.poner(["—"], None)
-            self._figuras_memoria([], None)
+            self._figuras_memoria([], None, None)
             return
         valores = self.tarjetas_de(r)
         for clave, t in self.tarjetas.items():
             t.poner(*valores.get(clave, ("—", "")))
         self.vista.poner(self.casos_3d(r), lambda caso, r=r: self.escena_3d(r, caso))
-        self._figuras_memoria(self.casos_3d(r), lambda caso, r=r: imagen_escena(self.escena_3d(r, caso)))
+        self._figuras_memoria(self.casos_3d(r), lambda caso, r=r: imagen_escena(self.escena_3d(r, caso)),
+                              self.paso_de_figura)
 
-    def _figuras_memoria(self, casos, fabrica) -> None:
+    def paso_de_figura(self, caso: str) -> str:
+        """Texto del título del paso de la memoria donde va la figura de ese caso ('' = bloque de figuras del
+        principio). Cada tipología lo redefine según los pasos de su memoria."""
+        return ""
+
+    def _figuras_memoria(self, casos, fabrica, destino) -> None:
         """La memoria guiada muestra los mismos modelos 3D que el visor (y que el PDF)."""
         memoria = getattr(self, "reporte", None)
         if hasattr(memoria, "poner_figuras"):
-            memoria.poner_figuras(casos, fabrica)
+            memoria.poner_figuras(casos, fabrica, destino)
 
     # ------------------------------------------------------------------ PDF
     def datos_formulario(self) -> list[tuple[str, str]]:

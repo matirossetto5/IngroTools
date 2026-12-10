@@ -487,7 +487,10 @@ class _Conversor:
     def __init__(self, lineas: list[str], activas: bool, figuras: Sequence[tuple] = ()) -> None:
         self.lineas = lineas
         self.activas = activas
-        self.figuras = list(figuras)  # (título, recurso de imagen[, alto en px a 620 de ancho])
+        # (título, recurso de imagen, alto en px a 620 de ancho, destino): el destino es un texto que debe aparecer en el
+        # título del paso donde va la figura; sin destino (o sin paso que coincida) va al bloque del principio.
+        self.figuras = [(*f, *([""] * (4 - len(f)))) if len(f) < 4 else tuple(f) for f in figuras]
+        self._colocadas: set[int] = set()
         self.citas: list[Cita] = []
         self.vistos: set[str] = set()
         self.indice: list[tuple[str, str, str, bool]] = []  # (ancla, número, título, es_subsección)
@@ -700,10 +703,11 @@ class _Conversor:
         cuerpo_secciones: list[str] = []
         for numero, titulo_sec, contenido in secciones:
             cuerpo_secciones.append(self._render_seccion(numero, titulo_sec, contenido))
-        if self.figuras:
+        sueltas = [k for k in range(len(self.figuras)) if k not in self._colocadas]
+        if sueltas:
             self.indice.insert(0, ("figuras", "▣", "Figuras del modelo", False))
         partes.append(self._indice())
-        partes.append(self._bloque_figuras())
+        partes.append(self._bloque_figuras(sueltas))
         partes += cuerpo_secciones
         return ('<html><body style="font-family:\'Segoe UI\',\'Inter\',\'DejaVu Sans\',sans-serif; '
                 f'color:{TEXTO}; font-size:10.5pt">' + "".join(partes) + "</body></html>")
@@ -780,25 +784,44 @@ class _Conversor:
             else:
                 bloque.append(ln)
         self._seccion(bloque, es_obs)
-        return cabecera + "".join(self.cuerpo)
+        return cabecera + "".join(self.cuerpo) + self._figuras_del_paso(titulo_completo)
 
-    def _bloque_figuras(self) -> str:
-        """Las vistas del modelo (las mismas del visor 3D) para que la memoria se lea con el dibujo al lado."""
-        if not self.figuras:
+    def _tabla_figuras(self, ks: list[int]) -> str:
+        """Figuras en una columna (620 px) o, si son tres o más, en dos columnas (350 px)."""
+        columnas = 2 if len(ks) >= 3 else 1
+        ancho = 350 if columnas == 2 else 620
+        celdas = []
+        for k in ks:
+            titulo, recurso, alto, _ = self.figuras[k]
+            rotulo = f'<b>Figura {k + 1}.</b> {_esc(titulo)}' if titulo and titulo != "—" else f'<b>Figura {k + 1}</b>'
+            medidas = f' width="{ancho}" height="{round(alto * ancho / 620)}"' if alto else ""
+            celdas.append(f'<td align="center" style="border:1px solid {BORDE}"><img src="{recurso}"{medidas}>'
+                          f'<br><span style="color:{SUAVE}; font-size:9pt">{rotulo}</span></td>')
+        filas = ["<tr>" + "".join(celdas[i:i + columnas]) + "</tr>" for i in range(0, len(celdas), columnas)]
+        return f'<table width="100%" cellspacing="0" cellpadding="6">{"".join(filas)}</table>'
+
+    def _pie_figuras(self) -> str:
+        return (f'<p style="color:{SUAVE}; font-size:9pt">Vistas esquemáticas: las flechas son normales a cada cara y '
+                f'su largo es proporcional a |p| (la presión llega a la cara, la succión sale de ella).</p>')
+
+    def _figuras_del_paso(self, titulo: str) -> str:
+        """Las figuras cuyo destino aparece en el título de este paso (cada figura se coloca una sola vez)."""
+        ks = [k for k, f in enumerate(self.figuras)
+              if k not in self._colocadas and f[3] and f[3].casefold() in titulo.casefold()]
+        if not ks:
             return ""
-        filas = []
-        for k, (titulo, recurso, *alto) in enumerate(self.figuras, 1):
-            medidas = f' width="620" height="{alto[0]}"' if alto else ""
-            rotulo = f'<b>Figura {k}.</b> {_esc(titulo)}' if titulo and titulo != "—" else f'<b>Figura {k}</b>'
-            filas.append(f'<tr><td align="center" style="border:1px solid {BORDE}"><img src="{recurso}"{medidas}>'
-                         f'<br><span style="color:{SUAVE}; font-size:9pt">{rotulo}</span></td></tr>')
+        self._colocadas.update(ks)
+        return self._tabla_figuras(ks) + self._pie_figuras()
+
+    def _bloque_figuras(self, ks: list[int]) -> str:
+        """Las vistas que no tienen un paso propio, para leer la memoria con el dibujo al lado."""
+        if not ks:
+            return ""
         return (f'<a name="figuras"></a><table width="100%" cellspacing="0" cellpadding="7" '
                 f'style="margin-top:16px; margin-bottom:4px"><tr>'
                 f'<td width="34" align="center" bgcolor="{AZUL}" style="color:#ffffff; font-size:13pt"><b>▣</b></td>'
                 f'<td bgcolor="{FONDO_TITULO}" style="color:{AZUL_OSCURO}; font-size:13pt"><b>Figuras del modelo</b>'
-                f'</td></tr></table><table width="100%" cellspacing="0" cellpadding="6">{"".join(filas)}</table>'
-                f'<p style="color:{SUAVE}; font-size:9pt">Vistas esquemáticas: las flechas son normales a cada cara y '
-                f'su largo es proporcional a |p| (la presión llega a la cara, la succión sale de ella).</p>')
+                f'</td></tr></table>{self._tabla_figuras(ks)}{self._pie_figuras()}')
 
     def _indice(self) -> str:
         if len(self.indice) < 2:

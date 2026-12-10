@@ -196,6 +196,7 @@ class MemoriaGuiada(QWidget):
         self._activas = True
         self._casos_figuras: list[str] = []
         self._fabrica_figuras: Callable[[str], QImage] | None = None
+        self._destino_figuras: Callable[[str], str] = lambda caso: ""
         self._figuras_pendientes = False
         self.texto = ReporteTexto(resaltador=resaltador)
         self.navegador = QTextBrowser()
@@ -269,9 +270,12 @@ class MemoriaGuiada(QWidget):
         self.boton_guiada.setChecked(guiada)
         self.boton_texto.setChecked(not guiada)
 
-    def poner_figuras(self, casos: list[str], fabrica: Callable[[str], QImage] | None) -> None:
+    def poner_figuras(self, casos: list[str], fabrica: Callable[[str], QImage] | None,
+                      destino: Callable[[str], str] | None = None) -> None:
         """Figuras de la memoria: ``fabrica(caso)`` devuelve la imagen de cada caso (p. ej. el modelo 3D). Se dibujan
-        recién cuando la memoria se ve, para no pagar el render en cada tecla del formulario."""
+        recién cuando la memoria se ve, para no pagar el render en cada tecla del formulario. ``destino(caso)`` es un
+        texto del título del paso donde va esa figura (sin destino, va al bloque del principio)."""
+        self._destino_figuras = destino or (lambda caso: "")
         self._casos_figuras = list(casos) if fabrica is not None else []
         self._fabrica_figuras = fabrica
         if self._original:
@@ -290,7 +294,8 @@ class MemoriaGuiada(QWidget):
                 imagenes = [(caso, self._fabrica_figuras(caso)) for caso in self._casos_figuras]
             except Exception:  # noqa: BLE001 -- un dibujo que falla no debe dejar la memoria en blanco
                 imagenes = []
-        figuras = [(caso, f"fig:{k}", round(ANCHO_FIGURA * img.height() / max(img.width(), 1)))
+        figuras = [(caso, f"fig:{k}", round(ANCHO_FIGURA * img.height() / max(img.width(), 1)),
+                    self._destino_figuras(caso))
                    for k, (caso, img) in enumerate(imagenes)]
         pagina, self._citas = a_html(self._original, self._activas, figuras)
         barra = self.navegador.verticalScrollBar().value()

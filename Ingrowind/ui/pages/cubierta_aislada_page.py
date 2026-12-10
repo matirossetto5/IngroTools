@@ -142,6 +142,9 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
             return vacia("El modelo 3D de cubierta aislada todavía está disponible solo para CIRSOC 102-25.")
         return escena_cubierta_aislada(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "viento PARALELO" if caso.startswith("Paralelo") else "viento NORMAL"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         if getattr(r, "norma", "2025") == "2005":
             loc_min = min(r.locales, key=lambda f: f.p_min)
