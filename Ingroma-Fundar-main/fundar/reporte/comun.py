@@ -13,16 +13,14 @@ import logging
 import sys
 from collections.abc import Callable
 from datetime import date, datetime
-from io import BytesIO
 from pathlib import Path
 
 _SHARED = Path(__file__).resolve().parents[3] / "shared"
 if _SHARED.exists() and str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
 
-import numpy as np  # noqa: E402
 
-from ingro_brand.memoria import Bloque, DatosProyecto, Memoria  # noqa: E402
+from ingro_brand.memoria import Bloque, DatosProyecto, Memoria, figura_a_array  # noqa: E402,F401
 
 from .informe import construir_informe, segmentos, segmentos_combinada, texto_de_runs  # noqa: E402
 
@@ -35,15 +33,6 @@ ALCANCE = (("Responsabilidad", ("Este documento es una ayuda de cálculo. La ver
                                 "profesional del diseño quedan a cargo del ingeniero actuante.",)),)
 SECCION_DATOS = "Datos"
 SECCION_CRITICAS = "Combinaciones críticas"
-
-
-def figura_a_array(fig, dpi: int = 170) -> np.ndarray:
-    """Figura de matplotlib -> arreglo RGBA (fondo blanco, recortada), lista para insertar en la memoria."""
-    from PIL import Image
-    buf = BytesIO()
-    fig.savefig(buf, format="png", bbox_inches="tight", facecolor="white", dpi=dpi)
-    buf.seek(0)
-    return np.asarray(Image.open(buf).convert("RGBA"))
 
 
 def _fecha(valor) -> date:

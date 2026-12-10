@@ -89,7 +89,7 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "app.py"],
         ready=False,
         requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
-                  ("openpyxl", "openpyxl")),
+                  ("openpyxl", "openpyxl"), ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="losetas_pretensadas",

@@ -34,3 +34,15 @@ def a_texto(memoria):
 def exportar_texto(memoria, ruta):
     from ingro_brand.memoria.texto import exportar_texto as _f
     return _f(memoria, ruta)
+
+
+def figura_a_array(fig, dpi: int = 170):
+    """Figura de matplotlib -> arreglo RGBA (fondo blanco, recortada), lista para un bloque `figura`."""
+    from io import BytesIO
+
+    import numpy as np
+    from PIL import Image
+    buf = BytesIO()
+    fig.savefig(buf, format="png", bbox_inches="tight", facecolor="white", dpi=dpi)
+    buf.seek(0)
+    return np.asarray(Image.open(buf).convert("RGBA"))

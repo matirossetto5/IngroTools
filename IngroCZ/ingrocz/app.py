@@ -1923,6 +1923,8 @@ class VentanaProyecto(tk.Tk):
         archivo.add_command(label="Guardar proyecto como...", command=self._guardar_proyecto_como)
         archivo.add_separator()
         archivo.add_command(label="Exportar informe (PDF)...", command=self._exportar_informe_pdf)
+        archivo.add_command(label="Exportar informe (Word)...",
+                            command=lambda: self._exportar_informe_pdf("docx"))
         archivo.add_separator()
         archivo.add_command(label="Salir", command=self._salir)
         m.add_cascade(label="Archivo", menu=archivo)
@@ -2205,7 +2207,7 @@ class VentanaProyecto(tk.Tk):
             messagebox.showerror("Error al guardar", str(exc), parent=self)
             return False
 
-    def _exportar_informe_pdf(self):
+    def _exportar_informe_pdf(self, formato: str = "pdf"):
         # El informe sale de lo guardado en el proyecto: primero se vuelcan
         # las correas que estén abiertas en edición.
         if not self._volcar_editores_abiertos():
@@ -2214,14 +2216,15 @@ class VentanaProyecto(tk.Tk):
             messagebox.showinfo("Sin correas", "El proyecto no tiene correas para exportar.", parent=self)
             return
         ruta = filedialog.asksaveasfilename(
-            defaultextension=".pdf", filetypes=[("Informe PDF", "*.pdf")],
-            initialfile=f"{self.proyecto.nombre_proyecto}.pdf",
+            defaultextension=f".{formato}",
+            filetypes=[("Informe Word", "*.docx")] if formato == "docx" else [("Informe PDF", "*.pdf")],
+            initialfile=f"{self.proyecto.nombre_proyecto}.{formato}",
         )
         if not ruta:
             return
         from .informe_pdf import generar_informe_proyecto
         try:
-            saltadas = generar_informe_proyecto(self.proyecto, ruta)
+            saltadas = generar_informe_proyecto(self.proyecto, ruta, formato=formato)
         except Exception as exc:
             logger.exception("Error en la interfaz")
             messagebox.showerror("Error al exportar", str(exc), parent=self)
