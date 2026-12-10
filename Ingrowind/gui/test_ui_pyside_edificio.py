@@ -1027,3 +1027,30 @@ def test_sprfv_norma_2005_vistas_y_pdf(pagina):
             pagina.combo_direccion.setCurrentText(direccion)
             pagina.actualizar_vistas()
     pagina.exportar_pdf()                                      # solo avisa: el PDF es de la 2025
+
+
+# --- C&R: selector de norma 2005 / 2025 y comparación --------------------------------------------------------------
+def test_cr_norma_2005_calcula_y_muestra_comparacion(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    r = cr.resultado_actual()
+    assert r is not None and r.norma == "2005" and r.importancia == 1.0
+    assert "CIRSOC 102-2005" in cr.reporte.toPlainText()
+    assert "COMPARACIÓN C&R" in cr.comparacion.toPlainText()
+    assert cr.tabla.rowCount() > 0 and "I = 1.00" in cr.tarjetas["qh"].toolTip() + str(cr.tarjetas_de(r)["qh"])
+
+
+def test_cr_exposicion_a_solo_con_2005(cr):
+    cr.poner("exposicion", "A")
+    cr.actualizar()
+    assert cr.resultado_actual() is None and "exposición A" in cr.resumen.text()
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    assert cr.resultado_actual() is not None
+
+
+def test_cr_norma_2005_forma_no_disponible_avisa(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.poner("forma", "Cúpula (Fig. 5.3-7)")
+    cr.actualizar()
+    assert cr.resultado_actual() is None and "2005" in cr.resumen.text()

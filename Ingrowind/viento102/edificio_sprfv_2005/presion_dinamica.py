@@ -14,23 +14,36 @@ Z_MINIMO_KZ = 5.0
 """Tabla 5, Nota 2: para z < 5 m se usa z = 5 m."""
 
 
-def calcular_kz_2005(z: float, exposicion: ExposicionA05) -> float:
-    """Kz (Caso 2 de la Tabla 5, que corresponde al SPRFV de la Figura 3). Nota 2: 2,01 (z/zg)^(2/α), con
-    z = 5 m si z < 5 m y el tope 2,01 desde z = zg. Verificado contra la tabla: C, z = 10 m → 1,00; A, z = 10 m → 0,44."""
+Z_MINIMO_CASO_1 = {ExposicionA05.A: 30.0, ExposicionA05.B: 10.0}
+"""Tabla 5, Nota 2 (Observación): «No se debe tomar z menor que 30 m para el Caso 1 en exposición A, ni menos que 10 m
+para el Caso 1 en exposición B»."""
+
+
+def calcular_kz_2005(z: float, exposicion: ExposicionA05, caso: int = 2) -> float:
+    """Kz de la Tabla 5. Nota 2: 2,01 (z/zg)^(2/α), con z = 5 m si z < 5 m y el tope 2,01 desde z = zg.
+
+    ``caso=2`` (por defecto): sistema principal resistente con la Figura 3 (SPRFV de edificios). ``caso=1``: componentes
+    y revestimientos y SPRFV de baja altura con la Figura 4; además z no baja de 30 m (exposición A) ni de 10 m (B).
+    Verificado contra la tabla: C, z = 10 m → 1,00; A, z = 10 m → 0,44 (Caso 2) y 0,68 (Caso 1)."""
 
     if z < 0:
         raise ValueError("z debe ser >= 0.")
+    if caso not in (1, 2):
+        raise ValueError("caso debe ser 1 o 2 (Tabla 5).")
     c = TABLA_4[exposicion]
     ze = max(z, Z_MINIMO_KZ)
+    if caso == 1:
+        ze = max(ze, Z_MINIMO_CASO_1.get(exposicion, 0.0))
     if ze >= c.zg:
         return KZ_MAXIMO_2005
     return KZ_MAXIMO_2005 * (ze / c.zg) ** (2.0 / c.alpha)
 
 
-def calcular_qz_2005(z: float, v: float, kzt: float, kd: float, i: float, exposicion: ExposicionA05) -> float:
-    """qz = 0,613 Kz Kzt Kd V² I [N/m²] (Art. 5.10, Ec. 13). Nótese I (2005) en lugar de Ke (2025)."""
+def calcular_qz_2005(z: float, v: float, kzt: float, kd: float, i: float, exposicion: ExposicionA05, caso: int = 2) -> float:
+    """qz = 0,613 Kz Kzt Kd V² I [N/m²] (Art. 5.10, Ec. 13). Nótese I (2005) en lugar de Ke (2025). ``caso``: ver
+    ``calcular_kz_2005`` (1 = componentes y revestimientos)."""
 
-    return 0.613 * calcular_kz_2005(z, exposicion) * kzt * kd * v**2 * i
+    return 0.613 * calcular_kz_2005(z, exposicion, caso) * kzt * kd * v**2 * i
 
 
 def calcular_g_rigido_2005(geom: GeometriaEdificio, exposicion: ExposicionA05) -> float:

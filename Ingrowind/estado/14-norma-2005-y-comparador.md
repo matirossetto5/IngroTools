@@ -36,10 +36,30 @@
   cargas viene de los **mapas de V** y de I (2005) vs Ke (2025).
 
 ## Pendiente / límites
-- Alcance 2005: SPRFV de edificios rígidos cerrados / parcialmente cerrados (Fig. 3). Faltan C&R (Figs. 5-8, Tabla 3), edificios de
-  baja altura por Fig. 4 y Gf flexible (error explícito), y el resto de las tipologías (cartel, silos, cubierta aislada…).
+- Alcance 2005: SPRFV de edificios rígidos cerrados / parcialmente cerrados (Fig. 3) y C&R de cubiertas a dos y cuatro aguas
+  (ver sección siguiente). Faltan edificios de baja altura por Fig. 4 y Gf flexible (error explícito), y el resto de las
+  tipologías (cartel, silos, cubierta aislada…).
 - Memoria PDF de la 2005: no disponible (el botón avisa); la memoria de texto sí.
 - Kzt: se usa el mismo asistente/valor del formulario (Fig. 1.8-1 de la 2025); la Fig. 2 de la 2005 tiene el mismo esquema
   K1·K2·K3 pero **no se contrastó** tabla por tabla.
 - La Fig. 3 y las Tablas 1/4/5/6/7 se leyeron una vez; falta la revisión técnica externa (Fase 6, punto 6).
 - Estratificación de la pared a barlovento por altura: no (igual que el 2025): qz en z = h.
+
+## C&R de Edificio (2005) — segunda entrega
+Pestaña «Edificio — C&R»: selector de norma, V 2005, exposición A, categoría → I, pestaña «Comparación 2005 / 2025».
+
+| Archivo | Contenido |
+|---|---|
+| `viento102/edificio_cr_2005/coeficientes.py` | GCp de Fig. 5A (paredes), 5B (cubiertas 0-10°, 10-30°, 30-45° y aleros) y Fig. 8 (h > 20 m); curvas lineales en log10(A) leídas de las figuras ampliadas; distancia «a»; parapeto; presión mínima 0,50 kN/m² |
+| `viento102/edificio_cr_2005/comparador.py` | Empareja (elemento, zona) y calcula variaciones sobre la magnitud |
+| `viento102/edificio_sprfv_2005/presion_dinamica.py` | `caso=1` de la Tabla 5 (C&R): z mínimo 30 m en A y 10 m en B |
+| `gui/ejecutar_edificio_cr_2005.py` | Runner (Ec. 18, h ≤ 20 m; Ec. 19, h > 20 m), memoria y comparación |
+| `viento102/tests/test_cr_2005.py` | 59 tests (vértices de figuras, Tabla 5 Caso 1, Ec. 18/19 a mano, comparador) |
+
+Hallazgos: las paredes coinciden con la 2025; las cubiertas 2005 dan GCp de succión notablemente menores (θ ≤ 10°, zona 1: −1,0 vs −1,7)
+y la presión mínima es 0,50 vs 0,80 kN/m². En Fig. 8 los vértices de paredes están en 2 m² (la 2025 usa 1 m²).
+La exposición A se compara contra B (aviso en el reporte).
+
+**No implementado (2005 C&R):** Fig. 5C (escalonada), Figs. 6 y 7 (vertiente única, múltiples, sierra), cúpulas y bóvedas,
+Art. 5.12.4.3 (20 < h < 30 m alternativo), método simplificado (Tabla 3), edificio elevado, zona 1'. Las formas no soportadas dan
+error explícito.
