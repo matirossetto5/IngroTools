@@ -87,6 +87,8 @@ class MainWindow(QMainWindow):
         """Memoria de la pestaña abierta en el formato común (Word y texto; el PDF usa la memoria guiada con vistas
         3D de la propia pestaña). None si la pestaña todavía no tiene un cálculo."""
         pagina = self.tabs.currentWidget()
+        if hasattr(pagina, "memoria_comun"):         # con las vistas 3D en su paso
+            return pagina.memoria_comun(self.identificacion.proyecto())
         reporte = getattr(pagina, "reporte", None)
         texto = reporte.toPlainText() if reporte is not None else ""
         if not re.search(r"^\d+\.\s", texto, re.MULTILINE):

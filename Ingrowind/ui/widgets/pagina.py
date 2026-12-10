@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from reportes import memoria_pdf
+from reportes import memoria_comun
 from reportes import unidades as un
 from reportes.documento_pdf import DatosProyecto
 from reportes.escena_3d import Escena
@@ -279,15 +279,21 @@ class PaginaTipologia:
             return
         QMessageBox.information(self, "Memoria exportada", f"Se guardó la memoria de cálculo en:\n{ruta}")
 
-    def generar_pdf(self, ruta: str, proyecto: DatosProyecto | None = None) -> None:
+    def memoria_comun(self, proyecto: DatosProyecto | None = None):
+        """Memoria de la tipología en el formato común, con las vistas 3D en su paso (None sin cálculo)."""
         r = self.resultado_actual()
-        imagenes = [(caso if caso != "—" else "", renderizar(self.escena_3d(r, caso)))
-                    for caso in self.casos_3d(r)]
-        resultados = [(html.unescape(t.leyenda.text()), html.unescape(t.valor.text()))
-                      for t in self.tarjetas.values()]
-        memoria_pdf.generar_memoria_generica(
-            ruta, self.TITULO, "CIRSOC 102-25 — Acción del viento sobre las construcciones",
-            self.reporte.toPlainText(), self.datos_formulario(), resultados, imagenes,
-            pie_imagenes="Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
-                         "llega a la cara, la succión sale de ella). Valores en " + un.actual() + " salvo indicación.",
-            proyecto=proyecto, destinos=[self.paso_de_figura(caso) for caso in self.casos_3d(r)])
+        if r is None:
+            return None
+        casos = self.casos_3d(r)
+        imagenes = [(caso if caso != "—" else "", renderizar(self.escena_3d(r, caso))) for caso in casos]
+        resultados = [(html.unescape(t.leyenda.text()), html.unescape(t.valor.text())) for t in self.tarjetas.values()]
+        return memoria_comun.memoria_de_texto(
+            self.TITULO, self.reporte.toPlainText(), self.datos_formulario(), resultados, proyecto, imagenes,
+            [self.paso_de_figura(caso) for caso in casos],
+            "Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión llega a la "
+            "cara, la succión sale de ella). Valores en " + un.actual() + " salvo indicación.")
+
+    def generar_pdf(self, ruta: str, proyecto: DatosProyecto | None = None) -> None:
+        """PDF por el motor común de la plataforma (el mismo contenido que el Word y el texto)."""
+        from ingro_brand.memoria import exportar_pdf
+        exportar_pdf(self.memoria_comun(proyecto), ruta)

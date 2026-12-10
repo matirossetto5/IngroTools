@@ -668,6 +668,28 @@ class EdificioSprfvPage(FormularioBase):
         self.reporte.setPlainText(reporte)
         self.tabs.setCurrentWidget(self.reporte)
 
+    def memoria_comun(self, proyecto=None):
+        """Memoria en el formato común (Word y texto) con las vistas 3D de la nave y de las presiones. Con la
+        edición 2005 o sin datos válidos, solo el texto."""
+        from reportes import memoria_comun
+        texto = self.reporte.toPlainText()
+        if not texto.strip():
+            return None
+        resultados = [(html.unescape(t.leyenda.text()), html.unescape(t.valor.text())) for t in self.tarjetas.values()]
+        imagenes, destinos = [], []
+        if self.norma() != "2005":
+            try:
+                args = self.armar_args()
+                imagenes, destinos = memoria_pdf.imagenes_sprfv(
+                    args, calcular_resultados(args), self.combo_gcpi.currentText() == "GCpi+",
+                    self.combo_techo.currentText() == "Succión", renderizar)
+            except ErrorEntrada:
+                pass
+        return memoria_comun.memoria_de_texto(
+            "SPRFV de Edificio", texto, getattr(self, "datos_formulario", lambda: [])(), resultados, proyecto, imagenes, destinos,
+            "Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión llega a la "
+            "cara, la succión sale de ella).")
+
     def exportar_pdf(self) -> None:
         if self.norma() == "2005":
             QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "

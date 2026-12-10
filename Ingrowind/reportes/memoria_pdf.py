@@ -242,3 +242,21 @@ def generar_memoria_generica(
     doc.paginas_texto(texto, insertos=[(d, pagina(n, im)) for d, (n, im) in zip(destinos, imagenes, strict=True)])
     doc.pagina_lista("Alcance y limitaciones", _ALCANCE_GENERICO)
     doc.guardar(ruta)
+
+
+def imagenes_sprfv(args: argparse.Namespace, r: ResultadoCalculo, gcpi_positivo: bool, techo_succion: bool,
+                   renderizar: Renderizador) -> tuple[list[tuple[str, object]], list[str]]:
+    """Vistas 3D del SPRFV (nave y presiones de cada dirección) para el Word y el texto: (imágenes, destinos),
+    cada una en el paso de la memoria donde va en el PDF."""
+    geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
+    if geo is None:
+        return [], []
+    imagenes = [("Geometría de la nave", renderizar(escena_3d.escena_nave(geo)))]
+    destinos = ["Datos de entrada"]
+    for direccion in DireccionViento:
+        normal = direccion == DireccionViento.NORMAL_A_CUMBRERA
+        nombre = "Viento normal a la cumbrera" if normal else "Viento paralelo a la cumbrera"
+        imagenes.append((f"{nombre} — vista 3D", renderizar(escena_3d.escena_presiones(
+            geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion))))
+        destinos.append("viento normal" if normal else "viento paralelo")
+    return imagenes, destinos
