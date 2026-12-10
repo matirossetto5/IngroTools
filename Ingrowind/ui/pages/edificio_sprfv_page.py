@@ -202,7 +202,7 @@ class EdificioSprfvPage(FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con la edición anterior (Cap. 5, Fig. 3, Tablas 1 a 7); la "
                                      "pestaña «Comparación 2005 / 2025» muestra las dos juntas. La exposición A y el factor de "
                                      "importancia I (categoría) son de la 2005; Ke y la altitud, de la 2025."))
-        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
         sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
                                "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
                                "cumbrera)."))
@@ -506,6 +506,7 @@ class EdificioSprfvPage(FormularioBase):
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
+        v25, v05 = self.velocidades()
         """Arma el `Namespace` del pipeline; levanta `ErrorEntrada` ante datos faltantes o inválidos."""
         self._validar_alturas()
         clasificacion = self.valor("clasificacion")
@@ -515,10 +516,10 @@ class EdificioSprfvPage(FormularioBase):
             normal_cumbrera=self._leer_float("normal_cumbrera", "Dimensión normal a la cumbrera"),
             altura=self._leer_float("altura", "Altura media de cubierta"),
             theta=self._leer_float("theta", "Ángulo de cubierta"),
-            v=self._leer_float("v", "Velocidad básica del viento"),
+            v=v25,
             exposicion=self.valor("exposicion"),
             categoria_riesgo=self.valor("categoria_riesgo"),
-            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            v_2005=v05,
             clasificacion=clasificacion,
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),

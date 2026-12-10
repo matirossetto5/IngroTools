@@ -216,7 +216,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula C&R con Figs. 5A, 5B y 8 (Art. 5.12.4); la pestaña "
                                      "«Comparación 2005 / 2025» muestra las dos juntas. Disponible: cubiertas a dos y "
                                      "cuatro aguas. La categoría de riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
         cerr = self.seccion("Cerramiento")
         self.agregar_campos_cerramiento(cerr.form, con_abertura=False)
 
@@ -315,6 +315,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
+        v25, v05 = self.velocidades()
         forma = next(k for k, v in ETIQUETA_FORMA.items() if v == self.valor("forma"))
         modulo = next(k for k, v in ETIQUETA_SIERRA.items() if v == self.valor("modulo_sierra"))
         elevado = self.marcado("elevado") and a_float(self.valor("altura")) is not None \
@@ -337,7 +338,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             z_punto=self._leer_float_opcional("z_punto", "Altura del punto z"),
             altura_abertura=self._leer_float_opcional("altura_abertura", "Altura de la abertura"),
             parapeto=self._leer_float_opcional("parapeto", "Altura del parapeto"),
-            v=self._leer_float("v", "Velocidad básica del viento"),
+            v=v25,
             exposicion=self.valor("exposicion"),
             clasificacion=self.valor("clasificacion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
@@ -345,7 +346,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             categoria_riesgo=self.valor("categoria_riesgo"),
             proc_alternativo=self.marcado("proc_alternativo") and self.norma() == "2005",
             escalon_h1=self._leer_float_opcional("escalon_h1", "Altura del escalón h1"),
-            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            v_2005=v05,
         )
 
     def norma(self) -> str:

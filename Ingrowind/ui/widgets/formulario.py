@@ -122,24 +122,22 @@ class FormularioBase(QWidget):
             señal = (w.toggled if isinstance(w, QCheckBox) else
                      w.currentIndexChanged if isinstance(w, QComboBox) else w.textChanged)
             señal.connect(slot)
-        if "norma" in self._campos and "v_2005" in self._campos:
-            # La V de la 2005 sale de su propia tabla de ciudades (Fig. 1B), no de la de la 2025.
-            for clave in ("norma", "ciudad"):
-                if clave in self._campos:
-                    self._campos[clave].currentIndexChanged.connect(self._sincronizar_v_2005)
+        if "norma" in self._campos and "ciudad" in self._campos:
+            self._campos["norma"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
 
-    def _sincronizar_v_2005(self) -> None:
-        """Con ciudad elegida y norma 2005, completa «V según la edición 2005» con la de la Fig. 1B de esa
-        edición; con la 2025 o sin ciudad lo vacía (= misma V) salvo que el usuario haya cargado uno propio."""
+    def _es_2005(self) -> bool:
+        return "norma" in self._campos and "2005" in self.valor("norma")
+
+    def velocidades(self) -> tuple[float, float | None]:
+        """(V de la 2025, V de la 2005 o None). Con la norma 2005 y una ciudad elegida, el campo V es la de la
+        2005 (Fig. 1B) y la de la 2025 sale de la Fig. 1.5-1D para esa ciudad (la usa la comparación)."""
         ciudad = self.valor("ciudad") if "ciudad" in self._campos else PERSONALIZADO
-        es_2005 = "2005" in self.valor("norma")
-        v05 = VELOCIDADES_CIUDADES_2005.get(ciudad) if ciudad != PERSONALIZADO else None
-        previo = self.valor("v_2005").strip()
-        automatico = previo in {f"{v:.1f}" for v in VELOCIDADES_CIUDADES_2005.values()}
-        if es_2005 and v05 is not None:
-            self.poner("v_2005", f"{v05:.1f}")
-        elif previo == "" or automatico:
-            self.poner("v_2005", "")
+        v = self._leer_float("v", "Velocidad básica del viento")
+        if self._es_2005() and ciudad != PERSONALIZADO and ciudad in VELOCIDADES_CIUDADES_2005:
+            return v_por_ciudad(ciudad, CategoriaRiesgo[self.valor("categoria_riesgo")]), v
+        if "v_2005" in self._campos:
+            return v, self._leer_float_opcional("v_2005", "V según la edición 2005")
+        return v, None
 
     def _leer_float(self, clave: str, etiqueta: str) -> float:
         texto = self.valor(clave).strip().replace(",", ".")
@@ -262,6 +260,9 @@ class FormularioBase(QWidget):
     def _on_ciudad_o_riesgo(self) -> None:
         ciudad = self.valor("ciudad")
         if ciudad == PERSONALIZADO:
+            return
+        if self._es_2005() and ciudad in VELOCIDADES_CIUDADES_2005:
+            self.poner("v", f"{VELOCIDADES_CIUDADES_2005[ciudad]:.1f}")
             return
         categoria = CategoriaRiesgo[self.valor("categoria_riesgo")]
         self.poner("v", f"{v_por_ciudad(ciudad, categoria):.1f}")

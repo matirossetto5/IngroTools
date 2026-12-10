@@ -123,7 +123,7 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con el Anexo I (Tablas I.1 y I.2, Cpn global y por zona); la "
                                      "pestaña «Comparación 2005 / 2025» muestra las envolventes de las dos. La categoría de "
                                      "riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
         cr = self.seccion("Componentes y revestimientos")
         cr.form.addRow("Área efectiva del elemento [m²]", self._texto("area"))
         cr.form.addRow(nota("Selecciona una de las tres bandas de área de las Figs. 5.5-1/2/3 (no se interpola)."))
@@ -215,6 +215,7 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         return self.tabs
 
     def armar_args(self) -> argparse.Namespace:
+        v25, v05 = self.velocidades()
         forma = next(k for k, v in FORMAS.items() if v == self.valor("forma"))
         return argparse.Namespace(
             forma=forma,
@@ -225,12 +226,12 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
             bloqueo=self.marcado("bloqueo"),
             area=self._leer_float("area", "Área efectiva"),
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
-            v=self._leer_float("v", "Velocidad básica del viento"),
+            v=v25,
             exposicion=self.valor("exposicion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
             categoria_riesgo=self.valor("categoria_riesgo"),
-            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            v_2005=v05,
             zeta=self._leer_float_opcional("zeta", "ζ") or 0.0,
             alero_alto=self.marcado("alero_alto"),
             cenefa=self._leer_float_opcional("cenefa", "Altura de cenefa"),
