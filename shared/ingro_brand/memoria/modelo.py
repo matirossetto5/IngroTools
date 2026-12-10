@@ -1,0 +1,66 @@
+"""Modelo neutro de una memoria de cálculo: lo mismo para todas las herramientas.
+
+Un `Bloque` es un par (tipo, texto) — el mismo vocabulario de etiquetas que ya usaba Ingrohydra — más
+``figura`` (imagen RGBA lista para insertar). Cada herramienta convierte su propio cálculo a bloques y
+el resto (pantalla, PDF, Word, txt) lo resuelve el motor común.
+
+Tipos:
+  titulo     encabezado de un cálculo (empieza hoja nueva y entra al índice)
+  seccion    paso numerado («1. Datos de entrada»); entra al índice
+  sub        subtítulo dentro de un paso
+  texto      párrafo corrido (se acomoda al ancho)
+  dato       líneas preformateadas (columnas alineadas con espacios)
+  nota       aclaración / advertencia (preformateada)
+  formula    ecuación simbólica        ┐ marcado matemático
+  calculo    reemplazo de valores      │ (\\frac{}{}, ^{}, _{}, \\sqrt{})
+  resultado  resultado destacado       ┘
+  ok / nok   veredicto «verifica» / «no verifica»
+  bar/secbar filete separador
+  sep        espacio en blanco
+  figura     imagen (``imagen`` = arreglo RGBA; ``texto`` = título/leyenda)
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from ingro_brand.memoria.documento_pdf import DatosProyecto
+
+MATEMATICOS = frozenset({"formula", "calculo", "resultado"})
+PREFORMATEADOS = frozenset({"dato", "nota", "ok", "nok"})
+TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "bar", "secbar", "sep", "figura"}
+                  | MATEMATICOS | PREFORMATEADOS)
+
+
+@dataclass(frozen=True)
+class Bloque:
+    tipo: str
+    texto: str = ""
+    imagen: object = None
+
+    def __post_init__(self) -> None:
+        if self.tipo not in TIPOS:
+            raise ValueError(f"Tipo de bloque desconocido: {self.tipo!r}")
+
+
+@dataclass
+class Memoria:
+    titulo: str
+    subtitulo: str = ""
+    producto: str = "INGROMA"
+    bloques: list[Bloque] = field(default_factory=list)
+    datos: Sequence[tuple[str, str]] = ()          # datos de entrada (carátula)
+    resultados: Sequence[tuple[str, str]] = ()     # resultados principales (carátula)
+    proyecto: DatosProyecto = field(default_factory=DatosProyecto)
+    alcance: Sequence[tuple[str, Sequence[str]]] = ()   # «Alcance y limitaciones» (subtítulo, párrafos)
+    palabras_clave: Sequence[str] = ()
+    nota_caratula: str = ""
+
+    @classmethod
+    def desde_segmentos(cls, segmentos: Sequence[tuple[str, str]], **kw) -> "Memoria":
+        """Memoria a partir de la lista (etiqueta, texto) que ya producen las herramientas con segmentos."""
+        return cls(bloques=[Bloque(t, x) for t, x in segmentos], **kw)
+
+    def agregar(self, tipo: str, texto: str = "", imagen: object = None) -> None:
+        self.bloques.append(Bloque(tipo, texto, imagen))

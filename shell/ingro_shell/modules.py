@@ -59,7 +59,7 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingrohydra",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
-        requires=(("PySide6", "PySide6"),),
+        requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("PIL", "pillow"), ("numpy", "numpy")),
     ),
     ModuleInfo(
         id="ingrowind",

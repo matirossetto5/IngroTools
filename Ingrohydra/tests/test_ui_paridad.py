@@ -131,7 +131,7 @@ def test_exportar_memoria_completa_txt_y_word(qapp, tmp_path, monkeypatch):
                         staticmethod(lambda *a, **k: (str(ruta_txt), "")))
     ventana._exportar_txt()
     texto = ruta_txt.read_text(encoding="utf-8")
-    assert "MEMORIA DE CALCULO" in texto and texto.count("INGROHYDRA") >= 3
+    assert "MEMORIA DE CÁLCULO" in texto and texto.count("INGROHYDRA") >= 3
 
     pytest.importorskip("docx")
     ruta_docx = tmp_path / "memoria.docx"

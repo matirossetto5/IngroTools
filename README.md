@@ -63,6 +63,21 @@ a toda la plataforma con un solo commit.
 `shared/` al `sys.path`; `ui/branding.py` solo re-exporta; el empaquetado
 `packaging/ingroma_solar.spec` incluye `ingro_brand` y sus assets).
 
+## Memorias e interfaz comunes (`shared/ingro_brand`)
+
+Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_brand` aporta, además del tema:
+
+- **`ingro_brand.memoria`** (sin Qt): modelo neutro `Memoria` (lista de `Bloque`: título, paso, texto, fórmula /
+  reemplazo / resultado con marcado matemático, datos, notas, veredicto, figura) y un solo motor que exporta
+  **PDF** (A4, carátula, índice con enlaces, membrete, pie «Página n de N», ecuaciones con fracciones reales),
+  **Word**, **HTML** (visor en pantalla) y **texto**. Cada herramienta solo convierte su cálculo a bloques.
+- **`ingro_brand.ventana`**: barra de marca, barra de identificación (Obra · Comitente · Ubicación · Profesional ·
+  Revisión; se recuerda entre sesiones y entre herramientas), botones «Memoria PDF · Word · Texto» y las mismas
+  acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
+
+Adoptado por **Ingrohydra** (todo) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
+`reportes/memoria_comun.py`). Pendiente: Fundar, Solar, IngroCZ y Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
+
 ## Estado de cada módulo
 
 | Módulo | UI | Estado |

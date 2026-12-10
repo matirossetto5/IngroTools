@@ -23,6 +23,9 @@ from collections.abc import Callable, Sequence
 
 from reportes import escena_3d, visual_edificio
 from reportes.documento_pdf import DatosProyecto, Documento
+
+PRODUCTO = "Ingrowind — CIRSOC 102-25"
+PALABRAS_CLAVE = ("CIRSOC 102-25", "viento")
 from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
 from viento102.edificio_sprfv.tipos import DireccionViento
 
@@ -198,7 +201,8 @@ def generar_memoria_pdf(
     ``direccion_esquema`` se conserva por compatibilidad: el PDF trae las dos direcciones."""
     del direccion_esquema
     geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
-    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto)
+    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto,
+                    producto=PRODUCTO, palabras_clave=PALABRAS_CLAVE)
     doc.portada(_datos_sprfv(args, r), resultados)
     insertos: list[tuple[str, Callable[[], object]]] = []
     if geo is not None:  # cada dibujo va a continuación del paso de la memoria al que corresponde
@@ -228,7 +232,7 @@ def generar_memoria_generica(
     por vista 3D (ya renderizada por la interfaz) a continuación del paso al que pertenece y el alcance.
     ``destinos[k]`` es un texto del título del paso de la figura ``k``; sin él (o sin paso que coincida) la vista va
     antes del texto."""
-    doc = Documento(titulo, subtitulo, proyecto)
+    doc = Documento(titulo, subtitulo, proyecto, producto=PRODUCTO, palabras_clave=PALABRAS_CLAVE)
     doc.portada(datos, resultados)
     destinos = list(destinos) + [""] * (len(imagenes) - len(destinos))
 
