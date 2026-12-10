@@ -929,8 +929,11 @@ class DesignPage(QWidget):
         self.report_button.clicked.connect(self._generate_report)
         self.pdf_button = QPushButton("Exportar PDF")
         self.pdf_button.clicked.connect(self._export_pdf)
+        self.word_button = QPushButton("Exportar Word")
+        self.word_button.clicked.connect(self._export_word)
         buttons_row.addWidget(self.report_button)
         buttons_row.addWidget(self.pdf_button)
+        buttons_row.addWidget(self.word_button)
         layout.addLayout(buttons_row)
         layout.addWidget(self._build_scenarios_group())
         layout.addWidget(self._build_proposal_group())
@@ -2934,22 +2937,37 @@ class DesignPage(QWidget):
         self._append_result(f"\nReporte guardado en: {path}")
         webbrowser.open(path.as_uri())
 
-    def _export_pdf(self) -> None:
+    def _build_memoria(self):
+        """Memoria técnica del motor común (la misma de PDF y Word), o `None` sin dimensionamiento."""
+        from engine.reports.technical_common import memoria_tecnica
+        from ui.svg_raster import svg_a_array
+
+        data = self._build_report_data()
+        return memoria_tecnica(data, svg_a_array) if data is not None else None
+
+    def _export_memoria(self, formato: str) -> None:
         project = self._require_project()
         if project is None:
             return
         try:
-            html = self._build_report_html()
+            memoria = self._build_memoria()
         except Exception as exc:  # noqa: BLE001 - no dejar que un error inesperado tire abajo la UI
             QMessageBox.critical(self, "No se pudo generar el reporte", str(exc))
             return
-        if html is None:
+        if memoria is None:
             QMessageBox.warning(self, "Falta el dimensionamiento", "Calculá el dimensionamiento primero.")
             return
-        default_name = f"memoria_tecnica_{project.name.replace(' ', '_')}.pdf"
-        path_str, _ = QFileDialog.getSaveFileName(self, "Exportar PDF", default_name, "PDF (*.pdf)")
-        if path_str:
-            self.export_pdf_to(html, Path(path_str))
+        from ingro_brand.ventana import exportar_memoria
+
+        ruta = exportar_memoria(self, memoria, formato, f"memoria_tecnica_{project.name.replace(' ', '_')}")
+        if ruta:
+            self._append_result(f"\nMemoria guardada en: {ruta}")
+
+    def _export_pdf(self) -> None:
+        self._export_memoria("pdf")
+
+    def _export_word(self) -> None:
+        self._export_memoria("docx")
 
     def export_pdf_to(self, html: str, path: Path) -> bool:
         """Imprime `html` a `path` con el motor web de Qt (conserva gráficos

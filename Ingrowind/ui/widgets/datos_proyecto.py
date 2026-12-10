@@ -61,6 +61,11 @@ class DialogoDatosProyecto(QDialog):
 
 
 def pedir_datos_proyecto(parent: QWidget | None = None) -> DatosProyecto | None:
-    """None si el usuario cancela."""
+    """Datos de la obra de la barra de identificación de la ventana (la misma en todas las herramientas); sin
+    barra (p. ej. una pestaña abierta suelta) se pregunta en un diálogo. None si el usuario cancela."""
+    from ingro_brand.ventana import proyecto_activo
+    activo = proyecto_activo()
+    if activo is not None:
+        return activo
     dialogo = DialogoDatosProyecto(parent)
     return dialogo.datos() if dialogo.exec() == QDialog.Accepted else None

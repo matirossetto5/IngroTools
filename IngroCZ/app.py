@@ -1,21 +1,19 @@
 """
-Lanzador de la aplicación de escritorio — IngroCZ.
+Lanzador de la aplicación de escritorio — IngroCZ (PySide6).
 
-Reemplaza el flujo de Excel (io_excel.py) como interfaz principal del
-proyecto: ventanas con pestañas (Perfil, Geometría, Hipótesis, Opciones,
-Configuración, Resultado), mismo motor de cálculo (`ingrocz/main.py::
-calcular_correa()`), sin fórmulas vivas ni celdas — Tkinter, incluido con
-Python, sin dependencias nuevas.
+Cálculo de correas C y Z conformadas en frío según CIRSOC 303-2009: proyecto con varias correas, memoria de
+cálculo en PDF/Word, resumen y cómputo, estudio de correas. Mismo motor de cálculo (`ingrocz/main.py`).
 
 Cómo correrla:
-    python app.py
+    python app.py [proyecto.json]
 """
 
 import sys
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ingrocz.app import main
+from ingrocz.ui_qt.app import main
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

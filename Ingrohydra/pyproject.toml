@@ -19,10 +19,12 @@ dependencies = []
 [project.optional-dependencies]
 # Exportacion de memorias a Word.
 word = ["python-docx>=1.1"]
+# Memorias en PDF (motor común de la plataforma, shared/ingro_brand/memoria).
+pdf = ["matplotlib>=3.8", "pillow>=10", "numpy>=1.26"]
 # Interfaz de escritorio (PySide6, look de la plataforma INGROMA).
-ui = ["PySide6>=6.7"]
+ui = ["PySide6>=6.7", "matplotlib>=3.8", "pillow>=10", "numpy>=1.26", "python-docx>=1.1"]
 # Herramientas de desarrollo (tests + build + planilla de referencia).
-dev = ["pytest>=7.0", "python-docx>=1.1", "openpyxl>=3.0", "build>=1.0"]
+dev = ["pytest>=7.0", "python-docx>=1.1", "pymupdf>=1.24.3", "openpyxl>=3.0", "build>=1.0"]
 
 [project.scripts]
 ingrohydra = "ui.app:main"

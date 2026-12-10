@@ -8,7 +8,6 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -28,7 +27,8 @@ from PySide6.QtWidgets import (
 from ingrohydra.datos import intensidad_lluvia as datos_lluvia
 from ingrohydra.procedimientos import conductales as proc_conductales
 from ingrohydra.reporte import memoria_conductales as memoria_cond
-from ingrohydra.reporte import word as word_mod
+from ingro_brand.ventana import PanelExportar
+from ingrohydra.reporte import comun as reporte_comun
 
 from ..widgets.diagrama import DiagramaConductales
 from ..widgets.fields import aviso_lluvia, combo_buscable, spin_float
@@ -141,14 +141,12 @@ class ConductalesPage(QWidget):
         tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
-        self.boton_txt = QPushButton("Exportar memoria (.txt)")
-        self.boton_word = QPushButton("Exportar a Word (.docx)")
-        self.boton_txt.clicked.connect(self._exportar_txt)
-        self.boton_word.clicked.connect(self._exportar_word)
-        self.boton_txt.setEnabled(False)
-        self.boton_word.setEnabled(False)
-        botones.addWidget(self.boton_txt)
-        botones.addWidget(self.boton_word)
+        self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_conductales")
+        self.panel_exportar.set_habilitado(False)
+        self.boton_pdf = self.panel_exportar.botones["pdf"]
+        self.boton_word = self.panel_exportar.botones["docx"]
+        self.boton_txt = self.panel_exportar.botones["txt"]
+        botones.addWidget(self.panel_exportar)
         botones.addStretch()
 
         layout.addWidget(self.tabla_resultado)
@@ -212,6 +210,12 @@ class ConductalesPage(QWidget):
             ))
         return tramos
 
+    def memoria_actual(self):
+        """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
+        if self._ultimos_segmentos is None:
+            return None
+        return reporte_comun.memoria_de("Conductales", self._ultimos_segmentos, self._identificacion())
+
     def _calcular(self) -> None:
         tramos = self._leer_tramos()
         if tramos is None:
@@ -267,38 +271,5 @@ class ConductalesPage(QWidget):
             "I": intensidad, "S": t0.pendiente, "n": t0.n, "cantidad": t0.cantidad,
         })
 
-        self.boton_txt.setEnabled(True)
-        self.boton_word.setEnabled(word_mod.DISPONIBLE)
+        self.panel_exportar.set_habilitado(True)
 
-    # ---------------------------------------------------------------- exportar
-    def _exportar_txt(self) -> None:
-        if self._ultimos_segmentos is None:
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar memoria", "memoria_conductales.txt", "Texto (*.txt)"
-        )
-        if not ruta:
-            return
-        from ingrohydra.reporte import mathmarkup as mk
-        from ingrohydra.reporte.memoria import MATH_TAGS
-        texto = "\n".join(
-            mk.to_plain(t) if tag in MATH_TAGS else t for tag, t in self._ultimos_segmentos
-        )
-        with open(ruta, "w", encoding="utf-8") as fh:
-            fh.write(texto)
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")
-
-    def _exportar_word(self) -> None:
-        if self._ultimos_segmentos is None:
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar a Word", "memoria_conductales.docx", "Word (*.docx)"
-        )
-        if not ruta:
-            return
-        try:
-            word_mod.exportar([("Conductales", self._ultimos_segmentos)], ruta)
-        except RuntimeError as exc:
-            QMessageBox.critical(self, "No se pudo exportar", str(exc))
-            return
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")

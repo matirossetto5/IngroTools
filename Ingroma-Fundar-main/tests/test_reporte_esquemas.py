@@ -24,7 +24,7 @@ from fundar.reporte.memoria import (
     memoria_pdf, memoria_pdf_combinada, memoria_pdf_proyecto, memoria_texto_combinada,
 )
 
-reportlab = pytest.importorskip("reportlab")
+pymupdf = pytest.importorskip("pymupdf")
 
 
 def _resultado(excentrica: bool = False):

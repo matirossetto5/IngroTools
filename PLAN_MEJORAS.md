@@ -13,6 +13,7 @@
 | 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 8 pestañas, con cúpulas y abovedadas, Tkinter retirada, enlaces al reglamento); 5 (norma 102-2005 + comparador) hecho para Edificio SPRFV (2026-12-10; faltan C&R y demás tipologías) y falta 6 (revisión técnica externa) |
 | 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
+| 9 Memorias e interfaz comunes | 🟡 motor común (`shared/ingro_brand/memoria`) y ventana estándar (`ventana`) hechos; Ingrohydra, Ingrowind, Fundar, Solar e IngroCZ (informe e interfaz PySide6) y Entrepisos (ventana con marca y memoria PDF/Word/texto por el motor común; interfaz web propia) adoptados (2026-12-10); cerrada la Fase 9 salvo decisiones de producto |
 
 **Contraste con la calculadora web «CIRSOC Viento» (2026-12-09):** ver
 `Ingrowind/estado/13-contraste-cirsoc-viento-web.md`. Se corrigieron el aviso de V (> 70 m/s saltaba con ciudades
@@ -126,6 +127,15 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 7. ✅ (2026-10-21) φ = 0,9 en flexión; voladizos (SHAP y steel deck); vibraciones DG11 del steel deck; pestaña «Buscar y comparar»; datos del proyecto, firma y casos guardados; memorias con coma decimal; asistente de IA en steel deck.
 8. ✅ (2026-10-21) Cómputo de materiales por m² (panel, memoria y comparación), con superficie y desperdicio para el total de obra.
 9. ✅ (2026-10-21) Análisis económico (lista de precios del usuario con planilla CSV, costo por m² y de obra, buscador por costo); esquemas del caso y detalles constructivos de la ficha SHAP y de Alcor 75 (detalles rev. 22 y guía rápida) en el panel y la memoria; panel de datos con scroll propio e índice de secciones.
+
+## Fase 9 — Memorias e interfaz comunes (en curso, 2026-12-10)
+
+Decidido: un único motor de memoria con el formato de Ingrowind. Hecho: modelo `Memoria`/`Bloque`, PDF (documento
+movido desde Ingrowind), Word, HTML y texto; barra de marca, identificación, `PanelExportar` y visor; Ingrohydra
+(4 pestañas + memoria completa) e Ingrowind (PDF común, Word/texto por puente; barra de identificación en vez del
+diálogo «Datos de la obra»). Fundar: PDF y Word (zapata, combinada, proyecto con plano y cómputos) por `fundar/reporte/comun.py`; reportlab y `mathtext_flow` retirados; el logo del cliente (`logo_path`) ya no va en la carátula. Pendiente, de a una herramienta:
+Solar: PDF y Word de la memoria técnica por `engine/reports/technical_common.py` (gráficos SVG rasterizados con QtSvg; el HTML y la propuesta comercial siguen igual). IngroCZ: informe por el motor común e interfaz migrada a PySide6 en `ingrocz/ui_qt/` (Tkinter retirada). Entrepisos: `utils/memoria.ts` (vitest) arma la memoria neutra de SHAP y steel deck; `run_local.py` la pide a la página, `memoria_web.py` la pasa al motor común y el menú Archivo exporta PDF/Word/texto (con los esquemas SVG del caso, rasterizados con QtSvg, y los detalles de catálogo). Ingrohydra: la pestaña «Presión» también tiene memoria (pantalla, PDF, Word y texto, y entra en la memoria completa). Pendiente en
+Ingrowind: el PDF, el Word y el texto de cada tipología salen del mismo contenido por el motor común, con las vistas 3D en su paso (`Pagina.memoria_comun`; el SPRFV de Edificio conserva su PDF propio con planta de zonas y suma las vistas 3D al Word). Fase 9 cerrada.
 
 ## Fase 8 — Producto (opcional, según estrategia)
 

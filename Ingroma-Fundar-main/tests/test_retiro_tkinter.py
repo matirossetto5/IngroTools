@@ -10,12 +10,12 @@ import pytest
 RAIZ = Path(__file__).resolve().parent.parent
 
 
-def test_los_logos_del_pdf_existen():
-    """`reporte/memoria.py` toma los logos por defecto de `fundar/assets/` y, si faltan, genera el informe SIN logo y
-    sin avisar: este test evita que una mudanza de carpetas los pierda en silencio."""
-    from fundar.reporte import memoria
-    for ruta in (memoria._LOGO_NEGRO, memoria._ICONO_NEGRO):
-        assert os.path.isfile(ruta), ruta
+def test_el_logo_del_pdf_existe():
+    """El PDF toma el isologo de la marca común (`ingro_brand`) y, si falta, sale SIN logo y sin avisar: este test
+    evita que una mudanza de carpetas lo pierda en silencio."""
+    from fundar.reporte import comun  # noqa: F401 -- agrega shared/ al path
+    from ingro_brand.memoria.documento_pdf import _logo
+    assert _logo() is not None
 
 
 def test_la_carpeta_ui_de_tkinter_ya_no_existe_y_nadie_importa_tkinter():

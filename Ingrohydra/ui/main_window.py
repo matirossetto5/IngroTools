@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QFileDialog,
-    QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QTabWidget,
@@ -12,17 +8,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ingro_brand import app_icon, wordmark_pixmap
+from ingro_brand import app_icon
 from ingro_brand.archivo_datos import GestorDatos
+from ingro_brand.ventana import IdentificacionBar, barra_marca, exportar_memoria, instalar_exportar_en_menu
+from ingrohydra.reporte import comun as reporte_comun
 from ingrohydra.reporte import mathmarkup as mk
 from ingrohydra.reporte import memoria as memoria_mod
-from ingrohydra.reporte import word as word_mod
 
 from .pages.bajantes_page import BajantesPage
 from .pages.canales_page import CanalesPage
 from .pages.conductales_page import ConductalesPage
 from .pages.presion_page import PresionPage
-from .widgets.identificacion import IdentificacionBar
 
 
 def segmentos_a_texto(segmentos) -> str:
@@ -49,27 +45,11 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._build_brand_bar())
+        layout.addWidget(barra_marca("Ingrohydra"))
         layout.addWidget(self.identificacion)
         layout.addWidget(self.tabs)
         self.setCentralWidget(central)
         self._build_menu()
-
-    def _build_brand_bar(self) -> QWidget:
-        bar = QWidget()
-        bar.setObjectName("brandBar")
-        logo = QLabel()
-        pixmap = wordmark_pixmap(26)
-        if not pixmap.isNull():
-            logo.setPixmap(pixmap)
-        producto = QLabel("Ingrohydra")
-        producto.setStyleSheet("color: #64738a; font-weight: 600; padding-left: 10px;")
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.addWidget(logo)
-        row.addWidget(producto)
-        row.addStretch()
-        return bar
 
     # ------------------------------------------------- memoria completa (3 pestañas)
     def _build_menu(self) -> None:
@@ -80,55 +60,38 @@ class MainWindow(QMainWindow):
             lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())},
             self.identificacion)
         self.gestor_datos.instalar(self, menu)
-        accion_txt = QAction("Exportar memoria completa (.txt)…", self)
-        accion_txt.triggered.connect(self._exportar_txt)
-        accion_word = QAction("Exportar memoria completa (Word .docx)…", self)
-        accion_word.triggered.connect(self._exportar_word)
-        menu.addAction(accion_txt)
-        menu.addAction(accion_word)
+        instalar_exportar_en_menu(self, menu, self.memoria_completa, "memoria_ingrohydra")
 
     def _memorias_calculadas(self) -> list[tuple[str, list]]:
         """(nombre, segmentos) de cada pestaña que ya tiene un cálculo."""
-        canales, bajantes, conductales = (self.tabs.widget(i) for i in range(3))
+        canales, bajantes, conductales, presion = (self.tabs.widget(i) for i in range(4))
         candidatas = (
             ("Canal", canales._ultimo_segmentos),
             ("Bajantes", bajantes._ultimos_segmentos),
             ("Conductales", conductales._ultimos_segmentos),
+            ("Presión", presion._ultimos_segmentos),
         )
         return [(nombre, segmentos) for nombre, segmentos in candidatas if segmentos]
 
-    def _exportar_txt(self) -> None:
+    def memoria_completa(self):
+        """Todas las pestañas con cálculo en un solo documento (None si no hay ninguna)."""
         memorias = self._memorias_calculadas()
         if not memorias:
+            return None
+        return reporte_comun.memoria_completa(memorias, self.identificacion.datos())
+
+    def _exportar(self, formato: str) -> None:
+        memoria = self.memoria_completa()
+        if memoria is None:
             QMessageBox.information(self, "Sin datos", "Primero ejecutá un cálculo.")
             return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar memoria completa", "memoria_ingrohydra.txt", "Texto (*.txt)")
-        if not ruta:
-            return
-        texto = "\n\n\n".join(segmentos_a_texto(seg) for _, seg in memorias)
-        with open(ruta, "w", encoding="utf-8") as fh:
-            fh.write(texto)
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")
+        exportar_memoria(self, memoria, formato, "memoria_ingrohydra")
+
+    def _exportar_pdf(self) -> None:
+        self._exportar("pdf")
+
+    def _exportar_txt(self) -> None:
+        self._exportar("txt")
 
     def _exportar_word(self) -> None:
-        if not word_mod.DISPONIBLE:
-            QMessageBox.warning(
-                self, "Falta python-docx",
-                "La exportación a Word requiere el paquete 'python-docx'.\n"
-                "Instalar con:  pip install python-docx")
-            return
-        memorias = self._memorias_calculadas()
-        if not memorias:
-            QMessageBox.information(self, "Sin datos", "Primero ejecutá un cálculo.")
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar memoria completa", "memoria_ingrohydra.docx", "Word (*.docx)")
-        if not ruta:
-            return
-        try:
-            word_mod.exportar(memorias, ruta)
-        except Exception as exc:  # noqa: BLE001 -- se muestra tal cual al usuario
-            QMessageBox.critical(self, "No se pudo exportar", str(exc))
-            return
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")
+        self._exportar("docx")

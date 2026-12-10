@@ -23,6 +23,9 @@ from collections.abc import Callable, Sequence
 
 from reportes import escena_3d, visual_edificio
 from reportes.documento_pdf import DatosProyecto, Documento
+
+PRODUCTO = "Ingrowind — CIRSOC 102-25"
+PALABRAS_CLAVE = ("CIRSOC 102-25", "viento")
 from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
 from viento102.edificio_sprfv.tipos import DireccionViento
 
@@ -198,7 +201,8 @@ def generar_memoria_pdf(
     ``direccion_esquema`` se conserva por compatibilidad: el PDF trae las dos direcciones."""
     del direccion_esquema
     geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
-    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto)
+    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto,
+                    producto=PRODUCTO, palabras_clave=PALABRAS_CLAVE)
     doc.portada(_datos_sprfv(args, r), resultados)
     insertos: list[tuple[str, Callable[[], object]]] = []
     if geo is not None:  # cada dibujo va a continuación del paso de la memoria al que corresponde
@@ -228,7 +232,7 @@ def generar_memoria_generica(
     por vista 3D (ya renderizada por la interfaz) a continuación del paso al que pertenece y el alcance.
     ``destinos[k]`` es un texto del título del paso de la figura ``k``; sin él (o sin paso que coincida) la vista va
     antes del texto."""
-    doc = Documento(titulo, subtitulo, proyecto)
+    doc = Documento(titulo, subtitulo, proyecto, producto=PRODUCTO, palabras_clave=PALABRAS_CLAVE)
     doc.portada(datos, resultados)
     destinos = list(destinos) + [""] * (len(imagenes) - len(destinos))
 
@@ -238,3 +242,21 @@ def generar_memoria_generica(
     doc.paginas_texto(texto, insertos=[(d, pagina(n, im)) for d, (n, im) in zip(destinos, imagenes, strict=True)])
     doc.pagina_lista("Alcance y limitaciones", _ALCANCE_GENERICO)
     doc.guardar(ruta)
+
+
+def imagenes_sprfv(args: argparse.Namespace, r: ResultadoCalculo, gcpi_positivo: bool, techo_succion: bool,
+                   renderizar: Renderizador) -> tuple[list[tuple[str, object]], list[str]]:
+    """Vistas 3D del SPRFV (nave y presiones de cada dirección) para el Word y el texto: (imágenes, destinos),
+    cada una en el paso de la memoria donde va en el PDF."""
+    geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
+    if geo is None:
+        return [], []
+    imagenes = [("Geometría de la nave", renderizar(escena_3d.escena_nave(geo)))]
+    destinos = ["Datos de entrada"]
+    for direccion in DireccionViento:
+        normal = direccion == DireccionViento.NORMAL_A_CUMBRERA
+        nombre = "Viento normal a la cumbrera" if normal else "Viento paralelo a la cumbrera"
+        imagenes.append((f"{nombre} — vista 3D", renderizar(escena_3d.escena_presiones(
+            geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion))))
+        destinos.append("viento normal" if normal else "viento paralelo")
+    return imagenes, destinos

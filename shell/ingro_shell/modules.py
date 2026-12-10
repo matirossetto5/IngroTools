@@ -50,7 +50,8 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
         requires=(("PySide6", "PySide6"), ("pvlib", "pvlib"), ("numpy", "numpy"),
-                  ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic")),
+                  ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic"),
+                  ("matplotlib", "matplotlib"), ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="ingrohydra",
@@ -59,7 +60,7 @@ MODULES: list[ModuleInfo] = [
         cwd=ROOT_DIR / "Ingrohydra",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
-        requires=(("PySide6", "PySide6"),),
+        requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("PIL", "pillow"), ("numpy", "numpy")),
     ),
     ModuleInfo(
         id="ingrowind",
@@ -78,7 +79,7 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
         ready=True,
         requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
-                  ("reportlab", "reportlab")),
+                  ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="ingrocz",
@@ -86,9 +87,9 @@ MODULES: list[ModuleInfo] = [
         description="Verificación de correas C y Z (CIRSOC 303).",
         cwd=ROOT_DIR / "IngroCZ",
         command=[PYTHON_PLACEHOLDER, "app.py"],
-        ready=False,
-        requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
-                  ("openpyxl", "openpyxl")),
+        ready=True,
+        requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
+                  ("openpyxl", "openpyxl"), ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="losetas_pretensadas",

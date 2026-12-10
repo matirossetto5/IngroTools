@@ -1,21 +1,13 @@
-"""ingro_brand — identidad visual compartida de la plataforma INGROMA.
+"""ingro_brand — identidad visual y base común de la plataforma INGROMA.
 
-Expone el ícono, el isologo y la hoja de estilos (QSS) usados por el shell
-y, a futuro, por cada módulo migrado a PySide6, para que todas las
-herramientas de la familia Ingro se vean como una única plataforma.
+Expone el ícono, el isologo y la hoja de estilos (QSS), la ventana estándar
+(`ventana`), y el motor único de memorias de cálculo (`memoria`: PDF, Word,
+HTML y texto con el mismo formato en todas las herramientas).
 
-No depende de ningún módulo de negocio: solo assets estáticos + helpers de
-Qt. Cambiar un color o el logo acá se propaga a toda la plataforma sin
-tocar el código de cada herramienta.
+No depende de ningún módulo de negocio. Los nombres de `theme` (que necesitan
+PySide6) se cargan recién al pedirlos, así `ingro_brand.memoria` se puede usar
+sin Qt (p. ej. desde el núcleo de cálculo o en tests sin interfaz).
 """
-
-from ingro_brand.theme import (
-    app_icon,
-    apply_theme,
-    install_wheel_guard,
-    logo_data_uri,
-    wordmark_pixmap,
-)
 
 __all__ = [
     "app_icon",
@@ -24,3 +16,10 @@ __all__ = [
     "logo_data_uri",
     "wordmark_pixmap",
 ]
+
+
+def __getattr__(nombre):
+    if nombre in __all__:
+        from ingro_brand import theme
+        return getattr(theme, nombre)
+    raise AttributeError(f"module 'ingro_brand' has no attribute {nombre!r}")

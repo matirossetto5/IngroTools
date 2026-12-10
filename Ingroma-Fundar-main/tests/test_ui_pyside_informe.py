@@ -126,7 +126,6 @@ def test_sin_resultado_explica_el_motivo_y_bloquea_la_exportacion(qapp):
 
 
 def test_exportar_pdf_genera_el_archivo(estado, tmp_path, monkeypatch):
-    pytest.importorskip("reportlab")
     ruta = tmp_path / "memoria.pdf"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(ruta), "")))
     avisos = []

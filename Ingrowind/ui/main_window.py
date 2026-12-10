@@ -1,9 +1,14 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+import re
 
-from ingro_brand import app_icon, wordmark_pixmap
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QComboBox, QLabel, QMainWindow, QMessageBox, QTabWidget, QVBoxLayout, QWidget
+
+from ingro_brand import app_icon
 from ingro_brand.archivo_datos import GestorDatos
+from ingro_brand.ventana import IdentificacionBar, barra_marca, instalar_exportar_en_menu
+from reportes import memoria_comun
 from reportes import unidades as un
 
 from .pages.cartel_page import CartelPage
@@ -49,7 +54,9 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        self.identificacion = IdentificacionBar()
         layout.addWidget(self._build_brand_bar())
+        layout.addWidget(self.identificacion)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         self._build_menu()
@@ -60,26 +67,40 @@ class MainWindow(QMainWindow):
         menu = self.menuBar().addMenu("Archivo")
         self.gestor_datos = GestorDatos(
             "Ingrowind",
-            lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())})
+            lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())},
+            self.identificacion)
         self.gestor_datos.instalar(self, menu)
+        pdf = QAction("Exportar memoria (PDF)…", self)
+        pdf.triggered.connect(self._exportar_pdf)
+        menu.addAction(pdf)
+        instalar_exportar_en_menu(self, menu, self.memoria_actual, "memoria_ingrowind", ("docx", "txt"))
+
+    def _exportar_pdf(self) -> None:
+        """PDF de la pestaña abierta: cada tipología arma el suyo (con vistas 3D) con el documento común."""
+        pagina = self.tabs.currentWidget()
+        if hasattr(pagina, "exportar_pdf"):
+            pagina.exportar_pdf()
+        else:
+            QMessageBox.information(self, "Exportar", "Esta pestaña todavía no tiene memoria en PDF.")
+
+    def memoria_actual(self):
+        """Memoria de la pestaña abierta en el formato común (Word y texto; el PDF usa la memoria guiada con vistas
+        3D de la propia pestaña). None si la pestaña todavía no tiene un cálculo."""
+        pagina = self.tabs.currentWidget()
+        if hasattr(pagina, "memoria_comun"):         # con las vistas 3D en su paso
+            return pagina.memoria_comun(self.identificacion.proyecto())
+        reporte = getattr(pagina, "reporte", None)
+        texto = reporte.toPlainText() if reporte is not None else ""
+        if not re.search(r"^\d+\.\s", texto, re.MULTILINE):
+            return None
+        titulo = self.tabs.tabText(self.tabs.currentIndex()).replace("&&", "&")
+        datos = pagina.datos_formulario() if hasattr(pagina, "datos_formulario") else []
+        resultados = [(t.leyenda.text(), t.valor.text()) for t in getattr(pagina, "tarjetas", {}).values()]
+        return memoria_comun.memoria_de_texto(titulo, texto, datos, resultados, self.identificacion.proyecto())
 
     def _build_brand_bar(self) -> QWidget:
-        bar = QWidget()
-        bar.setObjectName("brandBar")
-        logo = QLabel()
-        pixmap = wordmark_pixmap(26)
-        if not pixmap.isNull():
-            logo.setPixmap(pixmap)
-        producto = QLabel("Ingrowind")
-        producto.setStyleSheet("color: #64738a; font-weight: 600; padding-left: 10px;")
-        sub = QLabel("Acción del viento sobre construcciones — CIRSOC 102-25")
-        sub.setStyleSheet("color: #9aa5b1; padding-left: 12px;")
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.addWidget(logo)
-        row.addWidget(producto)
-        row.addWidget(sub)
-        row.addStretch()
+        bar = barra_marca("Ingrowind", "Acción del viento sobre construcciones — CIRSOC 102-25")
+        row = bar.layout()
         unidad = QLabel("Presiones en")
         unidad.setStyleSheet("color: #64738a;")
         self.combo_unidad = QComboBox()

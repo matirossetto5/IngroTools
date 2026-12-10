@@ -129,7 +129,7 @@ Estos no son bugs claros — son puntos donde el código toma una decisión de i
 - [x] 🟠 Coma decimal en los campos numéricos de la interfaz (`6,5`) y mensaje que nombra el campo.
 - [x] 🟡 `predefinidos.carpeta_predefinidos()` ya no crea la carpeta al listar/leer (solo al guardar).
 - [x] 🟡 `guardar_proyecto`: un fallo al borrar el temporal ya no tapa el error original.
-- [x] 🟡 Humo de la interfaz Tkinter (`tests/test_ui_humo.py`, corre con `xvfb-run -a python -m pytest`).
+- [x] 🟡 Humo de la interfaz (`tests/test_ui_humo.py`; desde 2026-12-10 sobre PySide6, offscreen, sin xvfb).
 - [x] 🟡 `requirements.txt` y `requirements-dev.txt`.
 - [ ] 🟠 **φv constante (0,95)** en `verif_corte.py`: AISI S100 distingue φv según h/t (0,95 / 0,97 / 0,90, según la edición). 98 de los 184 perfiles C del catálogo con F-24 tienen h/t > √(E·kv/Fy). *Pendiente: contrastar con el texto de CIRSOC 303 C.3.2.1.*
 - [ ] 🟡 Límite de flecha personalizado (hoy solo L/150 y L/300).

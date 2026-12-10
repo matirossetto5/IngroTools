@@ -46,7 +46,7 @@ jobs:
           cache-dependency-path: shell/requirements.txt
       - name: Librerías de sistema para Qt
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
-      - run: pip install -r shell/requirements.txt pytest
+      - run: pip install -r shell/requirements.txt pytest matplotlib numpy pillow pymupdf python-docx
       # shared/ingro_brand (tema, guardar/abrir datos) lo usan todos los módulos
       - run: python -m pytest -q shell/tests shared/tests
 
@@ -167,11 +167,10 @@ jobs:
           cache-dependency-path: |
             IngroCZ/requirements.txt
             IngroCZ/requirements-dev.txt
-      # Tkinter + pantalla virtual: los tests de humo de la interfaz abren la ventana de verdad.
-      - name: Tkinter y pantalla virtual
-        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0
       - run: pip install -r requirements-dev.txt
-      - run: xvfb-run -a python -m pytest -q
+      - run: python -m pytest -q
 
   losetas:
     name: Entrepisos (losas SHAP y steel deck)
@@ -199,4 +198,4 @@ jobs:
           npm run build
           git diff --exit-code -- www || (echo "www/ no coincide con el código fuente: correr 'npm run build' y commitear" && exit 1)
       - name: Servidor local y manejo de la clave
-        run: pip install pytest && python -m pytest -q tests
+        run: pip install pytest numpy matplotlib pillow python-docx && python -m pytest -q tests

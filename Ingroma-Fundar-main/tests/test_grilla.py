@@ -147,11 +147,9 @@ def _proyecto_con_grilla():
 
 
 def test_bloque_plano_grilla_pdf():
-    pytest.importorskip("reportlab")
-    from fundar.reporte.memoria import _bloque_plano_grilla, _estilos_parrafo
+    from fundar.reporte.comun import _plano_grilla
 
-    story = _bloque_plano_grilla(_proyecto_con_grilla(), _estilos_parrafo())
-    assert story                                  # no vacío
+    bloques = _plano_grilla(_proyecto_con_grilla())
+    assert [b.tipo for b in bloques] == ["seccion", "figura", "tabla"]
     # Sin grilla asignada → sin sección.
-    vacio = _bloque_plano_grilla(Proyecto(nombre="P"), _estilos_parrafo())
-    assert vacio == []
+    assert _plano_grilla(Proyecto(nombre="P")) == []

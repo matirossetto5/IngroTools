@@ -1,0 +1,94 @@
+"""Motor común de memorias (ingro_brand.memoria): PDF, Word, HTML y texto desde el mismo modelo."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from ingro_brand.memoria import DatosProyecto, Memoria, a_html, a_texto, exportar_docx, exportar_pdf
+from ingro_brand.memoria import mathmarkup as mk
+from ingro_brand.memoria.modelo import Bloque
+
+pymupdf = pytest.importorskip("pymupdf")
+
+
+def _memoria(pasos: int = 3) -> Memoria:
+    m = Memoria("Canal de prueba", "Manning", "Herramienta X", proyecto=DatosProyecto(obra="Nave 2", comitente="ACME",
+                calculista="Ing. Pérez", revision="B"), datos=[("Base b", "0.48 m")], resultados=[("Q", "12 l/s")],
+                alcance=[("Alcance", ["Ayuda de cálculo."])])
+    m.agregar("titulo", "CANAL DE PRUEBA")
+    for n in range(1, pasos + 1):
+        m.agregar("seccion", f"{n}. Paso {n}")
+        m.agregar("texto", "Texto de relleno " * 30)
+        m.agregar("formula", r"Q = \frac{1}{n}·A·R^{2/3}·S^{1/2}")
+        m.agregar("calculo", r"Q = \frac{1}{0.016}·0.034·0.05^{2/3}")
+        m.agregar("resultado", r"Q = 0.0123 m^{3}/s")
+        m.agregar("dato", "  b ....: 0.48 m\n  y ....: 0.07 m")
+        m.agregar("ok", "VERIFICA")
+    m.agregar("figura", "Caso A", np.full((60, 90, 4), 200, np.uint8))
+    return m
+
+
+def test_tipo_de_bloque_desconocido_falla():
+    with pytest.raises(ValueError):
+        Bloque("inventado", "x")
+
+
+def test_pdf_tiene_el_formato_comun(tmp_path):
+    ruta = tmp_path / "m.pdf"
+    exportar_pdf(_memoria(), str(ruta))
+    doc = pymupdf.open(str(ruta))
+    textos = [p.get_text() for p in doc]
+    n = doc.page_count
+    assert "MEMORIA DE CÁLCULO" in textos[0] and "Nave 2" in textos[0] and "12 l/s" in textos[0]
+    assert "Índice" in textos[1]
+    for i, t in enumerate(textos, start=1):
+        assert f"Página {i} de {n}" in t and "Rev. B" in t and "Herramienta X" in t
+    assert all("Memoria de cálculo — Canal de prueba" in t for t in textos[1:])
+    toc = {titulo: pag for _, titulo, pag in doc.get_toc()}
+    assert {"Carátula", "Índice", "CANAL DE PRUEBA", "2. Paso 2", "Alcance y limitaciones"} <= set(toc)
+    assert "2. Paso 2" in textos[toc["2. Paso 2"] - 1]
+    assert doc.metadata["author"] == "Ing. Pérez"
+
+
+def test_pdf_respeta_los_margenes_y_pagina_memorias_largas(tmp_path):
+    ruta = tmp_path / "m.pdf"
+    exportar_pdf(_memoria(pasos=14), str(ruta))
+    doc = pymupdf.open(str(ruta))
+    assert doc.page_count > 5
+    margen = 20 / 25.4 * 72
+    for pagina in doc:
+        for x0, _, x1, _, *_ in pagina.get_text("blocks"):
+            assert x0 >= margen - 3 and x1 <= pagina.rect.width - margen + 3
+
+
+def test_ecuaciones_se_dibujan_sin_huecos_en_los_numeros(tmp_path):
+    ruta = tmp_path / "m.pdf"
+    exportar_pdf(_memoria(1), str(ruta))
+    texto = "".join(p.get_text() for p in pymupdf.open(str(ruta)))
+    assert "0.0123" in texto and "0. 0123" not in texto
+
+
+def test_ecuacion_invalida_cae_a_texto_sin_romper(tmp_path):
+    m = _memoria(1)
+    m.agregar("formula", r"x = \frac{1}{")      # marcado roto
+    exportar_pdf(m, str(tmp_path / "m.pdf"))
+
+
+def test_docx_html_y_texto(tmp_path):
+    docx = pytest.importorskip("docx")
+    m = _memoria()
+    ruta = tmp_path / "m.docx"
+    exportar_docx(m, str(ruta))
+    texto = "\n".join(p.text for p in docx.Document(str(ruta)).paragraphs)
+    assert "CANAL DE PRUEBA" in texto and "2. Paso 2" in texto and "VERIFICA" in texto
+    html = a_html(m)
+    assert "<sup>" in html and "Paso 3" in html and "data:image/png" in html
+    plano = a_texto(m)
+    assert "HERRAMIENTA X — MEMORIA DE CÁLCULO — CANAL DE PRUEBA" in plano and "[Figura: Caso A]" in plano
+    assert "1/n" in plano and "\\frac" not in plano
+
+
+def test_mathtext_une_los_numeros_y_escapa_los_especiales():
+    expr = mk.to_mathtext(r"p = 50% · 1,5 #")
+    assert r"\%" in expr and r"\#" in expr and expr.count(r"\mathrm") == 1

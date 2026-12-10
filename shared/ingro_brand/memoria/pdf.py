@@ -1,0 +1,220 @@
+"""Memoria -> PDF con el formato único de INGROMA (carátula, índice, membrete, pie «Página n de N»).
+
+`agregar_bloques` vuelca la lista de `Bloque` de una memoria sobre un `Documento`, paginando: los títulos
+(`titulo`) abren hoja y entran al índice, los pasos (`seccion`) entran al índice, las ecuaciones se dibujan
+como notación matemática (mathtext de matplotlib; si una no se puede, se escribe como texto) y las figuras
+ocupan el ancho útil.
+"""
+
+from __future__ import annotations
+
+import textwrap
+
+from matplotlib.figure import Figure
+
+from ingro_brand.memoria import mathmarkup as mk
+from ingro_brand.memoria.documento_pdf import (
+    AZUL,
+    AZUL_MEDIO,
+    GRIS,
+    GRIS_CLARO,
+    Documento,
+    _linea,
+)
+from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria
+
+_MM_MONO = 7.6 * 1.32 * 25.4 / 72        # paso de renglón preformateado
+_COLORES = {"formula": "#7A869A", "calculo": "#3A4A58", "resultado": "#0B6E4F", "dato": "#222222",
+            "nota": "#8a6d1f", "ok": "#1B7A3D", "nok": "#B03030"}
+_COLS_MONO = 98          # columnas de 7,6 pt que entran en el ancho útil (170 mm)
+_COLS_TEXTO = 104
+_FIGURA_MAX_MM = 125.0
+
+
+def _mathtext_valido(expr: str) -> bool:
+    from matplotlib.mathtext import MathTextParser
+    try:
+        MathTextParser("path").parse(expr, dpi=72, prop=None)
+        return True
+    except Exception:  # noqa: BLE001 -- cualquier error de mathtext => se escribe como texto
+        return False
+
+
+class _Cursor:
+    """Página actual y posición vertical (en mm desde el borde superior de la hoja)."""
+
+    def __init__(self, doc: Documento, continuacion: str) -> None:
+        self.doc = doc
+        self.continuacion = continuacion
+        self.fig: Figure | None = None
+        self.y = 0.0
+        self.limite = 0.0
+
+    def pagina(self, apaisada: bool = False) -> Figure:
+        d = self.doc
+        self.fig = d.nueva_pagina(apaisada)
+        _, y0, _, y1 = d.area(self.fig)
+        alto = d._mm(self.fig)[1]
+        self.y = (1 - y1) * alto
+        self.limite = (1 - y0) * alto
+        return self.fig
+
+    def necesita(self, mm: float) -> None:
+        if self.fig is None or self.y + mm > self.limite:
+            self.pagina()
+            if self.continuacion:
+                x0 = self.doc.area(self.fig)[0]
+                self.fig.text(x0, self.doc.y(self.fig, self.y), f"{self.continuacion} (continuación)", fontsize=8,
+                              color=GRIS, va="top", style="italic")
+                self.y += 6
+
+    def texto(self, x_mm: float, s: str, **kw) -> None:
+        self.fig.text(self.doc.x(self.fig, x_mm), self.doc.y(self.fig, self.y), s, va="top", **kw)
+
+
+def _tabla(doc: Documento, cur: _Cursor, b: Bloque, izq: float, ancho: float) -> None:
+    """Tabla con encabezado de color, filas de rubro/destacadas y celdas que se acomodan al ancho de su columna."""
+    if not b.filas:
+        return
+    n = max(len(f) for f in b.filas)
+    largo = [min(40, max((len(f[i]) for f in b.filas if i < len(f)), default=4)) + 2 for i in range(n)]
+    mm_col = [ancho * v / sum(largo) for v in largo]
+    if b.texto:
+        cur.necesita(16)
+        cur.texto(izq, b.texto, fontsize=8.8, weight="bold", color=AZUL_MEDIO)
+        cur.y += 5.6
+    for i, fila in enumerate(b.filas):
+        est = b.estilos[i] if i < len(b.estilos) else ""
+        celdas = [textwrap.wrap(fila[j], max(4, int(mm_col[j] / 1.55))) or [""] if j < len(fila) else [""]
+                  for j in range(n)]
+        alto = 1.6 + 3.7 * max(len(c) for c in celdas)
+        cur.necesita(alto + 1)
+        fig = cur.fig
+        fondo = AZUL if i == 0 else "#eef1f5" if est == "rubro" else "#f6f8fa" if est == "destacado" else "#ffffff"
+        doc._caja(fig, izq, cur.y, ancho, alto, fondo)
+        fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + alto), GRIS_CLARO, 0.5))
+        x = izq
+        for j, lineas in enumerate(celdas):
+            for k, linea in enumerate(lineas):
+                derecha = j >= 2 and i > 0 and est != "rubro" and linea.replace(",", "").replace(".", "").isdigit()
+                fig.text(doc.x(fig, x + mm_col[j] - 1.5) if derecha else doc.x(fig, x + 1.5),
+                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, fontsize=7.8, va="top", ha="right" if derecha else "left",
+                         color="#ffffff" if i == 0 else "#222222", weight="bold" if (i == 0 or est) else "normal")
+            x += mm_col[j]
+        cur.y += alto
+    cur.y += 3
+
+
+def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str = "Memoria de cálculo") -> None:
+    from ingro_brand.memoria.documento_pdf import MARGEN_LATERAL_MM, A4_MM
+    izq = MARGEN_LATERAL_MM
+    ancho = A4_MM[0] - 2 * MARGEN_LATERAL_MM
+    cur = _Cursor(doc, titulo_defecto)
+    titulo_actual = titulo_defecto
+
+    def abrir(titulo: str) -> None:
+        nonlocal titulo_actual
+        titulo_actual = titulo
+        cur.continuacion = titulo
+        fig = cur.pagina()
+        tope = doc.encabezado(fig, titulo, 0)
+        cur.y = (1 - tope) * doc._mm(fig)[1] + 1
+
+    if not bloques or bloques[0].tipo != "titulo":
+        abrir(titulo_defecto)
+
+    for i, b in enumerate(bloques):
+        t = b.tipo
+        if t == "titulo":
+            abrir(b.texto.strip() or titulo_defecto)
+        elif t == "seccion":
+            sig = bloques[i + 1] if i + 1 < len(bloques) else None
+            if sig is not None and sig.tipo == "figura" and sig.imagen is not None:
+                # el título viaja con su gráfico: si la figura no entra, ambos pasan a la hoja siguiente
+                alto_px, ancho_px = sig.imagen.shape[:2]
+                cur.necesita(min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px) + 12 + 14)
+            cur.necesita(22)
+            cur.y += 2.5
+            doc._caja(cur.fig, izq, cur.y - 0.8, ancho, 6.2, "#eef1f5")
+            doc._caja(cur.fig, izq, cur.y - 0.8, 1.2, 6.2, AZUL)
+            cur.texto(izq + 3, b.texto.strip(), fontsize=9.6, weight="bold", color=AZUL)
+            doc.seccion(b.texto.strip() if len(b.texto.strip()) <= 78 else b.texto.strip()[:75] + "…", 1)
+            cur.y += 8
+        elif t == "sub":
+            cur.necesita(14)
+            cur.y += 1.5
+            cur.texto(izq, b.texto.strip(), fontsize=8.8, weight="bold", color=AZUL_MEDIO)
+            cur.y += 5.2
+        elif t == "texto":
+            for linea in textwrap.wrap(" ".join(b.texto.split()), _COLS_TEXTO) or [""]:
+                cur.necesita(4.6)
+                cur.texto(izq, linea, fontsize=8.4, color="#222222")
+                cur.y += 4.4
+        elif t in MATEMATICOS:
+            expr = mk.to_mathtext(b.texto.strip())
+            usa_math = _mathtext_valido(expr)
+            alto = 10.5 if (usa_math and mk.tiene_fraccion(b.texto)) else 5.6
+            cur.necesita(alto)
+            sangria = (len(b.texto) - len(b.texto.lstrip(" "))) * 1.4
+            color = _COLORES[t]
+            if usa_math:
+                cur.texto(izq + 2 + sangria, expr, fontsize=10.6, color=color, weight="bold" if t == "resultado" else "normal")
+            else:
+                cur.texto(izq + 2 + sangria, mk.to_plain(b.texto.strip()), fontsize=7.8, fontfamily="monospace",
+                          color=color, weight="bold" if t == "resultado" else "normal")
+            cur.y += alto
+        elif t == "ecuacion":
+            usa_math = bool(b.extra) and _mathtext_valido(b.extra)
+            alto = 10.5 if usa_math else 5.2
+            cur.necesita(alto)
+            if usa_math:
+                cur.texto(izq + 6, b.extra, fontsize=10, color=_COLORES["calculo"])
+            else:
+                cur.texto(izq + 6, b.texto, fontsize=7.8, fontfamily="monospace", color=_COLORES["calculo"])
+            cur.y += alto
+        elif t == "tabla":
+            _tabla(doc, cur, b, izq, ancho)
+        elif t in ("dato", "nota", "ok", "nok"):
+            for linea in b.texto.split("\n"):
+                partes = textwrap.wrap(linea, _COLS_MONO, subsequent_indent=" " * (len(linea) - len(linea.lstrip()) + 4),
+                                       replace_whitespace=False, drop_whitespace=False) or [""]
+                for parte in partes:
+                    cur.necesita(_MM_MONO)
+                    cur.texto(izq, parte, fontsize=7.6, fontfamily="monospace", color=_COLORES[t],
+                              weight="bold" if t in ("ok", "nok") else "normal")
+                    cur.y += _MM_MONO
+        elif t in ("bar", "secbar"):
+            cur.necesita(4)
+            fig = cur.fig
+            fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + 1.2),
+                                  GRIS_CLARO, 0.6))
+            cur.y += 3
+        elif t == "sep":
+            cur.y += 3
+        elif t == "figura" and b.imagen is not None:
+            alto_px, ancho_px = b.imagen.shape[:2]
+            alto_mm = min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px)
+            ancho_mm = alto_mm * ancho_px / alto_px
+            cur.necesita(alto_mm + 12)
+            fig = cur.fig
+            eje = fig.add_axes((doc.x(fig, izq + (ancho - ancho_mm) / 2), doc.y(fig, cur.y + alto_mm),
+                                doc.x(fig, ancho_mm), alto_mm / doc._mm(fig)[1]))
+            eje.imshow(b.imagen, interpolation="lanczos")
+            eje.axis("off")
+            cur.y += alto_mm + 1
+            if b.texto:
+                fig.text(0.5, doc.y(fig, cur.y), b.texto, ha="center", va="top", fontsize=8, color="#555555")
+                cur.y += 6
+    del titulo_actual
+
+
+def exportar_pdf(memoria: Memoria, ruta: str) -> str:
+    """Escribe la memoria completa en ``ruta`` y la devuelve."""
+    doc = Documento(memoria.titulo, memoria.subtitulo, memoria.proyecto, producto=memoria.producto,
+                    palabras_clave=memoria.palabras_clave)
+    doc.portada(memoria.datos, memoria.resultados, memoria.nota_caratula)
+    agregar_bloques(doc, list(memoria.bloques))
+    if memoria.alcance:
+        doc.pagina_lista("Alcance y limitaciones", memoria.alcance)
+    doc.guardar(ruta)
+    return ruta

@@ -131,7 +131,7 @@ def test_exportar_memoria_completa_txt_y_word(qapp, tmp_path, monkeypatch):
                         staticmethod(lambda *a, **k: (str(ruta_txt), "")))
     ventana._exportar_txt()
     texto = ruta_txt.read_text(encoding="utf-8")
-    assert "MEMORIA DE CALCULO" in texto and texto.count("INGROHYDRA") >= 3
+    assert "MEMORIA DE CÁLCULO" in texto and texto.count("INGROHYDRA") >= 3
 
     pytest.importorskip("docx")
     ruta_docx = tmp_path / "memoria.docx"
@@ -173,6 +173,8 @@ def test_pestana_presion_calcula_y_selecciona_diametro(qapp, monkeypatch):
     page._calcular()
     assert page._ultimo_resultado.diametro == pytest.approx(0.110)
     assert "NO CUMPLE" in page.resumen.text()
+    assert page.memoria_actual() is not None and page.panel_exportar.botones["pdf"].isEnabled()
+    assert "CONDUCCION A PRESION" in page.memoria_browser.toPlainText().upper()
 
 
 def test_ventana_tiene_la_pestana_presion(qapp):

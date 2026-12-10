@@ -8,6 +8,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QTextBrowser,
+    QHBoxLayout,
     QFormLayout,
     QGroupBox,
     QHeaderView,
@@ -26,6 +28,11 @@ from ingrohydra.datos import conductales as datos_conductales
 from ingrohydra.datos import rugosidad as datos_rugosidad
 from ingrohydra.datos import viscosidad as datos_viscosidad
 from ingrohydra.procedimientos import presion as proc
+from ingrohydra.reporte import comun as reporte_comun
+from ingrohydra.reporte import memoria_presion
+from ingro_brand.ventana import PanelExportar
+
+from ..widgets.memoria_view import render_memoria
 
 from ..widgets.fields import combo, spin_float
 
@@ -37,6 +44,7 @@ class PresionPage(QWidget):
         super().__init__(parent)
         self._identificacion = identificacion or (lambda: None)
         self._ultimo_resultado = None
+        self._ultimos_segmentos = None
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -104,8 +112,18 @@ class PresionPage(QWidget):
         self.tabla.setHorizontalHeaderLabels(["Magnitud", "Valor", "Unidad"])
         self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tabla.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tabla.setMaximumHeight(300)
+        self.memoria_browser = QTextBrowser()
+        self.memoria_browser.setOpenExternalLinks(False)
+        botones = QHBoxLayout()
+        self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_presion")
+        self.panel_exportar.set_habilitado(False)
+        botones.addWidget(self.panel_exportar)
+        botones.addStretch()
         layout.addWidget(self.resumen)
-        layout.addWidget(self.tabla, 1)
+        layout.addWidget(self.tabla)
+        layout.addWidget(self.memoria_browser, 1)
+        layout.addLayout(botones)
         return w
 
     def _on_material_cambiado(self) -> None:
@@ -117,6 +135,12 @@ class PresionPage(QWidget):
         else:
             texto = f"{valor:g} mm"
         self.rugosidad_info.setText(texto)
+
+    def memoria_actual(self):
+        """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
+        if self._ultimos_segmentos is None:
+            return None
+        return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion())
 
     def _calcular(self) -> None:
         fluido, material = self.fluido.currentText(), self.material.currentText()
@@ -141,6 +165,12 @@ class PresionPage(QWidget):
             return
         self._ultimo_resultado = res
         self._mostrar(res, perdida_max)
+        automatico = not texto_d or texto_d == AUTOMATICO
+        self._ultimos_segmentos = memoria_presion.memoria_presion_segmentos(
+            res, fluido, material, proc.rugosidad_mm(material), datos_viscosidad.viscosidad(fluido),
+            self.suma_k.value(), self.velocidad_max.value(), perdida_max, automatico, self._identificacion())
+        render_memoria(self.memoria_browser, self._ultimos_segmentos)
+        self.panel_exportar.set_habilitado(True)
 
     def _mostrar(self, res, perdida_max) -> None:
         cumple_v = res.velocidad <= self.velocidad_max.value()

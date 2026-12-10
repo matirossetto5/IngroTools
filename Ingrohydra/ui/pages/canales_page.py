@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
-    QFileDialog,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -34,7 +33,8 @@ from ingrohydra.datos import intensidad_lluvia as datos_lluvia
 from ingrohydra.datos import manning as datos_manning
 from ingrohydra.procedimientos import canales
 from ingrohydra.reporte import memoria as memoria_mod
-from ingrohydra.reporte import word as word_mod
+from ingro_brand.ventana import PanelExportar
+from ingrohydra.reporte import comun as reporte_comun
 
 from ..widgets.diagrama import DiagramaCaptacion, DiagramaCanal
 from ..widgets.fields import aviso_lluvia, combo, combo_buscable, spin_float, spin_int
@@ -262,14 +262,12 @@ class CanalesPage(QWidget):
         tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
-        self.boton_txt = QPushButton("Exportar memoria (.txt)")
-        self.boton_word = QPushButton("Exportar a Word (.docx)")
-        self.boton_txt.clicked.connect(self._exportar_txt)
-        self.boton_word.clicked.connect(self._exportar_word)
-        self.boton_txt.setEnabled(False)
-        self.boton_word.setEnabled(False)
-        botones.addWidget(self.boton_txt)
-        botones.addWidget(self.boton_word)
+        self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_canal")
+        self.panel_exportar.set_habilitado(False)
+        self.boton_pdf = self.panel_exportar.botones["pdf"]
+        self.boton_word = self.panel_exportar.botones["docx"]
+        self.boton_txt = self.panel_exportar.botones["txt"]
+        botones.addWidget(self.panel_exportar)
         botones.addStretch()
 
         layout.addWidget(self.resumen)
@@ -383,6 +381,12 @@ class CanalesPage(QWidget):
         self.info_derivados.setText(texto)
 
     # -------------------------------------------------------------------- calc
+    def memoria_actual(self):
+        """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
+        if self._ultimo_segmentos is None:
+            return None
+        return reporte_comun.memoria_de("Canal", self._ultimo_segmentos, self._identificacion())
+
     def _calcular(self) -> None:
         try:
             resultado = self._resolver_canal()
@@ -412,9 +416,7 @@ class CanalesPage(QWidget):
         self._pintar(resultado, aporte)
         self.aviso_memoria.setVisible(False)
 
-        puede_exportar = self._ultimo_segmentos is not None
-        self.boton_txt.setEnabled(puede_exportar)
-        self.boton_word.setEnabled(puede_exportar and word_mod.DISPONIBLE)
+        self.panel_exportar.set_habilitado(True)
 
     def _resolver_canal(self):
         tipo = self.combo_tipo.currentText()
@@ -506,35 +508,3 @@ class CanalesPage(QWidget):
             self.intensidad.value(), area, self.coef_escurrimiento.value()
         )
 
-    # ---------------------------------------------------------------- exportar
-    def _exportar_txt(self) -> None:
-        if self._ultimo_resultado is None:
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar memoria", "memoria_canal.txt", "Texto (*.txt)"
-        )
-        if not ruta:
-            return
-        from ingrohydra.reporte import mathmarkup as mk
-        texto = "\n".join(
-            mk.to_plain(t) if tag in memoria_mod.MATH_TAGS else t
-            for tag, t in self._ultimo_segmentos
-        )
-        with open(ruta, "w", encoding="utf-8") as fh:
-            fh.write(texto)
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")
-
-    def _exportar_word(self) -> None:
-        if self._ultimo_segmentos is None:
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar a Word", "memoria_canal.docx", "Word (*.docx)"
-        )
-        if not ruta:
-            return
-        try:
-            word_mod.exportar([("Canal", self._ultimo_segmentos)], ruta)
-        except RuntimeError as exc:
-            QMessageBox.critical(self, "No se pudo exportar", str(exc))
-            return
-        QMessageBox.information(self, "Memoria exportada", f"Guardada en:\n{ruta}")

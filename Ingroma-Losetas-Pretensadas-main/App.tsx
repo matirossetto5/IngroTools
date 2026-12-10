@@ -13,6 +13,7 @@ import { Candidate, DEFAULT_SEARCH } from './utils/optimizer';
 import { DEFAULT_TAKEOFF_SETTINGS } from './utils/takeoff';
 import { loadStoredPrices, storePrices } from './utils/costs';
 import { EMPTY_PROJECT, System, caseFileName, parseCase, serializeCase } from './utils/projectFile';
+import { memoriaShap, memoriaSteelDeck } from './utils/memoria';
 import { analyzeStructureWithAI, analyzeSteelDeckWithAI } from './services/geminiService';
 import { Ruler, Info, FolderCog } from 'lucide-react';
 
@@ -46,6 +47,16 @@ const App: React.FC = () => {
   // Memoize calculations
   const results = useMemo(() => calculateSlab(inputs), [inputs]);
   const deckResults = useMemo(() => calculateSteelDeck(deckInputs), [deckInputs]);
+
+  // La ventana de escritorio (run_local.py) pide la memoria del sistema activo para sacarla en PDF/Word/texto
+  // con el motor común de la plataforma. Devuelve el JSON, o null si no hay nada para exportar (p. ej. «Buscar»).
+  useEffect(() => {
+    (window as unknown as { __ingroMemoria?: () => string | null }).__ingroMemoria = () => {
+      const m = system === 'losetas' ? memoriaShap(inputs, results, project, takeoff)
+        : system === 'steeldeck' ? memoriaSteelDeck(deckInputs, deckResults, project, takeoff) : undefined;
+      return m ? JSON.stringify(m) : null;
+    };
+  }, [system, inputs, results, deckInputs, deckResults, project, takeoff]);
 
   const saveCase = () => {
     const text = serializeCase({ system, project, losetas: inputs, steelDeck: deckInputs, search: searchInputs, takeoff });

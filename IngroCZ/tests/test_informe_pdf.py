@@ -45,19 +45,27 @@ def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
     n_hipotesis = len(hipotesis)
     n_combinaciones = len(generar_todas(hipotesis, geo, opciones))
     r = calcular_correa(perfil, geo, hipotesis, opciones, config)
-    n_verificaciones = len(r.verificaciones_normativas)
 
     lector = PdfReader(str(ruta))
-    # resumen del proyecto + portada + esquemas + diagramas + deformadas
-    # + plano débil + (hipótesis + combinaciones) + verificaciones
-    esperado_min = 6 + n_hipotesis + n_combinaciones + n_verificaciones
-    assert len(lector.pages) >= esperado_min
-
     textos = [pg.extract_text() for pg in lector.pages]
-    assert "Resumen del proyecto" in textos[0] and "TOTAL" in textos[0]
-    assert "Deformadas" in textos[4]
-    assert "plano débil" in textos[5]
-    assert "Análisis de cargas" in textos[6]
+    todo = "\n".join(textos)
+    # carátula + índice + resumen + (hipótesis y combinaciones en secciones) + una sección por verificación
+    assert len(lector.pages) >= 8
+    assert "Resumen del proyecto" in todo and "TOTAL" in todo
+    assert "Deformadas" in todo and "plano débil" in todo
+    assert "Análisis de cargas" in todo
+    assert todo.count("PASO 1") >= n_hipotesis and todo.count("PASO 2") >= n_combinaciones
+    assert "Página 1 de" in todo
+    for v in r.verificaciones_normativas:
+        assert v.nombre in todo
+
+
+def test_el_mismo_informe_sale_en_word(tmp_path):
+    import pytest
+    pytest.importorskip("docx")
+    ruta = tmp_path / "informe.docx"
+    assert generar_informe_proyecto(_proyecto_de_prueba(), str(ruta), formato="docx") == []
+    assert ruta.stat().st_size > 5000
 
 
 def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):
