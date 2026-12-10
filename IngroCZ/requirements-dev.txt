@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest>=8.0
 pypdf>=4.0        # tests del informe PDF
-# Para correr los tests de la interfaz sin pantalla: xvfb-run -a python -m pytest
+# Los tests de la interfaz corren sin pantalla: QT_QPA_PLATFORM=offscreen (ya lo fija el test)

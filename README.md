@@ -16,7 +16,7 @@ IngroTools/
 ├── Ingrohydra/             # Módulo — PySide6 (ui/)
 ├── Ingrowind/               # Módulo — PySide6 (ui/); la Tkinter vieja se retiró
 ├── Ingroma-Fundar-main/     # Módulo — PySide6 (ui_pyside/); la Tkinter vieja se retiró
-├── IngroCZ/                 # Módulo — Tkinter (pendiente)
+├── IngroCZ/                 # Módulo — PySide6
 └── Ingroma-Losetas-Pretensadas-main/  # Módulo «Entrepisos» (losas SHAP + steel deck) — web empaquetada (Vite + React) en ventana Qt local
 ```
 
@@ -75,8 +75,8 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
   Revisión; se recuerda entre sesiones y entre herramientas), botones «Memoria PDF · Word · Texto» y las mismas
   acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
 
-Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word; la interfaz sigue en Tkinter), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
-`reportes/memoria_comun.py`). Pendiente: la interfaz PySide6 de IngroCZ y Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
+Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word, interfaz PySide6), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
+`reportes/memoria_comun.py`). Pendiente: Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
 
 ## Estado de cada módulo
 
@@ -86,7 +86,7 @@ Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y W
 | Ingrohydra | PySide6 (`ui/`) | Con el look de plataforma. La interfaz Tkinter vieja (`gui/`) se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingrowind | PySide6 (`ui/`) | Pestañas «Edificio — SPRFV», «Cubiertas curvas» (bóvedas y cúpulas), «Edificio — C&R» (Partes 1 y 2, todas las formas de cubierta), «Cartel», «Cubierta aislada», «Silos y tanques», «Paneles solares» y «Otras estructuras» en PySide6 (`ui/`, `python run_ui_qt.py`) con el look de plataforma; una pestaña por tipología con núcleo (`viento102/`). `python main.py` o `python run_ui_qt.py`. La ventana Tkinter anterior se retiró (paridad confirmada; sigue en el historial de git) |
 | Ingroma Fundar | PySide6 (`ui_pyside/`) | Migrada: «Cargas» (con esquema), «Geometría y datos» (con esquemas), «Vista 3D», «Cómputos» e «Informe» (+PDF/Word) ya en PySide6 con estado compartido (`fundar/ui_pyside/`, `python run_ui_qt.py`); más bases combinadas y gestión de proyectos (plano de replanteo incluido): la UI PySide6 está completa y es la que abre el shell; la Tkinter se retiró (sigue en el historial de git) |
-| IngroCZ | Tkinter | Funciona, visual propio. Se corrigió una dependencia invertida (`informe_pdf.py` importaba de la GUI) |
+| IngroCZ | PySide6 | Interfaz migrada de Tkinter (retirada; queda en el historial de git): barra de marca, identificación y menú Exportar comunes |
 | Entrepisos (ex Losetas Pretensadas) | Web (Vite + React) empaquetada | Losas huecas pretensadas SHAP y placa colaborante Alcor 75. App de escritorio: `run_local.py` abre la UI ya compilada (`www/`) en una ventana Qt (QtWebEngine, de PySide6). Sin navegador, sin Node.js ni internet para usarla. Para modificar la UI: `npm install && npm run build` (regenera `www/`). El asistente IA necesita internet y `GEMINI_API_KEY` en `.env.local` |
 
 ### Ingrohydra (`ui/`)
@@ -122,7 +122,7 @@ está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fun
 2. ~~Migrar **Ingroma Fundar** a PySide6~~ — hecho (`fundar/ui_pyside/`; Tkinter retirada).
 3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
    PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
-4. Migrar **IngroCZ** (sigue en Tkinter) y decidir si **Entrepisos** (ex Losetas Pretensadas; web empaquetada en ventana Qt,
+4. Decidir si **Entrepisos** (ex Losetas Pretensadas; web empaquetada en ventana Qt,
    ya con tests y revisión de seguridad) se reescribe en PySide6. Ver `PLAN_MEJORAS.md`.
 5. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
    de una sola ventana en vez de lanzarlos como procesos aparte (hoy se

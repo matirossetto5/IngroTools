@@ -1,5 +1,5 @@
-# IngroCZ: verificación de correas C y Z (CIRSOC 303). Interfaz Tkinter (viene con Python).
-# En Linux, Tkinter se instala aparte: sudo apt install python3-tk
+# IngroCZ: verificación de correas C y Z (CIRSOC 303). Interfaz PySide6 (Qt), como el resto de la plataforma.
+PySide6>=6.6
 numpy>=1.26
 matplotlib>=3.8
 openpyxl>=3.1

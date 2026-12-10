@@ -87,8 +87,8 @@ MODULES: list[ModuleInfo] = [
         description="Verificación de correas C y Z (CIRSOC 303).",
         cwd=ROOT_DIR / "IngroCZ",
         command=[PYTHON_PLACEHOLDER, "app.py"],
-        ready=False,
-        requires=(("tkinter", "tkinter"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
+        ready=True,
+        requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
                   ("openpyxl", "openpyxl"), ("PIL", "pillow")),
     ),
     ModuleInfo(
