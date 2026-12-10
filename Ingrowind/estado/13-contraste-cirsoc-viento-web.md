@@ -36,8 +36,8 @@ queda marcado **«pendiente de verificar contra el PDF»** (regla 6 de `ESTADO_P
 |---|---|---|---|---|
 | 1 | Aviso de V fuera de rango | Avisaba si V > 70 m/s | — | **Bug**: la propia Fig. 1.5-1D llega a 88,7 m/s (Comodoro Rivadavia) y 6 ciudades más superan 70 en Cat. III/IV, así que el aviso saltaba con valores del reglamento. Rango llevado a [30, 90]. |
 | 2 | Altura sobre zg | Kz = 2,41 sin aviso | Corta el cálculo (C 1.13.1) | Aviso no bloqueante `aviso_altura_gradiente` en el SPRFV. |
-| 3 | C&R vertiente única, curva positiva | 5.3-5A: +0,1 → +0,2; 5.3-5B: +0,4 → +0,5 (crecientes con A) | 5.3-5A: +0,3 → +0,2; 5.3-5B: +0,4 → +0,3 | Las dos lecturas no pueden ser ciertas a la vez, y un GCp positivo que crece con el área es atípico. Sin el PDF se adoptó la **envolvente**: 5.3-5A pasa a +0,3 → +0,2 (la de la web, mayor); 5.3-5B se deja en +0,4 → +0,5 (la propia, mayor). **Pendiente de verificar contra el PDF** (págs. 195-196). |
-| 4 | Kd de silos y tanques | 0,85 (fila de edificios) | 1,0 (redondos), 0,95 con sistema resistente simétrico declarado | Solo se había transcripto la fila de edificios de la Tabla 1.6-1. Se adoptó 1,0 (`obtener_kd_tanque_redondo`): qz de silos sube ~18 %. Conservador aunque el PDF dijera 0,95. **Pendiente de verificar contra el PDF** (pág. 27). Cartel, cubierta aislada, paneles y equipos siguen con 0,85, que coincide con la web. |
+| 3 | C&R vertiente única, curva positiva | 5.3-5A: +0,1 → +0,2; 5.3-5B: +0,4 → +0,5 (crecientes con A) | 5.3-5A: +0,3 → +0,2; 5.3-5B: +0,4 → +0,3 | Las dos lecturas no pueden ser ciertas a la vez, y un GCp positivo que crece con el área es atípico. Sin el PDF se adoptó la **envolvente**: 5.3-5A pasa a +0,3 → +0,2 (la de la web, mayor); 5.3-5B se deja en +0,4 → +0,5 (la propia, mayor). **Verificado en la sección 5** (5.3-5B se corrigió a +0,4 → +0,3). |
+| 4 | Kd de silos y tanques | 0,85 (fila de edificios) | 1,0 (redondos), 0,95 con sistema resistente simétrico declarado | Solo se había transcripto la fila de edificios de la Tabla 1.6-1. Se adoptó 1,0 (`obtener_kd_tanque_redondo`): qz de silos sube ~18 %. Conservador aunque el PDF dijera 0,95. **Verificado en la sección 5** (pág. 45). Cartel, cubierta aislada, paneles y equipos siguen con 0,85, que coincide con la web. |
 
 ## 3. Funciones de la web incorporadas a Ingrowind
 
@@ -46,7 +46,7 @@ queda marcado **«pendiente de verificar contra el PDF»** (regla 6 de `ESTADO_P
    nave, aplica las definiciones del Art. 1.2/1.10. Los umbrales son abierto Ao ≥ 0,8·Ag; cerrado Ao ≤ min(0,4 m²; 0,01·Ag);
    parcialmente cerrado Ao > 1,10·Aoi, Ao > min(0,4; 0,01·Ag) y Aoi/Agi ≤ 0,20; parcialmente abierto es el residuo.
    El resultado se vuelca en el combo de clasificación. Umbrales tomados de la web (iguales a ASCE 7-22 Sec. 26.2):
-   **pendiente de verificar contra el PDF**.
+   **verificados contra el PDF (sección 5)**.
 2. **Factor de ráfaga elegible** (runner y pestaña SPRFV): G = 0,85 fijo (como antes, por defecto); G calculado para
    edificio rígido (Ec. 1.9-6); Gf para flexible (Ec. 1.9-10) con n1 dato o estimada por el Art. 1.9.3 y β en %.
    Como G depende de B y L, se calcula para las dos direcciones y se adopta la envolvente; la memoria muestra el
@@ -68,7 +68,7 @@ Ordenadas por valor estimado para Ingrowind:
 2. **Geometría por alero y cumbrera**: la web pide altura de alero y de cumbrera y deriva θ y h (h = alero si
    θ ≤ 10°, media si no; Art. 1.2). Ingrowind pide h y θ: evita errores de quien confunde h con el alero. También
    tiene un agua (con borde alto elegible) y cuatro aguas con θ < 10° para el SPRFV.
-3. **Kzt variable con z y por dirección**: la web evalúa Kzt a cada altura (K3 depende de z) y permite perfiles
+3. ~~**Kzt variable con z y por dirección**~~ (hecho el 2026-12-09 en el SPRFV: Kzt por dirección y a la altura de la abertura; la pared a barlovento sigue con Kzt a z = h) — la web evalúa Kzt a cada altura (K3 depende de z) y permite perfiles
    distintos por dirección, o deriva los sentidos desde la ubicación en el relieve. Ingrowind usa un Kzt único
    ingresado. Agregaría un asistente de Kzt (el núcleo `topografia.py` ya existe) a la pestaña.
 4. **Carga mínima calculada** (Art. 2.1.5): la web integra 0,75/0,40 kN/m² sobre las proyecciones de pared y
@@ -76,15 +76,23 @@ Ordenadas por valor estimado para Ingrowind:
 5. **Chimeneas circulares** (Kd 0,95/1,0, frecuencia de un tubo empotrado según C 1.9-11), **carteles adosados**,
    **marquesinas adosadas** en C&R y **mapa de zonas de C&R** con áreas efectivas por tipo de elemento (correa,
    fijación, abertura): tipologías o vistas que Ingrowind no tiene.
-6. **Orientación con brújula** (cara +X hacia un punto cardinal) para rotular las direcciones del viento.
+6. ~~**Orientación con brújula**~~ — hecho el 2026-12-09 en el SPRFV (rumbo de la cumbrera → ejes cardinales y flecha del Norte).
 7. **Trazabilidad por paso**: cada valor de la web guarda fórmula, sustitución y cita; Ingrowind lo hace en el texto
    de la memoria. No hace falta cambiarlo.
 
-## 5. Para el revisor técnico (agregar a la lista de la Fase 6)
+## 5. Verificación contra el PDF (2026-12-09)
 
-- Fig. 5.3-5A/5.3-5B: curva positiva (punto 3 de la sección 2).
-- Tabla 1.6-1: fila de tanques y estructuras redondas (punto 4).
-- Art. 1.2/1.10: umbrales de clasificación de cerramiento (0,4 m², 0,01, 0,8, 1,10, 0,20).
+Los tres puntos que habían quedado «pendientes de verificar» se releyeron en el PDF del reglamento:
+
+- **Fig. 5.3-5A/5B (págs. 195-196):** medición de píxeles a 400 dpi. La curva positiva decrece con el área:
+  +0,3 → +0,2 (5.3-5A) y **+0,4 → +0,3** (5.3-5B). La lectura propia de 5.3-5B (+0,4 → +0,5) era incorrecta y se
+  corrigió; la web tenía razón. Las curvas negativas ya coincidían.
+- **Tabla 1.6-1 (pág. 45):** Kd de redondas y octogonales = 1,00 (0,95 con sistema estructural no asimétrico, nota α):
+  el Kd de silos queda confirmado. Cuadradas 0,90 y hexagonales 0,95 (no usadas hoy).
+- **Art. 1.2 (pág. 27):** los umbrales de clasificación de cerramiento coinciden exactamente.
+
+La sección anterior («Para el revisor técnico») queda cerrada; el resto de los valores sin verificar sigue en
+`ESTADO_PROYECTO.md` y en los archivos de `estado/`.
 
 ## 6. Rediseño de la pestaña «Edificio — SPRFV» (visor 3D propio)
 

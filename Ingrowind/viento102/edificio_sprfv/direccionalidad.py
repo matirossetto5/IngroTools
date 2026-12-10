@@ -39,11 +39,11 @@ def obtener_kd_tanque_redondo(sistema_resistente_simetrico: bool = False) -> flo
     Fuente: CIRSOC 102-25, Tabla 1.6-1, fila «Tanques y estructuras similares — redondas»: Kd = 1,0, o
     0,95 si el sistema resistente lateral es simétrico respecto de todas las direcciones del viento.
 
-    **PENDIENTE DE VERIFICAR CONTRA EL PDF** (2026-12-09): hasta esta fecha el runner de silos usaba el Kd
-    de edificios (0,85), porque solo se había transcripto esa fila de la tabla. Al contrastar con la
-    calculadora web «CIRSOC Viento» (que aplica 1,0, u 0,95 con sistema simétrico declarado; igual que la
-    Tabla 26.6-1 de ASCE 7-22, base de la edición 2025) se adoptó este valor: es conservador frente a
-    0,85 (qz ~18 % mayor) aunque la tabla del PDF dijera 0,95. Ver estado/13-contraste-cirsoc-viento-web.md.
+    **Verificado contra el PDF** (2026-12-09, pág. 45 / Cap. 1-27): redondas y octogonales 1,00; la nota α permite
+    0,95 para «estructuras con sistemas estructurales no asimétricos». Hasta esa fecha el runner de silos usaba el
+    Kd de edificios (0,85); el cambio sube qz ~18 %. Tabla completa: edificios 0,85; cubiertas abovedadas 0,85;
+    chimeneas/tanques cuadrados 0,90, hexagonales 0,95; carteles 0,85; torres reticuladas 0,85 (triangular,
+    cuadrada, rectangular) o 0,95 (otra sección).
     """
 
     return KD_TANQUE_REDONDO_SISTEMA_SIMETRICO if sistema_resistente_simetrico else KD_TANQUE_REDONDO

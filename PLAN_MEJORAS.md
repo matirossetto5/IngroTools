@@ -10,15 +10,16 @@
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
-| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 7 pestañas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
+| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 8 pestañas, con cúpulas y abovedadas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
 | 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
 
 **Contraste con la calculadora web «CIRSOC Viento» (2026-12-09):** ver
 `Ingrowind/estado/13-contraste-cirsoc-viento-web.md`. Se corrigieron el aviso de V (> 70 m/s saltaba con ciudades
-del propio reglamento), el Kd de silos (0,85 → 1,0) y la curva positiva de C&R de vertiente única 5.3-5A
-(envolvente de dos lecturas); se agregaron la clasificación de cerramiento desde aberturas y G/Gf elegible en
-la pestaña SPRFV. Tres valores quedan para el revisor técnico (sección 5 de ese archivo).
+del propio reglamento), el Kd de silos (0,85 → 1,0) y la curva positiva de C&R de vertiente única 5.3-5A/B;
+se agregaron la clasificación de cerramiento desde aberturas y G/Gf elegible en la pestaña SPRFV. Los tres valores
+dudosos se releyeron en el PDF el mismo día: Kd de silos y umbrales de cerramiento confirmados, y 5.3-5B corregida
+a +0,4 → +0,3 (sección 5 de ese archivo).
 
 **Próximo paso sugerido:** Fase 6, punto 5 (comparador CIRSOC 102-2005 vs 2025: necesita datos de la edición 2005 que
 no están en el repo) o decidir los puntos abiertos de Losetas (`NOTAS_TECNICAS.md`). Punto 6 de la Fase 6 (revisión técnica externa): lo hace una persona; ver las

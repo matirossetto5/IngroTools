@@ -8,6 +8,7 @@ from reportes import unidades as un
 
 from .pages.cartel_page import CartelPage
 from .pages.cubierta_aislada_page import CubiertaAisladaPage
+from .pages.cubiertas_curvas_page import CubiertasCurvasPage
 from .pages.edificio_cr_page import EdificioCrPage
 from .pages.edificio_sprfv_page import EdificioSprfvPage
 from .pages.otras_estructuras_page import OtrasEstructurasPage
@@ -35,6 +36,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.cartel, "Cartel")
         self.cubierta_aislada = CubiertaAisladaPage()
         self.tabs.addTab(self.cubierta_aislada, "Cubierta aislada")
+        self.curvas = CubiertasCurvasPage()
+        self.tabs.addTab(self.curvas, "Cubiertas curvas")
         self.silos = SilosPage()
         self.tabs.addTab(self.silos, "Silos y tanques")
         self.paneles = PanelesSolaresPage()
@@ -52,7 +55,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
 
     def _build_menu(self) -> None:
-        """Archivo > Guardar/Abrir datos: los datos de entrada de las 7 pestañas en un solo archivo
+        """Archivo > Guardar/Abrir datos: los datos de entrada de las 8 pestañas en un solo archivo
         (los resultados no se guardan: se recalculan con «Calcular»)."""
         menu = self.menuBar().addMenu("Archivo")
         self.gestor_datos = GestorDatos(

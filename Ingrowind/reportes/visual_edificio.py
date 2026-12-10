@@ -38,6 +38,7 @@ from viento102.edificio_sprfv.ensamblado import ZonaPresion
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 from . import unidades as un
+from viento102.orientacion import eje_viento, vector_norte
 
 _COLOR_PARED = "#c9d6e3"
 _COLOR_TECHO = "#e3b98c"
@@ -371,8 +372,12 @@ def dibujar_esquema_presiones(
     con_3d: bool = True,
     rect: tuple[float, float, float, float] | None = None,
     solo_3d: bool = False,
+    rumbo_cumbrera: float | None = None,
 ) -> None:
-    """``solo_3d=True`` dibuja únicamente la vista 3D, a todo el ancho.
+    """``rumbo_cumbrera`` (° desde el Norte hacia el Este, opcional) agrega a la planta la flecha del Norte y rotula
+    el eje cardinal del viento.
+
+    ``solo_3d=True`` dibuja únicamente la vista 3D, a todo el ancho.
 
     ``rect`` (izquierda, abajo, derecha, arriba, en fracción de figura) encierra el dibujo en esa área y omite
     el título (lo pone la página del PDF con su membrete; ver ``titulo_esquema_presiones``).
@@ -417,13 +422,13 @@ def dibujar_esquema_presiones(
         fig.tight_layout(rect=rect)
         return
     if not con_3d:
-        _dibujar_presiones_planta(fig.add_subplot(111), geo, datos)
+        _dibujar_presiones_planta(fig.add_subplot(111), geo, datos, rumbo_cumbrera)
         fig.tight_layout(rect=rect)
         return
     grilla = fig.add_gridspec(1, 2, width_ratios=[1, 1.4])
     eje_planta = fig.add_subplot(grilla[0, 0])
     eje_3d = fig.add_subplot(grilla[0, 1], projection="3d")
-    _dibujar_presiones_planta(eje_planta, geo, datos)
+    _dibujar_presiones_planta(eje_planta, geo, datos, rumbo_cumbrera)
     _dibujar_presiones_3d(eje_3d, geo, datos, vista_3d)
     fig.tight_layout(rect=rect)
 
@@ -434,9 +439,26 @@ def titulo_esquema_presiones(direccion: DireccionViento, caso_gcpi_positivo: boo
             f"{'succión' if caso_techo_succion else 'presión'}")
 
 
-def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion) -> None:
+def _flecha_norte(eje, geo: GeometriaValida, rumbo_cumbrera: float) -> None:
+    """Flecha del Norte en el ángulo superior derecho de la planta (+x a lo largo de la cumbrera)."""
+    L, W = geo.cumbrera, geo.normal_cumbrera
+    vx, vy = vector_norte(rumbo_cumbrera)
+    largo = 0.12 * max(L, W)
+    cx, cy = L + 0.16 * max(L, W), W + 0.10 * max(L, W)
+    eje.annotate("", xy=(cx + vx * largo, cy + vy * largo), xytext=(cx, cy),
+                 arrowprops={"arrowstyle": "-|>", "color": "#0f172a", "lw": 1.6}, annotation_clip=False)
+    eje.text(cx + vx * largo * 1.35, cy + vy * largo * 1.35, "N", ha="center", va="center", fontsize=9,
+             fontweight="bold", color="#0f172a", clip_on=False)
+
+
+def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion,
+                              rumbo_cumbrera: float | None = None) -> None:
     L, W, h = geo.cumbrera, geo.normal_cumbrera, geo.altura
-    eje.set_title("Planta", fontsize=9)
+    titulo = "Planta"
+    if rumbo_cumbrera is not None:
+        titulo += f" — viento {eje_viento(rumbo_cumbrera, datos.eje_viento_y)} (cumbrera {rumbo_cumbrera % 180:g}° desde el N)"
+        _flecha_norte(eje, geo, rumbo_cumbrera)
+    eje.set_title(titulo, fontsize=9)
 
     eje_viento_y = datos.eje_viento_y
     recorrido = W if eje_viento_y else L

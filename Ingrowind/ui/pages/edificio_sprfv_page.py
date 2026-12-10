@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import html
 import logging
+import math
 import re
 from datetime import date
 
@@ -44,6 +45,7 @@ from viento102.edificio_sprfv.clasificacion_cerramiento import (
 )
 from viento102.edificio_sprfv import alturas_cubierta
 from viento102.edificio_sprfv.tipos import DireccionViento
+from viento102.orientacion import eje_viento
 
 from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
@@ -93,7 +95,7 @@ ABERTURAS = {
 }
 DEFECTOS = {
     "modo_alturas": "media", "altura_columna": "", "altura_cumbrera": "",
-    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "",
+    "cumbrera": "40", "normal_cumbrera": "20", "altura": "8", "theta": "15", "g": "", "rumbo_cumbrera": "", "kzt_paralela": "", "kzt_abertura": "", "kzt_abertura_paralela": "",
     "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
     **{clave: "" for clave in ABERTURAS},
     **DEFECTOS_VIENTO,
@@ -166,6 +168,9 @@ class EdificioSprfvPage(FormularioBase):
         geo.form.addRow("Altura de cumbrera [m]", self._texto("altura_cumbrera"))
         geo.form.addRow("h — altura media de cubierta [m]", self._texto("altura"))
         geo.form.addRow("θ — pendiente de cubierta [°]", self._texto("theta"))
+        geo.form.addRow("Rumbo de la cumbrera [° desde el N] (opcional)", self._texto("rumbo_cumbrera"))
+        self.nota_rumbo = nota("")
+        geo.form.addRow(self.nota_rumbo)
         self.aviso_alturas = nota("")
         self.aviso_alturas.setStyleSheet("color: #b42318; font-size: 12px;")
         geo.form.addRow(self.aviso_alturas)
@@ -180,6 +185,26 @@ class EdificioSprfvPage(FormularioBase):
 
         sitio = Seccion(2, "Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
+                               "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
+                               "cumbrera)."))
+        for clave, etiqueta, destino, contexto in (
+                ("kzt_paralela", "Kzt viento paralelo a la cumbrera, a h", "kzt_paralela",
+                 "viento paralelo a la cumbrera, a la altura h"),
+                ("kzt_abertura", "Kzt a la altura de la abertura (normal)", "kzt_abertura",
+                 "viento normal a la cumbrera, a la altura de la abertura"),
+                ("kzt_abertura_paralela", "Kzt a la abertura (paralelo)", "kzt_abertura_paralela",
+                 "viento paralelo a la cumbrera, a la altura de la abertura")):
+            fila = QHBoxLayout()
+            fila.setContentsMargins(0, 0, 0, 0)
+            fila.addWidget(self._texto(clave), 1)
+            boton = QPushButton("Asistente…")
+            boton.setToolTip("Calcula este Kzt con el asistente (Art. 1.8): usá la misma altura z indicada")
+            boton.clicked.connect(lambda _=False, d=destino, c=contexto: self._asistente_kzt_extra(d, c))
+            fila.addWidget(boton)
+            contenedor = QWidget()
+            contenedor.setLayout(fila)
+            sitio.form.addRow(etiqueta, contenedor)
 
         cerr = Seccion(3, "Cerramiento (Art. 1.10)")
         self.agregar_campos_cerramiento(cerr.form)
@@ -366,6 +391,11 @@ class EdificioSprfvPage(FormularioBase):
         for t in self.tarjetas.values():
             fila_tarjetas.addWidget(t, 1)
 
+        self.aviso_calculo = QLabel("")
+        self.aviso_calculo.setWordWrap(True)
+        self.aviso_calculo.setStyleSheet("color: #b42318; font-size: 12px; padding: 2px 4px;")
+        self.aviso_calculo.setVisible(False)
+
         self.tabs = QTabWidget()
 
         self.visor = Visor3D()
@@ -414,11 +444,31 @@ class EdificioSprfvPage(FormularioBase):
         contenedor = QWidget()
         lc = QVBoxLayout(contenedor)
         lc.setContentsMargins(6, 0, 0, 0)
+        lc.addWidget(self.aviso_calculo)
         lc.addLayout(fila_tarjetas)
         lc.addWidget(self.barra_caso)
         lc.addWidget(self.tabs, 1)
         self._on_pestana()
         return contenedor
+
+    def _asistente_kzt_extra(self, destino: str, contexto: str) -> None:
+        """Asistente de Kzt para un campo variable: a h (paralelo) o a la altura de la abertura."""
+        z = a_float(self.valor("altura_abertura")) if "abertura" in destino else None
+        self.abrir_asistente_kzt(destino, z, contexto)
+
+    def rumbo_cumbrera(self) -> float | None:
+        """Rumbo de la cumbrera ingresado (° desde el Norte), o None si está vacío o no es un número finito."""
+        valor = a_float(self.valor("rumbo_cumbrera"))
+        return valor if valor is not None and math.isfinite(valor) else None
+
+    def _rotular_orientacion(self) -> None:
+        rumbo = self.rumbo_cumbrera()
+        if rumbo is None:
+            self.nota_rumbo.setText("Opcional: con el rumbo, las direcciones de viento se rotulan con puntos cardinales "
+                                    "y la planta muestra el Norte. No cambia el cálculo.")
+            return
+        self.nota_rumbo.setText(f"Viento normal a la cumbrera: eje {eje_viento(rumbo, True)} · paralelo: eje "
+                                f"{eje_viento(rumbo, False)} (cada dirección se evalúa en ambos sentidos).")
 
     def _on_pestana(self) -> None:
         actual = self.tabs.currentWidget()
@@ -448,6 +498,10 @@ class EdificioSprfvPage(FormularioBase):
             clasificacion=clasificacion,
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
+            rumbo_cumbrera=self._leer_float_opcional("rumbo_cumbrera", "Rumbo de la cumbrera"),
+            kzt_paralela=self._leer_float_opcional("kzt_paralela", "Kzt (viento paralelo)"),
+            kzt_abertura=self._leer_float_opcional("kzt_abertura", "Kzt a la altura de la abertura"),
+            kzt_abertura_paralela=self._leer_float_opcional("kzt_abertura_paralela", "Kzt a la abertura (paralelo)"),
             altura_abertura=altura_abertura,
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
             **self._args_g(),
@@ -484,6 +538,7 @@ class EdificioSprfvPage(FormularioBase):
         """Redibuja la vista y el esquema de presiones con el formulario actual, sin esperar a
         «Calcular». Ante datos incompletos deja un aviso en vez de lanzar una excepción."""
         self._timer.stop()
+        self._rotular_orientacion()
         valores = {c: a_float(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
         geo = None
         if all(v is not None for v in valores.values()):
@@ -491,19 +546,24 @@ class EdificioSprfvPage(FormularioBase):
                 valores["cumbrera"], valores["normal_cumbrera"], valores["altura"], valores["theta"])
         self._geo = geo
 
+        motivo = ""
         try:
             self._ultimo_resultado = calcular_resultados(self.armar_args())
-        except ErrorEntrada:
+        except ErrorEntrada as exc:
             self._ultimo_resultado = None
+            motivo = self.mensaje_error(exc).replace("\n\n", " ")
         except Exception:  # noqa: BLE001 -- se dispara en cada tecla: nunca debe romper la interfaz
             logger.exception("Error inesperado al actualizar las vistas")
             self._ultimo_resultado = None
+            motivo = "Error inesperado al calcular: revisá los datos (el detalle quedó en el registro)."
+        self.poner_aviso_calculo(motivo)
 
         direccion = DIRECCIONES_VISTA[self.combo_direccion.currentText()]
         zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
         visual_edificio.dibujar_esquema_presiones(
             self.presiones.figura, geo, zonas, direccion,
-            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False)
+            self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False,
+            rumbo_cumbrera=self.rumbo_cumbrera())
         self.presiones.redibujar()
         self._mostrar_3d()
         self._actualizar_tarjetas()
@@ -521,6 +581,12 @@ class EdificioSprfvPage(FormularioBase):
             geo, zonas, direccion, self.combo_gcpi.currentText() == "GCpi+",
             self.combo_techo.currentText() == "Succión"))
 
+    def poner_aviso_calculo(self, texto: str = "") -> None:
+        """Muestra (o esconde, con texto vacío) el motivo por el que no hay resultado: dato inválido o error
+        inesperado. Sin esto la pantalla quedaba con «—» y el usuario no sabía qué corregir."""
+        self.aviso_calculo.setText(texto)
+        self.aviso_calculo.setVisible(bool(texto))
+
     def _actualizar_tarjetas(self) -> None:
         r = self._ultimo_resultado
         if r is None:
@@ -531,7 +597,11 @@ class EdificioSprfvPage(FormularioBase):
         gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
         pmax = max((z.p_neta for z in todas), default=0.0)
         pmin = min((z.p_neta for z in todas), default=0.0)
-        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
+        sub = f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}"
+        if r.kzt_variable:
+            paralela = r.qh_por_direccion[DireccionViento.PARALELA_A_CUMBRERA]
+            sub = f"normal · paralelo: {un.fmt(paralela, 3, signo=False)} {un.actual()} (Kzt variable)"
+        self.tarjetas["qh"].poner(f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", sub)
         self.tarjetas["g"].poner(f"{r.g:.3f}", self.valor("metodo_g").split(" (")[0])
         self.tarjetas["gcpi"].poner(f"± {gcpi:.2f}", ETIQUETAS_CLASIFICACION.get(self.valor("clasificacion"), ""))
         self.tarjetas["pmax"].poner(f"{un.fmt(pmax, 2)} {un.actual()}", "presión (empuja)")

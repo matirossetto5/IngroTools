@@ -71,10 +71,10 @@ _CONSIDERACIONES = [
     (
         "Carga mínima (Art. 2.1.5)",
         [
-            "Se informa como valor de referencia únicamente -- no se aplica ni",
-            "recorta el cálculo de arriba. Verificarla requiere integrar presión",
-            "por área real de cada superficie, que este proyecto no deriva",
-            "automáticamente de la geometría de entrada.",
+            "Se calculan los mínimos de paredes (0,75 kN/m²) y de cubierta (0,40 kN/m²) sobre las",
+            "áreas proyectadas, y se compara solo la fuerza horizontal de paredes. La de cubierta no",
+            "se integra (depende de la forma); el mínimo es un caso de carga separado, no recorta",
+            "las presiones.",
         ],
     ),
     (
@@ -130,8 +130,11 @@ def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[st
         ("Velocidad básica V", f"{args.v:.1f} m/s"),
         ("Categoría de exposición", r.exposicion.value),
         ("Clasificación de cerramiento", r.clasificacion.value),
-        ("Factor topográfico Kzt", f"{args.kzt:.3f}"),
+        ("Factor topográfico Kzt", f"{args.kzt:.3f}" if not r.kzt_variable else
+         " / ".join(f"{k:.3f}" for k in r.kzt_por_direccion.values()) + " (normal / paralelo, a h; ver memoria)"),
         ("Altitud", f"{args.altitud:.0f} m s.n.m."),
+        *([("Rumbo de la cumbrera", f"{args.rumbo_cumbrera % 180:g}° desde el Norte")]
+          if getattr(args, "rumbo_cumbrera", None) is not None else []),
     ]
 
 
@@ -164,7 +167,8 @@ def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: Dire
     # El esquema limpia la figura: se dibuja primero y el título de la página después. La planta va siempre a todo
     # el ancho (así los rótulos de las zonas entran sin pisarse); el 3D, en la hoja siguiente.
     visual_edificio.dibujar_esquema_presiones(fig, geo, r.resultados[direccion], direccion, gcpi_positivo,
-                                              techo_succion, con_3d=False, rect=(x0, y0, x1, y1 - 0.085))
+                                              techo_succion, con_3d=False, rect=(x0, y0, x1, y1 - 0.085),
+                                              rumbo_cumbrera=getattr(r.args, "rumbo_cumbrera", None))
     doc.encabezado(fig, f"Presiones — {nombre.lower()}", 0)
     fig.text(x0, y1 - 0.05, visual_edificio.titulo_esquema_presiones(direccion, gcpi_positivo, techo_succion)
              .replace("--", "—") + " · zonas en planta", fontsize=8.5, color="#64738a", va="top")

@@ -1,4 +1,4 @@
-"""Guardar/Abrir datos de Ingrowind: los datos de entrada de las 7 pestañas hacen ida y vuelta."""
+"""Guardar/Abrir datos de Ingrowind: los datos de entrada de las 8 pestañas hacen ida y vuelta."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def _estados(ventana):
 
 def test_cada_pestana_aporta_campos(ventana):
     estados = _estados(ventana)
-    assert len(estados) == 7
+    assert len(estados) == 8
     vacias = [nombre for nombre, e in estados.items() if not e]
     assert not vacias, f"pestañas sin campos guardables: {vacias}"
     # los campos de FormularioBase (registrados en `_campos`) deben estar incluidos

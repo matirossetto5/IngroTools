@@ -12,10 +12,11 @@ en vivo de la GUI (excepción no capturada en el callback de Qt).
 from __future__ import annotations
 
 import argparse
+import math
 
 import pytest
 
-from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte
+from gui.ejecutar_edificio_sprfv import ErrorEntrada, calcular_resultados, generar_reporte, validar_datos_viento
 
 
 def _args(**overrides) -> argparse.Namespace:
@@ -179,3 +180,131 @@ def test_aviso_de_altura_gradiente_en_el_reporte():
     from gui.ejecutar_edificio_sprfv import calcular_resultados
     r = calcular_resultados(_args_g(altura=620.0, theta=5.0, cumbrera=700.0, normal_cumbrera=700.0, exposicion="D"))
     assert any("C 1.13.1" in aviso for aviso in r.avisos)
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        dict(v=float("nan")), dict(v=float("inf")), dict(kzt=float("nan")), dict(kzt=float("inf")),
+        dict(kzt=6.0), dict(altitud=-1e5), dict(altitud=1e5), dict(altitud=float("nan")),
+        dict(g=0.0), dict(g=-1.0), dict(g=float("nan")), dict(g=10.0),
+        dict(categoria_riesgo="X"),
+        dict(clasificacion="parcialmente_cerrado", altura_abertura=float("nan")),
+    ],
+)
+def test_entradas_no_finitas_o_fuera_de_rango_levantan_error_entrada(kw):
+    # Antes pasaban en silencio y daban qh/p = nan, inf, 1,5e8 N/m² o 0.
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados(_args(**kw))
+
+
+def test_abertura_mas_alta_que_la_cubierta_avisa_sin_bloquear():
+    r = calcular_resultados(_args(clasificacion="parcialmente_cerrado", altura_abertura=50.0))
+    assert any("abertura" in a for a in r.avisos)
+
+
+def test_valores_razonables_en_los_limites_siguen_aceptados():
+    calcular_resultados(_args(kzt=2.5, altitud=3500.0, g=0.85, categoria_riesgo="IV"))
+
+
+def test_carga_minima_areas_y_comparacion():
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    r = calcular_resultados(_args())              # 40 x 20 x h=8, θ=15°, exposición C, cerrado
+    normal, paralela = calcular_carga_minima(r)
+    elevacion = 20.0 / 2 * math.tan(math.radians(15.0))
+    alero = 8.0 - elevacion / 2
+    assert normal.area_pared == pytest.approx(40.0 * alero)
+    assert normal.area_cubierta == pytest.approx(40.0 * elevacion)
+    assert paralela.area_cubierta == pytest.approx(20.0 * elevacion * 0.5)   # solo el hastial triangular
+    assert normal.minimo_pared_kn == pytest.approx(0.75 * normal.area_pared)
+    assert normal.minimo_cubierta_kn == pytest.approx(0.40 * normal.area_cubierta)
+    assert normal.gobierna_pared is False           # qh ~ 1 kN/m² >> 0,75
+    assert "CARGA MÍNIMA DE VIENTO" in generar_reporte(_args())
+
+
+def test_carga_minima_gobierna_con_viento_muy_bajo():
+    r = calcular_resultados(_args(v=10.0))
+    assert any(c.gobierna_pared for c in calcular_carga_minima_de(r))
+    assert any("Art. 2.1.5" in a for a in _avisos_reporte(_args(v=10.0)))
+
+
+def test_carga_minima_edificio_abierto_usa_area_frontal():
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    r = calcular_resultados(_args(clasificacion="abierto"))
+    for c in calcular_carga_minima(r):
+        assert c.gobierna_pared is None and c.area_cubierta == 0.0
+        assert c.minimo_pared_kn == pytest.approx(0.75 * c.area_pared)
+
+
+def calcular_carga_minima_de(r):
+    from gui.ejecutar_edificio_sprfv import calcular_carga_minima
+    return calcular_carga_minima(r)
+
+
+def _avisos_reporte(args):
+    return generar_reporte(args).splitlines()
+
+
+def test_rumbo_cumbrera_no_finito_se_rechaza_y_el_valido_aparece_en_la_memoria():
+    import argparse as _ap
+    base = dict(cumbrera=40, normal_cumbrera=20, altura=8, theta=15, v=45, exposicion="C", clasificacion="cerrado",
+                kzt=1.0, altitud=0, altura_abertura=None, g=None)
+    with pytest.raises(ErrorEntrada):
+        validar_datos_viento(_ap.Namespace(**base, rumbo_cumbrera=float("nan")))
+    txt = generar_reporte(_ap.Namespace(**base, rumbo_cumbrera=30.0))
+    assert "Orientación" in txt and "NNE" in txt
+    assert "Orientación" not in generar_reporte(_ap.Namespace(**base))
+
+
+# ------------------------------------------------------------------ Kzt variable (por dirección y con la altura)
+def _args_kzt(**kw):
+    base = dict(cumbrera=40, normal_cumbrera=20, altura=8, theta=15, v=45, exposicion="C", clasificacion="cerrado",
+                kzt=1.5, altitud=0, altura_abertura=None, g=None)
+    base.update(kw)
+    return argparse.Namespace(**base)
+
+
+def test_kzt_sin_variacion_es_identico_al_comportamiento_anterior():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    r = calcular_resultados(_args_kzt())
+    assert not r.kzt_variable
+    assert set(r.kzt_por_direccion.values()) == {1.5}
+    assert r.qh_por_direccion[DireccionViento.NORMAL_A_CUMBRERA] == pytest.approx(r.qh)
+    assert r.qh_por_direccion[DireccionViento.PARALELA_A_CUMBRERA] == pytest.approx(r.qh)
+    assert "Kzt varía" not in generar_reporte(_args_kzt())
+
+
+def test_kzt_por_direccion_escala_q_y_presiones_de_cada_direccion():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    r1 = calcular_resultados(_args_kzt(kzt=1.5))
+    r2 = calcular_resultados(_args_kzt(kzt=1.5, kzt_paralela=1.2))
+    assert r2.kzt_variable
+    normal, paralela = DireccionViento.NORMAL_A_CUMBRERA, DireccionViento.PARALELA_A_CUMBRERA
+    assert r2.qh == pytest.approx(r1.qh)                                   # el normal no cambia
+    assert r2.qh_por_direccion[paralela] == pytest.approx(r1.qh * 1.2 / 1.5)
+    # Las presiones del viento normal no cambian; las del paralelo bajan en proporción a q (cerrado: sin qi propio)
+    for z1, z2 in zip(r1.resultados[normal], r2.resultados[normal]):
+        assert z2.p_neta == pytest.approx(z1.p_neta)
+    z1, z2 = r1.resultados[paralela][0], r2.resultados[paralela][0]
+    assert z2.q_utilizado == pytest.approx(z1.q_utilizado * 1.2 / 1.5)
+    txt = generar_reporte(_args_kzt(kzt=1.5, kzt_paralela=1.2))
+    assert "Kzt varía con la dirección" in txt and "1.200" in txt
+
+
+def test_kzt_a_la_altura_de_la_abertura_cambia_qz_abertura_y_no_qh():
+    from viento102.edificio_sprfv.tipos import DireccionViento
+    kw = dict(clasificacion="parcialmente_cerrado", altura_abertura=4.0)
+    base = calcular_resultados(_args_kzt(**kw))
+    var = calcular_resultados(_args_kzt(kzt_abertura=1.3, **kw))
+    assert var.kzt_variable
+    assert var.qh == pytest.approx(base.qh)
+    assert var.qz_abertura == pytest.approx(base.qz_abertura * 1.3 / 1.5)
+    assert var.qz_abertura_por_direccion[DireccionViento.PARALELA_A_CUMBRERA] == pytest.approx(base.qz_abertura)
+    assert "qz(abertura)" in generar_reporte(_args_kzt(kzt_abertura=1.3, **kw))
+
+
+@pytest.mark.parametrize("campo,valor", [("kzt_paralela", 0.9), ("kzt_abertura", 9.0),
+                                          ("kzt_abertura_paralela", float("nan"))])
+def test_kzt_extra_invalido_se_rechaza(campo, valor):
+    with pytest.raises(ErrorEntrada):
+        validar_datos_viento(_args_kzt(**{campo: valor}))

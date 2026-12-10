@@ -33,14 +33,15 @@ Limitaciones (heredadas del núcleo, ver ESTADO_PROYECTO.md secc. 8):
 - G se asume 0,85 (edificio rígido, Art. 1.9.1) salvo que se indique
   --g explícitamente -- no se verifica acá si el edificio califica
   como rígido (frecuencia natural >= 1 Hz).
-- La carga mínima (Art. 2.1.5) se informa como referencia, no se
-  calcula: requeriría integrar presión por área, que este proyecto no
-  deriva automáticamente de la geometría.
+- La carga mínima (Art. 2.1.5) se calcula por dirección (áreas proyectadas
+  de paredes y cubierta) y se compara con la fuerza horizontal de paredes;
+  la de cubierta no se integra (``calcular_carga_minima``).
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 import warnings
 from dataclasses import dataclass, field
@@ -52,6 +53,11 @@ except AttributeError:
     pass  # stdout/stderr sin reconfigure() (p. ej. redirigido a un objeto que no lo soporta)
 
 from viento102.edificio_sprfv.constantes_terreno import obtener_constantes_exposicion
+from viento102.edificio_sprfv.carga_minima import (
+    PRESION_MINIMA_EDIFICIO_ABIERTO_KN_M2,
+    PRESION_MINIMA_CUBIERTA_KN_M2,
+    PRESION_MINIMA_PARED_KN_M2,
+)
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
 from viento102.edificio_sprfv.altitud import calcular_ke
 from viento102.edificio_sprfv.ensamblado import ZonaPresion, ensamblar_edificio
@@ -77,6 +83,11 @@ from viento102.edificio_sprfv.tipos import (
     geometria_para_direccion,
 )
 from viento102.edificio_sprfv.velocidad_basica import validar_velocidad_basica
+from viento102.orientacion import eje_viento
+
+KZT_MAXIMO = 5.0
+ALTITUD_MIN, ALTITUD_MAX = -500.0, 6000.0
+G_FORZADO_MAX = 3.0
 
 _NOMBRES_CLASIFICACION = {
     "abierto": ClasificacionCerramiento.ABIERTO,
@@ -113,6 +124,13 @@ def _parsear_argumentos() -> argparse.Namespace:
         help="Clasificación de cerramiento del edificio (Tabla 1.11-1).",
     )
     parser.add_argument("--kzt", type=float, default=1.0, help="Factor topográfico Kzt (Art. 1.8). 1,0 = sin efectos topográficos.")
+    parser.add_argument("--kzt-paralela", type=float, default=None, dest="kzt_paralela",
+                        help="Kzt a la altura h para viento PARALELO a la cumbrera (vacío = igual a --kzt, que rige para "
+                        "el viento normal).")
+    parser.add_argument("--kzt-abertura", type=float, default=None, dest="kzt_abertura",
+                        help="Kzt a la altura de la abertura (K3 decrece con z; vacío = igual al de h), viento normal.")
+    parser.add_argument("--kzt-abertura-paralela", type=float, default=None, dest="kzt_abertura_paralela",
+                        help="Kzt a la altura de la abertura para viento paralelo (vacío = el de h para ese viento).")
     parser.add_argument("--altitud", type=float, default=0.0, help="Altitud del terreno sobre el nivel del mar, en m (Art. 1.12).")
     parser.add_argument(
         "--altura-abertura",
@@ -192,22 +210,63 @@ def validar_datos_viento(args: argparse.Namespace) -> list[str]:
     las advertencias no bloqueantes de ``validar_velocidad_basica`` (V fuera del rango habitual del mapa,
     típicamente km/h cargados como m/s)."""
 
-    if args.kzt < 1.0:
+    for nombre, etiqueta in (("v", "V"), ("kzt", "Kzt"), ("altitud", "La altitud"), ("g", "G"), ("altura_abertura", "La altura de la abertura"),
+                             ("rumbo_cumbrera", "El rumbo de la cumbrera"),
+                             ("kzt_paralela", "Kzt (viento paralelo)"), ("kzt_abertura", "Kzt a la altura de la abertura"),
+                             ("kzt_abertura_paralela", "Kzt a la abertura (viento paralelo)")):
+        valor = getattr(args, nombre, None)
+        if valor is not None and not math.isfinite(valor):
+            raise ErrorEntrada(f"{etiqueta} no es un número finito ({valor}).", "Revisá que el campo tenga un número válido.")
+    for nombre, etiqueta in (("kzt", "Kzt"), ("kzt_paralela", "Kzt (viento paralelo)"),
+                             ("kzt_abertura", "Kzt a la altura de la abertura"),
+                             ("kzt_abertura_paralela", "Kzt a la abertura (viento paralelo)")):
+        valor = getattr(args, nombre, None)
+        if valor is None:
+            continue
+        if valor < 1.0:
+            raise ErrorEntrada(
+                f"{etiqueta} = {valor:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
+                "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
+            )
+        if valor > KZT_MAXIMO:
+            raise ErrorEntrada(
+                f"{etiqueta} = {valor:g} supera {KZT_MAXIMO:g}: no es un valor físicamente razonable (Ec. 1.8-1).",
+                "Verificá K1, K2 y K3 (Art. 1.8); Kzt suele estar entre 1,0 y 2,5.",
+            )
+    altitud = getattr(args, "altitud", None)
+    if altitud is not None and not (ALTITUD_MIN <= altitud <= ALTITUD_MAX):
         raise ErrorEntrada(
-            f"Kzt = {args.kzt:g} es menor que 1: la Ec. 1.8-1, Kzt = (1 + K1·K2·K3)², no puede dar menos de 1.",
-            "Sin efectos topográficos corresponde Kzt = 1,0 (Art. 1.8.2).",
+            f"Altitud = {altitud:g} m fuera del rango admitido [{ALTITUD_MIN:g}, {ALTITUD_MAX:g}] m (Art. 1.12).",
+            "La altitud es sobre el nivel del mar, en metros.",
         )
+    g_forzado = getattr(args, "g", None)
+    if g_forzado is not None and not (0.0 < g_forzado <= G_FORZADO_MAX):
+        raise ErrorEntrada(
+            f"G = {g_forzado:g} fuera del rango admitido (0, {G_FORZADO_MAX:g}].",
+            "El factor de ráfaga del Art. 1.9 es del orden de 0,8 a 1,2.",
+        )
+    nombre_riesgo = getattr(args, "categoria_riesgo", None) or "II"
     try:
-        categoria = CategoriaRiesgo[getattr(args, "categoria_riesgo", None) or "II"]
-    except KeyError:
-        categoria = CategoriaRiesgo.II
+        categoria = CategoriaRiesgo[nombre_riesgo]
+    except KeyError as exc:
+        raise ErrorEntrada(
+            f"Categoría de riesgo inválida: {nombre_riesgo!r}.", "Debe ser I, II, III o IV (Tabla 1.14-1)."
+        ) from exc
+    h_abertura = getattr(args, "altura_abertura", None)
+    h_edificio = getattr(args, "altura", None)
+    avisos_extra: list[str] = []
+    if h_abertura is not None and h_edificio is not None and h_abertura > h_edificio:
+        avisos_extra.append(
+            f"La altura de la abertura ({h_abertura:g} m) es mayor que la altura media de cubierta h "
+            f"({h_edificio:g} m): verificar el dato (Art. 2.4.1, qz a la altura de la abertura más alta)."
+        )
     with warnings.catch_warnings(record=True) as capturadas:
         warnings.simplefilter("always")
         try:
             validar_velocidad_basica(args.v, categoria)
         except ValueError as exc:
             raise ErrorEntrada(str(exc)) from exc
-    return [str(w.message) for w in capturadas]
+    return avisos_extra + [str(w.message) for w in capturadas]
 
 
 def resolver_g(args: argparse.Namespace, planta: PlantaEdificio, exposicion: CategoriaExposicion) -> tuple[float, list[str], list[str]]:
@@ -319,6 +378,35 @@ class ResultadoCalculo:
     resultados: dict[DireccionViento, list[ZonaPresion]]
     avisos: list[str] = field(default_factory=list)
     detalle_g: list[str] = field(default_factory=list)
+    # Kzt, qh y qz de la abertura por dirección (iguales en ambas salvo que se hayan dado Kzt distintos).
+    kzt_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
+    qh_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
+    qz_abertura_por_direccion: dict[DireccionViento, float | None] = field(default_factory=dict)
+
+    @property
+    def kzt_variable(self) -> bool:
+        """True si el Kzt a la altura h difiere entre direcciones o el de la abertura difiere del de h."""
+        return len(set(self.kzt_por_direccion.values())) > 1 or any(
+            getattr(self.args, n, None) is not None for n in ("kzt_abertura", "kzt_abertura_paralela"))
+
+
+def kzt_por_direccion(args: argparse.Namespace) -> dict[DireccionViento, float]:
+    """Kzt a la altura h por dirección: ``kzt`` rige el viento normal a la cumbrera y, salvo que se dé
+    ``kzt_paralela``, también el paralelo."""
+    paralela = getattr(args, "kzt_paralela", None)
+    return {DireccionViento.NORMAL_A_CUMBRERA: args.kzt,
+            DireccionViento.PARALELA_A_CUMBRERA: args.kzt if paralela is None else paralela}
+
+
+def kzt_abertura_por_direccion(args: argparse.Namespace) -> dict[DireccionViento, float]:
+    """Kzt a la altura de la abertura por dirección (K3 decrece con z, Fig. 1.8-1): si no se da, vale el de h de esa
+    dirección (sin variación con la altura)."""
+    base = kzt_por_direccion(args)
+    normal = getattr(args, "kzt_abertura", None)
+    paralela = getattr(args, "kzt_abertura_paralela", None)
+    return {DireccionViento.NORMAL_A_CUMBRERA: base[DireccionViento.NORMAL_A_CUMBRERA] if normal is None else normal,
+            DireccionViento.PARALELA_A_CUMBRERA:
+                base[DireccionViento.PARALELA_A_CUMBRERA] if paralela is None else paralela}
 
 
 def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
@@ -363,15 +451,20 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
     try:
         kh = calcular_kz(args.altura, exposicion)
 
-        qz_abertura = None
+        kzt_dir = kzt_por_direccion(args)
+        qz_abertura_dir: dict[DireccionViento, float | None] = {d: None for d in DireccionViento}
         if args.altura_abertura is not None:
-            qz_abertura = calcular_qz(args.altura_abertura, args.v, args.kzt, kd, ke, exposicion)
+            kzt_ab = kzt_abertura_por_direccion(args)
+            qz_abertura_dir = {d: calcular_qz(args.altura_abertura, args.v, kzt_ab[d], kd, ke, exposicion)
+                               for d in DireccionViento}
+        qz_abertura = qz_abertura_dir[DireccionViento.NORMAL_A_CUMBRERA]
 
         resultados = ensamblar_edificio(
-            planta, args.v, args.kzt, kd, ke, exposicion, clasificacion, g, qz_abertura=qz_abertura
+            planta, args.v, kzt_dir, kd, ke, exposicion, clasificacion, g, qz_abertura=qz_abertura_dir
         )
 
-        qh = calcular_qz(args.altura, args.v, args.kzt, kd, ke, exposicion)
+        qh_dir = {d: calcular_qz(args.altura, args.v, kzt_dir[d], kd, ke, exposicion) for d in DireccionViento}
+        qh = qh_dir[DireccionViento.NORMAL_A_CUMBRERA]
     except ValueError as exc:
         sugerencia = None
         if "qz_abertura" in str(exc) or clasificacion in (
@@ -398,7 +491,62 @@ def calcular_resultados(args: argparse.Namespace) -> ResultadoCalculo:
         resultados=resultados,
         avisos=avisos,
         detalle_g=detalle_g,
+        kzt_por_direccion=kzt_dir,
+        qh_por_direccion=qh_dir,
+        qz_abertura_por_direccion=qz_abertura_dir,
     )
+
+
+@dataclass(frozen=True)
+class CargaMinimaDireccion:
+    """Carga de viento mínima del Art. 2.1.5 para una dirección, con las áreas proyectadas sobre el plano
+    vertical normal al viento (paredes hasta el alero; cubierta entre el alero y la cumbrera)."""
+
+    direccion: DireccionViento
+    area_pared: float
+    area_cubierta: float
+    minimo_pared_kn: float
+    minimo_cubierta_kn: float
+    fuerza_paredes_kn: float | None
+    gobierna_pared: bool | None
+
+
+def calcular_carga_minima(r: ResultadoCalculo) -> list[CargaMinimaDireccion]:
+    """Valores mínimos del Art. 2.1.5 (0,75 kN/m² en paredes y 0,40 kN/m² en cubierta, proyectados) por dirección,
+    y la fuerza horizontal de paredes que da el cálculo (sin presión interna, que se anula entre barlovento y
+    sotavento): (qz·G·Cp_barlovento + qh·G·|Cp_sotavento|)·área de pared. La fuerza horizontal de la cubierta no se
+    integra (depende de la forma y de las zonas), así que ese mínimo se informa sin compararlo. Para edificio
+    ABIERTO el mínimo es 0,75 kN/m² sobre el área frontal total (Af), no hay comparación automática."""
+
+    planta = r.planta
+    h_alero = planta.h
+    elevacion = 0.0
+    if planta.theta > 10.0:
+        elevacion = planta.dimension_normal_cumbrera / 2.0 * math.tan(math.radians(planta.theta))
+        h_alero = max(planta.h - elevacion / 2.0, 0.0)
+    salida: list[CargaMinimaDireccion] = []
+    for direccion in DireccionViento:
+        normal = direccion == DireccionViento.NORMAL_A_CUMBRERA
+        ancho = planta.dimension_cumbrera if normal else planta.dimension_normal_cumbrera
+        a_pared = ancho * h_alero
+        a_cub = ancho * elevacion * (1.0 if normal else 0.5)
+        if r.clasificacion == ClasificacionCerramiento.ABIERTO:
+            a_pared, minimo_pared, minimo_cub = a_pared + a_cub, PRESION_MINIMA_EDIFICIO_ABIERTO_KN_M2 * (a_pared + a_cub), 0.0
+            a_cub = 0.0
+            fuerza, gobierna = None, None
+        else:
+            minimo_pared = PRESION_MINIMA_PARED_KN_M2 * a_pared
+            minimo_cub = PRESION_MINIMA_CUBIERTA_KN_M2 * a_cub
+            zonas = r.resultados[direccion]
+            bar = next(z for z in zonas if z.nombre.startswith("Pared a barlovento"))
+            sot = next(z for z in zonas if z.nombre.startswith("Pared a sotavento"))
+            # p externo = q·G·Cp = p_neta + qi·GCpi
+            p_bar = bar.p_neta + bar.qi_utilizado * bar.gcpi_utilizado
+            p_sot = sot.p_neta + sot.qi_utilizado * sot.gcpi_utilizado
+            fuerza = (p_bar - p_sot) * a_pared / 1000.0
+            gobierna = fuerza < minimo_pared
+        salida.append(CargaMinimaDireccion(direccion, a_pared, a_cub, minimo_pared, minimo_cub, fuerza, gobierna))
+    return salida
 
 
 _ANCHO = 82
@@ -410,6 +558,19 @@ def _titulo(texto: str, relleno: str = "═") -> list[str]:
 
 def _subtitulo(texto: str) -> list[str]:
     return ["", texto, "─" * _ANCHO]
+
+
+def _texto_kzt(r: ResultadoCalculo) -> str:
+    if not r.kzt_variable:
+        return f"{r.args.kzt:.3f}"
+    normal, paralela = (r.kzt_por_direccion[d] for d in DireccionViento)
+    texto = f"{normal:.3f} (viento normal a la cumbrera) / {paralela:.3f} (paralelo), a la altura h"
+    ab = kzt_abertura_por_direccion(r.args)
+    if r.args.altura_abertura is not None and any(
+            getattr(r.args, n, None) is not None for n in ("kzt_abertura", "kzt_abertura_paralela")):
+        texto += (f"; a la abertura (z = {r.args.altura_abertura:g} m): "
+                  f"{ab[DireccionViento.NORMAL_A_CUMBRERA]:.3f} / {ab[DireccionViento.PARALELA_A_CUMBRERA]:.3f}")
+    return texto
 
 
 def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
@@ -458,6 +619,16 @@ def _seccion_coeficientes_generales(r: ResultadoCalculo) -> list[str]:
         "      qh = 0,613 · Kh · Kzt · Kd · Ke · V²",
         f"      qh = 0,613 · {r.kh:.4f} · {args.kzt:.3f} · {r.kd:.3f} · {r.ke:.4f} · {args.v:.1f}²"
         f" = {r.qh:.1f} N/m²",
+    ]
+    if r.kzt_variable:
+        lineas.append("      Kzt varía con la dirección y/o la altura (K3 decrece con z, Fig. 1.8-1); qh por dirección:")
+        for d in DireccionViento:
+            lineas.append(f"        {_NOMBRES_DIRECCION[d]:<34}: Kzt(h) = {r.kzt_por_direccion[d]:.3f} → "
+                          f"qh = {r.qh_por_direccion[d]:.1f} N/m²")
+            if r.qz_abertura_por_direccion.get(d) is not None:
+                lineas.append(f"        {'':<34}  qz(abertura) = {r.qz_abertura_por_direccion[d]:.1f} N/m² "
+                              f"con Kzt(z abertura) = {kzt_abertura_por_direccion(args)[d]:.3f}")
+    lineas += [
         "",
         "  2.5 G — Factor de ráfaga",
     ]
@@ -530,9 +701,13 @@ def generar_reporte(args: argparse.Namespace) -> str:
         f"  Velocidad básica V         : {args.v:.1f} m/s",
         f"  Categoría de exposición    : {r.exposicion.value}",
         f"  Clasificación de cerramiento: {r.clasificacion.value}",
-        f"  Factor topográfico Kzt     : {args.kzt:.3f}",
+        f"  Factor topográfico Kzt     : {_texto_kzt(r)}",
         f"  Altitud                    : {args.altitud:.0f} m s.n.m.",
     ]
+    rumbo = getattr(args, "rumbo_cumbrera", None)
+    if rumbo is not None:
+        lineas.append(f"  Orientación                : cumbrera con rumbo {rumbo % 180:g}° desde el Norte; viento normal a la "
+                      f"cumbrera = eje {eje_viento(rumbo, True)}, paralelo = eje {eje_viento(rumbo, False)} (solo rótulo)")
 
     lineas += _seccion_coeficientes_generales(r)
 
@@ -545,15 +720,26 @@ def generar_reporte(args: argparse.Namespace) -> str:
         lineas += _tabla_resumen(zonas)
         lineas += _demostracion_zonas(zonas, r.g, _NOMBRES_DIRECCION[direccion])
 
-    lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 1}. CARGA MÍNIMA DE REFERENCIA")
+    lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 1}. CARGA MÍNIMA DE VIENTO (Art. 2.1.5)")
     lineas += [
         "",
-        "  Fuente: Art. 2.1.5. SOLO a título de advertencia -- no recorta el cálculo",
-        "  de arriba, y requiere integrar presión por área (no derivado",
-        "  automáticamente por este proyecto):",
-        "    Paredes : 0,75 kN/m² (proyectada sobre plano normal al viento)",
-        "    Cubierta: 0,40 kN/m² (proyectada sobre plano normal al viento)",
+        "  Caso de carga separado: no recorta las presiones de arriba. Áreas proyectadas sobre el plano vertical",
+        "  normal al viento (paredes hasta el alero; cubierta entre alero y cumbrera).",
     ]
+    abierto = r.clasificacion == ClasificacionCerramiento.ABIERTO
+    for c in calcular_carga_minima(r):
+        lineas.append(f"  {_NOMBRES_DIRECCION[c.direccion]}:")
+        if abierto:
+            lineas.append(f"    Af = {c.area_pared:.1f} m² -> mínimo 0,75 kN/m² · Af = {c.minimo_pared_kn:.1f} kN")
+            continue
+        lineas.append(f"    Paredes : 0,75 kN/m² · {c.area_pared:.1f} m² = {c.minimo_pared_kn:.1f} kN "
+                      f"(calculado: {c.fuerza_paredes_kn:.1f} kN -> {'GOBIERNA EL MÍNIMO' if c.gobierna_pared else 'gobierna el cálculo'})")
+        lineas.append(f"    Cubierta: 0,40 kN/m² · {c.area_cubierta:.1f} m² = {c.minimo_cubierta_kn:.1f} kN "
+                      "(se aplica a la vez que el de paredes; la fuerza horizontal de cubierta no se integra acá)")
+        if c.gobierna_pared:
+            r.avisos.append(f"{_NOMBRES_DIRECCION[c.direccion]}: la fuerza horizontal de paredes calculada "
+                            f"({c.fuerza_paredes_kn:.1f} kN) es menor que el mínimo del Art. 2.1.5 ({c.minimo_pared_kn:.1f} kN): "
+                            "usar el mínimo como caso de carga separado.")
     if r.avisos:
         lineas += _subtitulo(f"{2 + len(list(DireccionViento)) + 2}. ADVERTENCIAS")
         lineas += [""] + [f"  · {aviso}" for aviso in r.avisos]

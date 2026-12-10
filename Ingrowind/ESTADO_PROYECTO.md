@@ -27,7 +27,7 @@ normativa: los dibujos de `reportes/visual_edificio.py` son solo ilustrativos.
 |---|---|
 | `PROMPT_edificio_SPRFV_CIRSOC102-2025.md` | Especificación original de este bloque (pipeline, requisitos no negociables, orden de validación por bloques). Sigue vigente como contrato de trabajo. |
 | `Reglamento-CIRSOC-102-25.pdf` | **Fuente de verdad normativa única.** Nunca asumir un valor de memoria ni tomarlo de un resumen sin verificarlo contra este PDF. |
-| `CIRSOC INPRES 102 - Acción del Viento sobre Construcciones.pdf` | Edición anterior (2005/INPRES), no usar como fuente — solo por si hace falta comparar. |
+| *(edición 2005/INPRES)* | **No está en el repo.** Haría falta para el comparador 2005/2025 (Fase 6, punto 5); no usar como fuente del cálculo. |
 | `ESTADO_PROYECTO.md` | Este archivo. |
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |
@@ -77,8 +77,8 @@ Comando para renderizar páginas del PDF como imagen (ajustar el rango de págin
 y la carpeta de salida al `scratchpad` de la sesión activa):
 
 ```python
-import fitz  # pip install pymupdf
-doc = fitz.open('Reglamento-CIRSOC-102-25.pdf')
+import pymupdf  # pip install pymupdf
+doc = pymupdf.open('Reglamento-CIRSOC-102-25.pdf')
 for i in range(N, M):  # 0-indexed
     pix = doc[i].get_pixmap(dpi=200)
     pix.save(f'pagina_{i+1}.png')
@@ -89,8 +89,8 @@ antes de decidir si hace falta la imagen), extraer el PDF completo a un .txt una
 vez por sesión:
 
 ```python
-import fitz
-doc = fitz.open('Reglamento-CIRSOC-102-25.pdf')
+import pymupdf
+doc = pymupdf.open('Reglamento-CIRSOC-102-25.pdf')
 with open('cirsoc102.txt', 'w', encoding='utf-8') as f:
     for i, p in enumerate(doc):
         f.write(f'\n===PAGE {i+1}===\n')
@@ -111,15 +111,43 @@ chats, hay que regenerarlo si se necesita.)
 | 1e | Coeficientes Cp de paredes y cubierta (Fig. 2.4-1) | `coeficientes_presion.py` | `test_bloque_1e.py` (36) | ✅ Confirmado |
 | 1f | Ensamblado final por zona/dirección (Art. 2.4.1) + GCpi (Art. 1.11, sin bloque propio) + carga mínima (Art. 2.1.5) | `presion_interna.py`, `ensamblado.py`, `carga_minima.py` | `test_bloque_1f.py` (19) | ✅ Confirmado |
 
-La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 897 tests** (al 2026-12-09; antes 896)
-(575 del núcleo `viento102/` y 257 de los runners y la interfaz en `gui/`, al
-2026-10-20), todos pasando. Correr con:
+La tabla de arriba cuenta los tests de los Bloques 1a-1f. **En total hay 1028 tests** (al 2026-12-09, contados con `pytest --collect-only`; incluye los de
+validación de entradas y del aviso de la interfaz SPRFV agregados ese día), todos pasando. Los de PySide6
+necesitan `libEGL` en Linux (`QT_QPA_PLATFORM=offscreen`). Correr con:
 
 ```bash
 cd viento102/..   # raíz del proyecto (donde está este archivo)
 python -m pytest            # todo; los de PySide6 se saltean si no está instalado
 python -m pytest viento102/ # solo el núcleo
 ```
+
+**Kzt variable (SPRFV).** Además del `Kzt` único (a la altura h, viento normal a la cumbrera), el runner acepta
+`kzt_paralela`, `kzt_abertura` y `kzt_abertura_paralela` (CLI: `--kzt-paralela`, `--kzt-abertura`,
+`--kzt-abertura-paralela`); lo que no se da vale el Kzt de h de esa dirección, de modo que sin esos campos el
+resultado es idéntico al anterior. `ensamblar_edificio` acepta `kzt` y `qz_abertura` como escalar o mapa por dirección
+(Art. 1.8: K3 decrece con z y el relieve puede afectar distinto a cada sentido). `ResultadoCalculo` suma
+`kzt_por_direccion`, `qh_por_direccion` y `qz_abertura_por_direccion` (`qh`/`qz_abertura` siguen siendo los del viento
+normal). La pestaña SPRFV tiene los tres campos con su botón «Asistente…» (el asistente recibe la altura z y la
+dirección). La memoria detalla Kzt y q por dirección cuando varían. **No** se estratifica la pared a barlovento con
+Kzt(z) (sigue usando qz a z = h, ver sección 8) y las otras tipologías conservan un único Kzt.
+
+**Orientación con brújula (SPRFV).** Campo opcional «Rumbo de la cumbrera [° desde el N]» en la Geometría: rotula con
+puntos cardinales los ejes de viento normal y paralelo (`viento102/orientacion.py`; cada dirección se evalúa en ambos
+sentidos, por eso se rotulan ejes: «ESE–ONO»), dibuja la flecha del Norte en la planta de zonas (y en la memoria PDF)
+y agrega una línea «Orientación» a la memoria de texto. Solo presentación: no cambia ningún cálculo.
+
+**Mapa de zonas de C&R y área efectiva.** La pestaña «Edificio — C&R» tiene un sub-panel «Mapa de zonas» (2D, `reportes/mapa_zonas_cr.py`):
+planta de la cubierta y elevaciones de la pared larga y del hastial, cada zona con su p de diseño (succión o presión) y un
+cuadrado a escala del área efectiva elegida. Solo para cubiertas a dos aguas o planas (las demás formas, Figs. 5.3-3 a
+5.3-8, tienen otra zonificación y muestran un aviso). Es esquemático: franjas de ancho `a`. Junto al campo de área hay un
+asistente (`viento102/edificio_cr/area_efectiva.py`): área efectiva = luz × ancho efectivo, con ancho ≥ luz/3 en tramos entre
+apoyos (Cap. 1, definición y Comentario); solo sirve para elegir (GCp), la carga va sobre el área tributaria real.
+
+**Empaquetado y CI.** `pyproject.toml` es la fuente de las dependencias (`requirements.txt` las replica) y de la
+configuración de pytest (`testpaths = viento102, gui`; ya no existe `pytest.ini`). `ingro_brand` no se empaqueta: vive en
+`../shared` y `ui/app.py` lo agrega al `sys.path`. El job `wind` de `.github/workflows/tests.yml` valida que
+`pyproject.toml` y `requirements.txt` coincidan, hace un humo (`--help` de los 8 runners + ventana con 8 pestañas) y
+corre `python -m pytest -q`.
 
 El pipeline completo (Bloques 1a-1f) está funcionalmente terminado. Lo que sigue
 NO es parte de este pipeline: es el siguiente tramo del roadmap (ver sección 8).
@@ -143,6 +171,37 @@ El detalle de cada bloque vive en `estado/` (un archivo por bloque):
 - [Bloque PS-1: Paneles solares de bajo perfil sobre techos — Art. 4.5.3 (Cap. 4) + Art. 5.11 (Cap. 5) — terminado](estado/11-bloque-ps-1.md)
 - [Bloque PS-2: cierre de "Paneles solares" — Art. 4.5.4 (Cap. 4) + Art. 4.5.5 (Cap. 4, sin parte dinámica) + Art. 5.12 (Cap. 5) — terminado](estado/12-bloque-ps-2.md)
 - [Contraste con la calculadora web «CIRSOC Viento» (2026-12-09): 4 correcciones, clasificación de cerramiento por aberturas y G/Gf elegible en la interfaz](estado/13-contraste-cirsoc-viento-web.md)
+
+### Cubiertas curvas del SPRFV (2026-12-09)
+
+Pestaña «Cubiertas curvas» (`ui/pages/cubiertas_curvas_page.py`, runner `gui/ejecutar_cubiertas_curvas.py`, núcleo
+`viento102/edificio_sprfv/cubiertas_curvas.py`, tests `test_cubiertas_curvas.py` y `test_ejecutar_cubiertas_curvas.py`).
+- **Abovedadas (Fig. 2.4-3, pág. 107 del PDF):** tablas literales, verificadas contra el PDF y contra la web. q = qh con
+  h = arranque + f/2 (criterio del Art. 1.2 para θ > 10°; **a confirmar con el revisor**). Zonas del viento paralelo
+  medidas desde barlovento: 0–B/10, B/10–B/2, > B/2.
+- **Cúpulas (Fig. 2.4-2, pág. 106):** gráfico de rectas, vértices **leídos midiendo píxeles** (±0,03 en Cp); curvas A
+  (hD/D = 0; 0,25; ≥ 1), B y C (hD/D = 0; ≥ 0,5). Casos de carga A y B de la nota 1; q(hD + f); f/D ∈ [0,05; 0,5]
+  (menos: Fig. 2.4-1, no incluida). **Pendiente de revisión técnica:** la lectura del gráfico, y que en la vista 3D el
+  ángulo θ se toma lineal con la posición a lo largo de la dirección del viento (esquemático).
+- Fuera de alcance: C&R de estas cubiertas (ya están en Edificio — C&R, Figs. 5.3-7 y 5.3-8).
+
+### Asistente de Kzt (2026-12-09)
+
+Botón «Asistente de Kzt…» bajo el campo Kzt de las 8 pestañas (`ui/widgets/asistente_kzt.py`, núcleo
+`topografia.evaluar_kzt`). Pide forma del relieve (loma, escarpa, colina), H, Lh, lado de la cresta, x, z y la
+condición 1 del Art. 1.8.1 (la confirma la persona: no se deriva); muestra K1, K2, K3 y Kzt = (1 + K1·K2·K3)², las
+condiciones que fallan (entonces Kzt = 1,0) y las notas aplicadas (Nota 2 de la Fig. 1.8-1, fuera de influencia).
+Usa la exposición del formulario y sugiere z = h cuando la pestaña tiene h. **Limitación:** el Kzt cargado es único
+para toda la estructura (el núcleo ya evalúa un Kzt por z, pero los runners aplican uno solo); z = 0 es conservador.
+Kzt variable con z y por dirección de viento queda como mejora.
+
+### Validación de entradas (2026-12-09)
+
+`validar_datos_viento` (`gui/ejecutar_edificio_sprfv.py`, común a todos los runners) rechaza con `ErrorEntrada`:
+V, Kzt, altitud, G o altura de abertura no finitos; Kzt < 1 o > 5; altitud fuera de [-500, 6000] m; G forzado
+fuera de (0, 3]; categoría de riesgo inexistente (antes caía en silencio a la II). Avisa, sin bloquear, si la
+abertura está más alta que h. Los topes (5, ±, 3) son criterio de ingeniería, no del reglamento; son constantes
+`KZT_MAXIMO`, `ALTITUD_MIN/MAX` y `G_FORZADO_MAX`. En la pestaña SPRFV el motivo se ve en rojo sobre las tarjetas.
 
 ## 6. Correcciones encontradas contra el prompt original (verificadas contra el PDF)
 
@@ -214,7 +273,7 @@ Del núcleo de Edificio SPRFV (Bloques 1a-1f):
   requiere geometría Ai/Di/hi por muro que el modelo actual no tiene).
 - Estratificación de la pared a barlovento por altura (usa qz en z=h fijo, no
   una franja variable con z).
-- Fig. 2.4-2 (cúpulas) y Fig. 2.4-3 (cubiertas abovedadas/arcos).
+- ~~Fig. 2.4-2 (cúpulas) y Fig. 2.4-3 (cubiertas abovedadas/arcos)~~ — hecho el 2026-12-09, ver «Cubiertas curvas del SPRFV» en la sección 5.
 - Derivación automática de categoría de exposición desde distancias de fetch /
   rugosidad de terreno (Art. 1.7.3) — la exposición es input directo del
   usuario.
@@ -237,6 +296,11 @@ o al responsable técnico antes de tocar código):
   en la Parte 2, cubierta aislada, silos ni paneles. Confirmar si el artículo es
   general para todos los C&R.
 
+> **Nota (2026-12-09):** de acá en adelante este archivo es el **diario histórico** de las sesiones. Cuando habla de
+> `gui_edificio.py`, tkinter, `FigureCanvasTkAgg` o conteos de tests (561, 568, 580…), describe lo que era cierto en
+> ese momento: la ventana Tkinter se retiró el 2026-10-08 (la interfaz vigente es `ui/`, PySide6) y el total actual está
+> en la sección 5.
+
 ## 9. Plan de lo que falta (verificado contra el índice completo del PDF)
 
 Mapa completo de capítulos del reglamento y qué cubre cada uno, para dejar
@@ -245,7 +309,7 @@ de improvisar el roadmap bloque a bloque:
 | Cap. | Contenido | Estado |
 |---|---|---|
 | 1 | Requisitos generales (V, Kd, exposición, Kzt, G/Gf, GCpi, Ke, qz/qh) | ✅ Completo (Bloques 1a-1d) |
-| 2 | Edificio, SPRFV, Procedimiento Direccional | ✅ Completo para edificio cerrado (Bloques 1e-1f, + Arts. 2.4.4/2.4.5 "voladizos"/"parapetos" — nótese: son ARTÍCULOS, con punto, distintos de las FIGURAS 2.4-4/5/6 con guion, ver abajo). **Pendiente**: Figs. 2.4-2 (cúpulas), 2.4-3 (abovedadas/arcos) y Figs. 2.4-4/2.4-5/2.4-6 (cubierta aislada, ítem 4 del plan más abajo) |
+| 2 | Edificio, SPRFV, Procedimiento Direccional | ✅ Completo para edificio cerrado (Bloques 1e-1f, + Arts. 2.4.4/2.4.5 "voladizos"/"parapetos" — nótese: son ARTÍCULOS, con punto, distintos de las FIGURAS 2.4-4/5/6 con guion, ver abajo). Figs. 2.4-2 (cúpulas) y 2.4-3 (abovedadas/arcos) hechas el 2026-12-09 (ver «Cubiertas curvas del SPRFV»). Figs. 2.4-4/5/6/7 (cubierta aislada) hechas: ver ítem 4 del plan más abajo. |
 | 3 | Procedimiento envolvente (SPRFV, alternativa al Cap. 2) | ❌ No implementado — **el propio INTI-CIRSOC lo sacó de la parte prescriptiva** (Art. 3.1: "no está contemplado en el presente Reglamento", se movió al Apéndice C, no adjunto). Prioridad mínima, no forma parte del reglamento activo. |
 | 4 | Accesorios de edificios y OTRAS ESTRUCTURAS, SPRFV, Proc. Direccional: Carteles (4.4), equipos sobre techo/silos/paneles solares (4.5), parapetos (4.6), voladizos (4.7), cargas mínimas (4.8) | Art. 4.4 ✅, 4.5.1 ✅, 4.5.2 ✅ (caso aislado + agrupado SPRFV), 4.5.3 ✅ (Bloque PS-1), 4.5.4 ✅ (Bloque PS-2), 4.5.5 🟡 (Bloque PS-2, parte ESTÁTICA completa; parte dinámica Fig. 4.5-11 ❌), 4.6-4.8 ✅ |
 | 5 | C&R | Parte 1 (h<=20m) ✅, Parte 2 (h>20m) ✅, Parte 3 (edificios abiertos, Art. 5.5) ✅ (Bloque CA-1), Parte 4 (parapetos/voladizos/equipos/aleros, Arts. 5.6-5.9) ✅, Parte 5 (Art. 5.10 silos ✅ completo — Bloque ST-1; Art. 5.11 paneles solares ✅ Bloque PS-1, dispatch a 4.5.3; Art. 5.12 solados ✅ Bloque PS-2, dispatch a Figs. 5.3-2A/5.4-1), Parte 6 (procedimiento simplificado, Art. 5.13) ❌ |

@@ -308,3 +308,19 @@ def test_ensamblar_cubierta_omite_franjas_que_no_caen_sobre_la_cubierta():
     assert not any("zona > 2h" in r.nombre for r in resultados)
     assert any("zona h a 2h" in r.nombre for r in resultados)
     assert len(resultados) == 3 * 2 * 2      # 3 franjas x (succión/presión) x 2 GCpi
+
+
+def test_ensamblar_edificio_acepta_kzt_por_direccion():
+    from viento102.edificio_sprfv.ensamblado import ensamblar_edificio
+    from viento102.edificio_sprfv.tipos import (
+        CategoriaExposicion, ClasificacionCerramiento, DireccionViento, PlantaEdificio)
+    planta = PlantaEdificio(dimension_cumbrera=40.0, dimension_normal_cumbrera=20.0, h=8.0, theta=15.0)
+    resto = (0.85, 1.0, CategoriaExposicion.C, ClasificacionCerramiento.CERRADO, 0.85)   # kd, ke, exposición, cerr., g
+    escalar = ensamblar_edificio(planta, 45.0, 1.5, *resto)
+    mapa = ensamblar_edificio(planta, 45.0, {d: 1.5 for d in DireccionViento}, *resto)
+    for d in DireccionViento:
+        assert [z.p_neta for z in escalar[d]] == pytest.approx([z.p_neta for z in mapa[d]])
+    normal, paralela = DireccionViento.NORMAL_A_CUMBRERA, DireccionViento.PARALELA_A_CUMBRERA
+    dist = ensamblar_edificio(planta, 45.0, {normal: 1.5, paralela: 1.0}, *resto)
+    assert dist[normal][0].q_utilizado == pytest.approx(escalar[normal][0].q_utilizado)
+    assert dist[paralela][0].q_utilizado == pytest.approx(escalar[paralela][0].q_utilizado / 1.5)

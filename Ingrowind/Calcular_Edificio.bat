@@ -19,9 +19,9 @@ if not defined LANZADOR (
 if not defined LANZADOR goto sin_python
 
 if "%LANZADOR%"=="py" (
-    py -3 -c "import PySide6, matplotlib, fitz" 2>nul
+    py -3 -c "import PySide6, matplotlib, pymupdf" 2>nul
 ) else (
-    python -c "import PySide6, matplotlib, fitz" 2>nul
+    python -c "import PySide6, matplotlib, pymupdf" 2>nul
 )
 if errorlevel 1 goto faltan_dependencias
 

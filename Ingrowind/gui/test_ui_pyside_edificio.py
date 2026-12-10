@@ -18,7 +18,7 @@ if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
     sys.path.insert(0, str(_SHARED_DIR))
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel, QMessageBox
 
 from gui.ejecutar_edificio_sprfv import ErrorEntrada
 from ui.main_window import MainWindow
@@ -57,6 +57,26 @@ def test_dato_invalido_no_rompe_las_vistas(pagina):
     assert pagina._ultimo_resultado is None
     with pytest.raises(ErrorEntrada):
         pagina.armar_args()
+
+
+def test_dato_invalido_muestra_el_motivo_y_se_limpia(pagina):
+    # Antes el error de validación se tragaba y la pantalla quedaba en «—» sin explicación.
+    assert not pagina.aviso_calculo.isVisibleTo(pagina)
+    pagina.poner("kzt", "9")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None
+    assert pagina.aviso_calculo.isVisibleTo(pagina) and "Kzt" in pagina.aviso_calculo.text()
+    pagina.poner("kzt", "1")
+    pagina.actualizar_vistas()
+    assert not pagina.aviso_calculo.isVisibleTo(pagina) and pagina.aviso_calculo.text() == ""
+
+
+def test_error_inesperado_muestra_aviso(pagina, monkeypatch):
+    from ui.pages import edificio_sprfv_page as mod
+    monkeypatch.setattr(mod, "calcular_resultados", lambda a: (_ for _ in ()).throw(RuntimeError("boom")))
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None
+    assert "inesperado" in pagina.aviso_calculo.text().lower()
 
 
 def test_clasificacion_parcial_exige_abertura(pagina):
@@ -550,7 +570,7 @@ def test_ingrowind_no_necesita_tkinter():
     r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, timeout=120,
                        cwd=Path(__file__).resolve().parent.parent,
                        env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "MPLBACKEND": "Agg"})
-    assert r.returncode == 0 and "ok 7" in r.stdout, r.stderr[-800:]
+    assert r.returncode == 0 and "ok 8" in r.stdout, r.stderr[-800:]
 
 
 def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
@@ -762,3 +782,186 @@ def test_unidad_llega_a_tablas_y_resumenes_de_todas_las_pestanas(qapp):
     finally:
         un.poner("kN/m²")
         ventana.close()
+
+
+@pytest.fixture
+def curvas(qapp, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    ventana = MainWindow()
+    yield ventana.curvas
+    ventana.close()
+
+
+def test_curvas_arranca_con_resultado_y_esquema(curvas):
+    assert curvas._ultimo is not None and "kN" in curvas.resumen.text() or "N/m" in curvas.resumen.text()
+    assert "Ec. 2.4-1" in curvas.reporte.toPlainText()
+    assert len(curvas.esquema.figura.axes) == 1
+    assert len(curvas.casos_3d(curvas._ultimo)) == 4
+
+
+def test_curvas_cambia_a_cupula_y_valida(curvas):
+    curvas.poner("modo", "cupula")
+    curvas.poner("altura_base", "0")
+    curvas.actualizar()
+    assert curvas._ultimo is not None and curvas._ultimo.modo == "cupula"
+    assert not curvas._campos["longitud"].isVisibleTo(curvas)
+    curvas.poner("flecha", "0.2")            # f/D = 0,01 < 0,05
+    curvas.actualizar()
+    assert curvas._ultimo is None and "0,05" in curvas.resumen.text()
+
+
+def test_curvas_3d_y_pdf(curvas, tmp_path):
+    from ui.widgets.visor_3d import renderizar
+    for modo in ("abovedada", "cupula"):
+        curvas.poner("modo", modo)
+        curvas.actualizar()
+        for caso in curvas.casos_3d(curvas._ultimo):
+            assert curvas.escena_3d(curvas._ultimo, caso).caras
+    ruta = tmp_path / "curvas.pdf"
+    curvas.generar_pdf(str(ruta))
+    assert ruta.stat().st_size > 5000
+    assert renderizar is not None
+
+
+# ------------------------------------------------------------------ asistente de Kzt
+def _asistente(qapp, exposicion="C", **previos):
+    from ui.widgets.asistente_kzt import AsistenteKzt
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    return AsistenteKzt(CategoriaExposicion(exposicion), None, previos or None)
+
+
+def test_asistente_kzt_calcula_y_coincide_con_el_nucleo(qapp):
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    from viento102.edificio_sprfv.topografia import (DatosTopograficos, FormaTopografica, PosicionCresta,
+                                                     calcular_kzt)
+    d = _asistente(qapp)
+    assert d.kzt is None and not d.botones.button(QDialogButtonBox.Ok).isEnabled()      # sin H ni Lh todavía
+    d.campos["H"].setText("30"); d.campos["Lh"].setText("100"); d.campos["x"].setText("20"); d.campos["z"].setText("8")
+    esperado = calcular_kzt(DatosTopograficos(FormaTopografica.LOMA_BIDIMENSIONAL, True, 30, 100, 20,
+                                              PosicionCresta.BARLOVENTO, 8), CategoriaExposicion.C)
+    assert d.kzt == pytest.approx(esperado) and esperado > 1
+    assert d.botones.button(QDialogButtonBox.Ok).isEnabled() and "Kzt" in d.resultado.text()
+
+
+def test_asistente_kzt_condicion_incumplida_da_1_y_lo_explica(qapp):
+    d = _asistente(qapp, "B")
+    d.campos["H"].setText("10"); d.campos["Lh"].setText("100")                    # H < 20 m en B y H/Lh < 0,2
+    assert d.kzt == 1.0 and "Condición 3" in d.resultado.text() and "Condición 2" in d.resultado.text()
+    d.zona_valida.setChecked(False)
+    assert "Condición 1" in d.resultado.text()
+
+
+def test_asistente_kzt_datos_invalidos_bloquean_el_boton(qapp):
+    d = _asistente(qapp)
+    d.campos["H"].setText("-5"); d.campos["Lh"].setText("100")
+    assert d.kzt is None and not d.botones.button(QDialogButtonBox.Ok).isEnabled()
+    d.campos["H"].setText("abc")
+    assert not d.botones.button(QDialogButtonBox.Ok).isEnabled()
+
+
+def test_asistente_kzt_recuerda_los_datos_y_sugiere_z(qapp):
+    from ui.widgets.asistente_kzt import AsistenteKzt
+    from viento102.edificio_sprfv.tipos import CategoriaExposicion
+    d = AsistenteKzt(CategoriaExposicion.C, 8.0, None)
+    assert d.campos["z"].text() == "8"
+    d.campos["H"].setText("30"); d.campos["Lh"].setText("100")
+    d2 = AsistenteKzt(CategoriaExposicion.C, 12.0, d.datos())
+    assert d2.campos["H"].text() == "30" and d2.campos["z"].text() == "8"          # lo recordado gana a la sugerencia
+
+
+def test_boton_del_asistente_carga_kzt_en_todas_las_pestanas(qapp, monkeypatch):
+    from ui.widgets import asistente_kzt
+    ventana = MainWindow()
+    visto = {}
+    def falso(exposicion, z_sugerida, previos, parent=None):
+        visto["z"] = z_sugerida
+        return 1.234, {"H": "30"}
+    monkeypatch.setattr(asistente_kzt, "pedir_kzt", falso)
+    for i in range(ventana.tabs.count()):
+        pagina = ventana.tabs.widget(i)
+        pagina.abrir_asistente_kzt()
+        assert pagina.valor("kzt") == "1.234", ventana.tabs.tabText(i)
+    assert visto["z"] is not None                                               # al menos una pestaña tiene altura h
+    ventana.close()
+
+
+# ------------------------------------------------------------------ C&R: asistente de área efectiva y mapa de zonas
+def test_cr_asistente_de_area_efectiva_aplica_la_regla_de_un_tercio(cr):
+    cr.poner("luz_comp", "6")
+    cr.poner("ancho_comp", "0,5")
+    cr.poner("ancho_comp", "0.5")
+    assert "12" in cr.res_area_comp.text() and "luz/3" in cr.res_area_comp.text()
+    assert cr.btn_usar_area.isEnabled()
+    cr.usar_area_calculada()
+    cr.actualizar()
+    assert float(cr.valor("area")) == pytest.approx(12.0)
+    assert cr._ultimo_resultado.args.area == pytest.approx(12.0)
+
+
+def test_cr_asistente_de_area_efectiva_datos_invalidos_bloquean_el_boton(cr):
+    cr.poner("luz_comp", "-2")
+    cr.poner("ancho_comp", "1")
+    assert not cr.btn_usar_area.isEnabled()
+    assert "positivo" in cr.res_area_comp.text()
+    cr.poner("luz_comp", "")
+    assert cr.res_area_comp.text() == ""
+
+
+def test_cr_mapa_de_zonas_dibuja_planta_y_elevaciones(cr):
+    textos = " ".join(t.get_text() for ax in cr.mapa.figura.axes for t in ax.texts)
+    assert "Z1" in textos and "Z4" in textos and "Z5" in textos
+    assert len(cr.mapa.figura.axes) == 3
+    cr.caso_mapa.setCurrentIndex(1)
+    assert "presión" in cr.mapa.figura._suptitle.get_text()
+
+
+def test_cr_mapa_de_zonas_otras_formas_avisa(cr):
+    cr.poner("forma", "A cuatro aguas")
+    cr.actualizar()
+    textos = " ".join(t.get_text() for ax in cr.mapa.figura.axes for t in ax.texts)
+    assert "dos aguas" in textos
+
+
+def test_sprfv_rumbo_de_la_cumbrera_rotula_ejes_y_dibuja_el_norte(pagina):
+    pagina.poner("rumbo_cumbrera", "30")
+    pagina.actualizar_vistas()
+    assert "NNE" in pagina.nota_rumbo.text() and "ESE" in pagina.nota_rumbo.text()
+    textos = [t.get_text() for ax in pagina.presiones.figura.axes for t in ax.texts]
+    assert "N" in textos
+    assert "NNE–SSO" in pagina.presiones.figura.axes[0].get_title() or "ESE–ONO" in pagina.presiones.figura.axes[0].get_title()
+    assert pagina.armar_args().rumbo_cumbrera == 30.0
+    pagina.poner("rumbo_cumbrera", "")
+    pagina.actualizar_vistas()
+    assert pagina.armar_args().rumbo_cumbrera is None
+    assert "N" not in [t.get_text() for ax in pagina.presiones.figura.axes for t in ax.texts]
+
+
+def test_sprfv_kzt_variable_por_direccion_se_lee_y_se_ve_en_la_tarjeta(pagina):
+    pagina.poner("kzt", "1.5")
+    pagina.poner("kzt_paralela", "1.2")
+    pagina.actualizar_vistas()
+    pagina.calcular()
+    args = pagina.armar_args()
+    assert (args.kzt, args.kzt_paralela, args.kzt_abertura) == (1.5, 1.2, None)
+    assert "paralelo" in pagina.tarjetas["qh"].detalle.text() if hasattr(pagina.tarjetas["qh"], "detalle") else True
+    pagina.poner("kzt_paralela", "")
+    assert pagina.armar_args().kzt_paralela is None
+
+
+def test_sprfv_asistente_de_kzt_extra_carga_el_campo_destino_con_la_altura_de_la_abertura(pagina, monkeypatch):
+    llamadas = []
+
+    def falso(exposicion, z, previos, parent, contexto=""):
+        llamadas.append((z, contexto, previos))
+        return 1.234, {"H": "30", "Lh": "100", "x": "0", "z": f"{z:g}", "z_tocado": "1"}
+
+    monkeypatch.setattr("ui.widgets.asistente_kzt.pedir_kzt", falso)
+    pagina.poner("altura_abertura", "5")
+    pagina._asistente_kzt_extra("kzt_abertura", "viento normal a la cumbrera, a la altura de la abertura")
+    assert pagina.valor("kzt_abertura") == "1.234"
+    assert llamadas[0][0] == 5.0 and "abertura" in llamadas[0][1]
+    pagina._asistente_kzt_extra("kzt_paralela", "paralelo, a h")
+    assert pagina.valor("kzt_paralela") == "1.234"
+    assert llamadas[1][0] == 8.0                                         # altura media h del formulario
+    assert llamadas[1][2] is None                                        # sin Kzt principal previo, no hay datos que heredar

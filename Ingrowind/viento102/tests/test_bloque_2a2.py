@@ -129,7 +129,7 @@ def test_gcp_vertiente_unica_3_10_negativo(zona, area_m2, esperado):
 
 
 def test_gcp_vertiente_unica_3_10_positivo():
-    # Envolvente de dos lecturas de la figura (pendiente de verificar contra el PDF, ver estado/13).
+    # Fig. 5.3-5A, curva positiva: +0,3 -> +0,2 (verificado contra el PDF, pág. 195).
     assert gcp_cubierta_vertiente_unica(7.0, ZonaCubiertaVertienteUnica.ZONA_1, 1.0).positivo == pytest.approx(0.3)
     assert gcp_cubierta_vertiente_unica(7.0, ZonaCubiertaVertienteUnica.ZONA_1, 10.0).positivo == pytest.approx(0.2)
 
@@ -152,7 +152,7 @@ def test_gcp_vertiente_unica_10_30_negativo(zona, area_m2, esperado):
 
 def test_gcp_vertiente_unica_10_30_positivo():
     assert gcp_cubierta_vertiente_unica(20.0, ZonaCubiertaVertienteUnica.ZONA_1, 1.0).positivo == pytest.approx(0.4)
-    assert gcp_cubierta_vertiente_unica(20.0, ZonaCubiertaVertienteUnica.ZONA_1, 10.0).positivo == pytest.approx(0.5)
+    assert gcp_cubierta_vertiente_unica(20.0, ZonaCubiertaVertienteUnica.ZONA_1, 10.0).positivo == pytest.approx(0.3)  # Fig. 5.3-5B (pág. 196)
 
 
 def test_gcp_vertiente_unica_10_30_no_tiene_zonas_primadas():
