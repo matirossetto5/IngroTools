@@ -194,37 +194,32 @@ def _proyecto_dos_zapatas():
     return proy, {"Z1": _rz(True), "Z2": _rz(False)}
 
 
-def test_bloque_computo_total_obra_pdf():
-    pytest = __import__("pytest")
-    pytest.importorskip("reportlab")
-    from fundar.reporte.memoria import _bloque_computo_total_obra, _estilos_parrafo
+def test_bloque_computo_total_obra():
+    from fundar.reporte.comun import _computo_total_obra
 
     proy, resultados = _proyecto_dos_zapatas()
-    story = _bloque_computo_total_obra(proy, resultados, _estilos_parrafo())
-    assert story  # no vacío
+    bloques = _computo_total_obra(proy, resultados)
+    assert bloques and bloques[0].texto == "Cómputo total de la obra"
+    assert any(b.tipo == "tabla" and len(b.filas) > 3 for b in bloques)
 
 
 def test_bloque_computo_total_obra_falla_deja_nota_explicita(monkeypatch):
-    """Si el cómputo falla, el informe lleva una nota (no un NameError): la
-    ruta de error usaba `Paragraph` sin importarlo."""
-    pytest = __import__("pytest")
-    pytest.importorskip("reportlab")
+    """Si el cómputo falla, el informe lleva una nota explícita (no omite la sección en silencio)."""
     from fundar.calculo import computos
-    from fundar.reporte.memoria import _bloque_computo_total_obra, _estilos_parrafo
+    from fundar.reporte.comun import _computo_total_obra
 
     def _falla(*_a, **_k):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(computos, "computar_materiales_proyecto", _falla)
     proy, resultados = _proyecto_dos_zapatas()
-    story = _bloque_computo_total_obra(proy, resultados, _estilos_parrafo())
-    assert len(story) == 1
-    assert "no se pudo calcular" in story[0].text and "boom" in story[0].text
+    bloques = _computo_total_obra(proy, resultados)
+    assert [b.tipo for b in bloques] == ["seccion", "nota"]
+    assert "No se pudo calcular" in bloques[1].texto and "boom" in bloques[1].texto
 
 
 def test_memoria_pdf_proyecto_incluye_computo(tmp_path):
     pytest = __import__("pytest")
-    pytest.importorskip("reportlab")
     from fundar.reporte.memoria import memoria_pdf_proyecto
 
     proy, resultados = _proyecto_dos_zapatas()

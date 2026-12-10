@@ -75,8 +75,8 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
   Revisión; se recuerda entre sesiones y entre herramientas), botones «Memoria PDF · Word · Texto» y las mismas
   acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
 
-Adoptado por **Ingrohydra** (todo) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
-`reportes/memoria_comun.py`). Pendiente: Fundar, Solar, IngroCZ y Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
+Adoptado por **Ingrohydra** (todo), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
+`reportes/memoria_comun.py`). Pendiente: Solar, IngroCZ y Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
 
 ## Estado de cada módulo
 

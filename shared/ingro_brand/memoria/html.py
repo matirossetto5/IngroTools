@@ -80,6 +80,23 @@ def bloques_a_html(memoria: Memoria) -> str:
                      f'padding:2px 4px;">{_html.escape(b.texto.strip())}</div>')
         elif b.tipo == "sub":
             p.append(f'<div style="font-weight:700;color:{color};margin-top:6px;">{_html.escape(b.texto.strip())}</div>')
+        elif b.tipo == "ecuacion":
+            p.append(f'<div style="font-family:Consolas,monospace;color:{COLORES["calculo"]};margin:2px 0 2px 24px;">'
+                     f'{_html.escape(b.texto)}</div>')
+        elif b.tipo == "tabla":
+            if b.texto:
+                p.append(f'<div style="font-weight:700;color:{COLORES["sub"]};margin-top:6px;">{_html.escape(b.texto)}</div>')
+            filas = ['<table border="0" cellspacing="0" cellpadding="3" style="border-collapse:collapse;">']
+            for i, f in enumerate(b.filas):
+                est = b.estilos[i] if i < len(b.estilos) else ""
+                fondo = "#1a3b5d" if i == 0 else "#eef1f5" if est == "rubro" else "#f6f8fa" if est == "destacado" else "#ffffff"
+                color = "#ffffff" if i == 0 else "#222222"
+                peso = "700" if i == 0 or est else "400"
+                filas.append("<tr>" + "".join(
+                    f'<td style="border:1px solid #d3dae3;background-color:{fondo};color:{color};font-weight:{peso};">'
+                    f"{_html.escape(c)}</td>" for c in f) + "</tr>")
+            filas.append("</table>")
+            p.append("".join(filas))
         elif b.tipo == "figura":
             uri = _imagen_uri(b.imagen) if b.imagen is not None else None
             if uri:

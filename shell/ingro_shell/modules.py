@@ -78,7 +78,7 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
         ready=True,
         requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
-                  ("reportlab", "reportlab")),
+                  ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="ingrocz",

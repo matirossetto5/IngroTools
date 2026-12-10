@@ -161,6 +161,40 @@ def _volcar(documento, b) -> None:
             r.font.subscript = estilo == "sub" or None
             r.bold = t == "resultado" or None
             _color(r, t)
+    elif t == "ecuacion":
+        p = documento.add_paragraph()
+        p.paragraph_format.left_indent = Mm(8)
+        r = p.add_run(b.texto)
+        r.font.name, r.italic = _SERIF, True
+        _color(r, "calculo")
+    elif t == "tabla":
+        if b.texto:
+            h = documento.add_paragraph()
+            r = h.add_run(b.texto)
+            r.bold = True
+            _color(r, "sub")
+        if b.filas:
+            tabla = documento.add_table(rows=0, cols=max(len(f) for f in b.filas))
+            tabla.style = "Table Grid"
+            for i, f in enumerate(b.filas):
+                est = b.estilos[i] if i < len(b.estilos) else ""
+                celdas = tabla.add_row().cells
+                for j, c in enumerate(f):
+                    celdas[j].text = c
+                    for run in celdas[j].paragraphs[0].runs:
+                        run.font.size = Pt(8.5)
+                        run.bold = (i == 0 or bool(est)) or None
+                        if i == 0:
+                            run.font.color.rgb = RGBColor(255, 255, 255)
+                    fondo = "1A3B5D" if i == 0 else "EEF1F5" if est == "rubro" else "F6F8FA" if est == "destacado" else None
+                    if fondo:
+                        tc = celdas[j]._tc.get_or_add_tcPr()
+                        shd = OxmlElement("w:shd")
+                        shd.set(qn("w:val"), "clear")
+                        shd.set(qn("w:color"), "auto")
+                        shd.set(qn("w:fill"), fondo)
+                        tc.append(shd)
+            documento.add_paragraph()
     elif t == "figura" and b.imagen is not None:
         from PIL import Image
         buf = io.BytesIO()

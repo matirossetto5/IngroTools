@@ -38,7 +38,7 @@ from .calculo.combinada import (
 
 
 # Mensaje mostrado cuando falta instalar `python-docx` (exportación a Word):
-# a diferencia de numpy/matplotlib/reportlab (chequeadas al arrancar en
+# a diferencia de numpy/matplotlib (chequeadas al arrancar en
 # `run_ui.py`), es una dependencia opcional que solo hace falta al exportar,
 # así que el error recién aparece en ese momento — con este mensaje en vez
 # del `ModuleNotFoundError` crudo.

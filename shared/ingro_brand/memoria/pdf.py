@@ -72,6 +72,39 @@ class _Cursor:
         self.fig.text(self.doc.x(self.fig, x_mm), self.doc.y(self.fig, self.y), s, va="top", **kw)
 
 
+def _tabla(doc: Documento, cur: _Cursor, b: Bloque, izq: float, ancho: float) -> None:
+    """Tabla con encabezado de color, filas de rubro/destacadas y celdas que se acomodan al ancho de su columna."""
+    if not b.filas:
+        return
+    n = max(len(f) for f in b.filas)
+    largo = [min(40, max((len(f[i]) for f in b.filas if i < len(f)), default=4)) + 2 for i in range(n)]
+    mm_col = [ancho * v / sum(largo) for v in largo]
+    if b.texto:
+        cur.necesita(16)
+        cur.texto(izq, b.texto, fontsize=8.8, weight="bold", color=AZUL_MEDIO)
+        cur.y += 5.6
+    for i, fila in enumerate(b.filas):
+        est = b.estilos[i] if i < len(b.estilos) else ""
+        celdas = [textwrap.wrap(fila[j], max(4, int(mm_col[j] / 1.55))) or [""] if j < len(fila) else [""]
+                  for j in range(n)]
+        alto = 1.6 + 3.7 * max(len(c) for c in celdas)
+        cur.necesita(alto + 1)
+        fig = cur.fig
+        fondo = AZUL if i == 0 else "#eef1f5" if est == "rubro" else "#f6f8fa" if est == "destacado" else "#ffffff"
+        doc._caja(fig, izq, cur.y, ancho, alto, fondo)
+        fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + alto), GRIS_CLARO, 0.5))
+        x = izq
+        for j, lineas in enumerate(celdas):
+            for k, linea in enumerate(lineas):
+                derecha = j >= 2 and i > 0 and est != "rubro" and linea.replace(",", "").replace(".", "").isdigit()
+                fig.text(doc.x(fig, x + mm_col[j] - 1.5) if derecha else doc.x(fig, x + 1.5),
+                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, fontsize=7.8, va="top", ha="right" if derecha else "left",
+                         color="#ffffff" if i == 0 else "#222222", weight="bold" if (i == 0 or est) else "normal")
+            x += mm_col[j]
+        cur.y += alto
+    cur.y += 3
+
+
 def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str = "Memoria de cálculo") -> None:
     from ingro_brand.memoria.documento_pdf import MARGEN_LATERAL_MM, A4_MM
     izq = MARGEN_LATERAL_MM
@@ -125,6 +158,17 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
                 cur.texto(izq + 2 + sangria, mk.to_plain(b.texto.strip()), fontsize=7.8, fontfamily="monospace",
                           color=color, weight="bold" if t == "resultado" else "normal")
             cur.y += alto
+        elif t == "ecuacion":
+            usa_math = bool(b.extra) and _mathtext_valido(b.extra)
+            alto = 10.5 if usa_math else 5.2
+            cur.necesita(alto)
+            if usa_math:
+                cur.texto(izq + 6, b.extra, fontsize=10, color=_COLORES["calculo"])
+            else:
+                cur.texto(izq + 6, b.texto, fontsize=7.8, fontfamily="monospace", color=_COLORES["calculo"])
+            cur.y += alto
+        elif t == "tabla":
+            _tabla(doc, cur, b, izq, ancho)
         elif t in ("dato", "nota", "ok", "nok"):
             for linea in b.texto.split("\n"):
                 partes = textwrap.wrap(linea, _COLS_MONO, subsequent_indent=" " * (len(linea) - len(linea.lstrip()) + 4),

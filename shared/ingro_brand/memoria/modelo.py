@@ -18,6 +18,9 @@ Tipos:
   bar/secbar filete separador
   sep        espacio en blanco
   figura     imagen (``imagen`` = arreglo RGBA; ``texto`` = título/leyenda)
+  ecuacion   ecuación ya escrita en mathtext (``extra``); ``texto`` es su versión en texto plano
+  tabla      ``filas`` (la primera es el encabezado); ``estilos`` por fila: "", "rubro" o "destacado";
+             ``texto`` es el título opcional
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from ingro_brand.memoria.documento_pdf import DatosProyecto
 
 MATEMATICOS = frozenset({"formula", "calculo", "resultado"})
 PREFORMATEADOS = frozenset({"dato", "nota", "ok", "nok"})
-TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "bar", "secbar", "sep", "figura"}
+TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "bar", "secbar", "sep", "figura", "ecuacion", "tabla"}
                   | MATEMATICOS | PREFORMATEADOS)
 
 
@@ -38,6 +41,9 @@ class Bloque:
     tipo: str
     texto: str = ""
     imagen: object = None
+    extra: str = ""                                  # ecuacion: mathtext
+    filas: tuple[tuple[str, ...], ...] = ()          # tabla
+    estilos: tuple[str, ...] = ()                    # tabla: estilo de cada fila
 
     def __post_init__(self) -> None:
         if self.tipo not in TIPOS:
@@ -62,5 +68,5 @@ class Memoria:
         """Memoria a partir de la lista (etiqueta, texto) que ya producen las herramientas con segmentos."""
         return cls(bloques=[Bloque(t, x) for t, x in segmentos], **kw)
 
-    def agregar(self, tipo: str, texto: str = "", imagen: object = None) -> None:
-        self.bloques.append(Bloque(tipo, texto, imagen))
+    def agregar(self, tipo: str, texto: str = "", imagen: object = None, **kw) -> None:
+        self.bloques.append(Bloque(tipo, texto, imagen, **kw))

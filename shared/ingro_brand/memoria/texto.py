@@ -11,6 +11,13 @@ def a_texto(memoria: Memoria) -> str:
     for b in memoria.bloques:
         if b.tipo == "figura":
             lineas.append(f"[Figura: {b.texto}]" if b.texto else "[Figura]")
+        elif b.tipo == "tabla":
+            if b.texto:
+                lineas.append(b.texto)
+            n = max((len(f) for f in b.filas), default=0)
+            anchos = [max((len(f[i]) for f in b.filas if i < len(f)), default=0) for i in range(n)]
+            for f in b.filas:
+                lineas.append("  ".join(c.ljust(anchos[i]) for i, c in enumerate(f)).rstrip())
         elif b.tipo == "titulo":
             cab = f"{memoria.producto.upper()} — MEMORIA DE CÁLCULO — {b.texto.strip().upper()}"
             lineas += ["═" * 70, cab, "═" * 70]
