@@ -64,11 +64,12 @@ class MainWindow(QMainWindow):
 
     def _memorias_calculadas(self) -> list[tuple[str, list]]:
         """(nombre, segmentos) de cada pestaña que ya tiene un cálculo."""
-        canales, bajantes, conductales = (self.tabs.widget(i) for i in range(3))
+        canales, bajantes, conductales, presion = (self.tabs.widget(i) for i in range(4))
         candidatas = (
             ("Canal", canales._ultimo_segmentos),
             ("Bajantes", bajantes._ultimos_segmentos),
             ("Conductales", conductales._ultimos_segmentos),
+            ("Presión", presion._ultimos_segmentos),
         )
         return [(nombre, segmentos) for nombre, segmentos in candidatas if segmentos]
 

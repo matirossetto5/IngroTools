@@ -92,7 +92,7 @@ Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y W
 ### Ingrohydra (`ui/`)
 
 Migración completa de las 3 pestañas (Canales, Bajantes, Conductales) a
-PySide6, más la pestaña nueva "Presión" (Darcy-Weisbach), reusando el núcleo
+PySide6, más la pestaña nueva "Presión" (Darcy-Weisbach, con su memoria de cálculo), reusando el núcleo
 de cálculo (`ingrohydra/core`, `datos`, `procedimientos`, `reporte`). La memoria de cálculo
 (fórmula → sustitución → resultado) se renderiza como HTML enriquecido
 (`ui/widgets/mathview.py` traduce el marcado de `reporte.mathmarkup` a

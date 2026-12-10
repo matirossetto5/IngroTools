@@ -133,3 +133,39 @@ def test_seleccionar_diametro_respeta_velocidad_y_perdida():
 
 def test_seleccionar_diametro_sin_solucion_devuelve_none():
     assert proc.seleccionar_diametro(500.0, 100.0, "PVC", diametros_mm=[110, 160]) is None
+
+
+# ------------------------------------------------------------------ memoria de la pestaña
+def _memoria(regimen_caudal_ls, diametro_mm=110.0):
+    from ingrohydra.procedimientos import presion as proc
+    from ingrohydra.reporte import memoria_presion as mp
+    from ingrohydra.datos import viscosidad
+    res = proc.calcular_tramo(regimen_caudal_ls, diametro_mm, 100.0, "PVC", "Agua", 2.0)
+    return res, mp.memoria_presion_segmentos(res, "Agua", "PVC", proc.rugosidad_mm("PVC"),
+                                             viscosidad.viscosidad("Agua"), 2.0, 2.0, 5.0)
+
+
+def test_memoria_presion_tiene_los_pasos_y_los_numeros_del_resultado():
+    res, seg = _memoria(20.0)
+    tags = {t for t, _ in seg}
+    assert {"titulo", "seccion", "formula", "calculo", "resultado", "nok"} <= tags
+    texto = "\n".join(x for _, x in seg)
+    assert f"{res.perdida_total:.3f}" in texto
+    assert "Colebrook" in texto
+
+
+def test_memoria_presion_pasa_por_el_motor_comun(tmp_path):
+    from ingro_brand import memoria as motor
+    from ingrohydra.reporte import comun
+    _, seg = _memoria(20.0)
+    m = comun.memoria_de("Presión", seg, {"Obra": "Impulsión"})
+    motor.exportar_pdf(m, str(tmp_path / "p.pdf"))
+    assert (tmp_path / "p.pdf").read_bytes().startswith(b"%PDF")
+    motor.exportar_texto(m, str(tmp_path / "p.txt"))
+    assert "Darcy" in (tmp_path / "p.txt").read_text(encoding="utf-8") or "hf" in (tmp_path / "p.txt").read_text(encoding="utf-8")
+
+
+def test_memoria_presion_laminar_y_transicion():
+    for caudal_ls, texto in ((0.01, "Hagen"), (0.26, "Transicion")):
+        _, seg = _memoria(caudal_ls)
+        assert texto in "\n".join(x for _, x in seg), caudal_ls
