@@ -76,7 +76,7 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
   acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
 
 Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word, interfaz PySide6), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
-`reportes/memoria_comun.py`). Pendiente: Entrepisos (ver `PLAN_MEJORAS.md`, Fase 9).
+`reportes/memoria_comun.py`). **Entrepisos** (la web arma la memoria como datos neutros, `utils/memoria.ts`, y Python la saca en PDF, Word y texto; la interfaz web se mantiene; los esquemas SVG de la memoria impresa del navegador no pasan aún al PDF/Word común). Ver `PLAN_MEJORAS.md`, Fase 9.
 
 ## Estado de cada módulo
 
@@ -122,8 +122,8 @@ está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fun
 2. ~~Migrar **Ingroma Fundar** a PySide6~~ — hecho (`fundar/ui_pyside/`; Tkinter retirada).
 3. ~~Portar los esquemas en vivo de Ingrohydra (`gui/diagrama.py`) a
    PySide6~~ — hecho (`ui/widgets/diagrama.py`, `QPainter`).
-4. Decidir si **Entrepisos** (ex Losetas Pretensadas; web empaquetada en ventana Qt,
-   ya con tests y revisión de seguridad) se reescribe en PySide6. Ver `PLAN_MEJORAS.md`.
+4. Decidir si **Entrepisos** (ex Losetas Pretensadas; web empaquetada en ventana Qt, ya con tests,
+   revisión de seguridad y memoria por el motor común) se reescribe en PySide6. Ver `PLAN_MEJORAS.md`.
 5. Evaluar si conviene que el shell embeba los módulos en pestañas dentro
    de una sola ventana en vez de lanzarlos como procesos aparte (hoy se
    prefirió procesos aparte por ser más simple y más seguro) — ya hay 4

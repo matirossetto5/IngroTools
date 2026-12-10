@@ -198,4 +198,4 @@ jobs:
           npm run build
           git diff --exit-code -- www || (echo "www/ no coincide con el código fuente: correr 'npm run build' y commitear" && exit 1)
       - name: Servidor local y manejo de la clave
-        run: pip install pytest && python -m pytest -q tests
+        run: pip install pytest numpy matplotlib pillow python-docx && python -m pytest -q tests

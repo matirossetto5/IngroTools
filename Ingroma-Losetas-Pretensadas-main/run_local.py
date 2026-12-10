@@ -61,17 +61,25 @@ def _servir() -> ThreadingHTTPServer:
 
 def main() -> int:
     try:
-        from PySide6.QtCore import QUrl
+        from PySide6.QtCore import QEventLoop, QTimer, QUrl
         from PySide6.QtGui import QIcon
         from PySide6.QtWebEngineCore import QWebEngineScript
         from PySide6.QtWebEngineWidgets import QWebEngineView
-        from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+        from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QVBoxLayout, QWidget
     except ImportError as exc:
         print(f"Falta PySide6 (con QtWebEngine): {exc}\n"
               "Instalá con: python -m pip install PySide6", file=sys.stderr)
         return 1
 
+    shared = HERE.parent / "shared"
+    if shared.exists() and str(shared) not in sys.path:
+        sys.path.insert(0, str(shared))
+    from ingro_brand import apply_theme
+    from ingro_brand.ventana import barra_marca, instalar_exportar_en_menu
+    from memoria_web import memoria_desde_json
+
     app = QApplication(sys.argv)
+    apply_theme(app)
     if not (WWW / "index.html").is_file():
         QMessageBox.critical(
             None, "Entrepisos",
@@ -81,10 +89,11 @@ def main() -> int:
 
     server = _servir()
     view = QWebEngineView()
-    view.setWindowTitle("INGROMA — Entrepisos")
+    ventana = QMainWindow()
+    ventana.setWindowTitle("INGROMA — Entrepisos")
     icon = HERE.parent / "shared" / "ingro_brand" / "assets" / "icon-black.webp"
     if icon.is_file():
-        view.setWindowIcon(QIcon(str(icon)))
+        ventana.setWindowIcon(QIcon(str(icon)))
 
     # Clave del asistente IA, disponible antes de que cargue la página.
     script = QWebEngineScript()
@@ -144,9 +153,48 @@ def main() -> int:
 
     view.page().profile().downloadRequested.connect(guardar_descarga)
 
-    view.resize(1280, 860)
+    # Misma ventana que el resto de la plataforma: marca arriba, menú Archivo con «Exportar memoria» común.
+    # La memoria la arma la página (utils/memoria.ts) y el motor común la saca en PDF, Word o texto.
+    def pedir_json() -> str | None:
+        resultado: list[str | None] = []
+        bucle = QEventLoop()
+
+        def listo(valor):
+            resultado.append(valor)
+            bucle.quit()
+
+        view.page().runJavaScript(
+            "window.__ingroMemoria ? window.__ingroMemoria() : null", listo)
+        QTimer.singleShot(5000, bucle.quit)
+        bucle.exec()
+        return resultado[0] if resultado else None
+
+    def obtener_memoria():
+        texto = pedir_json()
+        if not texto:
+            return None
+        try:
+            memoria = memoria_desde_json(texto)
+        except ValueError as exc:
+            QMessageBox.critical(ventana, "Memoria", str(exc))
+            return None
+        return memoria
+
+    menu = ventana.menuBar().addMenu("&Archivo")
+    instalar_exportar_en_menu(ventana, menu, obtener_memoria, "memoria_entrepiso")
+    menu.addSeparator()
+    menu.addAction("Salir", ventana.close)
+
+    centro = QWidget()
+    col = QVBoxLayout(centro)
+    col.setContentsMargins(0, 0, 0, 0)
+    col.setSpacing(0)
+    col.addWidget(barra_marca("Entrepisos", "Losas SHAP y steel deck — CIRSOC 201"))
+    col.addWidget(view, 1)
+    ventana.setCentralWidget(centro)
+    ventana.resize(1280, 900)
     view.load(QUrl(f"http://127.0.0.1:{server.server_address[1]}/index.html"))
-    view.show()
+    ventana.show()
     code = app.exec()
     server.shutdown()
     return code
