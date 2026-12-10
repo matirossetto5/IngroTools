@@ -27,7 +27,7 @@ normativa: los dibujos de `reportes/visual_edificio.py` son solo ilustrativos.
 |---|---|
 | `PROMPT_edificio_SPRFV_CIRSOC102-2025.md` | Especificación original de este bloque (pipeline, requisitos no negociables, orden de validación por bloques). Sigue vigente como contrato de trabajo. |
 | `Reglamento-CIRSOC-102-25.pdf` | **Fuente de verdad normativa única.** Nunca asumir un valor de memoria ni tomarlo de un resumen sin verificarlo contra este PDF. |
-| *(edición 2005/INPRES)* | **No está en el repo.** Haría falta para el comparador 2005/2025 (Fase 6, punto 5); no usar como fuente del cálculo. |
+| `Reglamento-CIRSOC-102-05.pdf` | Edición julio 2005. Fuente normativa del paquete `viento102/edificio_sprfv_2005/` y del comparador 2005/2025 (solo Edificio SPRFV por ahora); ver `estado/14-norma-2005-y-comparador.md`. **No** es fuente del cálculo 2025. |
 | `ESTADO_PROYECTO.md` | Este archivo. |
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |

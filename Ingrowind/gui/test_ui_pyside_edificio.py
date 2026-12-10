@@ -965,3 +965,200 @@ def test_sprfv_asistente_de_kzt_extra_carga_el_campo_destino_con_la_altura_de_la
     assert pagina.valor("kzt_paralela") == "1.234"
     assert llamadas[1][0] == 8.0                                         # altura media h del formulario
     assert llamadas[1][2] is None                                        # sin Kzt principal previo, no hay datos que heredar
+
+
+# --- Selector de norma 2005 / 2025 y comparación -------------------------------------------------------------------
+def test_sprfv_norma_2005_calcula_con_la_edicion_anterior(pagina):
+    qh_2025 = pagina._ultimo_resultado.qh
+    assert pagina._ultimo_resultado.norma == "2025"
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.actualizar_vistas()
+    r = pagina._ultimo_resultado
+    assert r is not None and r.norma == "2005" and r.importancia == 1.0
+    assert r.qh != qh_2025                                     # otro perfil de Kz (tope 2,01) → no es el mismo número
+    assert "2005" in pagina.subtitulo.text()
+    assert "I = 1.00" in pagina.tarjetas["qh"].detalle.text()
+    pagina.calcular()
+    texto = pagina.reporte.toPlainText()
+    assert "CIRSOC 102-2005" in texto and "Tabla 5" in texto
+    assert pagina.reporte.document().property("sin_citas") is True   # las citas no apuntan al PDF de la 2025
+    pagina.poner("norma", "CIRSOC 102-25")
+    assert not pagina.reporte.document().property("sin_citas")
+
+
+def test_sprfv_norma_2005_usa_v_propia_y_categoria_para_I(pagina):
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.poner("categoria_riesgo", "III")
+    pagina.poner("v_2005", "40")
+    pagina.actualizar_vistas()
+    r = pagina._ultimo_resultado
+    assert r.importancia == 1.15
+    base = pagina._ultimo_resultado.qh
+    pagina.poner("v_2005", "")                                 # vacío = la misma V
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado.qh == pytest.approx(base * (45 / 40) ** 2)
+
+
+def test_sprfv_exposicion_a_solo_en_2005(pagina):
+    pagina.poner("exposicion", "A")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None and "exposición A" in pagina.aviso_calculo.text()
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is not None and pagina._ultimo_resultado.exposicion.value == "A"
+
+
+def test_sprfv_pestana_de_comparacion_muestra_las_dos_ediciones(pagina):
+    pagina.poner("v_2005", "42")
+    pagina.actualizar_vistas()
+    texto = pagina.comparacion.toPlainText()
+    assert "COMPARACIÓN CIRSOC 102-2005 vs CIRSOC 102-25" in texto
+    assert "42.0 m/s (2005)" in texto and "45.0 m/s (2025)" in texto
+    pagina.poner("kzt", "9")
+    pagina.actualizar_vistas()
+    assert "No se puede comparar" in pagina.comparacion.toPlainText()
+
+
+def test_sprfv_norma_2005_vistas_y_pdf(pagina):
+    pagina.poner("norma", "CIRSOC 102-2005")
+    for caso in ("Succión", "Presión"):                        # la 2005 no siempre tiene «caso presión» en la cubierta
+        pagina.combo_techo.setCurrentText(caso)
+        for direccion in ("Normal a la cumbrera", "Paralela a la cumbrera"):
+            pagina.combo_direccion.setCurrentText(direccion)
+            pagina.actualizar_vistas()
+    pagina.exportar_pdf()                                      # solo avisa: el PDF es de la 2025
+
+
+# --- C&R: selector de norma 2005 / 2025 y comparación --------------------------------------------------------------
+def test_cr_norma_2005_calcula_y_muestra_comparacion(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    r = cr.resultado_actual()
+    assert r is not None and r.norma == "2005" and r.importancia == 1.0
+    assert "CIRSOC 102-2005" in cr.reporte.toPlainText()
+    assert "COMPARACIÓN C&R" in cr.comparacion.toPlainText()
+    assert cr.tabla.rowCount() > 0 and "I = 1.00" in cr.tarjetas["qh"].toolTip() + str(cr.tarjetas_de(r)["qh"])
+
+
+def test_cr_exposicion_a_solo_con_2005(cr):
+    cr.poner("exposicion", "A")
+    cr.actualizar()
+    assert cr.resultado_actual() is None and "exposición A" in cr.resumen.text()
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    assert cr.resultado_actual() is not None
+
+
+def test_cr_norma_2005_forma_no_disponible_avisa(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.poner("forma", "Cúpula (Fig. 5.3-7)")
+    cr.actualizar()
+    assert cr.resultado_actual() is None and "2005" in cr.resumen.text()
+
+
+# --- Cartel: selector de norma 2005 / 2025 y comparación -----------------------------------------------------------
+def test_cartel_norma_2005_calcula_y_compara(cartel):
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    r = cartel._ultimo
+    assert r is not None and r.norma == "2005" and r.cf == 1.2
+    assert "CIRSOC 102-2005" in cartel.reporte.toPlainText() and "Tabla 11" in cartel.reporte.toPlainText()
+    assert "COMPARACIÓN CARTEL" in cartel.comparacion.toPlainText()
+
+
+def test_cartel_exposicion_a_solo_con_2005(cartel):
+    cartel.poner("exposicion", "A")
+    cartel.actualizar()
+    assert cartel._ultimo is None and "exposición A" in cartel.resumen.text()
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    assert cartel._ultimo is not None
+
+
+def test_cartel_2005_pdf_avisa(cartel, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    cartel.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+
+def test_cr_2005_pdf_avisa(cr, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    cr.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+
+def test_cartel_2005_abierto_y_torre(cartel):
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.poner("tipo", "Cartel abierto / reticulado (Tabla 12)")
+    cartel.poner("solidez", "0.2")
+    cartel.actualizar()
+    assert cartel._ultimo is not None and cartel._ultimo.tabla == "Tabla 12" and cartel._ultimo.cf == 1.8
+    cartel.poner("tipo", "Torre reticulada cuadrada (Tabla 13)")
+    cartel.actualizar()
+    assert cartel._ultimo.tabla == "Tabla 13"
+    cartel.poner("solidez", "")
+    cartel.actualizar()
+    assert cartel._ultimo is None and "solidez" in cartel.resumen.text()
+
+
+def test_cr_2005_otras_formas(cr):
+    cr.poner("norma", "CIRSOC 102-2005")
+    for forma, filas in (("De vertiente única (Fig. 5.3-5)", 5), ("En diente de sierra (Fig. 5.3-6)", 3), ("A dos aguas múltiple (Fig. 5.3-4)", 3)):
+        cr.poner("forma", forma)
+        cr.poner("theta", "7" if "única" in forma else "20")
+        cr.actualizar()
+        assert cr.resultado_actual() is not None, forma
+        assert len([f for f in cr.resultado_actual().filas if f.elemento == "Cubierta"]) == filas, forma
+    cr.poner("forma", "Escalonada (Fig. 5.3-3)")
+    cr.poner("theta", "5")
+    cr.poner("escalon_h1", "10")
+    cr.actualizar()
+    assert cr.resultado_actual() is not None and "b = min" in cr.resumen.text().replace("1,5", "1,5")
+    cr.poner("forma", "Cúpula (Fig. 5.3-7)")
+    cr.actualizar()
+    assert cr.resultado_actual() is None
+
+
+# --- Cubierta aislada: selector de norma 2005 / 2025 y comparación -------------------------------------------------
+def test_ca_norma_2005_calcula_y_compara(ca):
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.actualizar()
+    r = ca._ultimo
+    assert r is not None and r.norma == "2005" and r.global_.cpn_max == 0.5          # vertiente única, θ = 10° (Tabla I.1)
+    assert ca.tabla_2005.rowCount() == 4
+    assert "Anexo I" in ca.reporte.toPlainText() and "COMPARACIÓN CUBIERTA AISLADA" in ca.comparacion.toPlainText()
+    assert ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tab_2005)) and not ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tabla_cr.parentWidget()))
+    assert ca.tabs.tabText(ca.tabs.count() - 1) == "Memoria de cálculo"
+    ca.poner("norma", "CIRSOC 102-25")
+    ca.actualizar()
+    assert getattr(ca._ultimo, "norma", "2025") == "2025"
+    assert not ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tab_2005))
+
+
+def test_ca_exposicion_a_solo_con_2005(ca):
+    ca.poner("exposicion", "A")
+    ca.actualizar()
+    assert ca._ultimo is None and "exposición A" in ca.resumen.text()
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.actualizar()
+    assert ca._ultimo is not None
+
+
+def test_ca_2005_diedro_negativo_y_pdf(ca, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.poner("forma", "Dos aguas con diedro negativo")
+    ca.poner("theta", "10")
+    ca.actualizar()
+    assert ca._ultimo is not None and ca._ultimo.args.theta == -10 and len(ca._ultimo.locales) == 4
+    ca.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+

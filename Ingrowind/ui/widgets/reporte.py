@@ -22,6 +22,8 @@ def formato_cita() -> QTextCharFormat:
 
 def resaltar_citas(resaltador: QSyntaxHighlighter, linea: str) -> None:
     """Subraya las citas de `linea`. Los resaltadores de cada pestaña lo llaman al final de `highlightBlock`."""
+    if resaltador.document().property("sin_citas"):  # memoria de otra edición: las citas no apuntan al PDF vigente
+        return
     fmt = formato_cita()
     for c in encontrar_citas(linea):
         resaltador.setFormat(c.inicio, c.fin - c.inicio, fmt)
@@ -49,7 +51,17 @@ class ReporteTexto(QPlainTextEdit):
         self._resaltador = resaltador(self.document())
         self.setToolTip("Hacé clic en una cita (Art., Fig., Tabla) para abrir esa página del reglamento.")
 
+    def poner_citas_activas(self, activas: bool) -> None:
+        """Con ``False`` las citas no se subrayan ni abren el PDF (p. ej. memoria CIRSOC 102-2005: el visor y el
+        índice de páginas son los de la edición 2025)."""
+        self.document().setProperty("sin_citas", not activas)
+        self._resaltador.rehighlight()
+        self.setToolTip("Hacé clic en una cita (Art., Fig., Tabla) para abrir esa página del reglamento." if activas
+                        else "Memoria según otra edición del reglamento: las citas no tienen enlace al PDF.")
+
     def cita_bajo(self, pos) -> Cita | None:
+        if self.document().property("sin_citas"):
+            return None
         cursor = self.cursorForPosition(pos)
         return cita_en(cursor.block().text(), cursor.positionInBlock())
 

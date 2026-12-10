@@ -5,6 +5,7 @@ aguas (CIRSOC 102-25, Art. 2.4.3 para el SPRFV y Art. 5.5 para C&R). Usa
 from __future__ import annotations
 
 import argparse
+import html
 import logging
 
 from PySide6.QtCore import QTimer, Qt
@@ -26,7 +27,12 @@ from gui.ejecutar_cubierta_aislada import (
     generar_reporte_ca,
 )
 
-from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_aislada
+from gui.ejecutar_cubierta_aislada_2005 import (
+    calcular_resultados_ca_2005,
+    generar_reporte_ca_2005,
+    generar_reporte_comparacion_ca,
+)
+from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_aislada, vacia
 
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
@@ -37,10 +43,12 @@ from ..widgets.seccion import nota
 logger = logging.getLogger(__name__)
 
 RETARDO_MS = 200
+NORMAS = {"CIRSOC 102-25": "2025", "CIRSOC 102-2005": "2005"}
 ETIQUETA_FORMA = list(FORMAS.values())
 DEFECTOS = {
     "forma": FORMAS["vertiente_unica"], "theta": "10", "largo": "10", "ancho": "8", "altura": "4",
-    "bloqueo": "", "area": "3", "g": "",
+    "bloqueo": "", "area": "3", "g": "", "norma": "CIRSOC 102-25", "v_2005": "", "zeta": "0",
+    "alero_alto": "", "cenefa": "",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 
@@ -87,6 +95,9 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
 
         self._build_formulario()
         self.armar_pagina(self._build_resultados(), self.reporte)
+        i = self.tabs.indexOf(self.reporte)       # la memoria de cálculo va siempre al final
+        if 0 <= i < self.tabs.count() - 1:
+            self.tabs.tabBar().moveTab(i, self.tabs.count() - 1)
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
@@ -100,8 +111,19 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         geo.form.addRow("h, altura media [m]", self._texto("altura"))
         geo.form.addRow(self._check("bloqueo", "Con bloqueo del flujo bajo la cubierta"))
         geo.form.addRow(nota("Rango de aplicación 0,25 ≤ h/L ≤ 1 (Figs. 2.4-4 a 2.4-7)."))
+        geo.form.addRow("ζ, relación de bloqueo 0 a 1 (solo 2005)", self._texto("zeta"))
+        geo.form.addRow(self._check("alero_alto", "ζ > 0: bloqueo hacia el alero más alto (2005, Tabla I.1)"))
+        geo.form.addRow("Altura de cenefa / tímpano [m] (solo 2005)", self._texto("cenefa"))
+        geo.form.addRow(nota("En la 2005, θ de «Dos aguas con diedro negativo» se toma negativo (Tabla I.2: |θ| de 5° a 20°); "
+                             "W = L del formulario (sentido de la pendiente) y L = B."))
         sitio = self.seccion("Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        self._campos["exposicion"].addItem("A")  # solo existe en la edición 2005 (Art. 5.6.1)
+        sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
+        sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con el Anexo I (Tablas I.1 y I.2, Cpn global y por zona); la "
+                                     "pestaña «Comparación 2005 / 2025» muestra las envolventes de las dos. La categoría de "
+                                     "riesgo fija I (2005)."))
+        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
         cr = self.seccion("Componentes y revestimientos")
         cr.form.addRow("Área efectiva del elemento [m²]", self._texto("area"))
         cr.form.addRow(nota("Selecciona una de las tres bandas de área de las Figs. 5.5-1/2/3 (no se interpola)."))
@@ -111,12 +133,24 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
 
     # ------------------------------------------------------------ 3D y tarjetas
     def casos_3d(self, r) -> list[str]:
+        if getattr(r, "norma", "2025") == "2005":
+            return ["Sin modelo 3D (2005)"]
         return casos_cubierta_aislada(r)
 
     def escena_3d(self, r, caso: str):
+        if getattr(r, "norma", "2025") == "2005":
+            return vacia("El modelo 3D de cubierta aislada todavía está disponible solo para CIRSOC 102-25.")
         return escena_cubierta_aislada(r, caso)
 
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
+        if getattr(r, "norma", "2025") == "2005":
+            loc_min = min(r.locales, key=lambda f: f.p_min)
+            return {
+                "pmax": (f"{un.fmt(r.global_.p_min, 3)} {un.actual()}", f"global · Cpn mín {r.global_.cpn_min:+.2f} · {r.fuente}"),
+                "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"G = {r.g:g} · I = {r.importancia:g}"),
+                "a": ("W/10, L/10", "Fig. I.1"),
+                "cr": (f"{un.fmt(loc_min.p_min, 3)} {un.actual()}", f"{loc_min.zona} · Cpn {loc_min.cpn_min:+.2f}"),
+            }
         fila = max(r.normal, key=lambda f: max(abs(f.pw), abs(f.pl)), default=None)
         pmax = ("—", "")
         if fila is not None:
@@ -168,8 +202,16 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         self.tabs.addTab(pagina("", "C&&R (Ec. 5.5-1, Figs. 5.5-1/2/3): CN positivo y negativo por zona. El área efectiva "
                                     "selecciona una de tres bandas (no se interpola). La banda del área indicada va primero.",
                                 self.tabla_cr), "C&&R")
+        self.tabla_2005 = _tabla(["Zona", "Cpn máx", "Cpn mín", "p máx [N/m²]", "p mín [N/m²]", "Ubicación"])
+        self.tab_2005 = pagina("", "CIRSOC 102-2005, Anexo I: p = qh·G·Cpn. «Global» para los elementos que soportan la "
+                                   "cubierta; zonas A-D (Fig. I.1) para revestimiento y fijaciones (donde se superponen, el "
+                                   "mayor).", self.tabla_2005)
+        self.tabs.addTab(self.tab_2005, "Anexo I (2005)")
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
+        self.comparacion = ReporteTexto()
+        self.comparacion.poner_citas_activas(False)
+        self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
         return self.tabs
 
     def armar_args(self) -> argparse.Namespace:
@@ -187,7 +229,45 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
             exposicion=self.valor("exposicion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
+            categoria_riesgo=self.valor("categoria_riesgo"),
+            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            zeta=self._leer_float_opcional("zeta", "ζ") or 0.0,
+            alero_alto=self.marcado("alero_alto"),
+            cenefa=self._leer_float_opcional("cenefa", "Altura de cenefa"),
         )
+
+    def norma(self) -> str:
+        return NORMAS.get(self.valor("norma"), "2025")
+
+    @staticmethod
+    def _args_2005(a: argparse.Namespace) -> argparse.Namespace:
+        """Datos del formulario con los nombres y la convención de la 2005 (W en el sentido de la pendiente, θ < 0 = diedro negativo)."""
+        b = argparse.Namespace(**vars(a))
+        b.ancho_w, b.largo_l = a.largo, a.ancho
+        if a.forma == "dos_aguas_diedro_negativo":
+            b.forma, b.theta = "dos_aguas", -abs(a.theta)
+        return b
+
+    def _calcular(self, args: argparse.Namespace):
+        """(resultado, reporte, comparación) de la edición elegida; la exposición A solo existe en la 2005."""
+        if self.norma() == "2005":
+            a5 = self._args_2005(args)
+            return calcular_resultados_ca_2005(a5), generar_reporte_ca_2005(a5), generar_reporte_comparacion_ca(a5)
+        if args.exposicion == "A":
+            raise ErrorEntrada("La exposición A no existe en CIRSOC 102-25 (Art. 1.7.3: solo B, C y D).",
+                               "Elegí B, C o D, o calculá con la norma CIRSOC 102-2005.")
+        try:
+            comp = generar_reporte_comparacion_ca(self._args_2005(args))
+        except ErrorEntrada as exc:
+            comp = f"No se puede comparar: {self.mensaje_error(exc).replace(chr(10) * 2, ' ')}"
+        return calcular_resultados_ca(args), generar_reporte_ca(args), comp
+
+    def exportar_pdf(self) -> None:
+        if self.norma() == "2005":
+            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
+                                    "Con la edición 2005 usá la pestaña de memoria (texto).")
+            return
+        super().exportar_pdf()
 
     def restablecer(self, avisar: bool = True) -> None:
         for clave, valor in DEFECTOS.items():
@@ -200,8 +280,7 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         self._timer.stop()
         try:
             args = self.armar_args()
-            self._ultimo = calcular_resultados_ca(args)
-            reporte = generar_reporte_ca(args)
+            self._ultimo, reporte, comparacion = self._calcular(args)
         except ErrorEntrada as exc:
             self._ultimo = None
             self._sin_resultado(self.mensaje_error(exc))
@@ -212,6 +291,26 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
             self._sin_resultado("Error inesperado: revisá los datos.")
             return
         r = self._ultimo
+        es05 = getattr(r, "norma", "2025") == "2005"
+        for w in (self.tabla_normal.parentWidget(), self.tabla_paralelo.parentWidget(), self.tabla_cr.parentWidget()):
+            self.tabs.setTabVisible(self.tabs.indexOf(w), not es05)
+        self.tabs.setTabVisible(self.tabs.indexOf(self.tab_2005), es05)
+        self.reporte.poner_citas_activas(not es05)
+        self.comparacion.setPlainText(comparacion)
+        if es05:
+            self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
+            self.resumen.setText(f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b> · G = {r.g:g} · I = {r.importancia:g} · "
+                                 f"{html.escape(r.fuente)} · Cpn global {r.global_.cpn_max:+.2f} / {r.global_.cpn_min:+.2f}"
+                                 + "".join(f"<br><span style='color:#b45309'>{html.escape(x)}</span>" for x in r.avisos))
+            _llenar(self.tabla_2005, [[f.zona, f"{f.cpn_max:+.2f}", f"{f.cpn_min:+.2f}", un.fmt(f.p_max, 3), un.fmt(f.p_min, 3),
+                                       f.detalle] for f in [r.global_] + r.locales])
+            if not self.tabs.isTabVisible(self.tabs.currentIndex()):
+                self.tabs.setCurrentWidget(self.tab_2005)
+            self.reporte.setPlainText(reporte)
+            self.al_actualizar(r)
+            return
+        if not self.tabs.isTabVisible(self.tabs.currentIndex()):
+            self.tabs.setCurrentWidget(self.tabla_normal.parentWidget())
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
         self.resumen.setText(f"<b>qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}</b> · G = {r.g:g} · h/L = {r.h_l:.2f} · "
                              f"distancia de borde <b>a = {r.a:.2f} m</b>")
@@ -231,8 +330,9 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px; color: #b45309;")
         self.resumen.setText(mensaje.replace("\n", " "))
-        for t in (self.tabla_normal, self.tabla_paralelo, self.tabla_cr):
+        for t in (self.tabla_normal, self.tabla_paralelo, self.tabla_cr, self.tabla_2005):
             t.setRowCount(0)
+        self.comparacion.setPlainText("No se puede comparar todavía: " + mensaje.replace("\n", " "))
         self.reporte.setPlainText(mensaje)
         self.al_actualizar(None)
 

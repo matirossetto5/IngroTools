@@ -90,6 +90,8 @@ class ResultadoCR:
     avisos: list[str] = field(default_factory=list)
     inferior: list[FilaCR] = field(default_factory=list)
     a_b: float | None = None
+    norma: str = "2025"           # edición con la que se calculó; en «2005» rige ``importancia`` (Tabla 1) y ke = 1
+    importancia: float | None = None
 
 
 # ----------------------------------------------------------------------------- cubiertas

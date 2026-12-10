@@ -35,6 +35,11 @@ from gui.ejecutar_edificio_cr import (
     generar_reporte_cr,
 )
 
+from gui.ejecutar_edificio_cr_2005 import (
+    calcular_resultados_cr_2005,
+    generar_reporte_comparacion_cr,
+    generar_reporte_cr_2005,
+)
 from reportes.escenas_tipologias import CASOS_CR, casos_cr, escena_cr
 from reportes.mapa_zonas_cr import dibujar_mapa_zonas_cr
 from viento102.edificio_cr.area_efectiva import TIPO_TRAMO, TIPO_TRIBUTARIA, area_efectiva_viento
@@ -49,6 +54,7 @@ from ..widgets.seccion import nota
 logger = logging.getLogger(__name__)
 
 RETARDO_MS = 200
+NORMAS = {"CIRSOC 102-25": "2025", "CIRSOC 102-2005": "2005"}
 ETIQUETA_FORMA = {
     "dos_aguas": "A dos aguas (o plana)", "cuatro_aguas": "A cuatro aguas", "escalonada": "Escalonada (Fig. 5.3-3)",
     "dos_aguas_multiple": "A dos aguas múltiple (Fig. 5.3-4)", "vertiente_unica": "De vertiente única (Fig. 5.3-5)",
@@ -65,7 +71,7 @@ DEFECTOS = {
     "area": "2", "voladizo": "", "zona_1_prima": "",
     "modulo_sierra": ETIQUETA_SIERRA["A"], "modulo_menor_dim": "", "r_flecha": "0.3", "z_domo": "",
     "elevado": "", "hb": "1.5", "ancho_pared": "10",
-    "z_punto": "", "altura_abertura": "", "parapeto": "",
+    "z_punto": "", "altura_abertura": "", "parapeto": "", "norma": "CIRSOC 102-25", "v_2005": "", "escalon_h1": "", "proc_alternativo": "",
     "luz_comp": "", "ancho_comp": "", "tipo_comp": "Tramo entre apoyos (correa, montante, panel)",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k != "altura_abertura"},   # C&R no usa la abertura
 }
@@ -73,7 +79,8 @@ COLUMNAS = ["Elemento", "Zona", "A [m²]", "GCp (+)", "GCp (−)", "p (+) [N/m²
 TEXTO_INICIAL = "Completá los datos: las presiones se calculan solas."
 
 
-def _llenar_tabla(tabla: QTableWidget, filas: list[FilaCR]) -> None:
+def _llenar_tabla(tabla: QTableWidget, filas: list[FilaCR], norma: str = "2025") -> None:
+    pmin, art = (500, "Art. 1.4") if norma == "2005" else (800, "Art. 5.2.2")
     rotular_encabezados(tabla)
     tabla.setRowCount(len(filas))
     for r, f in enumerate(filas):
@@ -86,10 +93,10 @@ def _llenar_tabla(tabla: QTableWidget, filas: list[FilaCR]) -> None:
             if f.elemento in ("Cubierta", "Inferior"):
                 item.setBackground(QColor(244, 247, 251))
             if f.p_positiva_dis != f.p_positiva and c == 5:
-                item.setToolTip(f"Elevada al mínimo de {un.fmt(800, 3, signo=False)} {un.actual()} (Art. 5.2.2); calculada: {un.fmt(f.p_positiva, 3)}")
+                item.setToolTip(f"Elevada al mínimo de {un.fmt(pmin, 3, signo=False)} {un.actual()} ({art}); calculada: {un.fmt(f.p_positiva, 3)}")
                 item.setForeground(QColor("#a15c00"))
             if f.p_negativa_dis != f.p_negativa and c == 6:
-                item.setToolTip(f"Elevada al mínimo de {un.fmt(800, 3, signo=False)} {un.actual()} (Art. 5.2.2); calculada: {un.fmt(f.p_negativa, 3)}")
+                item.setToolTip(f"Elevada al mínimo de {un.fmt(pmin, 3, signo=False)} {un.actual()} ({art}); calculada: {un.fmt(f.p_negativa, 3)}")
                 item.setForeground(QColor("#a15c00"))
             tabla.setItem(r, c, item)
     tabla.resizeColumnsToContents()
@@ -130,6 +137,10 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
 
         self._build_formulario()
         self.armar_pagina(self._build_resultados(), self.reporte)
+        # La memoria de cálculo va siempre al final (convención de todas las pestañas).
+        i = self.tabs.indexOf(self.reporte)
+        if 0 <= i < self.tabs.count() - 1:
+            self.tabs.tabBar().moveTab(i, self.tabs.count() - 1)
 
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
@@ -146,7 +157,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self._campos["modulo_menor_dim"].setEnabled(forma in ("diente_sierra", "dos_aguas_multiple"))
         self._campos["r_flecha"].setEnabled(forma == "abovedada")
         self._campos["z_domo"].setEnabled(forma == "cupula")
-        self.g_forma.setVisible(forma in ("diente_sierra", "dos_aguas_multiple", "abovedada", "cupula"))
+        self._campos["escalon_h1"].setEnabled(forma == "escalonada")
+        self.g_forma.setVisible(forma in ("diente_sierra", "dos_aguas_multiple", "abovedada", "cupula", "escalonada"))
         self._campos["voladizo"].setEnabled(forma in ("dos_aguas", "cuatro_aguas", "escalonada"))
         self._campos["zona_1_prima"].setEnabled(forma in ("dos_aguas", "cuatro_aguas", "escalonada"))
         self.g_parte2.setVisible(altura is not None and altura > H_MAXIMA_PARTE_1_M)
@@ -183,6 +195,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         f.form.addRow("Módulo de la sierra (zona 3)", self._combo("modulo_sierra", list(ETIQUETA_SIERRA.values())))
         f.form.addRow("Menor dimensión de un módulo [m]", self._texto("modulo_menor_dim"))
         f.form.addRow("r = flecha / luz (0 < r ≤ 0,5)", self._texto("r_flecha"))
+        f.form.addRow("h1, altura del escalón [m] (solo 2005, Fig. 5C)", self._texto("escalon_h1"))
         f.form.addRow("hD+f, altura total del domo [m]", self._texto("z_domo"))
         f.form.addRow(nota("Módulo vacío = la menor dimensión del edificio. hD+f se usa para q (Nota 1, Fig. 5.3-7)."))
         self.g_elevado = f = self.seccion("Edificio elevado (Fig. 5.3-1A)", abierta=False)
@@ -192,11 +205,18 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self.g_parte2 = f = self.seccion("Edificio alto, h > 20 m (Art. 5.4)")
         f.form.addRow("z del punto a barlovento [m] (vacío = h)", self._texto("z_punto"))
         f.form.addRow("Altura de la abertura más alta [m]", self._texto("altura_abertura"))
+        f.form.addRow(self._check("proc_alternativo", "Solo 2005, 20 < h < 30 m y h/B ≤ 1: Figs. 5 a 7 con la Ec. 18 (Art. 5.12.4.3)"))
         f.form.addRow("Altura del parapeto [m]", self._texto("parapeto"))
         f.form.addRow(nota("Parapeto ≥ 1 m con θ ≤ 10°: la zona 3 pasa a zona 2. La abertura solo para "
                            "parcialmente cerrado o abierto."))
         sitio = self.seccion("Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        self._campos["exposicion"].addItem("A")  # solo existe en la edición 2005 (Art. 5.6.1)
+        sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
+        sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula C&R con Figs. 5A, 5B y 8 (Art. 5.12.4); la pestaña "
+                                     "«Comparación 2005 / 2025» muestra las dos juntas. Disponible: cubiertas a dos y "
+                                     "cuatro aguas. La categoría de riesgo fija I (2005)."))
+        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
         cerr = self.seccion("Cerramiento")
         self.agregar_campos_cerramiento(cerr.form, con_abertura=False)
 
@@ -214,7 +234,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         return {
             "neg": (f"{un.fmt(neg.p_negativa_dis, 3)} {un.actual()}", f"{neg.elemento} · {neg.zona}") if neg else ("—", ""),
             "pos": (f"{un.fmt(pos.p_positiva_dis, 3)} {un.actual()}", f"{pos.elemento} · {pos.zona}") if pos else ("—", ""),
-            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", f"Parte {r.parte} · GCpi = ±{r.gcpi.positivo:g}"),
+            "qh": (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}",
+                   f"Parte {r.parte} · GCpi = ±{r.gcpi.positivo:g}" + (f" · I = {r.importancia:.2f}" if r.norma == "2005" else "")),
             "a": (f"{r.a:.2f} m", r.figura_cubierta),
         }
 
@@ -253,6 +274,9 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
 
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
+        self.comparacion = ReporteTexto()
+        self.comparacion.poner_citas_activas(False)
+        self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
         return self.tabs
 
     # ------------------------------------------------------- área efectiva y mapa
@@ -318,7 +342,31 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             clasificacion=self.valor("clasificacion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
+            categoria_riesgo=self.valor("categoria_riesgo"),
+            proc_alternativo=self.marcado("proc_alternativo") and self.norma() == "2005",
+            escalon_h1=self._leer_float_opcional("escalon_h1", "Altura del escalón h1"),
+            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
         )
+
+    def norma(self) -> str:
+        """Edición con la que se calcula: ``"2025"`` o ``"2005"``."""
+        return NORMAS.get(self.valor("norma"), "2025")
+
+    def exportar_pdf(self) -> None:
+        if self.norma() == "2005":
+            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
+                                    "Con la edición 2005 usá la pestaña de memoria (texto).")
+            return
+        super().exportar_pdf()
+
+    def _calcular(self, args: argparse.Namespace):
+        """(resultado, reporte) de la edición elegida; la exposición A solo existe en la 2005."""
+        if self.norma() == "2005":
+            return calcular_resultados_cr_2005(args), generar_reporte_cr_2005(args)
+        if args.exposicion == "A":
+            raise ErrorEntrada("La exposición A no existe en CIRSOC 102-25 (Art. 1.7.3: solo B, C y D).",
+                               "Elegí B, C o D, o calculá con la norma CIRSOC 102-2005.")
+        return calcular_resultados_cr(args), generar_reporte_cr(args)
 
     def restablecer(self, avisar: bool = True) -> None:
         for clave, valor in DEFECTOS.items():
@@ -329,7 +377,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
     # ---------------------------------------------------------------- cálculo
     def _rotular_aclaracion(self) -> None:
         self.aclaracion.setText(
-            f"Naranja = elevada al mínimo de {un.fmt(800, 2, signo=False)} {un.actual()} (Art. 5.2.2). Cada componente "
+            f"Naranja = elevada al mínimo de {un.fmt(500 if self.norma() == '2005' else 800, 2, signo=False)} {un.actual()} "
+            f"({'Art. 1.4' if self.norma() == '2005' else 'Art. 5.2.2'}). Cada componente "
             "se diseña para la presión positiva y la negativa. Ubicá el elemento en su zona según las figuras.")
 
     def actualizar(self) -> None:
@@ -341,8 +390,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         self._mostrar_grupos()
         try:
             args = self.armar_args()
-            self._ultimo_resultado = calcular_resultados_cr(args)
-            reporte = generar_reporte_cr(args)
+            self._ultimo_resultado, reporte = self._calcular(args)
         except ErrorEntrada as exc:
             self._ultimo_resultado = None
             self._sin_resultado(self.mensaje_error(exc))
@@ -353,6 +401,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             self._sin_resultado("Error inesperado: revisá los datos.")
             return
         r = self._ultimo_resultado
+        self.reporte.poner_citas_activas(r.norma == "2025")
+        self._actualizar_comparacion(args)
         self.resumen.setStyleSheet("padding: 4px;")
         extra = "".join(f" · {html.escape(k)} = {un.fmt(v, 3, signo=False)} {un.actual()}" for k, v in r.q_extra.items())
         self.resumen.setText(
@@ -360,13 +410,20 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
             f"borde <b>a = {r.a:.2f} m</b> · {html.escape(r.figura_cubierta)}"
             + (f" · aB = {r.a_b:.2f} m" if r.a_b is not None else "")
             + "".join(f"<br><span style='color:#b45309'>{html.escape(x)}</span>" for x in r.avisos))
-        _llenar_tabla(self.tabla, r.filas + r.inferior)
-        _llenar_tabla(self.tabla_areas, r.tabla_areas)
+        _llenar_tabla(self.tabla, r.filas + r.inferior, r.norma)
+        _llenar_tabla(self.tabla_areas, r.tabla_areas, r.norma)
         self.reporte.setPlainText(reporte)
         self.al_actualizar(r)
         self._dibujar_mapa()
 
+    def _actualizar_comparacion(self, args: argparse.Namespace) -> None:
+        try:
+            self.comparacion.setPlainText(generar_reporte_comparacion_cr(args))
+        except ErrorEntrada as exc:
+            self.comparacion.setPlainText(f"No se puede comparar: {self.mensaje_error(exc).replace(chr(10) * 2, ' ')}")
+
     def _sin_resultado(self, mensaje: str) -> None:
+        self.comparacion.setPlainText("No se puede comparar todavía: " + mensaje.replace("\n", " "))
         self.resumen.setStyleSheet("padding: 4px; color: #b45309;")
         self.resumen.setText(mensaje.replace("\n", " "))
         self.tabla.setRowCount(0)
