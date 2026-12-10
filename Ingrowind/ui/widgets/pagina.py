@@ -290,4 +290,4 @@ class PaginaTipologia:
             self.reporte.toPlainText(), self.datos_formulario(), resultados, imagenes,
             pie_imagenes="Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
                          "llega a la cara, la succión sale de ella). Valores en " + un.actual() + " salvo indicación.",
-            proyecto=proyecto)
+            proyecto=proyecto, destinos=[self.paso_de_figura(caso) for caso in self.casos_3d(r)])

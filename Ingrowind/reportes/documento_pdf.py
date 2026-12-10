@@ -17,7 +17,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from functools import lru_cache
@@ -258,9 +258,14 @@ class Documento:
             fig.text(0.5, y0 + self._f(fig, 2), pie, ha="center", fontsize=8, color="#555555", wrap=True)
         return fig
 
-    def paginas_texto(self, texto: str, titulo: str = "Memoria de cálculo") -> None:
+    def paginas_texto(self, texto: str, titulo: str = "Memoria de cálculo",
+                      insertos: Sequence[tuple[str, Callable[[], object]]] = ()) -> None:
         """Reporte de texto monoespaciado, paginado dentro del área útil. Las líneas «N. Título» del reporte
-        entran al índice; un título nunca queda solo al pie de una página."""
+        entran al índice; un título nunca queda solo al pie de una página.
+
+        ``insertos`` son pares (destino, función que agrega sus páginas): cada uno se intercala al terminar el paso
+        cuyo título contiene el destino (sin distinguir mayúsculas), así las figuras quedan junto a su cálculo. Los
+        que no tienen paso se agregan antes del texto."""
         lineas = texto.split("\n")
         # El encabezado de texto del reporte (═══ / MEMORIA DE CÁLCULO — … / ═══) ya lo dice la sección.
         while lineas and (not lineas[0].strip() or set(lineas[0].strip()) <= {"═", "─"}
@@ -268,6 +273,9 @@ class Documento:
             lineas.pop(0)
         paso_mm = _TAMAÑO_TEXTO * _INTERLINEA * 25.4 / 72
         lineas = _ajustar(lineas, int((A4_MM[0] - 2 * MARGEN_LATERAL_MM) / (0.6 * _TAMAÑO_TEXTO * 25.4 / 72)))
+        cortes = self._cortes_de_insertos(lineas, insertos)
+        for _, agregar in cortes.pop(-1, []):  # sin paso: antes del texto
+            agregar()
         primera = True
         i = 0
         while i < len(lineas):
@@ -286,6 +294,8 @@ class Documento:
                     if _PATRON_SECCION.match(lineas[j]):
                         fin = j
                         break
+            # Un paso con figuras termina su página: las figuras entran justo después de su último renglón.
+            fin = min([fin, *(c for c in cortes if i < c < fin)])
             y = tope
             for linea in lineas[i:fin]:
                 despojada = linea.strip()
@@ -302,6 +312,27 @@ class Documento:
                 fig.text(x0, y, linea, fontsize=tamaño, fontfamily="monospace", weight=peso, color=color, va="top")
                 y -= self._f(fig, paso_mm)
             i = fin if fin > i else i + 1
+            for c in sorted(c for c in cortes if c <= i):
+                for _, agregar in cortes.pop(c):
+                    agregar()
+        for c in sorted(cortes):
+            for _, agregar in cortes[c]:
+                agregar()
+
+    @staticmethod
+    def _cortes_de_insertos(lineas: list[str], insertos) -> dict[int, list]:
+        """Línea donde termina el paso de cada inserto (-1 si ningún paso lo reclama)."""
+        inicios = [k for k, linea in enumerate(lineas) if _PATRON_SECCION.match(linea)]
+        cortes: dict[int, list] = {}
+        for destino, agregar in insertos:
+            corte = -1
+            if destino:
+                for n, k in enumerate(inicios):
+                    if destino.casefold() in lineas[k].casefold():
+                        corte = inicios[n + 1] if n + 1 < len(inicios) else len(lineas)
+                        break
+            cortes.setdefault(corte, []).append((destino, agregar))
+        return cortes
 
     def pagina_lista(self, titulo: str, items: Sequence[tuple[str, Sequence[str]]]) -> Figure:
         """Página de viñetas con título (p. ej. «Alcance y limitaciones»). Cada párrafo se reacomoda al ancho
