@@ -89,3 +89,10 @@ Las curvas se leyeron de las figuras ampliadas; con θ ≤ 10° (3° en vertient
 **La 2005 no define** (no es una limitación del programa): GCp de C&R para cúpulas ni cubiertas abovedadas (solo Cp de SPRFV, Tabla 8),
 ni edificio elevado (superficie inferior). Esas formas dan error en modo 2005.
 **Sigue sin implementar:** cartel adosado a pared, Tabla 3 (método simplificado), edificios de baja altura por Fig. 4, Gf flexible, PDF 2005.
+
+## Cubierta aislada (2005)
+Anexo I de la 2005: p = qh·G·Cpn (G = 0,85), Tablas I.1 (vertiente única, θ 0° a 30°) e I.2 (dos aguas, θ −20° a −5° y 5° a 30°),
+Cpn global y locales por zona A-D (Fig. I.1), relación de bloqueo ζ, cenefas (Cpn 1,3 / 0,6). Tablas en
+`viento102/cubierta_aislada_2005/_tablas.py` (transcritas y verificadas contra la imagen); runner `gui/ejecutar_cubierta_aislada_2005.py`.
+La comparación con la 2025 es de envolventes (las dos ediciones organizan los coeficientes distinto). qh global con Caso 2 y zonas locales con Caso 1.
+**No implementado:** cubiertas múltiples (Tabla I.3), fricción (Tabla I.4), modelo 3D y PDF en modo 2005.

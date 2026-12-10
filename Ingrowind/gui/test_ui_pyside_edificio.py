@@ -1123,3 +1123,42 @@ def test_cr_2005_otras_formas(cr):
     cr.poner("forma", "Cúpula (Fig. 5.3-7)")
     cr.actualizar()
     assert cr.resultado_actual() is None
+
+
+# --- Cubierta aislada: selector de norma 2005 / 2025 y comparación -------------------------------------------------
+def test_ca_norma_2005_calcula_y_compara(ca):
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.actualizar()
+    r = ca._ultimo
+    assert r is not None and r.norma == "2005" and r.global_.cpn_max == 0.5          # vertiente única, θ = 10° (Tabla I.1)
+    assert ca.tabla_2005.rowCount() == 4
+    assert "Anexo I" in ca.reporte.toPlainText() and "COMPARACIÓN CUBIERTA AISLADA" in ca.comparacion.toPlainText()
+    assert ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tab_2005)) and not ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tabla_cr.parentWidget()))
+    assert ca.tabs.tabText(ca.tabs.count() - 1) == "Memoria de cálculo"
+    ca.poner("norma", "CIRSOC 102-25")
+    ca.actualizar()
+    assert getattr(ca._ultimo, "norma", "2025") == "2025"
+    assert not ca.tabs.isTabVisible(ca.tabs.indexOf(ca.tab_2005))
+
+
+def test_ca_exposicion_a_solo_con_2005(ca):
+    ca.poner("exposicion", "A")
+    ca.actualizar()
+    assert ca._ultimo is None and "exposición A" in ca.resumen.text()
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.actualizar()
+    assert ca._ultimo is not None
+
+
+def test_ca_2005_diedro_negativo_y_pdf(ca, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    ca.poner("norma", "CIRSOC 102-2005")
+    ca.poner("forma", "Dos aguas con diedro negativo")
+    ca.poner("theta", "10")
+    ca.actualizar()
+    assert ca._ultimo is not None and ca._ultimo.args.theta == -10 and len(ca._ultimo.locales) == 4
+    ca.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+
