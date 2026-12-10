@@ -125,6 +125,22 @@ class FormularioBase(QWidget):
         if "norma" in self._campos and "ciudad" in self._campos:
             self._campos["norma"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
 
+    def fila_v_2005(self, form: QFormLayout) -> None:
+        """«V 2005» debajo de la ciudad; solo se ve cuando hace falta: norma 2005 y sin ciudad (con ciudad,
+        el campo V ya es el de la 2005)."""
+        fila, _ = form.getWidgetPosition(self._campos["ciudad"])
+        campo = self._texto("v_2005")
+        form.insertRow(fila + 1, "V según la 2005 [m/s] (vacío = igual a V)", campo)
+        self._fila_v_2005 = (form, campo)
+        for clave in ("norma", "ciudad"):
+            self._campos[clave].currentIndexChanged.connect(self._mostrar_v_2005)
+        self._mostrar_v_2005()
+
+    def _mostrar_v_2005(self) -> None:
+        form, campo = self._fila_v_2005
+        visible = self._es_2005() and self.valor("ciudad") == PERSONALIZADO
+        form.setRowVisible(campo, visible)
+
     def _es_2005(self) -> bool:
         return "norma" in self._campos and "2005" in self.valor("norma")
 

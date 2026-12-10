@@ -142,7 +142,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» usa la Tabla 11 y qz al baricentro (Art. 5.13, Ec. 20); la pestaña "
                                      "«Comparación 2005 / 2025» muestra las dos. La categoría de riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         rafaga = self.seccion("Factor de ráfaga", abierta=False)
         rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
         rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))

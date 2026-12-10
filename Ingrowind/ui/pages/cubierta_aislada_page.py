@@ -123,7 +123,7 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con el Anexo I (Tablas I.1 y I.2, Cpn global y por zona); la "
                                      "pestaña «Comparación 2005 / 2025» muestra las envolventes de las dos. La categoría de "
                                      "riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         cr = self.seccion("Componentes y revestimientos")
         cr.form.addRow("Área efectiva del elemento [m²]", self._texto("area"))
         cr.form.addRow(nota("Selecciona una de las tres bandas de área de las Figs. 5.5-1/2/3 (no se interpola)."))

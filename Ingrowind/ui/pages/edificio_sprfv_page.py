@@ -56,6 +56,7 @@ from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
+from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
 from ..widgets.reporte import ReporteTexto, resaltar_citas
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
 from ..widgets.visor_3d import Visor3D, renderizar
@@ -202,7 +203,7 @@ class EdificioSprfvPage(FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con la edición anterior (Cap. 5, Fig. 3, Tablas 1 a 7); la "
                                      "pestaña «Comparación 2005 / 2025» muestra las dos juntas. La exposición A y el factor de "
                                      "importancia I (categoría) son de la 2005; Ke y la altitud, de la 2025."))
-        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
                                "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
                                "cumbrera)."))
@@ -276,8 +277,7 @@ class EdificioSprfvPage(FormularioBase):
         lp.addWidget(subtitulo)
         lp.addWidget(scroll, 1)
         lp.addLayout(acciones)
-        panel.setMinimumWidth(440)
-        panel.setMaximumWidth(520)
+        panel.setFixedWidth(ANCHO_PANEL_FORMULARIO)
         return panel
 
     def _agregar_bloque_aberturas(self, form: QFormLayout) -> None:

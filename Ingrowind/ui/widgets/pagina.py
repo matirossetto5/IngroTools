@@ -94,6 +94,8 @@ class VistaModelo(QWidget):
         self.visor.mostrar(self.escena())
 
 
+ANCHO_PANEL_FORMULARIO = 500
+
 def panel_formulario(subtitulo: str, secciones: list[QWidget], acciones: list[QPushButton]) -> QWidget:
     cuerpo = QWidget()
     lay = QVBoxLayout(cuerpo)
@@ -120,8 +122,7 @@ def panel_formulario(subtitulo: str, secciones: list[QWidget], acciones: list[QP
     lp.addWidget(sub)
     lp.addWidget(scroll, 1)
     lp.addLayout(fila)
-    panel.setMinimumWidth(440)
-    panel.setMaximumWidth(530)
+    panel.setFixedWidth(ANCHO_PANEL_FORMULARIO)  # mismo ancho en todas las pestañas: nada salta al cambiar
     return panel
 
 

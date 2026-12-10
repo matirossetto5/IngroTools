@@ -216,7 +216,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula C&R con Figs. 5A, 5B y 8 (Art. 5.12.4); la pestaña "
                                      "«Comparación 2005 / 2025» muestra las dos juntas. Disponible: cubiertas a dos y "
                                      "cuatro aguas. La categoría de riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V 2005 si no hay ciudad [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         cerr = self.seccion("Cerramiento")
         self.agregar_campos_cerramiento(cerr.form, con_abertura=False)
 
