@@ -10,7 +10,7 @@
 | 3 Ingrohydra | ✅ |
 | 4 IngroCZ | ✅ parcial: bloqueado por material del usuario (ejemplos AISI, CIRSOC 101-2025) y 2 decisiones de producto |
 | 5 Fundar | ✅ UI PySide6 completa (proyectos, base combinada, plano de replanteo); el shell la abre; Tkinter retirada (2026-10-08) |
-| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 8 pestañas, con cúpulas y abovedadas, Tkinter retirada, enlaces al reglamento); faltan 5 (comparador 2005/2025) y 6 (revisión técnica externa) |
+| 6 Ingrowind | 🟡 puntos 1, 2, 3 y 4 hechos (UI PySide6 con 8 pestañas, con cúpulas y abovedadas, Tkinter retirada, enlaces al reglamento); 5 (norma 102-2005 + comparador) hecho para Edificio SPRFV (2026-12-10; faltan C&R y demás tipologías) y falta 6 (revisión técnica externa) |
 | 7 Entrepisos (ex Losetas) | 🟡 tests, seguridad del servidor y de la clave, CI y documentación hechos; decidido mantener la web en Qt; renombrada «Entrepisos» (2026-10-21): solo catálogo SHAP (ficha LHP rev. 0.7, VIBROCOM retirado) y steel deck Alcor 75 (tablas del manual + verificaciones teóricas en la memoria); faltan Pe y secciones reales de SHAP (no vienen en la ficha); φ = 0,9 decidido |
 | 8 Producto | ⏳ opcional |
 
@@ -112,7 +112,7 @@ Orden: (1) decidir modelo de estado compartido entre pestañas (recomendado: obj
 2. ✅ GUI para las tipologías que tenían solo núcleo (2026-10-08): una pestaña por tipología en `Ingrowind/ui/` — edificio SPRFV, edificio C&R (Partes 1 y 2, todas las formas de cubierta), cartel, cubierta aislada, silos/tanques, paneles solares y otras estructuras. Quedan fuera: chimeneas, tanques, carteles abiertos y torres (Figs. 4.5-1 a 4.5-3, sin núcleo).
 3. ✅ Migrar la ventana de Tkinter a PySide6 y retirarla (2026-10-08): `Ingrowind/ui/` reemplaza a `gui/gui_edificio.py` (borrado; sigue en el historial de git); `main.py` y `Calcular_Edificio.bat` abren la interfaz PySide6 y se conserva el registro de errores en `~/.ingrowind/errores.log`.
 4. ✅ (a verificar con el PDF real) Enlaces a la página del PDF por cada `Art.`/`Fig.`/`Tabla` citado: clic en los reportes y doble clic en las tablas; ver `Ingrowind/estado/00-enlaces-al-reglamento.md`.
-5. Comparador CIRSOC 102-2005 vs 2025.
+5. 🟡 (2026-12-10) Norma CIRSOC 102-2005 elegible + comparador 2005/2025 para **Edificio SPRFV** (selector en la pestaña, pestaña «Comparación», `viento102/edificio_sprfv_2005/`); ver `Ingrowind/estado/14-norma-2005-y-comparador.md`. Faltan C&R y el resto de las tipologías.
 6. **Revisión técnica externa** de los puntos sin verificar: discrepancia fórmula/tabla en silos (Art. 5.10.2), extrapolación del Art. 2.4.4 (voladizos SPRFV), figuras leídas por píxeles (5.3-6, 5.4-1, 5.10-2/3/4). Hasta entonces, advertencia visible en el reporte.
 
 ## Fase 7 — Losetas Pretensadas — 🟡 casi (2026-10-09)

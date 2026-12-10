@@ -965,3 +965,65 @@ def test_sprfv_asistente_de_kzt_extra_carga_el_campo_destino_con_la_altura_de_la
     assert pagina.valor("kzt_paralela") == "1.234"
     assert llamadas[1][0] == 8.0                                         # altura media h del formulario
     assert llamadas[1][2] is None                                        # sin Kzt principal previo, no hay datos que heredar
+
+
+# --- Selector de norma 2005 / 2025 y comparación -------------------------------------------------------------------
+def test_sprfv_norma_2005_calcula_con_la_edicion_anterior(pagina):
+    qh_2025 = pagina._ultimo_resultado.qh
+    assert pagina._ultimo_resultado.norma == "2025"
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.actualizar_vistas()
+    r = pagina._ultimo_resultado
+    assert r is not None and r.norma == "2005" and r.importancia == 1.0
+    assert r.qh != qh_2025                                     # otro perfil de Kz (tope 2,01) → no es el mismo número
+    assert "2005" in pagina.subtitulo.text()
+    assert "I = 1.00" in pagina.tarjetas["qh"].detalle.text()
+    pagina.calcular()
+    texto = pagina.reporte.toPlainText()
+    assert "CIRSOC 102-2005" in texto and "Tabla 5" in texto
+    assert pagina.reporte.document().property("sin_citas") is True   # las citas no apuntan al PDF de la 2025
+    pagina.poner("norma", "CIRSOC 102-25")
+    assert not pagina.reporte.document().property("sin_citas")
+
+
+def test_sprfv_norma_2005_usa_v_propia_y_categoria_para_I(pagina):
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.poner("categoria_riesgo", "III")
+    pagina.poner("v_2005", "40")
+    pagina.actualizar_vistas()
+    r = pagina._ultimo_resultado
+    assert r.importancia == 1.15
+    base = pagina._ultimo_resultado.qh
+    pagina.poner("v_2005", "")                                 # vacío = la misma V
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado.qh == pytest.approx(base * (45 / 40) ** 2)
+
+
+def test_sprfv_exposicion_a_solo_en_2005(pagina):
+    pagina.poner("exposicion", "A")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is None and "exposición A" in pagina.aviso_calculo.text()
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.actualizar_vistas()
+    assert pagina._ultimo_resultado is not None and pagina._ultimo_resultado.exposicion.value == "A"
+
+
+def test_sprfv_pestana_de_comparacion_muestra_las_dos_ediciones(pagina):
+    pagina.poner("v_2005", "42")
+    pagina.actualizar_vistas()
+    texto = pagina.comparacion.toPlainText()
+    assert "COMPARACIÓN CIRSOC 102-2005 vs CIRSOC 102-25" in texto
+    assert "42.0 m/s (2005)" in texto and "45.0 m/s (2025)" in texto
+    pagina.poner("kzt", "9")
+    pagina.actualizar_vistas()
+    assert "No se puede comparar" in pagina.comparacion.toPlainText()
+
+
+def test_sprfv_norma_2005_vistas_y_pdf(pagina):
+    pagina.poner("norma", "CIRSOC 102-2005")
+    for caso in ("Succión", "Presión"):                        # la 2005 no siempre tiene «caso presión» en la cubierta
+        pagina.combo_techo.setCurrentText(caso)
+        for direccion in ("Normal a la cumbrera", "Paralela a la cumbrera"):
+            pagina.combo_direccion.setCurrentText(direccion)
+            pagina.actualizar_vistas()
+    pagina.exportar_pdf()                                      # solo avisa: el PDF es de la 2025

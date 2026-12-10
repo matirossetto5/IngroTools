@@ -37,6 +37,11 @@ from gui.ejecutar_edificio_sprfv import (
     calcular_resultados,
     generar_reporte,
 )
+from gui.ejecutar_edificio_sprfv_2005 import (
+    calcular_resultados_2005,
+    generar_reporte_2005,
+    generar_reporte_comparacion,
+)
 from reportes import escena_3d, memoria_pdf, visual_edificio
 from viento102.edificio_sprfv.clasificacion_cerramiento import (
     Superficie,
@@ -99,6 +104,12 @@ DEFECTOS = {
     "metodo_g": METODOS_G["fijo_085"], "origen_n1": "Dato: n1 ingresada", "n1": "", "beta": "1",
     **{clave: "" for clave in ABERTURAS},
     **DEFECTOS_VIENTO,
+    "norma": "CIRSOC 102-25", "v_2005": "",
+}
+NORMAS = {"CIRSOC 102-25": "2025", "CIRSOC 102-2005": "2005"}
+SUBTITULOS_NORMA = {
+    "2025": "Sistema principal resistente a la fuerza del viento · CIRSOC 102-25, Cap. 2",
+    "2005": "Sistema principal resistente a la fuerza del viento · CIRSOC 102-2005, Cap. 5 (Fig. 3)",
 }
 TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y la memoria de cálculo acá.'
 
@@ -152,6 +163,7 @@ class EdificioSprfvPage(FormularioBase):
 
         self._on_clasificacion()
         self.restablecer(avisar=False)
+        self._campos["norma"].currentIndexChanged.connect(self._on_norma)
         self.conectar_cambios(self._programar)
         for combo in (self.combo_direccion, self.combo_gcpi, self.combo_techo):
             combo.currentIndexChanged.connect(self._programar)
@@ -185,6 +197,12 @@ class EdificioSprfvPage(FormularioBase):
 
         sitio = Seccion(2, "Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        self._campos["exposicion"].addItem("A")  # solo existe en la edición 2005 (Art. 5.6.1)
+        sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
+        sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con la edición anterior (Cap. 5, Fig. 3, Tablas 1 a 7); la "
+                                     "pestaña «Comparación 2005 / 2025» muestra las dos juntas. La exposición A y el factor de "
+                                     "importancia I (categoría) son de la 2005; Ke y la altitud, de la 2025."))
+        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
         sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
                                "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
                                "cumbrera)."))
@@ -253,7 +271,7 @@ class EdificioSprfvPage(FormularioBase):
         panel = QWidget()
         lp = QVBoxLayout(panel)
         lp.setContentsMargins(0, 0, 0, 0)
-        subtitulo = QLabel("Sistema principal resistente a la fuerza del viento · CIRSOC 102-25, Cap. 2")
+        subtitulo = self.subtitulo = QLabel(SUBTITULOS_NORMA["2025"])
         subtitulo.setStyleSheet("color: #64738a; font-size: 12px; padding: 2px 4px 6px 4px;")
         lp.addWidget(subtitulo)
         lp.addWidget(scroll, 1)
@@ -414,6 +432,10 @@ class EdificioSprfvPage(FormularioBase):
         self.tabs.addTab(self.reporte, "Memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
 
+        self.comparacion = ReporteTexto(resaltador=ResaltadoReporte)
+        self.comparacion.poner_citas_activas(False)
+        self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
+
         # Caso de carga mostrado (vale para el 3D y la planta de zonas): arriba de las pestañas, solo en ellas.
         self.modo_3d = Segmentado(list(MODOS_3D))
         self.modo_3d.elegir(MODO_PRESIONES)
@@ -495,6 +517,8 @@ class EdificioSprfvPage(FormularioBase):
             theta=self._leer_float("theta", "Ángulo de cubierta"),
             v=self._leer_float("v", "Velocidad básica del viento"),
             exposicion=self.valor("exposicion"),
+            categoria_riesgo=self.valor("categoria_riesgo"),
+            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
             clasificacion=clasificacion,
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
@@ -506,6 +530,26 @@ class EdificioSprfvPage(FormularioBase):
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
             **self._args_g(),
         )
+
+    def norma(self) -> str:
+        """Edición con la que se calcula: ``"2025"`` o ``"2005"``."""
+        return NORMAS.get(self.valor("norma"), "2025")
+
+    def _calcular(self, args: argparse.Namespace):
+        """Resultado de la edición elegida (la exposición A solo existe en la 2005)."""
+        if self.norma() == "2005":
+            return calcular_resultados_2005(args)
+        if args.exposicion == "A":
+            raise ErrorEntrada("La exposición A no existe en CIRSOC 102-25 (Art. 1.7.3: solo B, C y D).",
+                               "Elegí B, C o D, o calculá con la norma CIRSOC 102-2005.")
+        return calcular_resultados(args)
+
+    def _on_norma(self) -> None:
+        n = self.norma()
+        self.subtitulo.setText(SUBTITULOS_NORMA[n])
+        self.reporte.poner_citas_activas(n == "2025")
+        self.tarjetas["qh"].setToolTip("qh = 0,613·Kh·Kzt·Kd·Ke·V² (Ec. 1.13-1), en la unidad de presión elegida" if n == "2025"
+                                       else "qh = 0,613·Kh·Kzt·Kd·V²·I (Art. 5.10, Ec. 13), en la unidad de presión elegida")
 
     def _args_g(self) -> dict:
         metodo = METODOS_G_UI.get(self.valor("metodo_g"), "fijo_085")
@@ -548,7 +592,8 @@ class EdificioSprfvPage(FormularioBase):
 
         motivo = ""
         try:
-            self._ultimo_resultado = calcular_resultados(self.armar_args())
+            args = self.armar_args()
+            self._ultimo_resultado = self._calcular(args)
         except ErrorEntrada as exc:
             self._ultimo_resultado = None
             motivo = self.mensaje_error(exc).replace("\n\n", " ")
@@ -557,6 +602,7 @@ class EdificioSprfvPage(FormularioBase):
             self._ultimo_resultado = None
             motivo = "Error inesperado al calcular: revisá los datos (el detalle quedó en el registro)."
         self.poner_aviso_calculo(motivo)
+        self._actualizar_comparacion(motivo)
 
         direccion = DIRECCIONES_VISTA[self.combo_direccion.currentText()]
         zonas = self._ultimo_resultado.resultados[direccion] if self._ultimo_resultado is not None else None
@@ -567,6 +613,16 @@ class EdificioSprfvPage(FormularioBase):
         self.presiones.redibujar()
         self._mostrar_3d()
         self._actualizar_tarjetas()
+
+    def _actualizar_comparacion(self, motivo: str) -> None:
+        """Pestaña de comparación: las dos ediciones con los datos actuales del formulario."""
+        if motivo:
+            self.comparacion.setPlainText(f"No se puede comparar todavía: {motivo}")
+            return
+        try:
+            self.comparacion.setPlainText(generar_reporte_comparacion(self.armar_args()))
+        except ErrorEntrada as exc:
+            self.comparacion.setPlainText(f"No se puede comparar: {self.mensaje_error(exc).replace(chr(10) * 2, ' ')}")
 
     def _mostrar_3d(self) -> None:
         if not hasattr(self, "visor"):
@@ -597,7 +653,8 @@ class EdificioSprfvPage(FormularioBase):
         gcpi = max((abs(z.gcpi_utilizado) for z in todas), default=0.0)
         pmax = max((z.p_neta for z in todas), default=0.0)
         pmin = min((z.p_neta for z in todas), default=0.0)
-        sub = f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}"
+        sub = (f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · I = {r.importancia:.2f}" if r.norma == "2005"
+               else f"Kh = {r.kh:.2f} · Kd = {r.kd:.2f} · Ke = {r.ke:.2f}")
         if r.kzt_variable:
             paralela = r.qh_por_direccion[DireccionViento.PARALELA_A_CUMBRERA]
             sub = f"normal · paralelo: {un.fmt(paralela, 3, signo=False)} {un.actual()} (Kzt variable)"
@@ -610,7 +667,8 @@ class EdificioSprfvPage(FormularioBase):
     # ---------------------------------------------------------------- acciones
     def calcular(self) -> None:
         try:
-            reporte = generar_reporte(self.armar_args())
+            args = self.armar_args()
+            reporte = generar_reporte_2005(args) if self.norma() == "2005" else generar_reporte(args)
         except ErrorEntrada as exc:
             QMessageBox.critical(self, "Error de cálculo", self.mensaje_error(exc))
             return
@@ -618,6 +676,10 @@ class EdificioSprfvPage(FormularioBase):
         self.tabs.setCurrentWidget(self.reporte)
 
     def exportar_pdf(self) -> None:
+        if self.norma() == "2005":
+            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
+                                    "Con la edición 2005 usá la pestaña «Memoria de cálculo» (texto).")
+            return
         try:
             args = self.armar_args()
             resultado = calcular_resultados(args)

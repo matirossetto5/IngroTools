@@ -382,6 +382,9 @@ class ResultadoCalculo:
     kzt_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
     qh_por_direccion: dict[DireccionViento, float] = field(default_factory=dict)
     qz_abertura_por_direccion: dict[DireccionViento, float | None] = field(default_factory=dict)
+    # Edición del reglamento con la que se calculó. En «2005» ``ke`` no aplica (vale 1) y rige ``importancia`` (Tabla 1).
+    norma: str = "2025"
+    importancia: float | None = None
 
     @property
     def kzt_variable(self) -> bool:
