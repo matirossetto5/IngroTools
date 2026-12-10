@@ -31,7 +31,7 @@ from reportes.escenas_tipologias import casos_paneles, escena_paneles
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, rotular_encabezados
+from ..widgets.reporte import rotular_encabezados, MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -203,7 +203,7 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
         self.nota.setStyleSheet("color: #b45309;")
         lay.addWidget(self.nota)
         self.tabs.addTab(pagina, "Resultados")
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

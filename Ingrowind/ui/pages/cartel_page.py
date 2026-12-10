@@ -37,7 +37,7 @@ from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto
+from ..widgets.reporte import ReporteTexto, MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         lp.addWidget(self.esquema, 1)
         self.tabs.addTab(pag, "Esquema y fuerzas")
 
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         self.comparacion = ReporteTexto()
         self.comparacion.poner_citas_activas(False)

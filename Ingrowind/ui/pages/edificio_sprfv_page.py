@@ -55,7 +55,7 @@ from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
-from ..widgets.reporte import ReporteTexto, ResaltadorMemoria
+from ..widgets.reporte import ReporteTexto, ResaltadorMemoria, MemoriaGuiada
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
 from ..widgets.visor_3d import Visor3D, renderizar
 
@@ -394,7 +394,7 @@ class EdificioSprfvPage(FormularioBase):
         self.presiones = MplCanvas((9, 6))
         self.tabs.addTab(self.presiones, "Zonas en planta")
 
-        self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
+        self.reporte = MemoriaGuiada(resaltador=ResaltadoReporte)
         self.tabs.addTab(self.reporte, "Memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
 

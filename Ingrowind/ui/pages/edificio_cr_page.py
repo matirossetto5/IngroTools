@@ -48,7 +48,7 @@ from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla, rotular_encabezados
+from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla, rotular_encabezados, MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -272,7 +272,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         lm.addWidget(self.mapa, 1)
         self.tabs.addTab(mapa, "Mapa de zonas")
 
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         self.comparacion = ReporteTexto()
         self.comparacion.poner_citas_activas(False)

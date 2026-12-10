@@ -33,7 +33,7 @@ from reportes.escenas_tipologias import casos_otras, escena_otras
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, conectar_citas_en_tabla
+from ..widgets.reporte import conectar_citas_en_tabla, MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -185,7 +185,7 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
         lay.addWidget(self.tabla, 1)
         lay.addWidget(self.nota)
         self.tabs.addTab(pagina, "Resultados")
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

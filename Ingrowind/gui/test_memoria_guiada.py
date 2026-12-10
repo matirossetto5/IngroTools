@@ -1,0 +1,128 @@
+"""Vista guiada de la memoria (ui/widgets/memoria_html.py): estructura, ecuaciones, citas y fidelidad al texto."""
+
+from __future__ import annotations
+
+import html
+import os
+import re
+from collections import Counter
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from ui.widgets.memoria_html import a_html  # noqa: E402
+
+MUESTRA = """\
+══════════════════════════════════════════════════════════════
+MEMORIA DE CÁLCULO — SPRFV DE EDIFICIO
+══════════════════════════════════════════════════════════════
+CIRSOC 102-25
+
+1. DATOS DE ENTRADA
+──────────────────────────────────────────────────────────────
+
+  Planta                     : 40.00 m (cumbrera)
+  Velocidad básica V         : 45.0 m/s
+
+2. COEFICIENTES GENERALES (Cap. 1)
+──────────────────────────────────────────────────────────────
+
+  2.1 qh — Presión dinámica
+      Fuente: Art. 1.13.2, Ec. 1.13-1.
+      qh = 0,613 · Kh · Kzt · Kd · Ke · V²
+      qh = 0,613 · 0.9541 · 1.000 · 0.850 · 1.0000 · 45.0² = 1006.6 N/m²
+
+3. PRESIONES
+──────────────────────────────────────────────────────────────
+
+  Zona                                  Cp    p [kN/m²]
+  --------------------------------------------------------
+  Pared a barlovento (GCpi+)          0.80        0.503
+  Pared a sotavento (GCpi+)          -0.50       -0.609
+
+4. Observaciones
+  · Valores sin verificación técnica externa.
+"""
+
+
+def _visible(pagina: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", " ", pagina))
+
+
+def test_estructura_pasos_ecuaciones_y_glosario():
+    pagina, _ = a_html(MUESTRA)
+    texto = _visible(pagina)
+    assert "Memoria de cálculo" in texto and "Cómo leer esta memoria" in texto
+    assert "Datos de entrada" in texto and "Coeficientes generales" in texto  # títulos legibles, no en mayúsculas
+    for etiqueta in ("ECUACIÓN", "CÁLCULO", "DONDE"):
+        assert etiqueta in texto
+    assert "presión dinámica a la altura media de cubierta" in texto  # glosario de qh
+    assert "1006.6 N/m²" in texto
+    assert 'name="paso1"' in pagina and 'href="#paso2"' in pagina  # índice navegable
+
+
+def test_las_citas_son_enlaces_y_se_pueden_apagar():
+    pagina, citas = a_html(MUESTRA)
+    assert any(c.clave == "art:1.13.2" for c in citas)
+    assert 'href="cita:0"' in pagina
+    sin, citas_sin = a_html(MUESTRA, citas_activas=False)
+    assert "cita:" not in sin and not citas_sin
+
+
+def test_tabla_real_con_columnas_alineadas():
+    pagina, _ = a_html(MUESTRA)
+    assert pagina.count("<th") == 3
+    assert pagina.count("<tr") >= 3
+
+
+def test_el_glosario_explica_cada_simbolo_una_sola_vez():
+    pagina, _ = a_html(MUESTRA + "\n  2.2 qh otra vez\n      qh = 1.0 N/m²\n".replace("\n  2.2", "\n  2.2"))
+    assert _visible(pagina).count("presión dinámica a la altura media de cubierta") == 1
+
+
+def test_texto_irreconocible_no_rompe():
+    pagina, _ = a_html("cualquier cosa\nque no tiene estructura =\n")
+    assert "cualquier cosa" in _visible(pagina)
+    pagina, _ = a_html("")
+    assert pagina
+
+
+def _numeros(texto: str) -> Counter:
+    return Counter(re.findall(r"\d+(?:[.,]\d+)?", texto))
+
+
+@pytest.mark.parametrize("modulo,clase", [
+    ("edificio_cr_page", "EdificioCrPage"), ("cartel_page", "CartelPage"), ("cubierta_aislada_page", "CubiertaAisladaPage"),
+    ("cubiertas_curvas_page", "CubiertasCurvasPage"), ("silos_page", "SilosPage"),
+    ("otras_estructuras_page", "OtrasEstructurasPage"), ("paneles_solares_page", "PanelesSolaresPage"),
+])
+def test_la_vista_guiada_conserva_todos_los_numeros(modulo, clase):
+    """Ninguna cifra de la memoria original se pierde ni se inventa al darle formato."""
+    import importlib
+
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    pagina = getattr(importlib.import_module(f"ui.pages.{modulo}"), clase)()
+    original = pagina.reporte.toPlainText()
+    assert original.strip()
+    guiada, _ = a_html(original)
+    faltan = _numeros(original) - _numeros(_visible(guiada))
+    assert not faltan, f"cifras que se perdieron al formatear: {dict(faltan)}"
+
+
+def test_widget_alterna_vistas_y_conserva_el_texto_original():
+    from PySide6.QtWidgets import QApplication
+
+    from ui.widgets.reporte import MemoriaGuiada
+
+    QApplication.instance() or QApplication([])
+    w = MemoriaGuiada()
+    w.setPlainText(MUESTRA)
+    assert w.toPlainText() == MUESTRA  # lo que se exporta es el texto original
+    assert w.pila.currentWidget() is w.navegador
+    w.mostrar_guiada(False)
+    assert w.pila.currentWidget() is w.texto and w.texto.toPlainText() == MUESTRA
+    w.poner_citas_activas(False)
+    assert w.document().property("sin_citas") is True

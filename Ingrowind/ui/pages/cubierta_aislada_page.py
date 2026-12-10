@@ -37,7 +37,7 @@ from reportes.escenas_tipologias import casos_cubierta_aislada, escena_cubierta_
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto, rotular_encabezados
+from ..widgets.reporte import ReporteTexto, rotular_encabezados, MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -207,7 +207,7 @@ class CubiertaAisladaPage(PaginaTipologia, FormularioBase):
                                    "cubierta; zonas A-D (Fig. I.1) para revestimiento y fijaciones (donde se superponen, el "
                                    "mayor).", self.tabla_2005)
         self.tabs.addTab(self.tab_2005, "Anexo I (2005)")
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         self.comparacion = ReporteTexto()
         self.comparacion.poner_citas_activas(False)
