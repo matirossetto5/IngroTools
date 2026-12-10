@@ -605,6 +605,7 @@ class _Conversor:
             m = _RE_CLAVE_VALOR.match(" " * max(ln.sangria, 2) + t)
             if (m and "=" not in m.group(1) and len(m.group(1).split()) <= 6
                     and len(m.group(2).split()) < 9
+                    and not m.group(1).startswith("Variación")
                     and m.group(1).count("(") == m.group(1).count(")")):
                 if ecuaciones or lista:
                     cerrar()
