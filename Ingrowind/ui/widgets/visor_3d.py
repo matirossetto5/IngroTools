@@ -570,6 +570,13 @@ def _paso_grilla(extension: float) -> float:
     return 10 * pot
 
 
+def imagen_escena(escena: Escena, ancho: int = 1000, alto: int = 620, escala: float = 1.5) -> QImage:
+    """Escena -> QImage (para incrustar el modelo 3D en la memoria en pantalla)."""
+    visor = Visor3D()
+    visor.mostrar(escena)
+    return visor.imagen(ancho, alto, escala)
+
+
 def renderizar(escena: Escena, camara: Camara | None = None, ancho: int = 1150, alto: int = 720,
                escala: float = 2.5):
     """Escena -> arreglo numpy RGBA (alto x ancho x 4) para insertar en el PDF con matplotlib."""

@@ -4,9 +4,10 @@ clic, abre la página del reglamento donde está (ver `ui/reglamento.py`)."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QFont, QImage, QMouseEvent, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,6 +26,7 @@ from .memoria_html import a_html
 from .visor_pagina import abrir_cita
 
 COLOR_CITA = "#1d5fa8"
+ANCHO_FIGURA = 620  # px lógicos de las figuras de la memoria guiada
 
 
 def formato_cita() -> QTextCharFormat:
@@ -192,6 +194,9 @@ class MemoriaGuiada(QWidget):
         self._original = ""
         self._citas: list[Cita] = []
         self._activas = True
+        self._casos_figuras: list[str] = []
+        self._fabrica_figuras: Callable[[str], QImage] | None = None
+        self._figuras_pendientes = False
         self.texto = ReporteTexto(resaltador=resaltador)
         self.navegador = QTextBrowser()
         self.navegador.setOpenLinks(False)
@@ -264,10 +269,34 @@ class MemoriaGuiada(QWidget):
         self.boton_guiada.setChecked(guiada)
         self.boton_texto.setChecked(not guiada)
 
+    def poner_figuras(self, casos: list[str], fabrica: Callable[[str], QImage] | None) -> None:
+        """Figuras de la memoria: ``fabrica(caso)`` devuelve la imagen de cada caso (p. ej. el modelo 3D). Se dibujan
+        recién cuando la memoria se ve, para no pagar el render en cada tecla del formulario."""
+        self._casos_figuras = list(casos) if fabrica is not None else []
+        self._fabrica_figuras = fabrica
+        if self._original:
+            self._renderizar()
+
+    def showEvent(self, event) -> None:  # noqa: N802 -- API de Qt
+        super().showEvent(event)
+        if self._figuras_pendientes:
+            self._renderizar()
+
     def _renderizar(self) -> None:
-        pagina, self._citas = a_html(self._original, self._activas)
+        imagenes: list[tuple[str, QImage]] = []
+        self._figuras_pendientes = bool(self._casos_figuras) and not self.isVisible()
+        if self._casos_figuras and self._fabrica_figuras is not None and not self._figuras_pendientes:
+            try:
+                imagenes = [(caso, self._fabrica_figuras(caso)) for caso in self._casos_figuras]
+            except Exception:  # noqa: BLE001 -- un dibujo que falla no debe dejar la memoria en blanco
+                imagenes = []
+        figuras = [(caso, f"fig:{k}", round(ANCHO_FIGURA * img.height() / max(img.width(), 1)))
+                   for k, (caso, img) in enumerate(imagenes)]
+        pagina, self._citas = a_html(self._original, self._activas, figuras)
         barra = self.navegador.verticalScrollBar().value()
         self.navegador.setHtml(pagina)
+        for k, (_, img) in enumerate(imagenes):  # setHtml vacía los recursos: se agregan después
+            self.navegador.document().addResource(QTextDocument.ImageResource, QUrl(f"fig:{k}"), img)
         self.navegador.verticalScrollBar().setValue(barra)
 
     def _zoom(self, paso: int) -> None:

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Sequence
 from collections import Counter
 
 from ui.citas import Cita, encontrar_citas
@@ -483,9 +484,10 @@ def _titulo_legible(titulo: str) -> str:
 
 # --------------------------------------------------------------------------------------------- documento
 class _Conversor:
-    def __init__(self, lineas: list[str], activas: bool) -> None:
+    def __init__(self, lineas: list[str], activas: bool, figuras: Sequence[tuple] = ()) -> None:
         self.lineas = lineas
         self.activas = activas
+        self.figuras = list(figuras)  # (título, recurso de imagen[, alto en px a 620 de ancho])
         self.citas: list[Cita] = []
         self.vistos: set[str] = set()
         self.indice: list[tuple[str, str, str, bool]] = []  # (ancla, número, título, es_subsección)
@@ -698,7 +700,10 @@ class _Conversor:
         cuerpo_secciones: list[str] = []
         for numero, titulo_sec, contenido in secciones:
             cuerpo_secciones.append(self._render_seccion(numero, titulo_sec, contenido))
+        if self.figuras:
+            self.indice.insert(0, ("figuras", "▣", "Figuras del modelo", False))
         partes.append(self._indice())
+        partes.append(self._bloque_figuras())
         partes += cuerpo_secciones
         return ('<html><body style="font-family:\'Segoe UI\',\'Inter\',\'DejaVu Sans\',sans-serif; '
                 f'color:{TEXTO}; font-size:10.5pt">' + "".join(partes) + "</body></html>")
@@ -777,6 +782,24 @@ class _Conversor:
         self._seccion(bloque, es_obs)
         return cabecera + "".join(self.cuerpo)
 
+    def _bloque_figuras(self) -> str:
+        """Las vistas del modelo (las mismas del visor 3D) para que la memoria se lea con el dibujo al lado."""
+        if not self.figuras:
+            return ""
+        filas = []
+        for k, (titulo, recurso, *alto) in enumerate(self.figuras, 1):
+            medidas = f' width="620" height="{alto[0]}"' if alto else ""
+            rotulo = f'<b>Figura {k}.</b> {_esc(titulo)}' if titulo and titulo != "—" else f'<b>Figura {k}</b>'
+            filas.append(f'<tr><td align="center" style="border:1px solid {BORDE}"><img src="{recurso}"{medidas}>'
+                         f'<br><span style="color:{SUAVE}; font-size:9pt">{rotulo}</span></td></tr>')
+        return (f'<a name="figuras"></a><table width="100%" cellspacing="0" cellpadding="7" '
+                f'style="margin-top:16px; margin-bottom:4px"><tr>'
+                f'<td width="34" align="center" bgcolor="{AZUL}" style="color:#ffffff; font-size:13pt"><b>▣</b></td>'
+                f'<td bgcolor="{FONDO_TITULO}" style="color:{AZUL_OSCURO}; font-size:13pt"><b>Figuras del modelo</b>'
+                f'</td></tr></table><table width="100%" cellspacing="0" cellpadding="6">{"".join(filas)}</table>'
+                f'<p style="color:{SUAVE}; font-size:9pt">Vistas esquemáticas: las flechas son normales a cada cara y '
+                f'su largo es proporcional a |p| (la presión llega a la cara, la succión sale de ella).</p>')
+
     def _indice(self) -> str:
         if len(self.indice) < 2:
             return ""
@@ -795,10 +818,12 @@ class _Conversor:
                 f'</span><table cellspacing="0" cellpadding="1">{"".join(filas)}</table></td></tr></table>')
 
 
-def a_html(texto: str, citas_activas: bool = True) -> tuple[str, list[Cita]]:
-    """HTML de la memoria y la lista de citas a las que apuntan los enlaces ``cita:N``."""
+def a_html(texto: str, citas_activas: bool = True,
+           figuras: Sequence[tuple] = ()) -> tuple[str, list[Cita]]:
+    """HTML de la memoria y la lista de citas a las que apuntan los enlaces ``cita:N``. ``figuras`` son pares
+    (título, recurso de imagen[, alto]) que se muestran entre el contenido y los pasos."""
     try:
-        conversor = _Conversor(texto.splitlines(), citas_activas)
+        conversor = _Conversor(texto.splitlines(), citas_activas, figuras)
         return conversor.convertir(), conversor.citas
     except Exception:  # noqa: BLE001 -- una memoria nunca debe quedar en blanco por un formato inesperado
         return (f'<html><body><pre style="font-family:{FUENTE_MONO}">{_esc(texto)}</pre></body></html>', [])

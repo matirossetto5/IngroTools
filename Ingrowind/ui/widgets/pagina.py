@@ -39,7 +39,7 @@ from reportes.escena_3d import Escena
 
 from .datos_proyecto import pedir_datos_proyecto
 from .seccion import Seccion, TarjetaResultado, nota
-from .visor_3d import Visor3D, renderizar
+from .visor_3d import Visor3D, imagen_escena, renderizar
 
 AYUDA_3D = ("Arrastrá para girar · clic derecho o Mayús para desplazar · rueda para acercar · doble clic restablece · "
             "pasá el mouse sobre una cara para ver sus valores.")
@@ -210,11 +210,19 @@ class PaginaTipologia:
             for t in self.tarjetas.values():
                 t.poner("—", "revisá los datos")
             self.vista.poner(["—"], None)
+            self._figuras_memoria([], None)
             return
         valores = self.tarjetas_de(r)
         for clave, t in self.tarjetas.items():
             t.poner(*valores.get(clave, ("—", "")))
         self.vista.poner(self.casos_3d(r), lambda caso, r=r: self.escena_3d(r, caso))
+        self._figuras_memoria(self.casos_3d(r), lambda caso, r=r: imagen_escena(self.escena_3d(r, caso)))
+
+    def _figuras_memoria(self, casos, fabrica) -> None:
+        """La memoria guiada muestra los mismos modelos 3D que el visor (y que el PDF)."""
+        memoria = getattr(self, "reporte", None)
+        if hasattr(memoria, "poner_figuras"):
+            memoria.poner_figuras(casos, fabrica)
 
     # ------------------------------------------------------------------ PDF
     def datos_formulario(self) -> list[tuple[str, str]]:

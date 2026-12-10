@@ -152,3 +152,31 @@ def test_la_comparacion_2005_2025_es_una_tabla_con_variacion_coloreada():
     assert "#9a3412" in pagina  # variación positiva (más carga en la 2025)
     faltan = _numeros(COMPARACION) - _numeros(_visible(pagina))
     assert not faltan, dict(faltan)
+
+
+def test_memoria_incrusta_las_figuras():
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    from ui.widgets.reporte import MemoriaGuiada
+
+    app = QApplication.instance() or QApplication([])
+    pagina, _ = a_html(MUESTRA, True, [("Caso A", "fig:0")])
+    assert 'src="fig:0"' in pagina and "Figuras del modelo" in pagina and "Figura 1." in pagina
+    assert "<img" not in a_html(MUESTRA)[0]
+
+    def fabrica(caso: str) -> QImage:
+        img = QImage(300, 200, QImage.Format_ARGB32)
+        img.fill(QColor("#c0392b"))
+        return img
+
+    m = MemoriaGuiada()
+    m.resize(700, 500)
+    m.setPlainText(MUESTRA)
+    m.poner_figuras(["Caso A", "Caso B"], fabrica)
+    assert "<img" not in m.navegador.toHtml()  # oculta: todavía no se dibujaron
+    m.show()
+    app.processEvents()
+    assert m.navegador.toHtml().count("<img") == 2
+    m.poner_figuras([], None)
+    assert "<img" not in m.navegador.toHtml()
