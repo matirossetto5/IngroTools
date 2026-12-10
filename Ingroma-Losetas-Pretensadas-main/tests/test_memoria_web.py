@@ -55,3 +55,18 @@ def test_sale_en_pdf_word_y_texto(tmp_path):
         assert (tmp_path / "m.docx").stat().st_size > 0
     motor.exportar_texto(m, str(tmp_path / "m.txt"))
     assert "Mu = 10 kgm" in (tmp_path / "m.txt").read_text(encoding="utf-8")
+
+
+def test_las_figuras_se_resuelven_o_se_omiten(tmp_path):
+    import numpy as np
+    from PIL import Image
+    Image.new("RGB", (4, 3), "red").save(tmp_path / "d.webp")
+    texto = json.dumps({"app": "INGROMA Entrepisos", "bloques": [
+        {"tipo": "figura", "svg": "<svg/>", "texto": "esquema"},
+        {"tipo": "figura", "archivo": "d.webp", "texto": "detalle"},
+        {"tipo": "figura", "archivo": "../fuera.webp", "texto": "fuera de www"},
+    ]})
+    m = memoria_web.memoria_desde_json(texto, lambda svg: np.zeros((2, 2, 4), np.uint8), tmp_path)
+    assert [b.texto for b in m.bloques] == ["esquema", "detalle"]
+    assert m.bloques[1].imagen.shape == (3, 4, 4)
+    assert memoria_web.memoria_desde_json(texto).bloques == []      # sin rasterizador ni carpeta: se omiten

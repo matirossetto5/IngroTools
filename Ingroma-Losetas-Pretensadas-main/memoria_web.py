@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 _SHARED = Path(__file__).resolve().parent.parent / "shared"
@@ -18,7 +19,7 @@ if _SHARED.exists() and str(_SHARED) not in sys.path:
 from ingro_brand.memoria import Bloque, DatosProyecto, Memoria  # noqa: E402
 
 APP = "INGROMA Entrepisos"
-_TIPOS = {"titulo", "seccion", "sub", "texto", "dato", "nota", "ok", "nok", "sep", "tabla"}
+_TIPOS = {"titulo", "seccion", "sub", "texto", "dato", "nota", "ok", "nok", "sep", "tabla", "figura"}
 ALCANCE = (("Responsabilidad", ("Este documento es una ayuda de cálculo. La verificación final y la responsabilidad "
                                 "profesional del diseño quedan a cargo del profesional actuante.",)),)
 
@@ -27,10 +28,32 @@ def _pares(valor) -> list[tuple[str, str]]:
     return [(str(k), str(v)) for k, v in (valor or [])]
 
 
-def _bloque(d: dict) -> Bloque:
+def _imagen_de_archivo(relativa: str, carpeta: Path | None):
+    """Imagen de catálogo (webp/png) de `www/` como arreglo RGBA; None si no está o no se puede leer."""
+    if carpeta is None:
+        return None
+    ruta = (carpeta / relativa).resolve()
+    if carpeta.resolve() not in ruta.parents or not ruta.is_file():     # nunca fuera de www/
+        return None
+    try:
+        import numpy as np
+        from PIL import Image
+        with Image.open(ruta) as im:
+            return np.asarray(im.convert("RGBA")).copy()
+    except (OSError, ValueError, ImportError):
+        return None
+
+
+def _bloque(d: dict, rasterizar: Callable[[str], object] | None, carpeta: Path | None) -> Bloque | None:
     tipo = d.get("tipo")
     if tipo not in _TIPOS:
         raise ValueError(f"Tipo de bloque desconocido en la memoria: {tipo!r}")
+    if tipo == "figura":
+        if d.get("svg"):
+            imagen = rasterizar(d["svg"]) if rasterizar is not None else None
+        else:
+            imagen = _imagen_de_archivo(str(d.get("archivo") or ""), carpeta)
+        return Bloque("figura", str(d.get("texto") or ""), imagen) if imagen is not None else None
     if tipo == "tabla":
         filas = tuple(tuple(str(c) for c in fila) for fila in d.get("filas") or ())
         if not filas:
@@ -40,8 +63,11 @@ def _bloque(d: dict) -> Bloque:
     return Bloque(tipo, str(d.get("texto") or ""))
 
 
-def memoria_desde_json(texto: str) -> Memoria:
-    """`Memoria` a partir del JSON de `MemoriaNeutra` (ver `utils/memoria.ts`)."""
+def memoria_desde_json(texto: str, rasterizar: Callable[[str], object] | None = None,
+                       carpeta_imagenes: Path | None = None) -> Memoria:
+    """`Memoria` a partir del JSON de `MemoriaNeutra` (ver `utils/memoria.ts`). Las figuras necesitan
+    `rasterizar(svg) -> ndarray RGBA` (esquemas, con Qt) y `carpeta_imagenes` (`www/`, detalles de catálogo);
+    sin ellos se omiten."""
     datos = json.loads(texto)
     if not isinstance(datos, dict) or datos.get("app") != APP:
         raise ValueError("La página no entregó una memoria de INGROMA Entrepisos.")
@@ -51,7 +77,7 @@ def memoria_desde_json(texto: str) -> Memoria:
         titulo=datos.get("titulo", "Memoria de cálculo"),
         subtitulo=datos.get("subtitulo", ""),
         producto=datos.get("producto", APP),
-        bloques=[_bloque(b) for b in datos.get("bloques", [])],
+        bloques=[b for b in (_bloque(x, rasterizar, carpeta_imagenes) for x in datos.get("bloques", [])) if b is not None],
         datos=_pares(datos.get("datos")),
         resultados=_pares(datos.get("resultados")),
         proyecto=DatosProyecto(obra=p.get("obra", ""), comitente=p.get("comitente", ""),

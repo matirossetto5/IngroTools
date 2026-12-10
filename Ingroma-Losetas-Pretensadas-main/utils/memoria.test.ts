@@ -5,7 +5,7 @@ import { DEFAULT_INPUTS } from "../constants";
 import { EMPTY_PROJECT } from "./projectFile";
 import { memoriaShap, memoriaSteelDeck } from "./memoria";
 
-const TIPOS = new Set(["titulo", "seccion", "sub", "texto", "dato", "nota", "ok", "nok", "sep", "tabla"]);
+const TIPOS = new Set(["titulo", "seccion", "sub", "texto", "dato", "nota", "ok", "nok", "sep", "tabla", "figura"]);
 
 const controlar = (m: ReturnType<typeof memoriaShap>) => {
   expect(m).toBeDefined();
@@ -17,6 +17,10 @@ const controlar = (m: ReturnType<typeof memoriaShap>) => {
       expect(b.estilos!.length).toBe(b.filas!.length);
       const cols = b.filas![0].length;
       for (const f of b.filas!) expect(f.length).toBe(cols);
+    } else if (b.tipo === "figura") {
+      expect(Boolean(b.svg) !== Boolean(b.archivo)).toBe(true);
+      if (b.svg) expect(b.svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" /);
+      if (b.archivo) expect(b.archivo).toMatch(/\.webp$/);
     } else {
       expect(b.texto, b.tipo).toBeTruthy();
     }
@@ -31,6 +35,8 @@ describe("memoria neutra", () => {
     const m = memoriaShap(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS), EMPTY_PROJECT);
     controlar(m);
     expect(m!.bloques.some((b) => b.tipo === "seccion" && b.texto!.startsWith("1. Datos"))).toBe(true);
+    expect(m!.bloques.filter((b) => b.tipo === "figura" && b.svg).length).toBe(2);
+    expect(m!.bloques.filter((b) => b.tipo === "figura" && b.archivo).length).toBeGreaterThan(2);
   });
 
   it("losa SHAP con voladizo y precios", () => {

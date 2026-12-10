@@ -3,7 +3,11 @@
 // mismo membrete, carátula, índice y pie que el resto de las herramientas. El texto es el mismo de las memorias de
 // pantalla (`CalculationReport.tsx`, `SteelDeckReport.tsx`), en texto plano.
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { CalculationResult, InputState } from "../types";
+import { DeckSchemes, DECK_SCHEMES_NOTE, ShapSchemes, SHAP_SCHEMES_NOTE } from "../components/Schemes";
+import { FigureSet, alcorFigureSet, shapFigureSet } from "../components/CatalogFigures";
 import { designation, ESTIMATED_CHECKS_NOTE } from "../constants";
 import { fmt } from "./format";
 import { DECK } from "../steelDeck/alcor75";
@@ -14,13 +18,15 @@ import { DEFAULT_TAKEOFF_SETTINGS, Takeoff, TakeoffItem, TakeoffSettings, deckTa
 import type { ProjectInfo } from "./projectFile";
 
 export type TipoBloque =
-  | "titulo" | "seccion" | "sub" | "texto" | "dato" | "nota" | "ok" | "nok" | "sep" | "tabla";
+  | "titulo" | "seccion" | "sub" | "texto" | "dato" | "nota" | "ok" | "nok" | "sep" | "tabla" | "figura";
 
 export interface BloqueNeutro {
   tipo: TipoBloque;
   texto?: string;
   filas?: string[][]; // tabla: la primera fila es el encabezado
   estilos?: string[]; // tabla: "", "rubro" o "destacado" por fila
+  svg?: string; // figura: dibujo SVG autónomo (Python lo pasa a imagen); `texto` es la leyenda
+  archivo?: string; // figura: imagen de catálogo, ruta relativa a www/ (Python la lee del disco)
 }
 
 export interface MemoriaNeutra {
@@ -50,11 +56,36 @@ class Constructor {
   tabla(titulo: string | undefined, filas: string[][], estilos?: string[]) {
     this.bloques.push({ tipo: "tabla", texto: titulo, filas, estilos: estilos ?? filas.map(() => "") });
   }
+  figuraSvg(svg: string, leyenda: string) { this.bloques.push({ tipo: "figura", svg, texto: leyenda }); }
+  figuraArchivo(archivo: string, leyenda: string) { this.bloques.push({ tipo: "figura", archivo, texto: leyenda }); }
   lista(titulo: string, items: string[]) {
     this.sub(titulo);
     this.texto(items.map((i) => `• ${i}`).join("\n"));
   }
 }
+
+// ---------------------------------------------------------------------------------------------- figuras
+// Los esquemas del caso (componentes React, SVG con estilos en línea) se pasan a SVG autónomo: uno por dibujo.
+const svgsDe = (el: Parameters<typeof renderToStaticMarkup>[0]): string[] =>
+  renderToStaticMarkup(el)
+    .split(/(?=<svg[ >])/)
+    .filter((s) => s.startsWith("<svg"))
+    .map((s) => s.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '));
+
+const esquemas = (b: Constructor, svgs: string[], nota: string) => {
+  b.seccion("1 bis. Esquemas");
+  svgs.forEach((svg, i) => b.figuraSvg(svg, i === 0 ? "Corte transversal" : "Esquema longitudinal"));
+  b.nota(nota);
+};
+
+// Detalles constructivos del fabricante marcados para la memoria. `src` es la URL de la imagen dentro de www/.
+const detalles = (b: Constructor, title: string, set: FigureSet) => {
+  const figuras = set.figures.filter((f) => f.report);
+  if (figuras.length === 0) return;
+  b.seccion(title);
+  for (const f of figuras) b.figuraArchivo(f.src.replace(/^[a-z]+:\/\/[^/]+/i, "").replace(/^\.?\//, ""), `${f.title}. ${f.caption}`);
+  b.nota(`Dibujos de: ${set.source}`);
+};
 
 // ---------------------------------------------------------------------------------------------- voladizo
 const voladizo = (b: Constructor, title: string, inputs: CantileverInputs, d: CantileverDesign, compressionNote: string, shearNote: string) => {
@@ -168,6 +199,8 @@ export const memoriaShap = (
     ["Hormigón de la capa", geometry.hasTopping ? `H${inputs.materials.concreteGrade}` : "-"],
   ]);
 
+  esquemas(b, svgsDe(createElement(ShapSchemes, { inputs, slab, mesh: results.composite.suggestedMesh || undefined, shored: results.composite.shoredRequired })), SHAP_SCHEMES_NOTE);
+
   b.seccion("2. Análisis de Cargas (por metro de ancho)");
   const permanentes: string[][] = [["Cargas permanentes (D)", "Valor"], ["Peso propio loseta", `${fmt(details.loads.w_slab, 1)} kg/m`]];
   if (geometry.hasTopping) permanentes.push(["Peso capa de compresión", `${fmt(details.loads.w_topping, 1)} kg/m`]);
@@ -273,6 +306,7 @@ export const memoriaShap = (
     "Solo con sobrecargas de baja intensidad (hasta 350 kg/m²) que no varíen rápidamente, y diferencia de temperatura entre la cara superior y el cielorraso menor a 15 °C.",
     "Junta elástica de 5 mm en los bordes longitudinales y alrededor de la losa. Si no se cumplen las condiciones, cielorraso suspendido (alambre galvanizado en la junta cada 0,40 m).",
   ]);
+  detalles(b, "10. Detalles Constructivos (Ficha SHAP)", shapFigureSet(geometry.hasTopping, !!results.cantilever));
 
   return {
     app: PRODUCTO, nombreBase: "memoria_entrepiso_shap",
@@ -326,6 +360,8 @@ export const memoriaSteelDeck = (
     "Normas y criterio: la capacidad de carga se toma de las tablas del fabricante, desarrolladas según el Manual de Diseño SDI/ANSI C-2011 " +
     "(Steel Deck Institute) para losa de un tramo simplemente apoyada. Se agregan verificaciones teóricas independientes según SDI C-2017 y " +
     "CIRSOC 201-05, con las combinaciones de CIRSOC 101/201 (1,2 D + 1,6 L). Unidades: kg, m, cm.");
+
+  esquemas(b, svgsDe(createElement(DeckSchemes, { inputs, r })), DECK_SCHEMES_NOTE);
 
   b.seccion("2. Materiales y Propiedades de la Sección");
   b.tabla(undefined, [
@@ -488,6 +524,7 @@ export const memoriaSteelDeck = (
     "No dejar las placas a la intemperie ni con productos químicos; acopiar sobre tirantes de madera con pendiente, sin cargas que las deformen.",
     "Tablones sobre la placa para el tránsito. Placas limpias (sin virutas) antes de hormigonar. No dejar placas sueltas al final de la jornada.",
   ]);
+  detalles(b, "11. Detalles Constructivos (Alcor 75)", alcorFigureSet({ connectors: inputs.connectors, shored: un.required, cantilever: !!r.cantilever }));
 
   return {
     app: PRODUCTO, nombreBase: "memoria_entrepiso_steeldeck",

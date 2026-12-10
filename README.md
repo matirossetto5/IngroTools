@@ -76,7 +76,7 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
   acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
 
 Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word, interfaz PySide6), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
-`reportes/memoria_comun.py`). **Entrepisos** (la web arma la memoria como datos neutros, `utils/memoria.ts`, y Python la saca en PDF, Word y texto; la interfaz web se mantiene; los esquemas SVG de la memoria impresa del navegador no pasan aún al PDF/Word común). Ver `PLAN_MEJORAS.md`, Fase 9.
+`reportes/memoria_comun.py`). **Entrepisos** (la web arma la memoria como datos neutros, `utils/memoria.ts`, y Python la saca en PDF, Word y texto; la interfaz web se mantiene; los esquemas del caso y los detalles de catálogo también van en el PDF y el Word). Ver `PLAN_MEJORAS.md`, Fase 9.
 
 ## Estado de cada módulo
 

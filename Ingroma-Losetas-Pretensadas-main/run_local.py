@@ -77,6 +77,7 @@ def main() -> int:
     from ingro_brand import apply_theme
     from ingro_brand.ventana import barra_marca, instalar_exportar_en_menu
     from memoria_web import memoria_desde_json
+    from svg_raster import svg_a_array
 
     app = QApplication(sys.argv)
     apply_theme(app)
@@ -174,7 +175,7 @@ def main() -> int:
         if not texto:
             return None
         try:
-            memoria = memoria_desde_json(texto)
+            memoria = memoria_desde_json(texto, svg_a_array, WWW)
         except ValueError as exc:
             QMessageBox.critical(ventana, "Memoria", str(exc))
             return None
