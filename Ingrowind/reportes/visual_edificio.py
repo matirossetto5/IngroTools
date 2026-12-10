@@ -281,7 +281,7 @@ def _etiqueta_zona(eje, x0, y0, ancho, alto, nombre_corto: str, z: ZonaPresion) 
         ha="center",
         va="center",
         rotation=90 if angosta else 0,
-        fontsize=6.4 if (angosta or baja) else 7,
+        fontsize=7.4 if (angosta or baja) else 8.5,
         color="#1a1a1a",
         linespacing=1.15,
         bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="none", alpha=0.85),
@@ -302,7 +302,7 @@ def _etiqueta_pared(eje, xy: tuple[float, float], lado: str, nombre_corto: str, 
     exterior y sin tapar la cubierta ni a los demás rótulos."""
     corrimiento, ha, va = _LADOS_PARED[lado]
     eje.annotate(_texto_zona(nombre_corto, z), xy=xy, xytext=corrimiento, textcoords="offset points", ha=ha, va=va,
-                 fontsize=7, color="#1a1a1a", linespacing=1.15, annotation_clip=False)
+                 fontsize=8.5, color="#1a1a1a", linespacing=1.15, annotation_clip=False)
 
 
 @dataclass
@@ -541,7 +541,7 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion,
         "Cálido = presión (hacia la superficie)   Frío = succión (alejándose de la superficie)",
         transform=eje.transAxes,
         va="top",
-        fontsize=7,
+        fontsize=8,
         color="#555555",
     )
 

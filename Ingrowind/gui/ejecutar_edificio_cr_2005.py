@@ -257,8 +257,11 @@ def calcular_comparacion_cr(args: argparse.Namespace):
     return r05, r25, comparar_cr(r05.filas, r25.filas)
 
 
-def _f(x: float | None, nd: int = 0, signo: bool = True) -> str:
-    return "—" if x is None else (f"{x:+.{nd}f}" if signo else f"{x:.{nd}f}")
+def _f(x: float | None, nd: int = 0, signo: bool = True, pct: bool = False) -> str:
+    if x is None:
+        return "—"
+    texto = f"{x:+.{nd}f}" if signo else f"{x:.{nd}f}"
+    return f"{0:.{nd}f}" if pct and float(texto) == 0 else texto
 
 
 def generar_reporte_comparacion_cr(args: argparse.Namespace) -> str:
@@ -281,8 +284,8 @@ def generar_reporte_comparacion_cr(args: argparse.Namespace) -> str:
     for f in filas:
         L.append(f"  {f.elemento:<9}{f.zona.replace('Zona ', ''):<7}"
                  f"{_f(f.gcp_pos_2005, 2):>8}{_f(f.gcp_pos_2025, 2):>8}{_f(f.gcp_neg_2005, 2):>8}{_f(f.gcp_neg_2025, 2):>8}"
-                 f"{_f(f.p_pos_2005):>8}{_f(f.p_pos_2025):>8}{_f(f.variacion_pos_pct):>6}"
-                 f"{_f(f.p_neg_2005):>9}{_f(f.p_neg_2025):>9}{_f(f.variacion_neg_pct):>6}")
+                 f"{_f(f.p_pos_2005):>8}{_f(f.p_pos_2025):>8}{_f(f.variacion_pos_pct, pct=True):>6}"
+                 f"{_f(f.p_neg_2005):>9}{_f(f.p_neg_2025):>9}{_f(f.variacion_neg_pct, pct=True):>6}")
     L += _subtitulo("ADVERTENCIAS")
     L += [""] + [f"  · {x}" for x in dict.fromkeys(r05.avisos + r25.avisos)]
     L += ["  · «—»: la zona existe en una sola edición (p. ej. la zona 1' o el alero).",
