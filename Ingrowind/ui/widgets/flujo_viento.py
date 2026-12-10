@@ -111,14 +111,40 @@ class FlujoViento:
         x = u * self.dir[0] + s * self.lateral[0]
         y = u * self.dir[1] + s * self.lateral[1]
         return {"x": x, "y": y, "z": base, "base": base, "u": u, "v": self._rng.uniform(0.8, 1.25),
+                "fase": self._rng.uniform(0, 2 * math.pi),
                 "estela": deque([(x, y, base)], maxlen=LARGO_ESTELA), "t": self._rng.random() * PASO_ESTELA}
+
+    def _techo_en(self, x: float, y: float) -> float:
+        celda = self._celda(x, y)
+        return float(self._techo[celda]) if celda is not None else 0.0
+
+    def _en_estela(self, q: dict) -> bool:
+        """La partícula ya pasó por encima de algo (hay techo detrás y ella va más alta) y ahora no hay nada debajo."""
+        atras = self._techo_en(q["x"] - self.dir[0] * 0.6 * self._largo_vista, q["y"] - self.dir[1] * 0.6 * self._largo_vista)
+        return atras > 0 and q["z"] >= atras and self._techo_en(q["x"], q["y"]) <= 0
+
+    def _factor_velocidad(self, q: dict) -> float:
+        adelante = self._techo_en(q["x"] + self.dir[0] * 0.8 * self._largo_vista, q["y"] + self.dir[1] * 0.8 * self._largo_vista)
+        if self._en_estela(q):
+            return 0.6
+        if self._techo_en(q["x"], q["y"]) > 0 and q["z"] >= self._techo_en(q["x"], q["y"]):
+            return 1.3  # por encima del cuerpo el flujo se acelera
+        if adelante > 0 and q["z"] < adelante:
+            return 0.7  # frente a la cara de barlovento
+        return 1.0
+
+    def intensidades(self) -> list[float]:
+        """Opacidad 0..1 de cada partícula: aparece y se desvanece suavemente en los bordes del dominio."""
+        borde = 0.10 * (self._u1 - self._u0)
+        return [max(0.0, min(1.0, (q["u"] - self._u0) / borde, (self._u1 - q["u"]) / borde)) for q in self._particulas]
 
     def avanzar(self, dt: float) -> None:
         if not self.valido:
             return
         dt = min(dt, 0.1)
         for i, q in enumerate(self._particulas):
-            paso = q["v"] * self._rapidez * dt
+            # Velocidad local: frena al llegar al obstáculo, acelera al pasar por encima y se frena en la estela.
+            paso = q["v"] * self._rapidez * dt * self._factor_velocidad(q)
             q["x"] += self.dir[0] * paso
             q["y"] += self.dir[1] * paso
             q["u"] += paso
@@ -127,6 +153,9 @@ class FlujoViento:
             for k in (0.0, 0.5, 1.0):
                 objetivo = max(objetivo, self._altura_libre(q["x"] + self.dir[0] * self._largo_vista * k,
                                                             q["y"] + self.dir[1] * self._largo_vista * k, q["base"]))
+            q["fase"] += dt * 9.0
+            if self._en_estela(q):  # remolino suave detrás del obstáculo (solo hacia arriba: nunca entra en el cuerpo)
+                objetivo += 0.07 * self._zmax * (0.5 + 0.5 * math.sin(q["fase"]))
             q["z"] += (objetivo - q["z"]) * min(1.0, 7.0 * dt)
             # Piso duro: el suavizado no deja que la partícula entre en el cuerpo en el borde de entrada.
             libre = self._altura_libre(q["x"], q["y"], q["base"])

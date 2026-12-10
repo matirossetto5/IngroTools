@@ -57,7 +57,7 @@ from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
 from ..widgets.reporte import ResaltadorMemoria, MemoriaGuiada
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
-from ..widgets.visor_3d import Visor3D, renderizar
+from ..widgets.visor_3d import Visor3D, imagen_escena, renderizar
 
 logger = logging.getLogger(__name__)
 
@@ -579,7 +579,33 @@ class EdificioSprfvPage(FormularioBase):
             rumbo_cumbrera=self.rumbo_cumbrera())
         self.presiones.redibujar()
         self._mostrar_3d()
+        self._actualizar_figuras_memoria()
         self._actualizar_tarjetas()
+
+    def _actualizar_figuras_memoria(self) -> None:
+        """La memoria guiada trae los mismos modelos 3D que el PDF: la nave y las presiones de cada dirección."""
+        geo, r = getattr(self, "_geo", None), self._ultimo_resultado
+        if geo is None or r is None:
+            self.reporte.poner_figuras([], None)
+            return
+        gcpi_pos = self.combo_gcpi.currentText() == "GCpi+"
+        succion = self.combo_techo.currentText() == "Succión"
+        nombres = {DireccionViento.NORMAL_A_CUMBRERA: "Viento normal a la cumbrera",
+                   DireccionViento.PARALELA_A_CUMBRERA: "Viento paralelo a la cumbrera"}
+
+        def fabrica(caso: str):
+            if caso == "Geometría de la nave":
+                return imagen_escena(escena_3d.escena_nave(geo))
+            direccion = next(d for d, n in nombres.items() if n == caso)
+            return imagen_escena(escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, gcpi_pos,
+                                                            succion))
+
+        def destino(caso: str) -> str:
+            return {"Geometría de la nave": "Datos de entrada", "Viento normal a la cumbrera": "viento normal",
+                    "Viento paralelo a la cumbrera": "viento paralelo"}.get(caso, "")
+
+        self.reporte.poner_figuras(["Geometría de la nave", *(nombres[d] for d in r.resultados if d in nombres)],
+                                   fabrica, destino)
 
     def _actualizar_comparacion(self, motivo: str) -> None:
         """Pestaña de comparación: las dos ediciones con los datos actuales del formulario."""

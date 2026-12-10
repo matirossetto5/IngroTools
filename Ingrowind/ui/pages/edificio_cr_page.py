@@ -227,6 +227,9 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_cr(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "Presiones de diseño"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         filas = r.filas + r.inferior
         neg = min(filas, key=lambda f: f.p_negativa_dis, default=None)

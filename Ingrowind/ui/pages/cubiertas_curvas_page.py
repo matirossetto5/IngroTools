@@ -161,6 +161,9 @@ class CubiertasCurvasPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_curvas(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "Presiones de diseño"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         ps = [p for f in r.filas for p in (f.p_gcpi_pos, f.p_gcpi_neg)]
         return {

@@ -129,6 +129,9 @@ class OtrasEstructurasPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_otras(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "SPRFV"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         def presion(f: FilaOE) -> tuple[str, str]:
             return (f"{un.fmt(f.valor, 3)} {un.actual()}", f.concepto.split(",")[0])

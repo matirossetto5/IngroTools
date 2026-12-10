@@ -48,7 +48,7 @@ def test_indice_con_marcadores_y_enlaces_a_la_pagina_correcta(tmp_path):
     doc = _armar(tmp_path / "m.pdf")
     toc = {titulo: pagina for _, titulo, pagina in doc.get_toc()}
     assert toc["Carátula"] == 1 and toc["Índice"] == 2
-    assert toc["Vistas 3D por caso"] == toc["Caso A"] == 3 and toc["Caso B"] == 4
+    assert toc["Caso A"] == 3 and toc["Caso B"] == 4  # sin paso asignado: antes del texto
     for titulo in ("Memoria de cálculo", "3. Sección 3", "Alcance y limitaciones"):
         pagina = toc[titulo]
         assert titulo in doc[pagina - 1].get_text()
@@ -78,3 +78,16 @@ def test_documento_sin_caratula_falla(tmp_path):
     doc.nueva_pagina()
     with pytest.raises(ValueError):
         doc.guardar(str(tmp_path / "x.pdf"))
+
+
+def test_las_figuras_van_a_continuacion_de_su_paso(tmp_path):
+    doc = _armar(tmp_path / "m.pdf", destinos=["Sección 2", "Sección 5"])
+    toc = {titulo: pagina for _, titulo, pagina in doc.get_toc()}
+    textos = [p.get_text() for p in doc]
+
+    def pagina_con(texto: str) -> int:
+        return next(i for i, t in enumerate(textos, start=1) if i > 2 and texto in t)
+
+    assert pagina_con("2. Sección 2") <= toc["Caso A"] - 1 < pagina_con("3. Sección 3")  # entre el paso 2 y el 3
+    assert pagina_con("5. Sección 5") <= toc["Caso B"] - 1 < pagina_con("6. Sección 6")
+    assert "Caso A" in textos[toc["Caso A"] - 1] and "Caso B" in textos[toc["Caso B"] - 1]

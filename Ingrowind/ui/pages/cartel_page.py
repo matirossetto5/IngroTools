@@ -173,6 +173,9 @@ class CartelPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_cartel(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "Caso C" if caso.endswith("C") else "Casos A y B"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         c = ("no aplica", f"B/s = {r.b_s:.1f} < 2")
         if r.caso_c:

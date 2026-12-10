@@ -152,3 +152,43 @@ def test_la_comparacion_2005_2025_es_una_tabla_con_variacion_coloreada():
     assert "#9a3412" in pagina  # variación positiva (más carga en la 2025)
     faltan = _numeros(COMPARACION) - _numeros(_visible(pagina))
     assert not faltan, dict(faltan)
+
+
+def test_memoria_incrusta_las_figuras():
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    from ui.widgets.reporte import MemoriaGuiada
+
+    app = QApplication.instance() or QApplication([])
+    pagina, _ = a_html(MUESTRA, True, [("Caso A", "fig:0")])
+    assert 'src="fig:0"' in pagina and "Figuras del modelo" in pagina and "Figura 1." in pagina
+    assert "<img" not in a_html(MUESTRA)[0]
+
+    def fabrica(caso: str) -> QImage:
+        img = QImage(300, 200, QImage.Format_ARGB32)
+        img.fill(QColor("#c0392b"))
+        return img
+
+    m = MemoriaGuiada()
+    m.resize(700, 500)
+    m.setPlainText(MUESTRA)
+    m.poner_figuras(["Caso A", "Caso B"], fabrica)
+    assert "<img" not in m.navegador.toHtml()  # oculta: todavía no se dibujaron
+    m.show()
+    app.processEvents()
+    assert m.navegador.toHtml().count("<img") == 2
+    m.poner_figuras([], None)
+    assert "<img" not in m.navegador.toHtml()
+
+
+def test_figuras_van_en_su_paso_y_las_sueltas_al_principio():
+    figuras = [("Caso A", "fig:0", 400, "Coeficientes"), ("Caso B", "fig:1", 400, "Presiones"),
+               ("Caso C", "fig:2", 400, "no existe")]
+    pagina, _ = a_html(MUESTRA, True, figuras)
+    pos = {k: pagina.index(f'src="fig:{k}"') for k in range(3)}
+    paso2, paso3 = (pagina.index(t) for t in ('name="paso2"', 'name="paso3"'))
+    assert pagina.index('name="figuras"') < pos[2] < paso2 < pos[0] < paso3 < pos[1]  # C suelta; A en el 2; B en el 3
+    assert pagina.count("Figuras del modelo") >= 2  # índice + bloque de las sueltas
+    sin_sueltas, _ = a_html(MUESTRA, True, figuras[:2])
+    assert 'name="figuras"' not in sin_sueltas

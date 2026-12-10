@@ -158,6 +158,9 @@ class PanelesSolaresPage(PaginaTipologia, FormularioBase):
     def escena_3d(self, r, caso: str):
         return escena_paneles(r, caso)
 
+    def paso_de_figura(self, caso: str) -> str:
+        return "Presiones"
+
     def tarjetas_de(self, r) -> dict[str, tuple[str, str]]:
         modo = self.valor("modo").split(" (")[0]
         qh = (f"{un.fmt(r.qh, 3, signo=False)} {un.actual()}", " · ".join(f"{k} = {v:.2f}" for k, v in list(r.factores.items())[:2]))

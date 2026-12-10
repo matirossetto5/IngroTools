@@ -260,8 +260,8 @@ class Visor3D(QWidget):
         proy.oy += 50
         hacia = proy.hacia
         caras = [(esc.caras[i], pol) for i, pol in self._poligonos]
-        for estela in self._flujo.estelas():
-            if len(estela) < 2:
+        for estela, vida in zip(self._flujo.estelas(), self._flujo.intensidades(), strict=True):
+            if len(estela) < 2 or vida <= 0.01:
                 continue
             cabeza = estela[-1]
             sx, sy = proy(cabeza)
@@ -277,9 +277,13 @@ class Visor3D(QWidget):
             n_pts = len(estela)
             pts = [QPointF(*proy(q)) for q in estela]
             for k in range(1, n_pts):
-                alfa = (k / n_pts) ** 1.6 * (60 if tapada else 215)
+                alfa = (k / n_pts) ** 1.6 * (60 if tapada else 215) * vida
                 p.setPen(QPen(QColor(24, 96, 168, int(alfa)), 0.6 + 1.5 * k / n_pts, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(pts[k - 1], pts[k])
+            if not tapada:  # cabeza brillante: se lee mejor hacia dónde va cada línea
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(120, 190, 255, int(230 * vida)))
+                p.drawEllipse(pts[-1], 1.8, 1.8)
 
     def _pintar(self, p: QPainter, ancho: int, alto: int) -> None:
         p.setRenderHint(QPainter.Antialiasing)
@@ -564,6 +568,13 @@ def _paso_grilla(extension: float) -> float:
         if crudo <= m * pot:
             return m * pot
     return 10 * pot
+
+
+def imagen_escena(escena: Escena, ancho: int = 1000, alto: int = 620, escala: float = 1.5) -> QImage:
+    """Escena -> QImage (para incrustar el modelo 3D en la memoria en pantalla)."""
+    visor = Visor3D()
+    visor.mostrar(escena)
+    return visor.imagen(ancho, alto, escala)
 
 
 def renderizar(escena: Escena, camara: Camara | None = None, ancho: int = 1150, alto: int = 720,

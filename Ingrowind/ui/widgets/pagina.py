@@ -39,7 +39,7 @@ from reportes.escena_3d import Escena
 
 from .datos_proyecto import pedir_datos_proyecto
 from .seccion import Seccion, TarjetaResultado, nota
-from .visor_3d import Visor3D, renderizar
+from .visor_3d import Visor3D, imagen_escena, renderizar
 
 AYUDA_3D = ("Arrastrá para girar · clic derecho o Mayús para desplazar · rueda para acercar · doble clic restablece · "
             "pasá el mouse sobre una cara para ver sus valores.")
@@ -210,11 +210,25 @@ class PaginaTipologia:
             for t in self.tarjetas.values():
                 t.poner("—", "revisá los datos")
             self.vista.poner(["—"], None)
+            self._figuras_memoria([], None, None)
             return
         valores = self.tarjetas_de(r)
         for clave, t in self.tarjetas.items():
             t.poner(*valores.get(clave, ("—", "")))
         self.vista.poner(self.casos_3d(r), lambda caso, r=r: self.escena_3d(r, caso))
+        self._figuras_memoria(self.casos_3d(r), lambda caso, r=r: imagen_escena(self.escena_3d(r, caso)),
+                              self.paso_de_figura)
+
+    def paso_de_figura(self, caso: str) -> str:
+        """Texto del título del paso de la memoria donde va la figura de ese caso ('' = bloque de figuras del
+        principio). Cada tipología lo redefine según los pasos de su memoria."""
+        return ""
+
+    def _figuras_memoria(self, casos, fabrica, destino) -> None:
+        """La memoria guiada muestra los mismos modelos 3D que el visor (y que el PDF)."""
+        memoria = getattr(self, "reporte", None)
+        if hasattr(memoria, "poner_figuras"):
+            memoria.poner_figuras(casos, fabrica, destino)
 
     # ------------------------------------------------------------------ PDF
     def datos_formulario(self) -> list[tuple[str, str]]:
@@ -276,4 +290,4 @@ class PaginaTipologia:
             self.reporte.toPlainText(), self.datos_formulario(), resultados, imagenes,
             pie_imagenes="Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión "
                          "llega a la cara, la succión sale de ella). Valores en " + un.actual() + " salvo indicación.",
-            proyecto=proyecto)
+            proyecto=proyecto, destinos=[self.paso_de_figura(caso) for caso in self.casos_3d(r)])

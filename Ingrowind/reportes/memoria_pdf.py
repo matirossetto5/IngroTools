@@ -141,7 +141,7 @@ def _datos_sprfv(args: argparse.Namespace, r: ResultadoCalculo) -> list[tuple[st
 def _pagina_geometria(doc: Documento, geo: visual_edificio.GeometriaValida, renderizar: Renderizador | None) -> None:
     fig = doc.nueva_pagina()
     x0, y0, x1, _ = doc.area(fig)
-    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)") - doc._f(fig, 4)
+    tope = doc.encabezado(fig, "Geometría de la nave (esquema ilustrativo)", 2) - doc._f(fig, 4)
     ancho = x1 - x0
     alto = tope - y0
     corte = y0 + alto * 0.36              # la vista 3D ocupa el 60 % superior; planta y gablete, el resto
@@ -169,17 +169,17 @@ def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: Dire
     visual_edificio.dibujar_esquema_presiones(fig, geo, r.resultados[direccion], direccion, gcpi_positivo,
                                               techo_succion, con_3d=False, rect=(x0, y0, x1, y1 - 0.085),
                                               rumbo_cumbrera=getattr(r.args, "rumbo_cumbrera", None))
-    doc.encabezado(fig, f"Presiones — {nombre.lower()}", 0)
+    doc.encabezado(fig, f"Presiones — {nombre.lower()}", 2)
     fig.text(x0, y1 - 0.05, visual_edificio.titulo_esquema_presiones(direccion, gcpi_positivo, techo_succion)
              .replace("--", "—") + " · zonas en planta", fontsize=8.5, color="#64738a", va="top")
     if renderizar is not None:
         escena = escena_3d.escena_presiones(geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion)
-        doc.pagina_imagen(f"{nombre} — vista 3D", renderizar(escena), pie=_PIE_3D)
+        doc.pagina_imagen(f"{nombre} — vista 3D", renderizar(escena), pie=_PIE_3D, nivel=2)
     else:
         fig3d = doc.nueva_pagina(apaisada=True)
         visual_edificio.dibujar_esquema_presiones(fig3d, geo, r.resultados[direccion], direccion, gcpi_positivo,
                                                   techo_succion, rect=(x0, y0, x1, y1 - 0.06), solo_3d=True)
-        doc.encabezado(fig3d, f"{nombre} — vista 3D", 1)
+        doc.encabezado(fig3d, f"{nombre} — vista 3D", 2)
 
 
 def generar_memoria_pdf(
@@ -200,11 +200,14 @@ def generar_memoria_pdf(
     geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
     doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto)
     doc.portada(_datos_sprfv(args, r), resultados)
-    if geo is not None:
-        _pagina_geometria(doc, geo, renderizar)
+    insertos: list[tuple[str, Callable[[], object]]] = []
+    if geo is not None:  # cada dibujo va a continuación del paso de la memoria al que corresponde
+        insertos.append(("Datos de entrada", lambda: _pagina_geometria(doc, geo, renderizar)))
         for direccion in DireccionViento:
-            _paginas_direccion(doc, geo, r, direccion, caso_gcpi_positivo, caso_techo_succion, renderizar)
-    doc.paginas_texto(generar_reporte(args))
+            clave = ("viento normal" if direccion == DireccionViento.NORMAL_A_CUMBRERA else "viento paralelo")
+            insertos.append((clave, lambda d=direccion: _paginas_direccion(
+                doc, geo, r, d, caso_gcpi_positivo, caso_techo_succion, renderizar)))
+    doc.paginas_texto(generar_reporte(args), insertos=insertos)
     doc.pagina_lista("Alcance y limitaciones", _CONSIDERACIONES)
     doc.guardar(ruta)
 
@@ -219,15 +222,19 @@ def generar_memoria_generica(
     imagenes: Sequence[tuple[str, object]] = (),
     pie_imagenes: str = "",
     proyecto: DatosProyecto | None = None,
+    destinos: Sequence[str] = (),
 ) -> None:
-    """PDF de una tipología cualquiera: carátula con datos y resultados, índice, una página por vista 3D (ya
-    renderizada por la interfaz), la memoria de texto y el alcance."""
+    """PDF de una tipología cualquiera: carátula con datos y resultados, índice, la memoria de texto con una página
+    por vista 3D (ya renderizada por la interfaz) a continuación del paso al que pertenece y el alcance.
+    ``destinos[k]`` es un texto del título del paso de la figura ``k``; sin él (o sin paso que coincida) la vista va
+    antes del texto."""
     doc = Documento(titulo, subtitulo, proyecto)
     doc.portada(datos, resultados)
-    for k, (nombre, imagen) in enumerate(imagenes):
-        doc.pagina_imagen(nombre or "Modelo 3D", imagen, pie=pie_imagenes, nivel=1 if len(imagenes) > 1 else 0)
-        if k == 0 and len(imagenes) > 1:
-            doc.agrupar("Vistas 3D por caso")
-    doc.paginas_texto(texto)
+    destinos = list(destinos) + [""] * (len(imagenes) - len(destinos))
+
+    def pagina(nombre: str, imagen) -> Callable[[], object]:
+        return lambda: doc.pagina_imagen(nombre or "Modelo 3D", imagen, pie=pie_imagenes, nivel=2)
+
+    doc.paginas_texto(texto, insertos=[(d, pagina(n, im)) for d, (n, im) in zip(destinos, imagenes, strict=True)])
     doc.pagina_lista("Alcance y limitaciones", _ALCANCE_GENERICO)
     doc.guardar(ruta)
