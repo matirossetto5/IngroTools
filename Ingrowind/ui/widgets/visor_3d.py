@@ -266,6 +266,8 @@ class Visor3D(QWidget):
         for cota in esc.cotas:
             self._cota(p, proy, cota)
         rotulados: set[int] = set()
+        self._rotulos_dibujados: list[QRectF] = []  # para que un rótulo no tape a otro
+        self._rotulos_pendientes: list[tuple] = []  # se dibujan al final: ninguna flecha los cruza por encima
         for f in esc.flechas:
             if f.normal_cara is None or self.camara.ve(f.normal_cara):
                 grupo = f.grupo if f.grupo is not None else id(f)
@@ -275,6 +277,9 @@ class Visor3D(QWidget):
                 self._flecha(p, proy, f, rotular=rotular)
         if esc.viento is not None:
             self._flecha(p, proy, esc.viento, punta=20.0)
+        for args, kwargs in self._rotulos_pendientes:
+            self._rotulo(p, *args, **kwargs)
+        self._rotulos_pendientes = []
 
         self._titulo(p, esc)
         if esc.leyenda is not None:
@@ -346,8 +351,13 @@ class Visor3D(QWidget):
             if largo >= 2:
                 s = -1 if extremo is a else 1
                 extremo = QPointF(extremo.x() + s * dx / largo * 16, extremo.y() + s * dy / largo * 12 + 10)
-            self._rotulo(p, extremo, f.rotulo, color if f.normal_cara is not None else _TEXTO,
-                         negrita=True, grande=f.normal_cara is None)
+            pendientes = getattr(self, "_rotulos_pendientes", None)
+            args = (extremo, f.rotulo, color if f.normal_cara is not None else _TEXTO)
+            kwargs = {"negrita": True, "grande": f.normal_cara is None}
+            if pendientes is not None:
+                pendientes.append((args, kwargs))
+            else:
+                self._rotulo(p, *args, **kwargs)
 
     def _rotulo(self, p: QPainter, punto: QPointF, texto: str, color: QColor, negrita: bool = False,
                 grande: bool = False, fondo: bool = True) -> None:
@@ -357,6 +367,13 @@ class Visor3D(QWidget):
         fm = QFontMetricsF(fuente)
         w, h = fm.horizontalAdvance(texto) + 12, fm.height() + 4
         r = QRectF(punto.x() - w / 2, punto.y() - h - 4, w, h)
+        ocupados = getattr(self, "_rotulos_dibujados", None)
+        if ocupados is not None:
+            for k in range(1, 9):  # corre el rótulo hacia arriba y abajo hasta que no pise a otro
+                if not any(r.adjusted(-2, -1, 2, 1).intersects(o) for o in ocupados):
+                    break
+                r = QRectF(r.x(), punto.y() - h - 4 + ((-1) ** k) * ((k + 1) // 2) * (h + 2), w, h)
+            ocupados.append(r)
         if fondo:
             p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 90), 1))
             p.setBrush(QColor(255, 255, 255, 235))
