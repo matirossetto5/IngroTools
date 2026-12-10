@@ -25,6 +25,11 @@ from gui.ejecutar_cartel import (
     generar_reporte_cartel,
 )
 
+from gui.ejecutar_cartel_2005 import (
+    calcular_resultados_cartel_2005,
+    generar_reporte_cartel_2005,
+    generar_reporte_comparacion_cartel,
+)
 from reportes.escenas_tipologias import casos_cartel, escena_cartel
 
 from reportes import unidades as un
@@ -37,8 +42,9 @@ from ..widgets.seccion import nota
 logger = logging.getLogger(__name__)
 
 RETARDO_MS = 200
+NORMAS = {"CIRSOC 102-25": "2025", "CIRSOC 102-2005": "2005"}
 DEFECTOS = {
-    "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "g": "",
+    "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "g": "", "norma": "CIRSOC 102-25", "v_2005": "",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
 COLORES_FRANJA = ["#f4b6b6", "#f7cfa6", "#f6e3a1", "#cfe5b0", "#b4dcd0", "#b9d0ea", "#cdc3e6"]
@@ -106,6 +112,9 @@ class CartelPage(PaginaTipologia, FormularioBase):
 
         self._build_formulario()
         self.armar_pagina(self._build_resultados(), self.reporte)
+        i = self.tabs.indexOf(self.reporte)       # la memoria de cálculo va siempre al final
+        if 0 <= i < self.tabs.count() - 1:
+            self.tabs.tabBar().moveTab(i, self.tabs.count() - 1)
         self.restablecer(avisar=False)
         self.conectar_cambios(lambda *_: self._timer.start())
         self.actualizar()
@@ -121,6 +130,11 @@ class CartelPage(PaginaTipologia, FormularioBase):
                              "de dos caras cerradas (Nota 2)."))
         sitio = self.seccion("Viento y terreno")
         self.agregar_campos_sitio(sitio.form)
+        self._campos["exposicion"].addItem("A")  # solo existe en la edición 2005 (Art. 5.6.1)
+        sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
+        sitio.form.insertRow(1, nota("«CIRSOC 102-2005» usa la Tabla 11 y qz al baricentro (Art. 5.13, Ec. 20); la pestaña "
+                                     "«Comparación 2005 / 2025» muestra las dos. La categoría de riesgo fija I (2005)."))
+        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
         rafaga = self.seccion("Factor de ráfaga", abierta=False)
         rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
         rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
@@ -139,6 +153,9 @@ class CartelPage(PaginaTipologia, FormularioBase):
 
         self.reporte = ReporteTexto()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
+        self.comparacion = ReporteTexto()
+        self.comparacion.poner_citas_activas(False)
+        self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
         return self.tabs
 
     # ------------------------------------------------------------ 3D y tarjetas
@@ -174,8 +191,28 @@ class CartelPage(PaginaTipologia, FormularioBase):
             exposicion=self.valor("exposicion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
+            categoria_riesgo=self.valor("categoria_riesgo"),
+            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
         )
 
+    def norma(self) -> str:
+        return NORMAS.get(self.valor("norma"), "2025")
+
+    def _calcular(self, args: argparse.Namespace):
+        """(resultado, reporte) de la edición elegida; la exposición A solo existe en la 2005."""
+        if self.norma() == "2005":
+            return calcular_resultados_cartel_2005(args), generar_reporte_cartel_2005(args)
+        if args.exposicion == "A":
+            raise ErrorEntrada("La exposición A no existe en CIRSOC 102-25 (Art. 1.7.3: solo B, C y D).",
+                               "Elegí B, C o D, o calculá con la norma CIRSOC 102-2005.")
+        return calcular_resultados_cartel(args), generar_reporte_cartel(args)
+
+    def exportar_pdf(self) -> None:
+        if self.norma() == "2005":
+            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
+                                    "Con la edición 2005 usá la pestaña de memoria (texto).")
+            return
+        super().exportar_pdf()
     def restablecer(self, avisar: bool = True) -> None:
         for clave, valor in DEFECTOS.items():
             self.poner(clave, valor)
@@ -187,8 +224,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         self._timer.stop()
         try:
             args = self.armar_args()
-            self._ultimo = calcular_resultados_cartel(args)
-            reporte = generar_reporte_cartel(args)
+            self._ultimo, reporte = self._calcular(args)
         except ErrorEntrada as exc:
             self._ultimo = None
             self._sin_resultado(self.mensaje_error(exc))
@@ -199,14 +235,20 @@ class CartelPage(PaginaTipologia, FormularioBase):
             self._sin_resultado("Error inesperado: revisá los datos.")
             return
         r = self._ultimo
+        self.reporte.poner_citas_activas(r.norma == "2025" if hasattr(r, "norma") else True)
+        try:
+            self.comparacion.setPlainText(generar_reporte_comparacion_cartel(args))
+        except ErrorEntrada as exc:
+            self.comparacion.setPlainText(f"No se puede comparar: {self.mensaje_error(exc).replace(chr(10) * 2, ' ')}")
         self.resumen.setStyleSheet("padding: 4px; font-size: 13px;")
-        texto = (f"<b>F = {r.fuerza_ab_n / 1000:.2f} kN</b> (Casos A y B, Cf = {r.cf_diseno:.2f}, "
+        texto = (f"<b>F = {r.fuerza_ab_n / 1000:.2f} kN</b> ({"Casos I y II" if getattr(r, "norma", "2025") == "2005" else "Casos A y B"}, Cf = {r.cf_diseno:.2f}, "
                  f"qh = {un.fmt(r.qh, 3, signo=False)} {un.actual()}) · excentricidad Caso B e = {r.excentricidad_m:.2f} m")
         if r.caso_c:
             mayor = max(r.caso_c, key=lambda f: f.fuerza_n)
             texto += f"<br>Caso C obligatorio (B/s = {r.b_s:.1f}): mayor franja {mayor.region} = {mayor.fuerza_n / 1000:.2f} kN"
         elif r.caso_c_nota:
-            texto += "<br><span style='color:#b45309'>Caso C no definido para este B/s (ver reporte).</span>"
+            texto += ("<br><span style='color:#b45309'>" + ("La 2005 no tiene Caso C." if getattr(r, "norma", "2025") == "2005"
+                                                           else "Caso C no definido para este B/s (ver reporte).") + "</span>")
         self.resumen.setText(texto)
         dibujar_cartel(self.esquema.figura, r)
         self.esquema.redibujar()
@@ -216,6 +258,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
     def _sin_resultado(self, mensaje: str) -> None:
         self.resumen.setStyleSheet("padding: 4px; color: #b45309;")
         self.resumen.setText(mensaje.replace("\n", " "))
+        self.comparacion.setPlainText("No se puede comparar todavía: " + mensaje.replace("\n", " "))
         dibujar_cartel(self.esquema.figura, None)
         self.esquema.redibujar()
         self.reporte.setPlainText(mensaje)

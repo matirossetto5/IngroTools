@@ -347,6 +347,13 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         """Edición con la que se calcula: ``"2025"`` o ``"2005"``."""
         return NORMAS.get(self.valor("norma"), "2025")
 
+    def exportar_pdf(self) -> None:
+        if self.norma() == "2005":
+            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
+                                    "Con la edición 2005 usá la pestaña de memoria (texto).")
+            return
+        super().exportar_pdf()
+
     def _calcular(self, args: argparse.Namespace):
         """(resultado, reporte) de la edición elegida; la exposición A solo existe en la 2005."""
         if self.norma() == "2005":

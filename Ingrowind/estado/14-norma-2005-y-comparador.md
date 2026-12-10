@@ -63,3 +63,16 @@ La exposición A se compara contra B (aviso en el reporte).
 **No implementado (2005 C&R):** Fig. 5C (escalonada), Figs. 6 y 7 (vertiente única, múltiples, sierra), cúpulas y bóvedas,
 Art. 5.12.4.3 (20 < h < 30 m alternativo), método simplificado (Tabla 3), edificio elevado, zona 1'. Las formas no soportadas dan
 error explícito.
+
+## Cartel libre lleno (2005) — tercera entrega
+Pestaña «Cartel»: selector de norma, V 2005, exposición A, categoría → I, pestaña «Comparación 2005 / 2025».
+
+| Archivo | Contenido |
+|---|---|
+| `viento102/cartel_2005/coeficientes.py` | Cf de la Tabla 11 (a nivel del terreno: ν = s/B; sobre el nivel: M/N), Nota 3 (h − s < 0,25·s → a nivel), e = 0,2·B (Nota 4) |
+| `gui/ejecutar_cartel_2005.py` | F = qz·G·Cf·Af (Art. 5.13, Ec. 20) con qz **al baricentro** (z = h − s/2), Kd = 0,85 (Tabla 6), I (Tabla 1); memoria y comparación |
+| `viento102/tests/test_cartel_2005.py` | 30 tests (vértices de la Tabla 11, qz a mano, errores, comparación) |
+
+Diferencias con la 2025: Cf de la Tabla 11 (más bajo que la Fig. 4.4-1 en los casos típicos: 1,2 vs ~1,76 para B = 12, s = 3, h = 8);
+qz al baricentro y no a h; sin Caso C ni reducciones por porosidad / dos caras. Exposición A se compara contra B.
+**No implementado:** carteles abiertos y reticulados (Tabla 12), torres (Tabla 13), carteles adosados a pared, PDF de la 2005.

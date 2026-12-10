@@ -1054,3 +1054,40 @@ def test_cr_norma_2005_forma_no_disponible_avisa(cr):
     cr.poner("forma", "Cúpula (Fig. 5.3-7)")
     cr.actualizar()
     assert cr.resultado_actual() is None and "2005" in cr.resumen.text()
+
+
+# --- Cartel: selector de norma 2005 / 2025 y comparación -----------------------------------------------------------
+def test_cartel_norma_2005_calcula_y_compara(cartel):
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    r = cartel._ultimo
+    assert r is not None and r.norma == "2005" and r.cf == 1.2
+    assert "CIRSOC 102-2005" in cartel.reporte.toPlainText() and "Tabla 11" in cartel.reporte.toPlainText()
+    assert "COMPARACIÓN CARTEL" in cartel.comparacion.toPlainText()
+
+
+def test_cartel_exposicion_a_solo_con_2005(cartel):
+    cartel.poner("exposicion", "A")
+    cartel.actualizar()
+    assert cartel._ultimo is None and "exposición A" in cartel.resumen.text()
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    assert cartel._ultimo is not None
+
+
+def test_cartel_2005_pdf_avisa(cartel, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    cartel.poner("norma", "CIRSOC 102-2005")
+    cartel.actualizar()
+    cartel.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
+
+
+def test_cr_2005_pdf_avisa(cr, monkeypatch):
+    avisos = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: avisos.append(a[2])))
+    cr.poner("norma", "CIRSOC 102-2005")
+    cr.actualizar()
+    cr.exportar_pdf()
+    assert avisos and "solo para CIRSOC 102-25" in avisos[0]
