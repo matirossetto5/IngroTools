@@ -11,11 +11,9 @@ import argparse
 import html
 import logging
 import math
-import re
 from datetime import date
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -57,7 +55,7 @@ from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
-from ..widgets.reporte import ReporteTexto, resaltar_citas
+from ..widgets.reporte import ReporteTexto, ResaltadorMemoria
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
 from ..widgets.visor_3d import Visor3D, renderizar
 
@@ -114,39 +112,7 @@ SUBTITULOS_NORMA = {
 }
 TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y la memoria de cálculo acá.'
 
-_RE_SECCION = re.compile(r"^\d+\.\s")
-_RE_SUBSECCION = re.compile(r"^\s{2}\d+\.\d+\s")
-_RE_ZONA = re.compile(r"^\s*·\s")
-
-
-def _fmt(color: str, negrita: bool = False) -> QTextCharFormat:
-    f = QTextCharFormat()
-    f.setForeground(QColor(color))
-    if negrita:
-        f.setFontWeight(QFont.Bold)
-    return f
-
-
-class ResaltadoReporte(QSyntaxHighlighter):
-    """Títulos de sección, subsecciones y zonas; las citas normativas (Art., Fig., Tabla) van subrayadas y son clicables."""
-
-    def highlightBlock(self, linea: str) -> None:
-        despojada = linea.strip()
-        if despojada and set(despojada) == {"═"}:
-            self.setFormat(0, len(linea), _fmt("#1a3b5d"))
-        elif despojada and set(despojada) == {"─"}:
-            self.setFormat(0, len(linea), _fmt("#9aa5b1"))
-        elif despojada.startswith("MEMORIA DE CÁLCULO"):
-            self.setFormat(0, len(linea), _fmt("#1a3b5d", True))
-        elif _RE_SECCION.match(linea):
-            self.setFormat(0, len(linea), _fmt("#1a3b5d", True))
-        elif _RE_SUBSECCION.match(linea):
-            self.setFormat(0, len(linea), _fmt("#33475b", True))
-        elif _RE_ZONA.match(linea):
-            fmt = QTextCharFormat()
-            fmt.setFontWeight(QFont.Bold)
-            self.setFormat(0, len(linea), fmt)
-        resaltar_citas(self, linea)
+ResaltadoReporte = ResaltadorMemoria  # tipografía común de las memorias (ui/widgets/reporte.py)
 
 
 class EdificioSprfvPage(FormularioBase):

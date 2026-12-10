@@ -7,7 +7,6 @@ Fuera de alcance: cubiertas múltiples (Tabla I.3), fuerzas de fricción (Tabla 
 from __future__ import annotations
 
 import argparse
-import math
 from dataclasses import dataclass, field
 
 from gui.ejecutar_cubierta_aislada import calcular_resultados_ca

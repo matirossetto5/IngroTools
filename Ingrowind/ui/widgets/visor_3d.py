@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -22,12 +22,15 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QPolygonF,
 )
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QToolTip, QWidget
 
 from reportes import unidades as un
 from reportes.escena_3d import Camara, Escena, Proyector, encuadre, paleta_leyenda
+
+from .flujo_viento import FlujoViento
 
 # (texto, giro, inclinación)
 VISTAS = (
@@ -63,6 +66,14 @@ class Visor3D(QWidget):
         self._arrastre: tuple[QPointF, Qt.MouseButton, bool] | None = None
         self._sobre: int | None = None  # índice de la cara bajo el mouse
         self._poligonos: list[tuple[int, QPolygonF]] = []  # caras visibles proyectadas, de adelante hacia atrás
+        self._flujo: FlujoViento | None = None
+        self._animando = False
+        self._reloj = QElapsedTimer()
+        self._temporizador = QTimer(self)
+        self._temporizador.setInterval(33)
+        self._temporizador.timeout.connect(self._paso_animacion)
+        self._fondo: QPixmap | None = None  # escena sin partículas, para no redibujarla en cada cuadro
+        self._clave_fondo: tuple | None = None
         self.setMouseTracking(True)
         self.setMinimumSize(320, 260)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -84,6 +95,14 @@ class Visor3D(QWidget):
             else:
                 b.clicked.connect(lambda _=False, g=giro, i=incl: self.ir_a_vista(g, i))
             fila.addWidget(b)
+        self._boton_viento = QPushButton("▶ Viento")
+        self._boton_viento.setCheckable(True)
+        self._boton_viento.setStyleSheet(estilo + " QPushButton:checked { background: #1d5fa8; color: white;"
+                                                  " border-color: #1d5fa8; }")
+        self._boton_viento.setToolTip("Animación esquemática del viento sobre la estructura (líneas de corriente "
+                                      "cualitativas, no un cálculo de fluidos)")
+        self._boton_viento.clicked.connect(self.animar_viento)
+        fila.insertWidget(0, self._boton_viento)
         b = QPushButton("⟲")
         b.setStyleSheet(estilo)
         b.setToolTip("Restablecer la vista (también: doble clic)")
@@ -99,8 +118,33 @@ class Visor3D(QWidget):
         cambia = escena.vista != self.escena.vista and escena.caras
         self.escena = escena
         self._sobre = None
+        self._flujo = FlujoViento(escena)
+        self._boton_viento.setVisible(self._flujo.valido)
+        self._botones.adjustSize()
+        self.resizeEvent(None)
+        if self._animando and not self._flujo.valido:
+            self.animar_viento(False)
         if cambia:
             self.restablecer()
+        self.update()
+
+    def animar_viento(self, activar: bool | None = None) -> None:
+        """Enciende o apaga la animación del viento (solo si la escena tiene una dirección de viento)."""
+        activar = self._boton_viento.isChecked() if activar is None else activar
+        self._animando = bool(activar) and self._flujo is not None and self._flujo.valido
+        self._boton_viento.setChecked(self._animando)
+        self._boton_viento.setText("■ Viento" if self._animando else "▶ Viento")
+        if self._animando:
+            self._reloj.start()
+            self._temporizador.start()
+        else:
+            self._temporizador.stop()
+        self.update()
+
+    def _paso_animacion(self) -> None:
+        dt = self._reloj.restart() / 1000.0
+        if self._flujo is not None:
+            self._flujo.avanzar(dt)
         self.update()
 
     def ir_a_vista(self, giro: float, inclinacion: float) -> None:
@@ -126,7 +170,8 @@ class Visor3D(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         self._botones.adjustSize()
         self._botones.move(self.width() - self._botones.width() - 12, 12)
-        super().resizeEvent(event)
+        if event is not None:
+            super().resizeEvent(event)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         pan = event.button() in (Qt.RightButton, Qt.MiddleButton) or bool(event.modifiers() & Qt.ShiftModifier)
@@ -186,8 +231,55 @@ class Visor3D(QWidget):
     # ------------------------------------------------------------------ pintado
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
-        self._pintar(p, self.width(), self.height())
+        if not (self._animando and self._flujo is not None):
+            self._pintar(p, self.width(), self.height())
+            p.end()
+            return
+        # Con la animación, la escena se pinta una vez en un fondo y cada cuadro solo dibuja las partículas encima.
+        ancho, alto = self.width(), self.height()
+        ratio = self.devicePixelRatioF()
+        c = self.camara
+        clave = (ancho, alto, ratio, c.giro, c.inclinacion, c.zoom, c.desplazamiento, id(self.escena), self._sobre)
+        if self._fondo is None or clave != self._clave_fondo:
+            self._fondo = QPixmap(round(ancho * ratio), round(alto * ratio))
+            self._fondo.setDevicePixelRatio(ratio)
+            pf = QPainter(self._fondo)
+            self._pintar(pf, ancho, alto)
+            pf.end()
+            self._clave_fondo = clave
+        p.drawPixmap(0, 0, self._fondo)
+        p.setRenderHint(QPainter.Antialiasing)
+        self._pintar_flujo(p, ancho, alto)
         p.end()
+
+    def _pintar_flujo(self, p: QPainter, ancho: int, alto: int) -> None:
+        """Estelas del viento con la cámara actual; las partículas tapadas por una cara de la estructura se atenúan."""
+        esc = self.escena
+        reserva_abajo = 70 if esc.leyenda else 20
+        proy = encuadre(esc, self.camara, ancho, alto - reserva_abajo - 50)
+        proy.oy += 50
+        hacia = proy.hacia
+        caras = [(esc.caras[i], pol) for i, pol in self._poligonos]
+        for estela in self._flujo.estelas():
+            if len(estela) < 2:
+                continue
+            cabeza = estela[-1]
+            sx, sy = proy(cabeza)
+            tapada = False
+            for cara, pol in caras:
+                if not pol.containsPoint(QPointF(sx, sy), Qt.OddEvenFill):
+                    continue
+                n, q = cara.normal, cara.poligono[0]
+                den = sum(n[k] * hacia[k] for k in range(3))
+                if den > 1e-6 and sum(n[k] * (q[k] - cabeza[k]) for k in range(3)) / den > 0:
+                    tapada = True  # la cara pasa entre la cámara y la partícula
+                    break
+            n_pts = len(estela)
+            pts = [QPointF(*proy(q)) for q in estela]
+            for k in range(1, n_pts):
+                alfa = (k / n_pts) ** 1.6 * (60 if tapada else 215)
+                p.setPen(QPen(QColor(24, 96, 168, int(alfa)), 0.6 + 1.5 * k / n_pts, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(pts[k - 1], pts[k])
 
     def _pintar(self, p: QPainter, ancho: int, alto: int) -> None:
         p.setRenderHint(QPainter.Antialiasing)
