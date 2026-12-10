@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections import Counter
 
 from ui.citas import Cita, encontrar_citas
 
@@ -339,54 +340,102 @@ def _parece_dato(texto: str) -> bool:
     return all(len(t.split("=", 1)[0].split()) <= 7 for t in re.split(r"\s{3,}", texto.strip()) if "=" in t)
 
 
+_RE_UNIDO_AL_ANTERIOR = re.compile(r"^(?:05|25|2005|2025|\[.*\]|\(.*\)|N/m²|kN/m²|kN|N|m²|m)$")
+_RE_DELTA = re.compile(r"^(?:Δ\s?%?|Var\.)$")
+
+
+def _tramos(linea: str) -> list[tuple[int, int, str]]:
+    """Tramos de texto separados por 2 o más espacios, con su posición en la línea."""
+    salida, pos = [], 0
+    for trozo in re.split(r"(\s{2,})", linea):
+        if trozo.strip():
+            salida.append((pos, pos + len(trozo), trozo))
+        pos += len(trozo)
+    return salida
+
+
+def _encabezado_por_palabras(linea: str) -> list[tuple[int, int, str]]:
+    """Encabezado con una palabra por columna («GCp+ 05 GCp+ 25 …»): se une «05», «[m²]», «(+)» a la anterior."""
+    columnas: list[list] = []
+    for m in re.finditer(r"\S+", linea):
+        if columnas and _RE_UNIDO_AL_ANTERIOR.match(m.group(0)):
+            columnas[-1][1] = m.end()
+            columnas[-1][2] += " " + m.group(0)
+        else:
+            columnas.append([m.start(), m.end(), m.group(0)])
+    return [(a, b, t) for a, b, t in columnas]
+
+
+def _clase_edicion(titulo: str) -> str:
+    """«2005» / «2025» según el encabezado (las columnas de cada edición llevan un tinte propio)."""
+    if re.search(r"(?:^|\s)(?:20)?05\b", titulo):
+        return "2005"
+    if re.search(r"(?:^|\s)(?:20)?25\b", titulo):
+        return "2025"
+    return ""
+
+
 def _tabla(encabezado: str, filas: list[str], citas: list[Cita], activas: bool) -> str:
     """Tabla HTML de un bloque de texto alineado en columnas. Cada celda de una fila se asigna a la columna del
     encabezado con la que más se superpone en pantalla (el texto original está alineado a espacios), así un
     encabezado como «Elemento Zona» sobre filas «Pared   Zona 4» no desordena las columnas."""
-    def tramos(linea: str) -> list[tuple[int, int, str]]:
-        salida, pos = [], 0
-        for trozo in re.split(r"(\s{2,})", linea):
-            if trozo.strip():
-                salida.append((pos, pos + len(trozo), trozo))
-            pos += len(trozo)
-        return salida
-
-    cab = tramos(encabezado.rstrip())
-    columnas = [t for _, _, t in cab]
-    n = len(columnas)
+    reales = [f for f in filas if f.strip()]
+    cab = _tramos(encabezado.rstrip())
+    cuentas = Counter(len(_tramos(f)) for f in reales)
+    if reales and cuentas.most_common(1)[0][0] > len(cab):
+        cab = _encabezado_por_palabras(encabezado.rstrip())
+    n = len(cab)
+    fin_cab = max((c1 for _, c1, _ in cab), default=0)
+    con_nota = any(any(ini > fin_cab for ini, _, _ in _tramos(f)) for f in reales)
+    nombres = [t for _, _, t in cab] + (["Nota"] if con_nota else [])
+    total_cols = len(nombres)
 
     def celdas(linea: str) -> list[str]:
-        vacio = [[] for _ in range(n)]
-        for ini, fin, texto in tramos(linea.rstrip()):
+        vacio: list[list[str]] = [[] for _ in range(total_cols)]
+        for ini, fin, texto in _tramos(linea.rstrip()):
+            if con_nota and ini > fin_cab:
+                vacio[n].append(texto)
+                continue
             mejor, mejor_valor = 0, None
             for j, (c0, c1, _) in enumerate(cab):
-                solape = min(fin, c1) - max(ini, c0)
-                distancia = abs((ini + fin) / 2 - (c0 + c1) / 2)
-                valor = (solape, -distancia)
+                valor = (min(fin, c1) - max(ini, c0), -abs((ini + fin) / 2 - (c0 + c1) / 2))
                 if mejor_valor is None or valor > mejor_valor:
                     mejor, mejor_valor = j, valor
             vacio[mejor].append(texto)
         return [" ".join(v) for v in vacio]
 
+    delta = [bool(_RE_DELTA.match(t.strip())) for t in nombres]
     cuerpo = []
     for k, linea in enumerate(filas):
         if not linea.strip():  # bloque nuevo de la misma tabla (otro valor del parámetro)
-            cuerpo.append(f'<tr><td colspan="{n}" bgcolor="{FONDO_TITULO}" style="font-size:3pt">&nbsp;</td></tr>')
+            cuerpo.append(f'<tr><td colspan="{total_cols}" bgcolor="{FONDO_TITULO}" style="font-size:3pt">&nbsp;</td></tr>')
             continue
         fondo = "#ffffff" if k % 2 == 0 else "#f6f8fb"
         tds = []
-        for c in celdas(linea):
+        for j, c in enumerate(celdas(linea)):
             numero = bool(_RE_BORDE_NUMERO.match(c.replace(" ", "")))
-            alinea = "right" if numero or re.match(r"^[+\-−]?\d[\d.,]*\s*[A-Za-z%/²³]*$", c) else "left"
+            alinea = "right" if numero or re.match(r"^[+\-−]?\d[\d.,]*\s*[A-Za-z%/²³]*$", c) or c == "—" else "left"
             estilo = f"font-family:{FUENTE_MONO}; font-size:9.5pt" if numero else "font-size:10pt"
+            if delta[j]:
+                valor = c.replace("−", "-").replace("+", "").replace("%", "").strip()
+                try:
+                    v = float(valor)
+                    color = "#9a3412" if v > 0 else "#0b6a45" if v < 0 else SUAVE
+                    estilo += f"; color:{color}; font-weight:bold"
+                except ValueError:
+                    estilo += f"; color:{SUAVE}"
             tds.append(f'<td align="{alinea}" style="{estilo}">{_con_citas(c, citas, activas, _esc)}</td>')
         cuerpo.append(f'<tr bgcolor="{fondo}">{"".join(tds)}</tr>')
-    largos = [max([len(columnas[j])] + [len(celdas(f)[j]) for f in filas if f.strip()]) for j in range(n)]
+    largos = [max([len(nombres[j])] + [len(celdas(f)[j]) for f in reales]) for j in range(total_cols)]
     total = sum(largos) or 1
-    cabecera = "".join(f'<th align="left" width="{max(6, round(100 * largos[j] / total))}%" bgcolor="{FONDO_TITULO}" '
-                       f'style="color:{AZUL_OSCURO}; font-size:9.5pt">{_esc(c)}</th>' for j, c in enumerate(columnas))
+    tintes = {"2005": ("#f7efe0", "#7a4b0b"), "2025": ("#e1eefa", AZUL_OSCURO)}
+    ths = []
+    for j, c in enumerate(nombres):
+        fondo_h, color_h = tintes.get(_clase_edicion(c), (FONDO_TITULO, AZUL_OSCURO))
+        ths.append(f'<th align="left" width="{max(6, round(100 * largos[j] / total))}%" bgcolor="{fondo_h}" '
+                   f'style="color:{color_h}; font-size:9.5pt">{_esc(c)}</th>')
     return (f'<table width="100%" cellspacing="0" cellpadding="4" style="margin-top:4px; margin-bottom:6px; '
-            f'border:1px solid {BORDE}"><tr>{cabecera}</tr>{"".join(cuerpo)}</table>')
+            f'border:1px solid {BORDE}"><tr>{"".join(ths)}</tr>{"".join(cuerpo)}</table>')
 
 
 def _datos(pares: list[tuple[str, str]], citas: list[Cita], activas: bool) -> str:
@@ -472,6 +521,24 @@ class _Conversor:
                 cerrar()
                 i += 1
                 continue
+            # Tabla de parámetros de una comparación: sin regla; el encabezado es «2005   2025».
+            if re.fullmatch(r"(?:20(?:05|25)\s+)+(?:20(?:05|25)|Var\.|Δ\s?%)(?:\s+(?:Var\.|Δ\s?%))?", t) and ln.sangria > 0:
+                cerrar()
+                inicio = ln.sangria
+                j, filas = i + 1, []
+                while j < n and lineas[j].texto and not _RE_REGLA.match(lineas[j].texto):
+                    crudo_fila = " " * lineas[j].sangria + lineas[j].texto
+                    if len(_tramos(crudo_fila)) < 3:
+                        break
+                    filas.append(crudo_fila)
+                    j += 1
+                margen = min((len(f) - len(f.lstrip()) for f in filas), default=0)
+                etiqueta = "Parámetro" if inicio - margen >= 11 else "Dato"
+                encabezado = (" " * margen + etiqueta).ljust(inicio) + t
+                # Las columnas del encabezado deben quedar sobre los valores: se alinea por el final de cada año.
+                self.cuerpo.append(_tabla(encabezado, filas, self.citas, self.activas))
+                i = j
+                continue
             # Tabla: línea de encabezado seguida de una regla.
             if i + 1 < n and _RE_REGLA.match(lineas[i + 1].texto) and not _RE_REGLA.match(t):
                 cerrar()
@@ -536,7 +603,9 @@ class _Conversor:
                 i += 1
                 continue
             m = _RE_CLAVE_VALOR.match(" " * max(ln.sangria, 2) + t)
-            if m and "=" not in m.group(1):
+            if (m and "=" not in m.group(1) and len(m.group(1).split()) <= 6
+                    and len(m.group(2).split()) < 9
+                    and m.group(1).count("(") == m.group(1).count(")")):
                 if ecuaciones or lista:
                     cerrar()
                 datos.append((m.group(1).strip(), m.group(2).strip()))
@@ -599,14 +668,20 @@ class _Conversor:
             if k + 2 < len(lineas) and _RE_REGLA_DOBLE.match(lineas[k + 2].texto):
                 titulo = lineas[k + 1].texto
                 k += 3
-                while k < len(lineas) and lineas[k].texto and not _RE_SECCION.match(lineas[k].texto):
+                while (k < len(lineas) and lineas[k].texto and lineas[k].sangria == 0
+                       and not _RE_SECCION.match(lineas[k].texto)):
                     subtitulo.append(lineas[k].texto)
                     k += 1
         secciones: list[tuple[str, str, list[_Linea]]] = []  # (número, título completo, líneas)
         previo: list[_Linea] = []
-        for ln in lineas[k:]:
+        resto = lineas[k:]
+        for idx, ln in enumerate(resto):
             m = _RE_SECCION.match(ln.texto) if ln.sangria == 0 else None
-            if m and not _RE_REGLA.match(ln.texto):
+            sin_numero = (ln.sangria == 0 and re.fullmatch(r"[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ ]{3,}", ln.texto) is not None
+                          and idx + 1 < len(resto) and _RE_REGLA.match(resto[idx + 1].texto) is not None)
+            if sin_numero:
+                secciones.append(("!" if _RE_PIE_OBSERVACIONES.match(ln.texto) else "•", ln.texto, []))
+            elif m and not _RE_REGLA.match(ln.texto):
                 secciones.append((m.group(1), m.group(2), []))
             elif secciones:
                 secciones[-1][2].append(ln)
@@ -634,22 +709,36 @@ class _Conversor:
         return (f'<table width="100%" cellspacing="0" cellpadding="14" style="margin-bottom:8px"><tr>'
                 f'<td bgcolor="{AZUL_OSCURO}"><div style="color:#ffffff; font-size:17pt"><b>{_esc(_titulo_legible(titulo))}'
                 f'</b></div>{sub}</td></tr></table>'
-                f'<table width="100%" cellspacing="0" cellpadding="8" style="margin-bottom:6px"><tr>'
+                + self._como_leer(titulo))
+
+    @staticmethod
+    def _como_leer(titulo: str) -> str:
+        if titulo.upper().startswith("COMPARACI"):
+            texto = (f'<b>Cómo leer esta comparación.</b> Cada fila muestra el mismo dato calculado con el '
+                     f'<span style="color:#7a4b0b"><b>CIRSOC 102-2005</b></span> y con el '
+                     f'<span style="color:{AZUL_OSCURO}"><b>CIRSOC 102-25</b></span>. La columna <b>Δ %</b> es la '
+                     f'variación de la 2025 respecto de la 2005: '
+                     f'<span style="color:#9a3412"><b>«+» = más carga en la 2025</b></span>, '
+                     f'<span style="color:#0b6a45"><b>«−» = menos carga</b></span>. Un «—» indica que ese '
+                     f'valor no existe en esa edición. Con «Ver texto original» ves la comparación sin formato.')
+        else:
+            texto = (f'<b>Cómo leer esta memoria.</b> El cálculo va <b>paso a paso</b>: datos de entrada → coeficientes '
+                     f'generales → presión dinámica → presiones o fuerzas de diseño. En cada paso se ve la '
+                     f'<span style="color:{AZUL}"><b>ecuación</b></span>, el <b>reemplazo</b> con los datos y el '
+                     f'<span style="color:{VERDE}"><b>resultado</b></span>; debajo, <b>«Donde»</b> explica cada símbolo la '
+                     f'primera vez que aparece. Las citas <span style="color:{AZUL}"><u>Art. / Fig. / Tabla</u></span> '
+                     f'abren la página del reglamento. Con «Ver texto original» ves la memoria sin formato (la misma que '
+                     f'se exporta).')
+        return (f'<table width="100%" cellspacing="0" cellpadding="8" style="margin-bottom:6px"><tr>'
                 f'<td style="background-color:{FONDO_TITULO}; border-left:3px solid {AZUL}; font-size:10pt">'
-                f'<b>Cómo leer esta memoria.</b> El cálculo va <b>paso a paso</b>: datos de entrada → coeficientes '
-                f'generales → presión dinámica → presiones o fuerzas de diseño. En cada paso se ve la '
-                f'<span style="color:{AZUL}"><b>ecuación</b></span>, el <b>reemplazo</b> con los datos y el '
-                f'<span style="color:{VERDE}"><b>resultado</b></span>; debajo, <b>«Donde»</b> explica cada símbolo la '
-                f'primera vez que aparece. Las citas <span style="color:{AZUL}"><u>Art. / Fig. / Tabla</u></span> '
-                f'abren la página del reglamento. Con «Ver texto original» ves la memoria sin formato (la misma que '
-                f'se exporta).</td></tr></table>')
+                f'{texto}</td></tr></table>')
 
     def _render_seccion(self, numero: str, titulo_completo: str, contenido: list[_Linea]) -> str:
         titulo, _, extra = titulo_completo.partition("  —  ") if "  —  " in titulo_completo else (titulo_completo, "", "")
         if not extra and " — " in titulo_completo and titulo_completo.count("=") == 0 and False:
             titulo, _, extra = titulo_completo.partition(" — ")
         es_obs = bool(_RE_PIE_OBSERVACIONES.match(titulo))
-        ancla = f"paso{numero}"
+        ancla = f"paso{numero}" if numero.isdigit() else f"seccion{len(self.indice)}"
         self.indice.append((ancla, numero, _titulo_legible(titulo), False))
         insignia_color = AMBAR if es_obs else AZUL
         cabecera = (f'<a name="{ancla}"></a><table width="100%" cellspacing="0" cellpadding="7" '

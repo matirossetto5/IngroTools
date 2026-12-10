@@ -55,7 +55,7 @@ from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
-from ..widgets.reporte import ReporteTexto, ResaltadorMemoria, MemoriaGuiada
+from ..widgets.reporte import ResaltadorMemoria, MemoriaGuiada
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
 from ..widgets.visor_3d import Visor3D, renderizar
 
@@ -398,7 +398,7 @@ class EdificioSprfvPage(FormularioBase):
         self.tabs.addTab(self.reporte, "Memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
 
-        self.comparacion = ReporteTexto(resaltador=ResaltadoReporte)
+        self.comparacion = MemoriaGuiada(resaltador=ResaltadoReporte)
         self.comparacion.poner_citas_activas(False)
         self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
 

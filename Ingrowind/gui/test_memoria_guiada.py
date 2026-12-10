@@ -126,3 +126,29 @@ def test_widget_alterna_vistas_y_conserva_el_texto_original():
     assert w.pila.currentWidget() is w.texto and w.texto.toPlainText() == MUESTRA
     w.poner_citas_activas(False)
     assert w.document().property("sin_citas") is True
+
+
+COMPARACION = """\
+════════════════════════════════════════════════
+COMPARACIÓN CUBIERTA AISLADA — CIRSOC 102-2005 vs CIRSOC 102-25
+════════════════════════════════════════════════
+  Las dos ediciones organizan los coeficientes de distinta forma (2005: global + zonas A-D por Cpn; 2025: CNW/CNL y
+  zonas 1-3 por banda de área): se comparan las envolventes de presión sobre la cubierta.
+
+                                  2005        2025      Var.
+  qh [N/m²]                        913         915    +0.2 %
+  SPRFV p máx [N/m²]               388        1296  +233.9 %
+  C&R p mín [N/m²]                -1630       -1840   +12.9 %
+
+  Variación sobre la magnitud: «+» = más carga en la 2025.
+"""
+
+
+def test_la_comparacion_2005_2025_es_una_tabla_con_variacion_coloreada():
+    pagina, _ = a_html(COMPARACION)
+    assert "Cómo leer esta comparación" in pagina
+    assert pagina.count("<table") >= 3 and "<pre" not in pagina
+    assert "2005" in pagina and "Var." in pagina
+    assert "#9a3412" in pagina  # variación positiva (más carga en la 2025)
+    faltan = _numeros(COMPARACION) - _numeros(_visible(pagina))
+    assert not faltan, dict(faltan)
