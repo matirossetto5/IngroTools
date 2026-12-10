@@ -219,7 +219,6 @@ def test_bloque_computo_total_obra_falla_deja_nota_explicita(monkeypatch):
 
 
 def test_memoria_pdf_proyecto_incluye_computo(tmp_path):
-    pytest = __import__("pytest")
     from fundar.reporte.memoria import memoria_pdf_proyecto
 
     proy, resultados = _proyecto_dos_zapatas()
