@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
+from viento102.edificio_sprfv_2005.constantes import VELOCIDADES_CIUDADES_2005
 from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
 from viento102.edificio_sprfv.tipos import CategoriaRiesgo
 
@@ -121,6 +122,24 @@ class FormularioBase(QWidget):
             señal = (w.toggled if isinstance(w, QCheckBox) else
                      w.currentIndexChanged if isinstance(w, QComboBox) else w.textChanged)
             señal.connect(slot)
+        if "norma" in self._campos and "v_2005" in self._campos:
+            # La V de la 2005 sale de su propia tabla de ciudades (Fig. 1B), no de la de la 2025.
+            for clave in ("norma", "ciudad"):
+                if clave in self._campos:
+                    self._campos[clave].currentIndexChanged.connect(self._sincronizar_v_2005)
+
+    def _sincronizar_v_2005(self) -> None:
+        """Con ciudad elegida y norma 2005, completa «V según la edición 2005» con la de la Fig. 1B de esa
+        edición; con la 2025 o sin ciudad lo vacía (= misma V) salvo que el usuario haya cargado uno propio."""
+        ciudad = self.valor("ciudad") if "ciudad" in self._campos else PERSONALIZADO
+        es_2005 = "2005" in self.valor("norma")
+        v05 = VELOCIDADES_CIUDADES_2005.get(ciudad) if ciudad != PERSONALIZADO else None
+        previo = self.valor("v_2005").strip()
+        automatico = previo in {f"{v:.1f}" for v in VELOCIDADES_CIUDADES_2005.values()}
+        if es_2005 and v05 is not None:
+            self.poner("v_2005", f"{v05:.1f}")
+        elif previo == "" or automatico:
+            self.poner("v_2005", "")
 
     def _leer_float(self, clave: str, etiqueta: str) -> float:
         texto = self.valor(clave).strip().replace(",", ".")
