@@ -50,7 +50,8 @@ MODULES: list[ModuleInfo] = [
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
         ready=True,
         requires=(("PySide6", "PySide6"), ("pvlib", "pvlib"), ("numpy", "numpy"),
-                  ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic")),
+                  ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic"),
+                  ("matplotlib", "matplotlib"), ("PIL", "pillow")),
     ),
     ModuleInfo(
         id="ingrohydra",

@@ -6,6 +6,7 @@ Se saltan automáticamente si PySide6 no está instalado (extra opcional
 """
 
 import os
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -721,6 +722,28 @@ def test_pdf_export_runs_when_web_engine_is_available(qapp, state, rosario_proje
         QTest.qWait(100)
     assert results and results[0][1] is True
     assert target.read_bytes().startswith(b"%PDF")
+
+
+def test_memoria_tecnica_del_motor_comun_con_graficos(qapp, state, rosario_project, ui_test_inverter, monkeypatch, tmp_path):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("fitz")
+    from ui.svg_raster import svg_a_array
+
+    imagen = svg_a_array("<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20'><rect width='40' height='20' fill='red'/></svg>", 200)
+    assert imagen.shape == (100, 200, 4) and tuple(imagen[50, 100]) == (255, 0, 0, 255)
+    assert svg_a_array("no es svg") is None
+
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    assert page._build_memoria() is None
+    page._run_sizing()
+    QTest.qWait(200)
+    memoria = page._build_memoria()
+    assert any(b.tipo == "figura" for b in memoria.bloques)   # unifilar / plano / vista 3D
+    from ingro_brand.memoria import exportar_pdf
+
+    destino = Path(os.environ.get("SOLAR_PDF_OUT") or tmp_path / "memoria.pdf")
+    exportar_pdf(memoria, destino)
+    assert destino.read_bytes().startswith(b"%PDF")
 
 
 # --- mejoras: búsqueda interactiva, explorador de catálogo, clima y análisis de consumo ---

@@ -123,11 +123,16 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
     if not bloques or bloques[0].tipo != "titulo":
         abrir(titulo_defecto)
 
-    for b in bloques:
+    for i, b in enumerate(bloques):
         t = b.tipo
         if t == "titulo":
             abrir(b.texto.strip() or titulo_defecto)
         elif t == "seccion":
+            sig = bloques[i + 1] if i + 1 < len(bloques) else None
+            if sig is not None and sig.tipo == "figura" and sig.imagen is not None:
+                # el título viaja con su gráfico: si la figura no entra, ambos pasan a la hoja siguiente
+                alto_px, ancho_px = sig.imagen.shape[:2]
+                cur.necesita(min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px) + 12 + 14)
             cur.necesita(22)
             cur.y += 2.5
             doc._caja(cur.fig, izq, cur.y - 0.8, ancho, 6.2, "#eef1f5")
