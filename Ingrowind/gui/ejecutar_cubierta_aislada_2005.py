@@ -7,7 +7,6 @@ Fuera de alcance: cubiertas múltiples (Tabla I.3), fuerzas de fricción (Tabla 
 from __future__ import annotations
 
 import argparse
-import math
 from dataclasses import dataclass, field
 
 from gui.ejecutar_cubierta_aislada import calcular_resultados_ca
@@ -181,7 +180,10 @@ def generar_reporte_comparacion_ca(args: argparse.Namespace) -> str:
     loc05 = [p for f in r.locales for p in (f.p_max, f.p_min)]
 
     def var(a, b):
-        return f"{((abs(b) - abs(a)) / abs(a) * 100 if a else math.nan):+.1f} %" if a else "—"
+        if not a:
+            return "—"
+        v = (abs(b) - abs(a)) / abs(a) * 100
+        return f"{(0.0 if abs(v) < 0.05 else v):+.1f} %"
 
     filas = [("qh [N/m²]", r.qh_global, r25.qh), ("SPRFV p máx [N/m²]", r.global_.p_max, max(p25_sprfv)),
              ("SPRFV p mín [N/m²]", r.global_.p_min, min(p25_sprfv)), ("C&R p máx [N/m²]", max(loc05), max(p25_cr)),

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
+from viento102.edificio_sprfv_2005.constantes import VELOCIDADES_CIUDADES_2005
 from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
 from viento102.edificio_sprfv.tipos import CategoriaRiesgo
 
@@ -121,6 +122,38 @@ class FormularioBase(QWidget):
             señal = (w.toggled if isinstance(w, QCheckBox) else
                      w.currentIndexChanged if isinstance(w, QComboBox) else w.textChanged)
             señal.connect(slot)
+        if "norma" in self._campos and "ciudad" in self._campos:
+            self._campos["norma"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
+
+    def fila_v_2005(self, form: QFormLayout) -> None:
+        """«V 2005» debajo de la ciudad; solo se ve cuando hace falta: norma 2005 y sin ciudad (con ciudad,
+        el campo V ya es el de la 2005)."""
+        fila, _ = form.getWidgetPosition(self._campos["ciudad"])
+        campo = self._texto("v_2005")
+        form.insertRow(fila + 1, "V según la 2005 [m/s] (vacío = igual a V)", campo)
+        self._fila_v_2005 = (form, campo)
+        for clave in ("norma", "ciudad"):
+            self._campos[clave].currentIndexChanged.connect(self._mostrar_v_2005)
+        self._mostrar_v_2005()
+
+    def _mostrar_v_2005(self) -> None:
+        form, campo = self._fila_v_2005
+        visible = self._es_2005() and self.valor("ciudad") == PERSONALIZADO
+        form.setRowVisible(campo, visible)
+
+    def _es_2005(self) -> bool:
+        return "norma" in self._campos and "2005" in self.valor("norma")
+
+    def velocidades(self) -> tuple[float, float | None]:
+        """(V de la 2025, V de la 2005 o None). Con la norma 2005 y una ciudad elegida, el campo V es la de la
+        2005 (Fig. 1B) y la de la 2025 sale de la Fig. 1.5-1D para esa ciudad (la usa la comparación)."""
+        ciudad = self.valor("ciudad") if "ciudad" in self._campos else PERSONALIZADO
+        v = self._leer_float("v", "Velocidad básica del viento")
+        if self._es_2005() and ciudad != PERSONALIZADO and ciudad in VELOCIDADES_CIUDADES_2005:
+            return v_por_ciudad(ciudad, CategoriaRiesgo[self.valor("categoria_riesgo")]), v
+        if "v_2005" in self._campos:
+            return v, self._leer_float_opcional("v_2005", "V según la edición 2005")
+        return v, None
 
     def _leer_float(self, clave: str, etiqueta: str) -> float:
         texto = self.valor(clave).strip().replace(",", ".")
@@ -243,6 +276,9 @@ class FormularioBase(QWidget):
     def _on_ciudad_o_riesgo(self) -> None:
         ciudad = self.valor("ciudad")
         if ciudad == PERSONALIZADO:
+            return
+        if self._es_2005() and ciudad in VELOCIDADES_CIUDADES_2005:
+            self.poner("v", f"{VELOCIDADES_CIUDADES_2005[ciudad]:.1f}")
             return
         categoria = CategoriaRiesgo[self.valor("categoria_riesgo")]
         self.poner("v", f"{v_por_ciudad(ciudad, categoria):.1f}")

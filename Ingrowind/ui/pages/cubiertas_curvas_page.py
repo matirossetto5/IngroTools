@@ -23,7 +23,7 @@ from reportes.escenas_tipologias import casos_curvas, escena_curvas
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto
+from ..widgets.reporte import MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ class CubiertasCurvasPage(PaginaTipologia, FormularioBase):
         lp.addWidget(self.resumen)
         lp.addWidget(self.esquema, 1)
         self.tabs.addTab(pag, "Esquema y presiones")
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
         return self.tabs
 

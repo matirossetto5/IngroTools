@@ -11,11 +11,9 @@ import argparse
 import html
 import logging
 import math
-import re
 from datetime import date
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -56,7 +54,8 @@ from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
 from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
 from ..widgets.mpl_canvas import MplCanvas
-from ..widgets.reporte import ReporteTexto, resaltar_citas
+from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
+from ..widgets.reporte import ResaltadorMemoria, MemoriaGuiada
 from ..widgets.seccion import Seccion, Segmentado, TarjetaResultado, nota
 from ..widgets.visor_3d import Visor3D, renderizar
 
@@ -113,39 +112,7 @@ SUBTITULOS_NORMA = {
 }
 TEXTO_INICIAL = 'Completá los datos y apretá "Calcular" para ver el reporte y la memoria de cálculo acá.'
 
-_RE_SECCION = re.compile(r"^\d+\.\s")
-_RE_SUBSECCION = re.compile(r"^\s{2}\d+\.\d+\s")
-_RE_ZONA = re.compile(r"^\s*·\s")
-
-
-def _fmt(color: str, negrita: bool = False) -> QTextCharFormat:
-    f = QTextCharFormat()
-    f.setForeground(QColor(color))
-    if negrita:
-        f.setFontWeight(QFont.Bold)
-    return f
-
-
-class ResaltadoReporte(QSyntaxHighlighter):
-    """Títulos de sección, subsecciones y zonas; las citas normativas (Art., Fig., Tabla) van subrayadas y son clicables."""
-
-    def highlightBlock(self, linea: str) -> None:
-        despojada = linea.strip()
-        if despojada and set(despojada) == {"═"}:
-            self.setFormat(0, len(linea), _fmt("#1a3b5d"))
-        elif despojada and set(despojada) == {"─"}:
-            self.setFormat(0, len(linea), _fmt("#9aa5b1"))
-        elif despojada.startswith("MEMORIA DE CÁLCULO"):
-            self.setFormat(0, len(linea), _fmt("#1a3b5d", True))
-        elif _RE_SECCION.match(linea):
-            self.setFormat(0, len(linea), _fmt("#1a3b5d", True))
-        elif _RE_SUBSECCION.match(linea):
-            self.setFormat(0, len(linea), _fmt("#33475b", True))
-        elif _RE_ZONA.match(linea):
-            fmt = QTextCharFormat()
-            fmt.setFontWeight(QFont.Bold)
-            self.setFormat(0, len(linea), fmt)
-        resaltar_citas(self, linea)
+ResaltadoReporte = ResaltadorMemoria  # tipografía común de las memorias (ui/widgets/reporte.py)
 
 
 class EdificioSprfvPage(FormularioBase):
@@ -202,7 +169,7 @@ class EdificioSprfvPage(FormularioBase):
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» calcula con la edición anterior (Cap. 5, Fig. 3, Tablas 1 a 7); la "
                                      "pestaña «Comparación 2005 / 2025» muestra las dos juntas. La exposición A y el factor de "
                                      "importancia I (categoría) son de la 2005; Ke y la altitud, de la 2025."))
-        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         sitio.form.addRow(nota("Kzt variable (opcional): K3 baja con la altura y el relieve puede afectar distinto a cada "
                                "dirección. Vacío = igual al Kzt de arriba (que rige a la altura h, viento normal a la "
                                "cumbrera)."))
@@ -276,8 +243,7 @@ class EdificioSprfvPage(FormularioBase):
         lp.addWidget(subtitulo)
         lp.addWidget(scroll, 1)
         lp.addLayout(acciones)
-        panel.setMinimumWidth(440)
-        panel.setMaximumWidth(520)
+        panel.setFixedWidth(ANCHO_PANEL_FORMULARIO)
         return panel
 
     def _agregar_bloque_aberturas(self, form: QFormLayout) -> None:
@@ -428,11 +394,11 @@ class EdificioSprfvPage(FormularioBase):
         self.presiones = MplCanvas((9, 6))
         self.tabs.addTab(self.presiones, "Zonas en planta")
 
-        self.reporte = ReporteTexto(resaltador=ResaltadoReporte)
+        self.reporte = MemoriaGuiada(resaltador=ResaltadoReporte)
         self.tabs.addTab(self.reporte, "Memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
 
-        self.comparacion = ReporteTexto(resaltador=ResaltadoReporte)
+        self.comparacion = MemoriaGuiada(resaltador=ResaltadoReporte)
         self.comparacion.poner_citas_activas(False)
         self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
 
@@ -506,6 +472,7 @@ class EdificioSprfvPage(FormularioBase):
 
     # ---------------------------------------------------------------- lectura
     def armar_args(self) -> argparse.Namespace:
+        v25, v05 = self.velocidades()
         """Arma el `Namespace` del pipeline; levanta `ErrorEntrada` ante datos faltantes o inválidos."""
         self._validar_alturas()
         clasificacion = self.valor("clasificacion")
@@ -515,10 +482,10 @@ class EdificioSprfvPage(FormularioBase):
             normal_cumbrera=self._leer_float("normal_cumbrera", "Dimensión normal a la cumbrera"),
             altura=self._leer_float("altura", "Altura media de cubierta"),
             theta=self._leer_float("theta", "Ángulo de cubierta"),
-            v=self._leer_float("v", "Velocidad básica del viento"),
+            v=v25,
             exposicion=self.valor("exposicion"),
             categoria_riesgo=self.valor("categoria_riesgo"),
-            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            v_2005=v05,
             clasificacion=clasificacion,
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),

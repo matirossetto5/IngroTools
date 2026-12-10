@@ -185,7 +185,7 @@ def generar_reporte_comparacion_cartel(args: argparse.Namespace) -> str:
          f"  {'Cf':<26}{r05.cf:>14.3f}{r25.cf_diseno:>14.3f}",
          f"  {'F Caso A/I [kN]':<26}{r05.fuerza_n / 1000:>14.2f}{r25.fuerza_ab_n / 1000:>14.2f}",
          f"  {'e [m]':<26}{r05.excentricidad_m:>14.2f}{r25.excentricidad_m:>14.2f}",
-         f"  Variación 2025 vs 2005 en F: {var:+.1f} % (sobre la magnitud; «+» = más carga en la 2025)"]
+         f"  Variación 2025 vs 2005 en F: {(0.0 if abs(var) < 0.05 else var):+.1f} % (sobre la magnitud; «+» = más carga en la 2025)"]
     if r25.caso_c:
         L.append("  La 2025 exige además el Caso C (franjas, B/s ≥ 2); la 2005 no lo tiene.")
     if r05.args.exposicion == "A":

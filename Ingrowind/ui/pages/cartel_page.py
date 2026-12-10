@@ -37,7 +37,7 @@ from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
-from ..widgets.reporte import ReporteTexto
+from ..widgets.reporte import MemoriaGuiada
 from ..widgets.seccion import nota
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         sitio.form.insertRow(0, "Norma de cálculo", self._combo("norma", list(NORMAS)))
         sitio.form.insertRow(1, nota("«CIRSOC 102-2005» usa la Tabla 11 y qz al baricentro (Art. 5.13, Ec. 20); la pestaña "
                                      "«Comparación 2005 / 2025» muestra las dos. La categoría de riesgo fija I (2005)."))
-        sitio.form.insertRow(2, "V según la edición 2005 [m/s] (vacío = igual a V)", self._texto("v_2005"))
+        self.fila_v_2005(sitio.form)
         rafaga = self.seccion("Factor de ráfaga", abierta=False)
         rafaga.form.addRow("Forzar G (vacío = 0,85)", self._texto("g"))
         rafaga.form.addRow(nota("Estructura rígida: G = 0,85 (Art. 2.9.1)."))
@@ -159,9 +159,9 @@ class CartelPage(PaginaTipologia, FormularioBase):
         lp.addWidget(self.esquema, 1)
         self.tabs.addTab(pag, "Esquema y fuerzas")
 
-        self.reporte = ReporteTexto()
+        self.reporte = MemoriaGuiada()
         self.tabs.addTab(self.reporte, "Reporte / memoria de cálculo")
-        self.comparacion = ReporteTexto()
+        self.comparacion = MemoriaGuiada()
         self.comparacion.poner_citas_activas(False)
         self.tabs.addTab(self.comparacion, "Comparación 2005 / 2025")
         return self.tabs
@@ -188,6 +188,7 @@ class CartelPage(PaginaTipologia, FormularioBase):
         }
 
     def armar_args(self) -> argparse.Namespace:
+        v25, v05 = self.velocidades()
         return argparse.Namespace(
             ancho=self._leer_float("ancho", "Ancho del cartel B"),
             alto=self._leer_float("alto", "Dimensión vertical s"),
@@ -199,12 +200,12 @@ class CartelPage(PaginaTipologia, FormularioBase):
             diametro=self._leer_float_opcional("diametro", "Diámetro D"),
             diagonal=self.marcado("diagonal"),
             g=self._leer_float_opcional("g", "Factor de ráfaga G"),
-            v=self._leer_float("v", "Velocidad básica del viento"),
+            v=v25,
             exposicion=self.valor("exposicion"),
             kzt=self._leer_float("kzt", "Factor topográfico Kzt"),
             altitud=self._leer_float("altitud", "Altitud"),
             categoria_riesgo=self.valor("categoria_riesgo"),
-            v_2005=self._leer_float_opcional("v_2005", "V según la edición 2005"),
+            v_2005=v05,
         )
 
     def norma(self) -> str:

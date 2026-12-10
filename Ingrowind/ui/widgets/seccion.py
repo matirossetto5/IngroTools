@@ -62,6 +62,7 @@ class Seccion(QFrame):
         self.form.setContentsMargins(0, 6, 0, 0)
         self.form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.form.setRowWrapPolicy(QFormLayout.WrapLongRows)  # etiquetas largas: arriba del campo, sin ensanchar el panel
         self.form.setHorizontalSpacing(12)
         self.form.setVerticalSpacing(8)
 

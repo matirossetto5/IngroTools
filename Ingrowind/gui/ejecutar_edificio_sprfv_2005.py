@@ -69,6 +69,12 @@ NORMA_2025 = "CIRSOC 102-25"
 V_2005_MAX_AVISO = 70.0
 
 
+def _pct(v: float, nd: int = 0) -> str:
+    """Variación porcentual con signo; el redondeo a cero no muestra «-0»."""
+    texto = f"{v:+.{nd}f}"
+    return f"{0:.{nd}f}" if float(texto) == 0 else texto
+
+
 def v_2005(args: argparse.Namespace) -> float:
     valor = getattr(args, "v_2005", None)
     return args.v if valor is None else valor
@@ -274,12 +280,12 @@ def generar_reporte_comparacion(args: argparse.Namespace) -> str:
             var = f.variacion_pct
             L.append(f"  {f.zona:<52}{_fmt(f.cp_2005, 2):>7}{_fmt(f.cp_2025, 2):>7}"
                      f"{_fmt(None if f.p_2005 is None else f.p_2005 / 1000):>9}{_fmt(None if f.p_2025 is None else f.p_2025 / 1000):>9}"
-                     f"{'—' if var is None else f'{var:+.0f}':>8}")
+                     f"{'—' if var is None else _pct(var):>8}")
     L += _subtitulo(f"{2 + len(list(DireccionViento))}. ENVOLVENTES [kN/m²]")
     L += ["", f"  {'':<52}{'2005':>10}{'2025':>10}{'Δ %':>8}"]
     for e in env:
         for tit, a, b in (("presión máx.", e.presion_2005, e.presion_2025), ("succión máx.", e.succion_2005, e.succion_2025)):
-            var = "—" if abs(a) < 1e-9 else f"{(abs(b) - abs(a)) / abs(a) * 100:+.0f}"
+            var = "—" if abs(a) < 1e-9 else _pct((abs(b) - abs(a)) / abs(a) * 100)
             L.append(f"  {_NOMBRES_DIRECCION[e.direccion] + ' — ' + tit:<52}{a / 1000:>10.3f}{b / 1000:>10.3f}{var:>8}")
     L += _subtitulo("ADVERTENCIAS")
     L += [""] + [f"  · {a}" for a in dict.fromkeys(r05.avisos + r25.avisos)]
