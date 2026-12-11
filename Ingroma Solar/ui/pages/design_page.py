@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import webbrowser
+from contextlib import contextmanager
 from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -96,6 +99,7 @@ from engine.reports import (
     BOMItem,
     CompanyProfile,
     TechnicalReportData,
+    export_budget_xlsx,
     generate_technical_report_html,
 )
 from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
@@ -934,9 +938,16 @@ class DesignPage(QWidget):
         self.word_button.clicked.connect(self._export_word)
         buttons_row.addWidget(self.report_button)
         buttons_row.addWidget(self.pdf_button)
+        self.excel_button = QPushButton("Planilla a Excel")
+        self.excel_button.setToolTip(
+            "Exporta la planilla de materiales y el presupuesto a un .xlsx con los totales como fórmulas."
+        )
+        self.excel_button.clicked.connect(self._export_excel)
         buttons_row.addWidget(self.word_button)
+        buttons_row.addWidget(self.excel_button)
         layout.addLayout(buttons_row)
         layout.addWidget(self._build_scenarios_group())
+        layout.addWidget(self._build_alternatives_group())
         layout.addWidget(self._build_proposal_group())
         layout.addStretch()
         return _wrap_scroll(container)
@@ -985,6 +996,260 @@ class DesignPage(QWidget):
         outer.addWidget(self.scenario_pick_row)
         self._chain_after_sizing = False
         return group
+
+    # --- comparador de alternativas (panel + inversor) ---------------------
+
+    _MAX_ALTERNATIVES = 4
+
+    def _build_alternatives_group(self) -> QGroupBox:
+        group = QGroupBox("Comparador de alternativas (panel e inversor)")
+        outer = QVBoxLayout(group)
+        outer.addWidget(_step_intro(
+            "Elegí un panel e inversor en el paso Catálogo y tocá «Agregar la selección actual»; repetí con otros "
+            "(2 a 4). «Comparar» dimensiona, simula y calcula la economía de cada una con los mismos datos del "
+            "proyecto (consumo, orientación, pérdidas, tarifa) y muestra kWh/kWp, inversión, TIR y LCOE lado a "
+            "lado. Los costos por panel e inversor se pueden editar en la tabla: cada alternativa trae los que "
+            "estaban cargados al agregarla. Al terminar, el diseño vuelve a su estado."
+        ))
+        self._alternatives: list[dict[str, Any]] = []
+        self._alternative_snapshots: list[dict[str, Any] | None] = []
+        self._in_batch = False
+        row = QHBoxLayout()
+        self.add_alternative_button = QPushButton("Agregar la selección actual")
+        self.add_alternative_button.clicked.connect(self._add_alternative)
+        self.remove_alternative_button = QPushButton("Quitar la última")
+        self.remove_alternative_button.clicked.connect(self._remove_alternative)
+        self.compare_alternatives_button = QPushButton("Comparar alternativas")
+        self.compare_alternatives_button.setObjectName("primaryButton")
+        self.compare_alternatives_button.clicked.connect(self.compare_alternatives)
+        for widget in (self.add_alternative_button, self.remove_alternative_button):
+            row.addWidget(widget)
+        row.addStretch()
+        row.addWidget(self.compare_alternatives_button)
+        outer.addLayout(row)
+        self.alternatives_table = QTableWidget(0, 5)
+        self.alternatives_table.setHorizontalHeaderLabels(
+            ["Alternativa", "Panel", "Inversor", "Costo por panel", "Costo por inversor"]
+        )
+        self.alternatives_table.setMaximumHeight(170)
+        self.alternatives_table.horizontalHeader().setStretchLastSection(True)
+        outer.addWidget(self.alternatives_table)
+        self.alternatives_result_table = ResultsTable()
+        self.alternatives_result_table.setVisible(False)
+        outer.addWidget(self.alternatives_result_table)
+        pick = QHBoxLayout()
+        self.alternative_selector = QComboBox()
+        self.use_alternative_button = QPushButton("Usar en el diseño")
+        self.use_alternative_button.setToolTip("Pone ese panel, inversor y costos en el diseño y lo recalcula.")
+        self.use_alternative_button.clicked.connect(self._use_selected_alternative)
+        pick.addWidget(QLabel("Alternativa:"))
+        pick.addWidget(self.alternative_selector)
+        pick.addWidget(self.use_alternative_button)
+        pick.addStretch()
+        self.alternative_pick_row = QWidget()
+        self.alternative_pick_row.setLayout(pick)
+        self.alternative_pick_row.setVisible(False)
+        outer.addWidget(self.alternative_pick_row)
+        return group
+
+    @staticmethod
+    def _alternative_label(index: int) -> str:
+        return f"Alternativa {chr(ord('A') + index)}"
+
+    def _add_alternative(self) -> None:
+        if len(self._alternatives) >= self._MAX_ALTERNATIVES:
+            QMessageBox.information(self, "Máximo de alternativas", f"Se comparan hasta {self._MAX_ALTERNATIVES} a la vez.")
+            return
+        panel, inverter = self.panel_combo.currentText(), self.inverter_combo.currentText()
+        if not panel or not inverter:
+            QMessageBox.warning(self, "Falta elegir componentes", "Elegí un panel y un inversor en el paso Catálogo primero.")
+            return
+        self._alternatives.append({
+            "panel": panel, "inverter": inverter,
+            "panel_cost": self.cost_per_panel_spin.value(), "inverter_cost": self.cost_inverter_spin.value(),
+        })
+        self._refresh_alternatives_table()
+
+    def _remove_alternative(self) -> None:
+        if self._alternatives:
+            self._read_alternative_costs()
+            self._alternatives.pop()
+            self._refresh_alternatives_table()
+
+    def _refresh_alternatives_table(self) -> None:
+        table = self.alternatives_table
+        table.setRowCount(len(self._alternatives))
+        for r, alt in enumerate(self._alternatives):
+            for c, text in enumerate((self._alternative_label(r), alt["panel"], alt["inverter"],
+                                      f"{alt['panel_cost']:g}", f"{alt['inverter_cost']:g}")):
+                item = QTableWidgetItem(text)
+                if c < 3:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                table.setItem(r, c, item)
+        table.resizeColumnsToContents()
+        table.horizontalHeader().setStretchLastSection(True)
+
+    def _read_alternative_costs(self) -> bool:
+        """Pasa a `self._alternatives` los costos editados en la tabla. False (avisando) si alguno no es un número."""
+        for r, alt in enumerate(self._alternatives):
+            for column, key in ((3, "panel_cost"), (4, "inverter_cost")):
+                item = self.alternatives_table.item(r, column)
+                try:
+                    value = float(item.text().replace(",", ".")) if item is not None else alt[key]
+                except ValueError:
+                    value = -1.0
+                if value < 0:
+                    QMessageBox.warning(
+                        self, "Costo inválido",
+                        f"{self._alternative_label(r)}: el costo «{item.text() if item else ''}» no es un número válido.",
+                    )
+                    return False
+                alt[key] = value
+        return True
+
+    @contextmanager
+    def _batch_calculation(self):
+        """Corre dimensionamiento, simulación y economía sin diálogos modales: los avisos y
+        errores se juntan en la lista que devuelve, para mostrarlos en la tabla."""
+        messages: list[str] = []
+
+        def make_stub(result):
+            def stub(*args, **_kwargs):
+                messages.append(" ".join(str(a) for a in args[1:3] if isinstance(a, str)))
+                return result
+            return staticmethod(stub)
+
+        patched = {
+            "warning": QMessageBox.StandardButton.Ok, "critical": QMessageBox.StandardButton.Ok,
+            "information": QMessageBox.StandardButton.Ok, "question": QMessageBox.StandardButton.No,
+        }
+        originals = {name: QMessageBox.__dict__.get(name, getattr(QMessageBox, name)) for name in patched}
+        for name, result in patched.items():
+            setattr(QMessageBox, name, make_stub(result))
+        self._in_batch = True
+        try:
+            yield messages
+        finally:
+            self._in_batch = False
+            for name, original in originals.items():
+                setattr(QMessageBox, name, original)
+
+    def _calculate_current_selection(self, weather) -> dict[str, Any] | None:
+        """Dimensiona, simula y calcula la economía de la selección actual. Devuelve sus cifras
+        (como las de un escenario guardado) o `None` si algún paso no se pudo calcular."""
+        design = self._state.design
+        design.sizing_result = design.simulation_summary = design.economic_result = design.capex = None
+        self._perform_sizing(self.panel_combo.currentText(), self.inverter_combo.currentText(), weather)
+        if design.sizing_result is None:
+            return None
+        self._run_simulation()
+        if design.simulation_summary is None:
+            return None
+        self._run_economics()
+        if design.economic_result is None or design.capex is None:
+            return None
+        snapshot = design.to_snapshot()
+        snapshot.update(self._scenario_metrics())
+        return snapshot
+
+    def compare_alternatives(self) -> None:
+        project = self._require_project()
+        design = self._state.design
+        if project is None:
+            return
+        if len(self._alternatives) < 2:
+            QMessageBox.information(self, "Faltan alternativas", "Agregá al menos dos alternativas para compararlas.")
+            return
+        if design.sizing_result is None:
+            QMessageBox.warning(
+                self, "Falta el diseño", "Dimensioná, simulá y calculá la economía con tu opción actual primero: la "
+                "comparación usa esos mismos datos del proyecto.",
+            )
+            return
+        if not self._read_alternative_costs():
+            return
+        weather = self._get_weather(project)
+        if weather is None:
+            QMessageBox.warning(self, "Falta el clima", "Calculá el dimensionamiento primero para descargar el clima.")
+            return
+
+        original = {
+            "panel": self.panel_combo.currentText(), "inverter": self.inverter_combo.currentText(),
+            "panel_cost": self.cost_per_panel_spin.value(), "inverter_cost": self.cost_inverter_spin.value(),
+            "had_simulation": design.simulation_summary is not None, "had_economics": design.economic_result is not None,
+        }
+        snapshots: list[dict[str, Any] | None] = []
+        errors: list[str] = []
+        self.compare_alternatives_button.setEnabled(False)
+        try:
+            with self._batch_calculation() as messages:
+                for alt in self._alternatives:
+                    del messages[:]
+                    self._select_alternative_inputs(alt["panel"], alt["inverter"], alt["panel_cost"], alt["inverter_cost"])
+                    snapshot = self._calculate_current_selection(weather)
+                    snapshots.append(snapshot)
+                    errors.append("" if snapshot is not None else (messages[-1] if messages else "no se pudo calcular"))
+                # El diseño vuelve a lo que el usuario tenía (y a sus resultados).
+                self._select_alternative_inputs(
+                    original["panel"], original["inverter"], original["panel_cost"], original["inverter_cost"]
+                )
+                design.sizing_result = None
+                self._perform_sizing(original["panel"], original["inverter"], weather)
+                if design.sizing_result is not None and original["had_simulation"]:
+                    self._run_simulation()
+                    if original["had_economics"] and design.simulation_summary is not None:
+                        self._run_economics()
+        finally:
+            self.compare_alternatives_button.setEnabled(True)
+        self._alternative_snapshots = snapshots
+        self._show_alternatives_result(snapshots, errors)
+        self._append_result(f"\nComparación de {len(snapshots)} alternativas lista (paso Informe).")
+
+    def _select_alternative_inputs(self, panel: str, inverter: str, panel_cost: float, inverter_cost: float) -> None:
+        self.panel_picker.set_selected(panel)
+        self.inverter_picker.set_selected(inverter)
+        self.cost_per_panel_spin.setValue(panel_cost)
+        self.cost_inverter_spin.setValue(inverter_cost)
+
+    def _show_alternatives_result(self, snapshots: list[dict[str, Any] | None], errors: list[str]) -> None:
+        shown = [(self._alternative_label(i), snap) for i, snap in enumerate(snapshots) if snap is not None]
+        self.alternative_selector.clear()
+        for i, snap in enumerate(snapshots):
+            if snap is not None:
+                self.alternative_selector.addItem(self._alternative_label(i), i)
+        failed = [f"{self._alternative_label(i)}: {errors[i]}" for i, snap in enumerate(snapshots) if snap is None]
+        if len(shown) >= 1:
+            table = scenario_comparison_table(shown)
+            self.alternatives_result_table.set_rows(table.headers, table.rows, align_right_from=None)
+            bold = QFont(self.alternatives_result_table.font())
+            bold.setBold(True)
+            for r, marks in enumerate(table.best):
+                for c in marks:
+                    item = self.alternatives_result_table.item(r, c)
+                    item.setFont(bold)
+                    item.setForeground(QColor("#1f7a45"))
+                    item.setBackground(QColor("#e3f3e8"))
+            if failed:
+                row = self.alternatives_result_table.rowCount()
+                self.alternatives_result_table.insertRow(row)
+                self.alternatives_result_table.setItem(row, 0, QTableWidgetItem("No se pudieron calcular"))
+                self.alternatives_result_table.setItem(row, 1, QTableWidgetItem(" | ".join(failed)))
+        else:
+            self.alternatives_result_table.set_rows(
+                ["Alternativa", "Motivo"], [[self._alternative_label(i), errors[i]] for i in range(len(snapshots))],
+                align_right_from=None,
+            )
+        self.alternatives_result_table.setVisible(True)
+        self.alternative_pick_row.setVisible(len(shown) >= 1)
+
+    def _use_selected_alternative(self) -> None:
+        index = self.alternative_selector.currentData()
+        if index is None or index >= len(self._alternatives):
+            return
+        alt = self._alternatives[int(index)]
+        self._select_alternative_inputs(alt["panel"], alt["inverter"], alt["panel_cost"], alt["inverter_cost"])
+        self._append_result(f"\nSe pasó la {self._alternative_label(int(index))} al diseño: recalculando…")
+        self._recalculate_all()
 
     def _build_proposal_group(self) -> QGroupBox:
         group = QGroupBox("Propuesta comercial para el cliente")
@@ -2084,6 +2349,9 @@ class DesignPage(QWidget):
         """Panel e inversor incompatibles: en vez de solo avisar, explica por
         qué y ofrece equipos del catálogo que sí funcionan; si el usuario
         elige uno, lo selecciona y vuelve a dimensionar."""
+        if self._in_batch:  # comparando alternativas: sin diálogo; el motivo va a la tabla
+            QMessageBox.warning(self, "No se pudo dimensionar", str(error))
+            return
         advice = advise_panel_inverter_mismatch(error, self._state.catalog)
         self._append_result("\n--- No se pudo dimensionar ---\n" + str(error) + "\n\n" + advice.as_text())
         dialog = PanelInverterMismatchDialog(str(error), advice, self)
@@ -3041,6 +3309,36 @@ class DesignPage(QWidget):
 
     def _export_word(self) -> None:
         self._export_memoria("docx")
+
+    def export_budget_to(self, path: str | Path) -> Path | None:
+        """Escribe la planilla de materiales y el presupuesto en `path` (.xlsx), en la moneda
+        con la que se calculó la economía. Devuelve la ruta, o `None` (avisando) si todavía
+        falta calcular la economía."""
+        data = self._build_report_data()
+        if data is None or not data.bom_items or data.capex is None:
+            QMessageBox.warning(self, "Falta la economía", "Calculá la economía primero: los costos salen de ahí.")
+            return None
+        project = self._state.current_project
+        return export_budget_xlsx(
+            path, data.bom_items, data.capex, data.currency_symbol,
+            project_name=project.name if project else "", margin=self.margin_spin.value() / 100,
+        )
+
+    def _export_excel(self) -> None:
+        project = self._require_project()
+        if project is None:
+            return
+        suggested = f"presupuesto_{project.name.replace(' ', '_')}.xlsx"
+        path_str, _ = QFileDialog.getSaveFileName(self, "Planilla de materiales y presupuesto", suggested, "Excel (*.xlsx)")
+        if not path_str:
+            return
+        try:
+            written = self.export_budget_to(path_str)
+        except (OSError, RuntimeError) as exc:
+            QMessageBox.critical(self, "No se pudo exportar", str(exc))
+            return
+        if written is not None:
+            self._append_result(f"\nPlanilla guardada en: {written}")
 
     def export_pdf_to(self, html: str, path: Path) -> bool:
         """Imprime `html` a `path` con el motor web de Qt (conserva gráficos

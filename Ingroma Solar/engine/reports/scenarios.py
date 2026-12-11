@@ -20,6 +20,9 @@ class _Metric:
     """«max», «min» o None (dato descriptivo, sin «mejor»)."""
     none_text: str | None = None
     """Texto cuando el dato se calculó pero no existe (p. ej. «no se recupera»)."""
+    in_analysis_currency: bool = False
+    """El valor está en la moneda del análisis del escenario (`economic_currency`: pesos o
+    dólares); el CAPEX y el precio al cliente van siempre en pesos."""
 
 
 def _text(value: Any) -> str:
@@ -54,10 +57,11 @@ METRICS: tuple[_Metric, ...] = (
     _Metric("compensation_scheme", "Esquema de excedentes", _text),
     _Metric("capex_total", "Inversión (costo)", _money, "min"),
     _Metric("client_price", "Precio al cliente", _money, "min"),
-    _Metric("npv", "VAN", _money, "max"),
+    _Metric("npv", "VAN", _money, "max", in_analysis_currency=True),
     _Metric("irr", "TIR", _pct, "max", none_text="no se encontró"),
     _Metric("simple_payback_years", "Recupero simple", _years, "min", none_text="no se recupera"),
-    _Metric("lcoe_per_kwh", "Costo de la energía (LCOE)", lambda v: f"$ {num(v, 2)}/kWh", "min"),
+    _Metric("lcoe_per_kwh", "Costo de la energía (LCOE)", lambda v: f"$ {num(v, 2)}/kWh", "min",
+            in_analysis_currency=True),
 )
 
 
@@ -86,18 +90,28 @@ def scenario_comparison_table(scenarios: Sequence[tuple[str, Mapping[str, Any]]]
         if all((v is None or v == "") and not c for v, c in zip(values, computed_none, strict=True)):
             continue
 
-        def cell(value, none_computed, metric=metric):
+        currencies = [snapshot.get("economic_currency", "ARS") for _, snapshot in scenarios]
+
+        def show(metric, value, currency):
+            text = metric.fmt(value)
+            if metric.in_analysis_currency and currency == "USD" and text.startswith("$ "):
+                return "US" + text  # «$ 1.200» -> «US$ 1.200»
+            return text
+
+        def cell(value, none_computed, currency, metric=metric):
             if none_computed:
                 return metric.none_text
-            return "—" if value is None or value == "" else metric.fmt(value)
+            return "—" if value is None or value == "" else show(metric, value, currency)
 
-        rows.append([metric.label] + [cell(v, c) for v, c in zip(values, computed_none, strict=True)])
+        rows.append([metric.label] + [cell(v, c, cur) for v, c, cur in zip(values, computed_none, currencies, strict=True)])
         marks: set[int] = set()
         numeric = [(i, float(v)) for i, v in enumerate(values) if isinstance(v, int | float)]
         # Se compara lo que se ve: 35,8 % y 35,8 % empatan aunque difieran en decimales ocultos.
-        shown = {i: metric.fmt(v) for i, v in numeric}
-        if metric.better and len(numeric) >= 2 and len(set(shown.values())) > 1:
+        shown = {i: show(metric, v, currencies[i]) for i, v in numeric}
+        # En monedas distintas (pesos y dólares) los importes no se pueden comparar: no se marca «mejor».
+        comparable = not metric.in_analysis_currency or len({currencies[i] for i, _ in numeric}) <= 1
+        if metric.better and comparable and len(numeric) >= 2 and len(set(shown.values())) > 1:
             target = max(v for _, v in numeric) if metric.better == "max" else min(v for _, v in numeric)
-            marks = {i + 1 for i, _ in numeric if shown[i] == metric.fmt(target)}
+            marks = {i + 1 for i, v in numeric if v == target or shown[i] == show(metric, target, currencies[i])}
         best.append(marks)
     return ScenarioTable(headers, rows, best)

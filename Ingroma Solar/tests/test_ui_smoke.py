@@ -681,6 +681,125 @@ def test_analysis_currency_usd_with_devaluation(qapp, state, rosario_project, ui
     assert state.design.economic_result.npv < usd.npv
 
 
+def test_budget_exports_to_excel_in_the_analysis_currency(qapp, state, rosario_project, ui_test_inverter, monkeypatch,
+                                                         tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    import ui.pages.design_page as design_page_module
+
+    warned = []
+    monkeypatch.setattr(design_page_module.QMessageBox, "warning", lambda *a, **k: warned.append(a[1]))
+    assert page.export_budget_to(tmp_path / "antes.xlsx") is None and warned  # sin economía no exporta
+
+    page.analysis_currency_combo.setCurrentIndex(page.analysis_currency_combo.findData("USD"))
+    page.exchange_rate_spin.setValue(1000)
+    page.margin_spin.setValue(20)
+    page._run_economics()
+    path = page.export_budget_to(tmp_path / "pres.xlsx")
+    wb = openpyxl.load_workbook(path)
+    assert wb.sheetnames == ["Materiales", "Presupuesto"]
+    assert wb["Materiales"]["E4"].number_format.startswith('"US$"')
+    n_panels = state.design.sizing_result.n_panels
+    assert wb["Materiales"]["C4"].value == n_panels
+    # costo unitario del panel: se cargó en US$ y el costo por panel de la planilla es ese mismo valor
+    assert wb["Materiales"]["E4"].value == pytest.approx(page.cost_per_panel_spin.value())
+    budget = wb["Presupuesto"]
+    margin_cells = [c.value for row in budget.iter_rows() for c in row if c.value == pytest.approx(0.20)]
+    assert margin_cells  # el margen cargado en la propuesta viaja a la planilla
+
+
+def test_alternatives_comparator_compares_and_restores_the_design(qapp, state, rosario_project, ui_test_inverter,
+                                                                  monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    smaller = ui_test_inverter.model_copy(update={"name": "UI Test Inverter 3kW", "pac_max_w": 3000, "pdc0_w": 3200})
+    state.catalog.inverters.add_custom(smaller)
+    page.consumption_spin.setValue(6000)
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page._run_economics()
+    before = state.design
+    kept = (before.panel_name, before.inverter_name, before.economic_result.npv, before.sizing_result.array_kwp)
+
+    assert page.alternatives_table.rowCount() == 0
+    page._add_alternative()
+    page.inverter_picker.set_selected(smaller.name)
+    page.cost_inverter_spin.setValue(700)
+    page._add_alternative()
+    assert page.alternatives_table.rowCount() == 2
+    assert page.alternatives_table.item(1, 2).text() == smaller.name
+    page.inverter_picker.set_selected(ui_test_inverter.name)  # lo que el usuario tenía al terminar de armar la lista
+    page.cost_inverter_spin.setValue(900)
+
+    page.compare_alternatives()
+    table = page.alternatives_result_table
+    assert not table.isHidden()
+    labels = [table.item(r, 0).text() for r in range(table.rowCount())]
+    assert {"Producción específica", "Inversión (costo)", "TIR", "Costo de la energía (LCOE)"} <= set(labels)
+    assert [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())][1:] == ["Alternativa A", "Alternativa B"]
+    assert page.alternative_selector.count() == 2
+    # cada alternativa usa su inversor y su costo: las inversiones difieren
+    capex_row = labels.index("Inversión (costo)")
+    assert table.item(capex_row, 1).text() != table.item(capex_row, 2).text()
+    # el diseño del usuario quedó como estaba
+    assert page.inverter_combo.currentText() == ui_test_inverter.name and page.cost_inverter_spin.value() == 900
+    after = state.design
+    assert (after.panel_name, after.inverter_name, after.economic_result.npv, after.sizing_result.array_kwp) == kept
+
+    page.alternative_selector.setCurrentIndex(1)
+    page._use_selected_alternative()
+    QTest.qWait(200)
+    assert page.inverter_combo.currentText() == smaller.name and page.cost_inverter_spin.value() == 700
+    assert state.design.inverter_name == smaller.name
+
+
+def test_alternatives_comparator_reports_incompatible_pairs_without_dialogs(qapp, state, rosario_project,
+                                                                            ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    tiny = ui_test_inverter.model_copy(update={"name": "Inversor de baja tensión", "vdc_max_v": 30, "mppt_low_v": 10,
+                                               "mppt_high_v": 28})
+    state.catalog.inverters.add_custom(tiny)
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page._run_economics()
+    page._add_alternative()
+    page.inverter_picker.set_selected(tiny.name)
+    page._add_alternative()
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page.compare_alternatives()  # si abriera un diálogo modal, el test se colgaría
+    table = page.alternatives_result_table
+    assert any((table.item(r, 0).text() == "No se pudieron calcular") for r in range(table.rowCount()))
+    assert page.alternative_selector.count() == 1
+    assert state.design.inverter_name == ui_test_inverter.name and state.design.economic_result is not None
+
+
+def test_alternatives_comparator_needs_two_alternatives_and_a_design(qapp, state, rosario_project, ui_test_inverter,
+                                                                    monkeypatch):
+    import ui.pages.design_page as design_page_module
+
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    messages = []
+    monkeypatch.setattr(design_page_module.QMessageBox, "information", lambda *a, **k: messages.append(a[1]))
+    monkeypatch.setattr(design_page_module.QMessageBox, "warning", lambda *a, **k: messages.append(a[1]))
+    page.compare_alternatives()
+    assert messages[-1] == "Faltan alternativas"
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    for _ in range(5):
+        page._add_alternative()
+    assert page.alternatives_table.rowCount() == 4 and messages[-1] == "Máximo de alternativas"
+    page.compare_alternatives()
+    assert messages[-1] == "Falta el diseño"
+
+
 def test_tiered_tariff_and_financing_change_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     page.consumption_spin.setValue(4800)

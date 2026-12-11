@@ -17,8 +17,8 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 | S2 Inversores con varios MPPT | ✅ (2026-12-07; S2.4 opcional queda pendiente) |
 | S3 Coherencia del modelo energético y económico | ✅ (2026-12-07) |
 | S4 Clima y datos del sitio | ✅ (2026-12-11; sin nieve: ver decisiones) |
-| S5 Funcionalidades nuevas | ⏳ siguiente |
-| S6 Mantenimiento | ⏳ |
+| S5 Funcionalidades nuevas | ✅ (2026-12-11) |
+| S6 Mantenimiento | ⏳ siguiente |
 
 ---
 
@@ -68,10 +68,10 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S5.1 | Caída de tensión en el chequeo de normativa (aviso si supera el límite elegido) | 🟢 | S | Regla nueva con test |
-| S5.2 | Comparador de alternativas: mismo proyecto con 2–4 combinaciones panel/inversor; tabla de kWh/kWp, CAPEX, TIR, LCOE (reusa `scenarios.py`) | 🟢 | M | Se puede elegir una alternativa y pasarla al diseño |
-| S5.3 | Economía en dos monedas: elegir USD o pesos para el análisis; equipos en USD, tarifa en pesos, tipo de cambio inicial y **devaluación anual estimada** editable (ya existe una conversión fija `_cost_to_local` en `design_page.py` que hay que reemplazar) | 🟢 | M | Test: con devaluación = inflación de tarifa, el resultado en USD no cambia |
-| S5.4 | Exportar planilla de materiales y presupuesto a Excel | 🟢 | S | Archivo abre en Excel con totales correctos |
+| ✅ S5.1 | Caída de tensión en el chequeo de normativa (aviso si supera el límite elegido) | 🟢 | S | Regla nueva con test |
+| ✅ S5.2 | Comparador de alternativas: mismo proyecto con 2–4 combinaciones panel/inversor; tabla de kWh/kWp, CAPEX, TIR, LCOE (reusa `scenarios.py`) | 🟢 | M | Se puede elegir una alternativa y pasarla al diseño |
+| ✅ S5.3 | Economía en dos monedas: elegir USD o pesos para el análisis; equipos en USD, tarifa en pesos, tipo de cambio inicial y **devaluación anual estimada** editable (ya existe una conversión fija `_cost_to_local` en `design_page.py` que hay que reemplazar) | 🟢 | M | Test: con devaluación = inflación de tarifa, el resultado en USD no cambia |
+| ✅ S5.4 | Exportar planilla de materiales y presupuesto a Excel | 🟢 | S | Archivo abre en Excel con totales correctos |
 
 ## Fase S6 — Mantenimiento (en paralelo, cuando toque esos archivos)
 
@@ -148,3 +148,25 @@ la corriente DC total.
   probó solo con respuestas simuladas con el formato de pvlib. Tests: `tests/test_climate.py` y
   `tests/test_ui_smoke.py` (4 nuevos de interfaz). Aviso: en la UI la fuente NASA y la comparación
   dependen de esa descarga; si falla, se mantiene la fuente anterior.
+- **2026-12-11 — Fase S5.** *Caída de tensión (S5.1):* regla `ar_voltage_drop_exceeds_limit` (aviso)
+  cuando la caída de un circuito DC o AC supera el límite elegido en el diseño eléctrico (`DesignContext.electrical`).
+  De paso se corrigió un `KeyError` del dimensionado de cables: si ninguna sección con ampacidad
+  conocida cumplía la caída (tendidos larguísimos) el motor elegía 400 mm², que no está en la tabla;
+  ahora usa la mayor y la regla avisa. *Comparador (S5.2):* grupo «Comparador de alternativas» en el
+  paso Informe: se agregan 2–4 selecciones panel/inversor (con costos editables), «Comparar» corre
+  dimensionamiento, simulación y economía de cada una con los pasos del propio diseño (mismas cifras
+  que un diseño manual), sin diálogos (`_batch_calculation`), marca el mejor valor de cada fila,
+  informa las incompatibles y restaura el diseño del usuario; «Usar en el diseño» la aplica. La
+  tabla de escenarios ahora rotula VAN/LCOE en US$ cuando corresponde y no marca «mejor» entre pesos
+  y dólares. *Dos monedas (S5.3):* `engine/financial/currency.py` (`CurrencyModel`: moneda del análisis,
+  tipo de cambio inicial, devaluación anual). El flujo se arma en pesos nominales con los costos
+  dolarizados devaluándose (`OpexParameters.local_currency_drift`) y se convierte año a año si el
+  análisis es en USD; el año 1 usa el tipo de cambio inicial (misma convención que la escalación de
+  tarifa), de modo que con devaluación = escalación el resultado en USD no cambia (test). La tasa de
+  descuento es en la moneda del análisis. La propuesta al cliente sigue en pesos. Memoria, planilla y
+  escenarios muestran la moneda del análisis. Sin tocar nada, el comportamiento es el de antes (pesos,
+  devaluación 0). *Excel (S5.4):* `engine/reports/excel.py` y botón «Planilla a Excel»: hojas
+  Materiales y Presupuesto con totales, porcentajes y precio con margen como fórmulas; verificado
+  abriendo el archivo con LibreOffice. Nueva dependencia opcional: `openpyxl` (extra `ui`).
+  Tests: `test_currency.py`, `test_excel_export.py`, `test_regulations.py`, `test_scenarios.py` y 6 de
+  interfaz en `test_ui_smoke.py`.
