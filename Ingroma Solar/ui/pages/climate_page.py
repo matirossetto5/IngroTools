@@ -84,7 +84,7 @@ class _ClimateFetchThread(QThread):
     def run(self) -> None:
         try:
             weather, optimal = self._loader(self._site)
-        except Exception as exc:  # noqa: BLE001 - la descarga puede fallar de muchas formas (red, timeout, HTTP)
+        except Exception as exc:
             self.failed.emit(str(exc))
             return
         self.succeeded.emit(weather, optimal)

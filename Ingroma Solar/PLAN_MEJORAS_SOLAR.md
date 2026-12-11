@@ -18,7 +18,7 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 | S3 Coherencia del modelo energético y económico | ✅ (2026-12-07) |
 | S4 Clima y datos del sitio | ✅ (2026-12-11; sin nieve: ver decisiones) |
 | S5 Funcionalidades nuevas | ✅ (2026-12-11) |
-| S6 Mantenimiento | ⏳ siguiente |
+| S6 Mantenimiento | ✅ salvo S6.3 (pendiente del usuario) |
 
 ---
 
@@ -77,8 +77,8 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
-| S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
+| ✅ S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
+| ✅ S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
 | ✅ S6.4 | Borrar viento y nieve de la UI, la normativa y la memoria técnica (decisión 4) | 🟡 | S | Hecho 2026-12-07 |
 | S6.3 | Cerrar el punto 0.3 del plan general ("no abre Solar desde el shell") con el log del usuario | 🟠 | S | **Pendiente del usuario:** pasar el log |
 
@@ -170,3 +170,13 @@ la corriente DC total.
   abriendo el archivo con LibreOffice. Nueva dependencia opcional: `openpyxl` (extra `ui`).
   Tests: `test_currency.py`, `test_excel_export.py`, `test_regulations.py`, `test_scenarios.py` y 6 de
   interfaz en `test_ui_smoke.py`.
+- **2026-12-11 — Fase S6.** *S6.1:* `ui/pages/design_page.py` (3656 líneas) se partió en un módulo por
+  paso dentro de `ui/pages/design_steps/` (`calc_state`, `preliminary`, `catalog`, `consumption`,
+  `sizing`, `simulation`, `economics`, `compliance`, `report`, `scenarios` y `common` con constantes
+  y auxiliares). Cada paso es un mixin de `DesignPage` (sin cambios de lógica: los métodos se movieron
+  tal cual, así `page.<campo>`, la persistencia de entradas y los tests siguen igual). `design_page.py`
+  queda con la orquestación, el clima y el dimensionamiento (≈410 líneas); el archivo mayor es `sizing.py`
+  (≈540). Los nombres que los tests parchean (`load_pvgis_tmy`, `_WeatherFetchWorker`,
+  `_synthetic_clearsky_weather`) siguen en `design_page.py`. *S6.2:* verificado: Solar ya no tiene
+  copias de ícono, QSS ni FlowLayout; todo sale de `shared/ingro_brand` (`apply_theme`, `ui/branding.py`
+  re-exporta). Los colores sueltos que quedan son de gráficos y estados de los widgets propios.

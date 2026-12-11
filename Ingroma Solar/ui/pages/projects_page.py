@@ -132,7 +132,7 @@ class ProjectsPage(QWidget):
     def _export_database(self) -> None:
         from datetime import datetime
 
-        default = f"ingroma_solar_respaldo_{datetime.now():%Y%m%d_%H%M}.zip"  # noqa: DTZ005
+        default = f"ingroma_solar_respaldo_{datetime.now():%Y%m%d_%H%M}.zip"
         path, _ = QFileDialog.getSaveFileName(self, "Exportar base de datos", default, "Respaldo (*.zip)")
         if not path:
             return
