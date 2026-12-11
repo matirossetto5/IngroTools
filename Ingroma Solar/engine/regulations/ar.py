@@ -46,6 +46,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         issues: list[ComplianceIssue] = []
         issues += self._check_string_electrical_limits(context)
         issues += self._check_grounding(context)
+        issues += self._check_voltage_drop(context)
         issues += self._check_protections_not_specified(context)
         issues += self._check_dc_string_protection(context)
         issues += self._check_string_fuse_vs_module(context)
@@ -71,6 +72,35 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 )
             ]
         return []
+
+    def _check_voltage_drop(self, context: DesignContext) -> list[ComplianceIssue]:
+        """Caída de tensión de cada circuito contra el límite elegido en el diseño eléctrico
+        (AEA 90364-5-52 recomienda no superar ~3 % entre el origen y el consumo; el límite
+        por tramo lo fija el proyectista). Con la sección dimensionada por caída no debería
+        saltar; sí lo hace cuando ni la mayor sección normalizada alcanza (tendido muy largo)."""
+        design = context.electrical
+        if design is None:
+            return []
+        issues: list[ComplianceIssue] = []
+        for tramo, limit, pick in (
+            ("DC", design.inputs.dc_max_drop_pct, lambda g: g.dc_cable),
+            ("AC", design.inputs.ac_max_drop_pct, lambda g: g.ac_cable),
+        ):
+            for group in design.groups:
+                cable = pick(group)
+                if cable.voltage_drop_pct > limit + 1e-9:
+                    where = f" ({group.title})" if len(design.groups) > 1 else ""
+                    issues.append(ComplianceIssue(
+                        code="ar_voltage_drop_exceeds_limit",
+                        message=(
+                            f"Caída de tensión {tramo}{where}: {cable.voltage_drop_pct:.2f} % con "
+                            f"{cable.section_mm2:g} mm² y {cable.length_m:g} m, supera el límite elegido "
+                            f"({limit:g} %): acortá el tendido, subí la tensión del circuito (más paneles "
+                            "por string) o aceptá un límite mayor"
+                        ),
+                        severity="warning",
+                    ))
+        return issues
 
     def _check_string_electrical_limits(self, context: DesignContext) -> list[ComplianceIssue]:
         """AEA 90364-7-712: los equipos del lado DC deben soportar la tensión de

@@ -62,3 +62,16 @@ def test_values_that_look_equal_are_a_tie():
         ("C", {"self_sufficiency_ratio": 0.30}),
     ])
     assert table.best == [{1, 2}]
+
+
+def test_dollar_and_peso_scenarios_are_labelled_and_not_ranked_against_each_other():
+    table = scenario_comparison_table([
+        ("En pesos", {"npv": 5_000_000.0, "capex_total": 8_000_000.0}),
+        ("En dólares", {"npv": 4_000.0, "capex_total": 7_000_000.0, "economic_currency": "USD"}),
+    ])
+    rows = {row[0]: row for row in table.rows}
+    assert rows["VAN"][1].startswith("$ ") and rows["VAN"][2].startswith("US$ ")
+    assert rows["Inversión (costo)"][1].startswith("$ ") and rows["Inversión (costo)"][2].startswith("$ ")
+    best = {row[0]: marks for row, marks in zip(table.rows, table.best, strict=True)}
+    assert best["VAN"] == set()  # 5.000.000 pesos vs 4.000 dólares: no se compara
+    assert best["Inversión (costo)"] == {2}  # el CAPEX sí está en pesos en ambos

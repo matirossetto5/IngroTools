@@ -4,6 +4,7 @@ from engine.financial.cash_flow import (
     evaluate_project_economics,
 )
 from engine.financial.costs import CapexBreakdown, OpexParameters
+from engine.financial.currency import ARS, USD, CurrencyModel
 from engine.financial.financing import (
     build_debt_service_schedule,
     build_lease_payment_schedule,
@@ -28,8 +29,11 @@ from engine.financial.tariff import (
 )
 
 __all__ = [
+    "ARS",
+    "USD",
     "CapexBreakdown",
     "CompensationScheme",
+    "CurrencyModel",
     "EconomicResult",
     "ElectricityTariff",
     "OpexParameters",

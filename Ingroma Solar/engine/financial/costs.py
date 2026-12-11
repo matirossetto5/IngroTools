@@ -49,6 +49,9 @@ class OpexParameters:
     """Años (1-indexados) en que se reemplaza el banco de baterías."""
     battery_replacement_cost: float = 0.0
     """Costo de cada reemplazo de baterías a precios de hoy; escala igual que el O&M."""
+    local_currency_drift: float = 0.0
+    """Devaluación anual del peso cuando los costos están dolarizados: el costo en pesos
+    sube con el tipo de cambio (el año 1 vale lo de hoy). 0 = costos en pesos nominales."""
 
     def __post_init__(self) -> None:
         if self.annual_om_cost < 0:
@@ -73,4 +76,5 @@ class OpexParameters:
         replacement = self.inverter_replacement_cost * escalation if year == self.inverter_replacement_year else 0.0
         if year in self.battery_replacement_years:
             replacement += self.battery_replacement_cost * escalation
-        return om + insurance + replacement
+        drift = (1 + self.local_currency_drift) ** (year - 1)
+        return (om + insurance + replacement) * drift

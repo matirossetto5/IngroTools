@@ -36,6 +36,10 @@ class DesignSession:
     heatmap: Any = None
     tariff_structure: Any = None
     economic_scheme: Any = None
+    economic_currency: str = "ARS"
+    """Moneda del análisis con el que se calculó `economic_result` ("ARS" o "USD")."""
+    economic_exchange_rate: float = 1.0
+    """Tipo de cambio inicial (pesos por dólar) usado en ese análisis."""
     consumption_source: str = ""
     electrical: Any = None
     """Cables y protecciones (`ElectricalDesign`) del dimensionamiento vigente."""
@@ -74,6 +78,7 @@ class DesignSession:
                 round(self.economic_result.irr, 4) if self.economic_result.irr is not None else None
             )
             snapshot["lcoe_per_kwh"] = round(self.economic_result.lcoe_per_kwh, 4)
+            snapshot["economic_currency"] = self.economic_currency
         return snapshot
 
 
@@ -87,6 +92,9 @@ class AppState:
     catalog_dir: Path = DEFAULT_CATALOG_DIR
     climate_cache: dict[tuple[float, float], Any] = field(default_factory=dict)
     """Clima ya descargado por ubicación (lat, lon redondeadas): (WeatherSeries, ángulo óptimo)."""
+    weather_choice_serial: int = 0
+    """Sube cada vez que el usuario elige a mano otra fuente de clima (NASA POWER,
+    TMY propio…); las pantallas que guardan su propia copia la descartan al verlo cambiar."""
 
     @classmethod
     def create(cls, db_path: Path = DEFAULT_DB_PATH, catalog_dir: Path = DEFAULT_CATALOG_DIR) -> AppState:
@@ -147,6 +155,12 @@ class AppState:
         if optimal is None and previous is not None and previous[0] is weather:
             optimal = previous[1]
         self.climate_cache[key] = (weather, optimal)
+
+    def adopt_weather(self, weather: Any, optimal: Any = None) -> None:
+        """El usuario eligió esta serie como clima del proyecto: reemplaza a la
+        guardada para la ubicación y avisa a las otras pantallas."""
+        self.remember_weather(weather, optimal)
+        self.weather_choice_serial += 1
 
 
 def climate_key(site: Site) -> tuple[float, float]:

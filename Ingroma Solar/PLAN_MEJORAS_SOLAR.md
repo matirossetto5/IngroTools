@@ -16,9 +16,9 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 | S1 Seguridad eléctrica | ✅ (2026-12-07) |
 | S2 Inversores con varios MPPT | ✅ (2026-12-07; S2.4 opcional queda pendiente) |
 | S3 Coherencia del modelo energético y económico | ✅ (2026-12-07) |
-| S4 Clima y datos del sitio | ⏳ siguiente (sin nieve: ver decisiones) |
-| S5 Funcionalidades nuevas | ⏳ |
-| S6 Mantenimiento | ⏳ |
+| S4 Clima y datos del sitio | ✅ (2026-12-11; sin nieve: ver decisiones) |
+| S5 Funcionalidades nuevas | ✅ (2026-12-11) |
+| S6 Mantenimiento | ✅ salvo S6.3 (pendiente del usuario) |
 
 ---
 
@@ -59,26 +59,26 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S4.1 | Caché en disco del TMY de PVGIS por ubicación (redondeada a ~1 km). Sin conexión se usa el caché antes que el cielo despejado | 🟠 | S | Abrir un proyecto ya simulado sin internet da el mismo resultado |
-| S4.2 | Cargar un **TMY propio** (CSV) desde la UI, con zona horaria explícita (por defecto `America/Argentina/Buenos_Aires`) y validación de columnas y de un año completo | 🟢 | M | Test: un CSV en hora local no corre el sol 3 h |
-| S4.3 | NASA POWER como fuente alternativa seleccionable (y comparación anual con PVGIS en la pestaña Clima) | 🟢 | S | Se ve la diferencia % entre fuentes |
+| ✅ S4.1 | Caché en disco del TMY de PVGIS por ubicación (redondeada a ~1 km). Sin conexión se usa el caché antes que el cielo despejado | 🟠 | S | Abrir un proyecto ya simulado sin internet da el mismo resultado |
+| ✅ S4.2 | Cargar un **TMY propio** (CSV) desde la UI, con zona horaria explícita (por defecto `America/Argentina/Buenos_Aires`) y validación de columnas y de un año completo | 🟢 | M | Test: un CSV en hora local no corre el sol 3 h |
+| ✅ S4.3 | NASA POWER como fuente alternativa seleccionable (y comparación anual con PVGIS en la pestaña Clima) | 🟢 | S | Se ve la diferencia % entre fuentes |
 | ~~S4.4~~ | ~~Carga de nieve según ubicación (CIRSOC 104)~~ | — | — | **Descartada** (decisión 4: la app se usa solo para el diseño eléctrico) |
 
 ## Fase S5 — Funcionalidades nuevas (5+ días)
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S5.1 | Caída de tensión en el chequeo de normativa (aviso si supera el límite elegido) | 🟢 | S | Regla nueva con test |
-| S5.2 | Comparador de alternativas: mismo proyecto con 2–4 combinaciones panel/inversor; tabla de kWh/kWp, CAPEX, TIR, LCOE (reusa `scenarios.py`) | 🟢 | M | Se puede elegir una alternativa y pasarla al diseño |
-| S5.3 | Economía en dos monedas: elegir USD o pesos para el análisis; equipos en USD, tarifa en pesos, tipo de cambio inicial y **devaluación anual estimada** editable (ya existe una conversión fija `_cost_to_local` en `design_page.py` que hay que reemplazar) | 🟢 | M | Test: con devaluación = inflación de tarifa, el resultado en USD no cambia |
-| S5.4 | Exportar planilla de materiales y presupuesto a Excel | 🟢 | S | Archivo abre en Excel con totales correctos |
+| ✅ S5.1 | Caída de tensión en el chequeo de normativa (aviso si supera el límite elegido) | 🟢 | S | Regla nueva con test |
+| ✅ S5.2 | Comparador de alternativas: mismo proyecto con 2–4 combinaciones panel/inversor; tabla de kWh/kWp, CAPEX, TIR, LCOE (reusa `scenarios.py`) | 🟢 | M | Se puede elegir una alternativa y pasarla al diseño |
+| ✅ S5.3 | Economía en dos monedas: elegir USD o pesos para el análisis; equipos en USD, tarifa en pesos, tipo de cambio inicial y **devaluación anual estimada** editable (ya existe una conversión fija `_cost_to_local` en `design_page.py` que hay que reemplazar) | 🟢 | M | Test: con devaluación = inflación de tarifa, el resultado en USD no cambia |
+| ✅ S5.4 | Exportar planilla de materiales y presupuesto a Excel | 🟢 | S | Archivo abre en Excel con totales correctos |
 
 ## Fase S6 — Mantenimiento (en paralelo, cuando toque esos archivos)
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
-| S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
+| ✅ S6.1 | Partir `ui/pages/design_page.py` (≈3350 líneas) en un módulo por paso del diseño | 🟡 | L | Tests de UI siguen en verde; ningún archivo > ~800 líneas |
+| ✅ S6.2 | Usar `shared/ingro_brand` (ícono, QSS, FlowLayout) y borrar las copias (punto 1.2 del plan general) | 🟡 | S | Un cambio de paleta se propaga a Solar |
 | ✅ S6.4 | Borrar viento y nieve de la UI, la normativa y la memoria técnica (decisión 4) | 🟡 | S | Hecho 2026-12-07 |
 | S6.3 | Cerrar el punto 0.3 del plan general ("no abre Solar desde el shell") con el log del usuario | 🟠 | S | **Pendiente del usuario:** pasar el log |
 
@@ -131,3 +131,52 @@ la corriente DC total.
   defecto (la altura se puede pasar al motor, todavía no se edita en la interfaz). Ganancia típica
   medida: +6,9 % fijo, +5,2 % seguidor. De paso: el supuesto de reemplazo de inversores en Economía
   se mostraba sin convertir a la moneda local. Tests: `tests/test_s3_simulation.py`.
+- **2026-12-11 — Fase S4.** *Caché (S4.1):* el TMY de PVGIS se guarda en `~/.ingroma_solar/cache`
+  (variable `INGROMA_SOLAR_CACHE_DIR`) por ubicación redondeada a 0,01° (~1 km) y se lee antes que la
+  red: un proyecto ya simulado abre sin internet con el mismo resultado; un archivo dañado o una
+  carpeta sin permisos no rompen nada (se vuelve a descargar / se ignora). `load_pvgis_tmy(site,
+  cache_dir=None, use_cache=True)`. *TMY propio (S4.2):* `load_custom_tmy(path, site, timezone=None)`
+  interpreta `time` en hora local (por defecto la del sitio, Buenos Aires) y lo pasa a UTC; valida
+  columnas, vacíos, fechas repetidas, unidades imposibles y año completo, con `WeatherFileError` y un
+  mensaje de qué corregir. Botón «Usar TMY propio (CSV)…» en Clima, con elección de zona horaria.
+  *NASA POWER (S4.3):* `load_nasa_power_tmy` arma un año típico de 8760 h promediando los últimos 3
+  años completos (un solo año arrastra ±5 % de variabilidad), con el mismo caché; selector de fuente
+  en Clima y `compare_climate_sources` (GHI/DNI/DHI y temperatura, diferencia %) con tabla y gráfico
+  mensual. La fuente elegida a mano pasa a ser la del proyecto: `AppState.adopt_weather` y
+  `weather_choice_serial` hacen que Diseño descarte su copia anterior. **Sin verificar contra la red
+  real:** el entorno de desarrollo no llega a `power.larc.nasa.gov`; la descarga de NASA POWER se
+  probó solo con respuestas simuladas con el formato de pvlib. Tests: `tests/test_climate.py` y
+  `tests/test_ui_smoke.py` (4 nuevos de interfaz). Aviso: en la UI la fuente NASA y la comparación
+  dependen de esa descarga; si falla, se mantiene la fuente anterior.
+- **2026-12-11 — Fase S5.** *Caída de tensión (S5.1):* regla `ar_voltage_drop_exceeds_limit` (aviso)
+  cuando la caída de un circuito DC o AC supera el límite elegido en el diseño eléctrico (`DesignContext.electrical`).
+  De paso se corrigió un `KeyError` del dimensionado de cables: si ninguna sección con ampacidad
+  conocida cumplía la caída (tendidos larguísimos) el motor elegía 400 mm², que no está en la tabla;
+  ahora usa la mayor y la regla avisa. *Comparador (S5.2):* grupo «Comparador de alternativas» en el
+  paso Informe: se agregan 2–4 selecciones panel/inversor (con costos editables), «Comparar» corre
+  dimensionamiento, simulación y economía de cada una con los pasos del propio diseño (mismas cifras
+  que un diseño manual), sin diálogos (`_batch_calculation`), marca el mejor valor de cada fila,
+  informa las incompatibles y restaura el diseño del usuario; «Usar en el diseño» la aplica. La
+  tabla de escenarios ahora rotula VAN/LCOE en US$ cuando corresponde y no marca «mejor» entre pesos
+  y dólares. *Dos monedas (S5.3):* `engine/financial/currency.py` (`CurrencyModel`: moneda del análisis,
+  tipo de cambio inicial, devaluación anual). El flujo se arma en pesos nominales con los costos
+  dolarizados devaluándose (`OpexParameters.local_currency_drift`) y se convierte año a año si el
+  análisis es en USD; el año 1 usa el tipo de cambio inicial (misma convención que la escalación de
+  tarifa), de modo que con devaluación = escalación el resultado en USD no cambia (test). La tasa de
+  descuento es en la moneda del análisis. La propuesta al cliente sigue en pesos. Memoria, planilla y
+  escenarios muestran la moneda del análisis. Sin tocar nada, el comportamiento es el de antes (pesos,
+  devaluación 0). *Excel (S5.4):* `engine/reports/excel.py` y botón «Planilla a Excel»: hojas
+  Materiales y Presupuesto con totales, porcentajes y precio con margen como fórmulas; verificado
+  abriendo el archivo con LibreOffice. Nueva dependencia opcional: `openpyxl` (extra `ui`).
+  Tests: `test_currency.py`, `test_excel_export.py`, `test_regulations.py`, `test_scenarios.py` y 6 de
+  interfaz en `test_ui_smoke.py`.
+- **2026-12-11 — Fase S6.** *S6.1:* `ui/pages/design_page.py` (3656 líneas) se partió en un módulo por
+  paso dentro de `ui/pages/design_steps/` (`calc_state`, `preliminary`, `catalog`, `consumption`,
+  `sizing`, `simulation`, `economics`, `compliance`, `report`, `scenarios` y `common` con constantes
+  y auxiliares). Cada paso es un mixin de `DesignPage` (sin cambios de lógica: los métodos se movieron
+  tal cual, así `page.<campo>`, la persistencia de entradas y los tests siguen igual). `design_page.py`
+  queda con la orquestación, el clima y el dimensionamiento (≈410 líneas); el archivo mayor es `sizing.py`
+  (≈540). Los nombres que los tests parchean (`load_pvgis_tmy`, `_WeatherFetchWorker`,
+  `_synthetic_clearsky_weather`) siguen en `design_page.py`. *S6.2:* verificado: Solar ya no tiene
+  copias de ícono, QSS ni FlowLayout; todo sale de `shared/ingro_brand` (`apply_theme`, `ui/branding.py`
+  re-exporta). Los colores sueltos que quedan son de gráficos y estados de los widgets propios.

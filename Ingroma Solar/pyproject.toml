@@ -17,6 +17,7 @@ ui = [
     "matplotlib>=3.8",  # PDF/Word de la memoria técnica (motor común shared/ingro_brand)
     "pillow>=10",
     "python-docx>=1.1",
+    "openpyxl>=3.1",  # planilla de materiales y presupuesto a Excel
 ]
 dev = [
     "pytest>=8.0",

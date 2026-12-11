@@ -207,3 +207,37 @@ def test_every_inverter_group_is_checked(sample_panel, sample_inverter):
     assert "ar_dc_current_exceeds_inverter" in codes  # 3 x 1,25 x Isc > 20 A
     context.protections = [ProtectionDevice(name="Seccionador", protection_type=ProtectionType.DISCONNECT_SWITCH)]
     assert "ar_missing_string_fuse" in _codes(context)  # el segundo grupo tiene 3 strings en paralelo
+
+
+# --- caída de tensión (S5.1) ------------------------------------------------
+
+
+def _electrical_context(panel, inverter, **wiring):
+    from engine.electrical.system_design import WiringInputs, design_electrical_system
+
+    cfg = StringConfiguration(8, 1, 8)
+    design = design_electrical_system(panel, inverter, [(cfg, 1)], WiringInputs(**wiring))
+    context = _bare_context()
+    context.electrical = design
+    return context
+
+
+def test_voltage_drop_within_limit_raises_no_issue(sample_panel, sample_inverter):
+    context = _electrical_context(sample_panel, sample_inverter)
+    assert "ar_voltage_drop_exceeds_limit" not in _codes(context)
+
+
+def test_voltage_drop_above_limit_is_flagged_for_dc_and_ac(sample_panel, sample_inverter):
+    # tendidos tan largos que ni la mayor sección normalizada cumple el 1,5 %
+    context = _electrical_context(sample_panel, sample_inverter, dc_length_m=50000.0, ac_length_m=50000.0)
+    package = get_regulation_package(CountryCode.ARGENTINA)
+    issues = [i for i in package.check_compliance(context) if i.code == "ar_voltage_drop_exceeds_limit"]
+    assert {"DC" in i.message for i in issues} == {True, False}
+    assert all(i.severity == "warning" and "1.5 %" in i.message for i in issues)
+
+
+def test_voltage_drop_uses_the_limit_the_user_chose(sample_panel, sample_inverter):
+    strict = _electrical_context(sample_panel, sample_inverter, dc_length_m=500.0, dc_max_drop_pct=0.0001)
+    assert "ar_voltage_drop_exceeds_limit" in _codes(strict)
+    loose = _electrical_context(sample_panel, sample_inverter, dc_length_m=500.0, dc_max_drop_pct=5.0)
+    assert "ar_voltage_drop_exceeds_limit" not in _codes(loose)

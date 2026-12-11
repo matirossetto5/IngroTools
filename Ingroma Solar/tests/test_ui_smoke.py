@@ -637,6 +637,169 @@ def test_no_wind_or_snow_in_design_and_old_inputs_are_ignored(qapp, state, rosar
     assert "CIRSOC" not in html and "viento" not in html.lower().replace("viento medio", "")
 
 
+def test_analysis_currency_usd_with_devaluation(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.tariff_spin.setValue(100)
+    page.escalation_spin.setValue(20)
+    page.exchange_rate_spin.setValue(1000)
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))  # costos en pesos
+
+    page._run_economics()  # costos y análisis en pesos, como antes
+    assert state.design.economic_result.currency == "ARS" and state.design.economic_currency == "ARS"
+    assert "$ " in page.economics_table.item(0, 1).text() and "US$" not in page.economics_table.item(0, 1).text()
+    assert page.devaluation_spin.isHidden()  # costos en pesos y análisis en pesos: no hace falta
+
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("USD"))  # equipos en dólares
+    page._run_economics()
+    ars = state.design.economic_result
+
+    page.analysis_currency_combo.setCurrentIndex(page.analysis_currency_combo.findData("USD"))
+    assert not page.devaluation_spin.isHidden()  # con análisis en dólares sí se pide
+    page.devaluation_spin.setValue(20)  # igual a la escalación de la tarifa
+    page._run_economics()
+    usd = state.design.economic_result
+    assert usd.currency == "USD" and state.design.economic_exchange_rate == 1000
+    assert page.economics_table.item(0, 1).text().startswith("US$ ")
+    assert state.design.capex.total == pytest.approx(-ars.cash_flows.loc[0])  # el CAPEX guardado sigue en pesos
+    assert usd.cash_flows.loc[0] == pytest.approx(ars.cash_flows.loc[0] / 1000)
+    assert state.design.to_snapshot()["economic_currency"] == "USD"
+
+    # con devaluación = escalación, el resultado en dólares no depende de ese valor común
+    page.escalation_spin.setValue(35)
+    page.devaluation_spin.setValue(35)
+    page._run_economics()
+    assert state.design.economic_result.npv == pytest.approx(usd.npv, rel=1e-6)
+
+    html = page._build_report_html()
+    assert "US$" in html and "Devaluación anual estimada" in html
+
+    page.devaluation_spin.setValue(60)
+    page._run_economics()
+    assert state.design.economic_result.npv < usd.npv
+
+
+def test_budget_exports_to_excel_in_the_analysis_currency(qapp, state, rosario_project, ui_test_inverter, monkeypatch,
+                                                         tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    import ui.pages.design_page as design_page_module
+
+    warned = []
+    monkeypatch.setattr(design_page_module.QMessageBox, "warning", lambda *a, **k: warned.append(a[1]))
+    assert page.export_budget_to(tmp_path / "antes.xlsx") is None and warned  # sin economía no exporta
+
+    page.analysis_currency_combo.setCurrentIndex(page.analysis_currency_combo.findData("USD"))
+    page.exchange_rate_spin.setValue(1000)
+    page.margin_spin.setValue(20)
+    page._run_economics()
+    path = page.export_budget_to(tmp_path / "pres.xlsx")
+    wb = openpyxl.load_workbook(path)
+    assert wb.sheetnames == ["Materiales", "Presupuesto"]
+    assert wb["Materiales"]["E4"].number_format.startswith('"US$"')
+    n_panels = state.design.sizing_result.n_panels
+    assert wb["Materiales"]["C4"].value == n_panels
+    # costo unitario del panel: se cargó en US$ y el costo por panel de la planilla es ese mismo valor
+    assert wb["Materiales"]["E4"].value == pytest.approx(page.cost_per_panel_spin.value())
+    budget = wb["Presupuesto"]
+    margin_cells = [c.value for row in budget.iter_rows() for c in row if c.value == pytest.approx(0.20)]
+    assert margin_cells  # el margen cargado en la propuesta viaja a la planilla
+
+
+def test_alternatives_comparator_compares_and_restores_the_design(qapp, state, rosario_project, ui_test_inverter,
+                                                                  monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    smaller = ui_test_inverter.model_copy(update={"name": "UI Test Inverter 3kW", "pac_max_w": 3000, "pdc0_w": 3200})
+    state.catalog.inverters.add_custom(smaller)
+    page.consumption_spin.setValue(6000)
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page._run_economics()
+    before = state.design
+    kept = (before.panel_name, before.inverter_name, before.economic_result.npv, before.sizing_result.array_kwp)
+
+    assert page.alternatives_table.rowCount() == 0
+    page._add_alternative()
+    page.inverter_picker.set_selected(smaller.name)
+    page.cost_inverter_spin.setValue(700)
+    page._add_alternative()
+    assert page.alternatives_table.rowCount() == 2
+    assert page.alternatives_table.item(1, 2).text() == smaller.name
+    page.inverter_picker.set_selected(ui_test_inverter.name)  # lo que el usuario tenía al terminar de armar la lista
+    page.cost_inverter_spin.setValue(900)
+
+    page.compare_alternatives()
+    table = page.alternatives_result_table
+    assert not table.isHidden()
+    labels = [table.item(r, 0).text() for r in range(table.rowCount())]
+    assert {"Producción específica", "Inversión (costo)", "TIR", "Costo de la energía (LCOE)"} <= set(labels)
+    assert [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())][1:] == ["Alternativa A", "Alternativa B"]
+    assert page.alternative_selector.count() == 2
+    # cada alternativa usa su inversor y su costo: las inversiones difieren
+    capex_row = labels.index("Inversión (costo)")
+    assert table.item(capex_row, 1).text() != table.item(capex_row, 2).text()
+    # el diseño del usuario quedó como estaba
+    assert page.inverter_combo.currentText() == ui_test_inverter.name and page.cost_inverter_spin.value() == 900
+    after = state.design
+    assert (after.panel_name, after.inverter_name, after.economic_result.npv, after.sizing_result.array_kwp) == kept
+
+    page.alternative_selector.setCurrentIndex(1)
+    page._use_selected_alternative()
+    QTest.qWait(200)
+    assert page.inverter_combo.currentText() == smaller.name and page.cost_inverter_spin.value() == 700
+    assert state.design.inverter_name == smaller.name
+
+
+def test_alternatives_comparator_reports_incompatible_pairs_without_dialogs(qapp, state, rosario_project,
+                                                                            ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    tiny = ui_test_inverter.model_copy(update={"name": "Inversor de baja tensión", "vdc_max_v": 30, "mppt_low_v": 10,
+                                               "mppt_high_v": 28})
+    state.catalog.inverters.add_custom(tiny)
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page._run_economics()
+    page._add_alternative()
+    page.inverter_picker.set_selected(tiny.name)
+    page._add_alternative()
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    page.compare_alternatives()  # si abriera un diálogo modal, el test se colgaría
+    table = page.alternatives_result_table
+    assert any((table.item(r, 0).text() == "No se pudieron calcular") for r in range(table.rowCount()))
+    assert page.alternative_selector.count() == 1
+    assert state.design.inverter_name == ui_test_inverter.name and state.design.economic_result is not None
+
+
+def test_alternatives_comparator_needs_two_alternatives_and_a_design(qapp, state, rosario_project, ui_test_inverter,
+                                                                    monkeypatch):
+    import ui.pages.design_page as design_page_module
+
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    messages = []
+    monkeypatch.setattr(design_page_module.QMessageBox, "information", lambda *a, **k: messages.append(a[1]))
+    monkeypatch.setattr(design_page_module.QMessageBox, "warning", lambda *a, **k: messages.append(a[1]))
+    page.compare_alternatives()
+    assert messages[-1] == "Faltan alternativas"
+    page.panel_picker.set_selected("Advance_Power_API_M310")
+    page.inverter_picker.set_selected(ui_test_inverter.name)
+    for _ in range(5):
+        page._add_alternative()
+    assert page.alternatives_table.rowCount() == 4 and messages[-1] == "Máximo de alternativas"
+    page.compare_alternatives()
+    assert messages[-1] == "Falta el diseño"
+
+
 def test_tiered_tariff_and_financing_change_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     page.consumption_spin.setValue(4800)
@@ -873,6 +1036,109 @@ def test_climate_page_reports_download_failure(qapp, state, rosario_project):
     page.load()
     assert _wait_for(qapp, lambda: "No se pudieron descargar" in page.status_label.text())
     assert page.reload_button.isEnabled()
+
+
+def _clearsky_weather(site, source, ghi_scale=1.0):
+    from pvlib.location import Location
+
+    from engine.climate import WeatherSeries
+    from engine.climate.optimal_angle import OptimalAngleResult
+
+    times = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
+    data = Location(site.latitude, site.longitude).get_clearsky(times)
+    data["ghi"] *= ghi_scale
+    data["temp_air"], data["wind_speed"] = 18.0, 3.0
+    return WeatherSeries(data=data, source=source, site=site), OptimalAngleResult(30, 0, 1900)
+
+
+def test_climate_page_switches_source_and_design_adopts_it(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    state.select_project(rosario_project)
+    page = ClimatePage(
+        state,
+        loader=lambda site: _clearsky_weather(site, "pvgis_tmy"),
+        nasa_loader=lambda site: _clearsky_weather(site, "nasa_power", 0.9),
+    )
+    design = DesignPage(state)
+    page.load()
+    assert _wait_for(qapp, lambda: page.export_button.isEnabled())
+    assert page.source_combo.currentIndex() == 0
+    assert design._get_weather(rosario_project).source == "pvgis_tmy"
+    serial = state.weather_choice_serial
+
+    page.source_combo.setCurrentIndex(1)
+    page._on_source_chosen(1)
+    assert _wait_for(qapp, lambda: state.cached_weather(rosario_project.site).source == "nasa_power")
+    assert _wait_for(qapp, lambda: page.source_combo.isEnabled())
+    assert page.source_combo.currentIndex() == 1 and "NASA" in page.status_label.text()
+    assert state.weather_choice_serial == serial + 1
+    # el diseño deja su copia de PVGIS y usa la que se eligió
+    assert design._get_weather(rosario_project).source == "nasa_power"
+
+
+def test_climate_page_failed_source_switch_keeps_previous_source(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    def broken(_site):
+        raise ConnectionError("NASA caída (test)")
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=lambda site: _clearsky_weather(site, "pvgis_tmy"), nasa_loader=broken)
+    page.load()
+    assert _wait_for(qapp, lambda: page.export_button.isEnabled())
+    page.source_combo.setCurrentIndex(1)
+    page._on_source_chosen(1)
+    assert _wait_for(qapp, lambda: "No se pudieron descargar" in page.status_label.text())
+    assert page.source_combo.isEnabled() and page.source_combo.currentIndex() == 0
+    assert state.cached_weather(rosario_project.site).source == "pvgis_tmy"
+
+
+def test_climate_page_loads_custom_tmy_in_local_time_and_reports_bad_files(qapp, state, rosario_project, tmp_path):
+    from pvlib.location import Location
+
+    from ui.pages.climate_page import ClimatePage
+
+    site = rosario_project.site
+    utc = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
+    df = Location(site.latitude, site.longitude).get_clearsky(utc)[["ghi", "dni", "dhi"]]
+    df["temp_air"], df["wind_speed"] = 20.0, 2.0
+    df.index = utc.tz_convert("America/Argentina/Buenos_Aires").tz_localize(None)
+    df.index.name = "time"
+    good = tmp_path / "mi_tmy.csv"
+    df.to_csv(good)
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=lambda s: _clearsky_weather(s, "pvgis_tmy"))
+    assert page.load_custom_file(good) is None
+    weather = state.cached_weather(site)
+    assert weather.source == "custom:mi_tmy.csv" and "mi_tmy.csv" in page.status_label.text()
+    assert weather.data.index[0] == utc[0]  # el CSV en hora local vuelve exactamente a los instantes UTC de origen
+    assert page.source_combo.currentIndex() == -1 and page.export_button.isEnabled()
+
+    broken = tmp_path / "roto.csv"
+    df.drop(columns=["dni"]).to_csv(broken)
+    assert "Faltan columnas" in page.load_custom_file(broken)
+    assert state.cached_weather(site).source == "custom:mi_tmy.csv"  # el clima anterior queda
+
+
+def test_climate_page_compares_pvgis_and_nasa(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    state.select_project(rosario_project)
+    page = ClimatePage(
+        state,
+        loader=lambda site: _clearsky_weather(site, "pvgis_tmy"),
+        nasa_loader=lambda site: _clearsky_weather(site, "nasa_power", 0.93),
+    )
+    assert not page.comparison_table.isVisibleTo(page)
+    page.compare_button.click()
+    assert _wait_for(qapp, lambda: page.comparison_table.rowCount() == 4)
+    assert page.comparison_chart.svg().startswith("<svg")
+    ghi_row = [page.comparison_table.item(0, c).text() for c in range(4)]
+    assert "-7.0 %" in ghi_row[3]
+    assert "-7.0 %" in page.comparison_note.text() and "normal" not in page.comparison_note.text()
+    assert page.compare_button.isEnabled()
 
 
 def test_consumption_editor_shows_charts_and_tables(qapp, state):

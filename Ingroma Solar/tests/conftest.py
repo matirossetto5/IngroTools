@@ -74,3 +74,9 @@ def sample_battery() -> Battery:
         max_charge_power_kw=2.5,
         max_discharge_power_kw=2.5,
     )
+
+
+@pytest.fixture(autouse=True)
+def _isolated_weather_cache(tmp_path_factory, monkeypatch):
+    """Ningún test lee ni escribe el caché de clima real del usuario."""
+    monkeypatch.setenv("INGROMA_SOLAR_CACHE_DIR", str(tmp_path_factory.mktemp("weather_cache")))

@@ -431,7 +431,7 @@ class CatalogPage(QWidget):
             return
         try:
             items = custom_catalog.load_csv(path_str)
-        except Exception as exc:  # noqa: BLE001 - CSV mal formado puede fallar de muchas formas
+        except Exception as exc:
             QMessageBox.critical(self, "No se pudo importar", str(exc))
             return
         self._state.save_catalog()
