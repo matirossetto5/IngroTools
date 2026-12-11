@@ -2089,6 +2089,30 @@ def test_asistente_rapido_mensajes_de_exito_en_verde_y_avisos_en_naranja(qapp, s
     assert "#b45309" in page.status_label.styleSheet()
 
 
+def test_asistente_rapido_copia_un_resumen_para_compartir(qapp, state, representative_year_weather):
+    from PySide6.QtGui import QGuiApplication
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page = QuickPage(state)
+    page.copy_summary()  # sin propuesta: avisa y no copia
+    assert page.summary_text() is None and "calculá" in page.status_label.text()
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.client_edit.setText("Ana Pérez")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    page.copy_summary()
+    text = QGuiApplication.clipboard().text()
+    assert "Ana Pérez" in text and "Rosario" in text and "paneles" in text and "por mes" in text
+    assert "#2c7a4b" in page.status_label.styleSheet()
+
+
 def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
     from ui.pages.quick_page import QuickPage
 

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ingro_brand.flow_layout import FlowLayout
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
@@ -337,6 +337,9 @@ class QuickPage(QWidget):
         self.pdf_button = QPushButton("Propuesta en PDF…")
         self.pdf_button.setObjectName("primaryButton")
         self.pdf_button.clicked.connect(self._export_pdf)
+        self.copy_button = QPushButton("Copiar resumen")
+        self.copy_button.setToolTip("Copia un resumen corto para pegarlo en WhatsApp o en un mail")
+        self.copy_button.clicked.connect(self.copy_summary)
         self.company_button = QPushButton("Datos de mi empresa…")
         self.company_button.clicked.connect(self._edit_company)
         self.open_design_button = QPushButton("Abrir en Diseño")
@@ -348,6 +351,7 @@ class QuickPage(QWidget):
         actions.addWidget(self.company_button)
         actions.addWidget(self.save_button)
         actions.addWidget(self.pdf_button)
+        actions.addWidget(self.copy_button)
         actions.addWidget(self.open_design_button)
         results_layout.addWidget(self.summary_label)
         results_layout.addLayout(self.cards_row)
@@ -784,6 +788,32 @@ class QuickPage(QWidget):
                 title="Tu consumo y lo que generan los paneles, mes a mes", unit="kWh",
             )
         )
+
+    def summary_text(self) -> str | None:
+        """Resumen corto de la opción elegida, listo para mandar por WhatsApp o mail."""
+        offer, quote, site = self.chosen_offer(), self._quote, self._site()
+        if offer is None or quote is None:
+            return None
+        client = self.client_edit.text().strip()
+        lines = [f"Propuesta solar{f' para {client}' if client else ''}" + (f" — {site.name}" if site else "")]
+        lines += [
+            f"• Instalación: {offer.n_panels} paneles ({num(offer.array_kwp, 1)} kWp), unos {num(offer.area_m2)} m² de techo",
+            f"• Cubre cerca del {num(offer.coverage * 100)} % de lo que consumís",
+            f"• Ahorro estimado: $ {num(offer.monthly_saving_ars)} por mes",
+            f"• Inversión estimada: US$ {num(offer.capex_usd)} ($ {num(offer.capex_ars)})",
+        ]
+        if offer.payback_years:
+            lines.append(f"• Se paga en unos {num(offer.payback_years, 1)} años")
+        lines.append("Estimación orientativa; el diseño final puede variar.")
+        return "\n".join(lines)
+
+    def copy_summary(self) -> None:
+        text = self.summary_text()
+        if text is None:
+            self._say("Primero calculá la propuesta.")
+            return
+        QGuiApplication.clipboard().setText(text)
+        self._say("Resumen copiado: pegalo en WhatsApp o en un mail.", ok=True)
 
     def chosen_offer(self) -> QuickOffer | None:
         return self._quote.offers[self._chosen] if self._quote else None
