@@ -2043,6 +2043,41 @@ def test_asistente_rapido_retoma_un_proyecto_guardado(qapp, state, tmp_path, rep
     assert again.id == project.id  # actualiza el mismo proyecto, no crea otro
 
 
+def test_asistente_rapido_lista_propuestas_anteriores_y_las_retoma(
+    qapp, state, tmp_path, representative_year_weather, rosario_project
+):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    state.repository.save_project(rosario_project, None)  # del modo experto: no aparece
+    page = QuickPage(state)
+    page.refresh_recent()
+    assert not page.recent_box.isVisibleTo(page) and page.recent_combo.count() == 0
+
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.client_edit.setText("Ana Pérez")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    project, _ = page.save_as_project()
+    assert page.recent_combo.count() == 1 and "Ana Pérez" in page.recent_combo.itemText(0)
+
+    other = QuickPage(state)
+    other.refresh_recent()
+    other._resume_recent()
+    assert other.client_edit.text() == "Ana Pérez" and other.bill_kwh_spin.value() == 450
+    assert other.quote() is not None
+
+    state.repository.delete_project(project.id)
+    other._resume_recent()
+    assert "ya no existe" in other.status_label.text() and other.recent_combo.count() == 0
+
+
 def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
     from ui.pages.quick_page import QuickPage
 

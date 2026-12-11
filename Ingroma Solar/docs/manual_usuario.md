@@ -353,3 +353,5 @@ Al guardar la propuesta como proyecto, las facturas cargadas (con tus correccion
 ### Retomar una propuesta en el asistente
 
 En la pestaña Proyectos, el botón «Ajustar en el asistente» vuelve a cargar en el asistente rápido un proyecto creado con él: ciudad, facturas, techo, supuestos y la opción que habías elegido. Cambiá lo que haga falta, tocá «Actualizar propuesta» y guardá: se actualiza el mismo proyecto (no se crea uno nuevo). Los proyectos armados directamente en Diseño no se pueden retomar ahí.
+
+Además, al abrir el asistente aparece «Propuestas anteriores»: elegí una de las últimas ocho y tocá «Retomar» para ajustarla sin pasar por la pestaña Proyectos.

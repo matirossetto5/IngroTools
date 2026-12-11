@@ -138,6 +138,20 @@ class QuickPage(QWidget):
         sub.setObjectName("pageSubheader")
         sub.setWordWrap(True)
 
+        self.recent_combo = QComboBox()
+        self.recent_combo.setMinimumWidth(240)
+        self.recent_button = QPushButton("Retomar")
+        self.recent_button.setToolTip("Vuelve a cargar esa propuesta para ajustarla")
+        self.recent_button.clicked.connect(self._resume_recent)
+        self.recent_box = QWidget()
+        recent_row = FlowLayout(self.recent_box, h_spacing=8, v_spacing=6)
+        recent_label = QLabel("Propuestas anteriores:")
+        recent_label.setObjectName("fieldHint")
+        recent_row.addWidget(recent_label)
+        recent_row.addWidget(self.recent_combo)
+        recent_row.addWidget(self.recent_button)
+        self.recent_box.setVisible(False)
+
         self.step_bar = StepBar(["Dónde", "Consumo", "Techo", "Propuesta"])
         self.step_bar.step_clicked.connect(self._go_to_step)
         self.next_button = QPushButton("Siguiente")
@@ -347,6 +361,7 @@ class QuickPage(QWidget):
         layout = QVBoxLayout(content)
         layout.addWidget(header)
         layout.addWidget(sub)
+        layout.addWidget(self.recent_box)
         layout.addWidget(self.step_bar)
         layout.addWidget(self.next_button, alignment=Qt.AlignLeft)
         self._grid = QGridLayout()
@@ -845,6 +860,7 @@ class QuickPage(QWidget):
         self._saved_project, self._saved_client_id = project, client_id
         self.open_design_button.setVisible(True)
         self.status_label.setText(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.")
+        self.refresh_recent()
         self.project_created.emit(project, client_id)
         return project, client_id
 
@@ -863,6 +879,39 @@ class QuickPage(QWidget):
             "export_pct": self.export_spin.value(),
             "chosen": self._chosen,
         }
+
+    RECENT_LIMIT = 8
+
+    def refresh_recent(self) -> None:
+        """Lista las últimas propuestas hechas con el asistente (las más nuevas primero)."""
+        try:
+            records = self._state.repository.list_projects()
+        except Exception:  # noqa: BLE001 - base no disponible: simplemente no se ofrece la lista
+            records = []
+        resumable = [r for r in records if self.can_resume(r.project)]
+        resumable.sort(key=lambda r: r.updated_at, reverse=True)
+        self.recent_combo.clear()
+        for record in resumable[: self.RECENT_LIMIT]:
+            when = record.updated_at.strftime("%d/%m/%Y")
+            self.recent_combo.addItem(f"{record.project.name} ({when})", (record.project.id, record.client_id))
+        self.recent_box.setVisible(self.recent_combo.count() > 0)
+
+    def _resume_recent(self) -> None:
+        data = self.recent_combo.currentData()
+        if not data:
+            return
+        project_id, client_id = data
+        try:
+            record = self._state.repository.get_project(project_id)
+        except KeyError:
+            self.status_label.setText("Esa propuesta ya no existe.")
+            self.refresh_recent()
+            return
+        self.load_project(record.project, client_id)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.refresh_recent()
 
     @staticmethod
     def can_resume(project: Project) -> bool:
