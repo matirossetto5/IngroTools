@@ -16,8 +16,8 @@ Esfuerzo: S (≤½ día) · M (1–3 días) · L (más de 3 días).
 | S1 Seguridad eléctrica | ✅ (2026-12-07) |
 | S2 Inversores con varios MPPT | ✅ (2026-12-07; S2.4 opcional queda pendiente) |
 | S3 Coherencia del modelo energético y económico | ✅ (2026-12-07) |
-| S4 Clima y datos del sitio | ⏳ siguiente (sin nieve: ver decisiones) |
-| S5 Funcionalidades nuevas | ⏳ |
+| S4 Clima y datos del sitio | ✅ (2026-12-11; sin nieve: ver decisiones) |
+| S5 Funcionalidades nuevas | ⏳ siguiente |
 | S6 Mantenimiento | ⏳ |
 
 ---
@@ -59,9 +59,9 @@ la corriente DC total.
 
 | # | Tarea | Prio | Esf. | Criterio |
 |---|---|---|---|---|
-| S4.1 | Caché en disco del TMY de PVGIS por ubicación (redondeada a ~1 km). Sin conexión se usa el caché antes que el cielo despejado | 🟠 | S | Abrir un proyecto ya simulado sin internet da el mismo resultado |
-| S4.2 | Cargar un **TMY propio** (CSV) desde la UI, con zona horaria explícita (por defecto `America/Argentina/Buenos_Aires`) y validación de columnas y de un año completo | 🟢 | M | Test: un CSV en hora local no corre el sol 3 h |
-| S4.3 | NASA POWER como fuente alternativa seleccionable (y comparación anual con PVGIS en la pestaña Clima) | 🟢 | S | Se ve la diferencia % entre fuentes |
+| ✅ S4.1 | Caché en disco del TMY de PVGIS por ubicación (redondeada a ~1 km). Sin conexión se usa el caché antes que el cielo despejado | 🟠 | S | Abrir un proyecto ya simulado sin internet da el mismo resultado |
+| ✅ S4.2 | Cargar un **TMY propio** (CSV) desde la UI, con zona horaria explícita (por defecto `America/Argentina/Buenos_Aires`) y validación de columnas y de un año completo | 🟢 | M | Test: un CSV en hora local no corre el sol 3 h |
+| ✅ S4.3 | NASA POWER como fuente alternativa seleccionable (y comparación anual con PVGIS en la pestaña Clima) | 🟢 | S | Se ve la diferencia % entre fuentes |
 | ~~S4.4~~ | ~~Carga de nieve según ubicación (CIRSOC 104)~~ | — | — | **Descartada** (decisión 4: la app se usa solo para el diseño eléctrico) |
 
 ## Fase S5 — Funcionalidades nuevas (5+ días)
@@ -131,3 +131,20 @@ la corriente DC total.
   defecto (la altura se puede pasar al motor, todavía no se edita en la interfaz). Ganancia típica
   medida: +6,9 % fijo, +5,2 % seguidor. De paso: el supuesto de reemplazo de inversores en Economía
   se mostraba sin convertir a la moneda local. Tests: `tests/test_s3_simulation.py`.
+- **2026-12-11 — Fase S4.** *Caché (S4.1):* el TMY de PVGIS se guarda en `~/.ingroma_solar/cache`
+  (variable `INGROMA_SOLAR_CACHE_DIR`) por ubicación redondeada a 0,01° (~1 km) y se lee antes que la
+  red: un proyecto ya simulado abre sin internet con el mismo resultado; un archivo dañado o una
+  carpeta sin permisos no rompen nada (se vuelve a descargar / se ignora). `load_pvgis_tmy(site,
+  cache_dir=None, use_cache=True)`. *TMY propio (S4.2):* `load_custom_tmy(path, site, timezone=None)`
+  interpreta `time` en hora local (por defecto la del sitio, Buenos Aires) y lo pasa a UTC; valida
+  columnas, vacíos, fechas repetidas, unidades imposibles y año completo, con `WeatherFileError` y un
+  mensaje de qué corregir. Botón «Usar TMY propio (CSV)…» en Clima, con elección de zona horaria.
+  *NASA POWER (S4.3):* `load_nasa_power_tmy` arma un año típico de 8760 h promediando los últimos 3
+  años completos (un solo año arrastra ±5 % de variabilidad), con el mismo caché; selector de fuente
+  en Clima y `compare_climate_sources` (GHI/DNI/DHI y temperatura, diferencia %) con tabla y gráfico
+  mensual. La fuente elegida a mano pasa a ser la del proyecto: `AppState.adopt_weather` y
+  `weather_choice_serial` hacen que Diseño descarte su copia anterior. **Sin verificar contra la red
+  real:** el entorno de desarrollo no llega a `power.larc.nasa.gov`; la descarga de NASA POWER se
+  probó solo con respuestas simuladas con el formato de pvlib. Tests: `tests/test_climate.py` y
+  `tests/test_ui_smoke.py` (4 nuevos de interfaz). Aviso: en la UI la fuente NASA y la comparación
+  dependen de esa descarga; si falla, se mantiene la fuente anterior.

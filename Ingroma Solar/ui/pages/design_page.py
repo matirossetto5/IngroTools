@@ -247,6 +247,7 @@ class DesignPage(QWidget):
         outer.addWidget(self.results_text)
 
         self._weather: WeatherSeries | None = None
+        self._weather_serial = 0
         self._weather_thread: _WeatherFetchWorker | None = None
 
         # Datos de entrada que se guardan con el proyecto (ver `design_inputs`).
@@ -1873,6 +1874,11 @@ class DesignPage(QWidget):
         weather = self._weather
         if weather is not None and not _same_location(weather.site, project.site):
             weather = None
+        if self._weather_serial != self._state.weather_choice_serial:
+            # el usuario eligió otra fuente de clima (pestaña Clima): se adopta esa
+            self._weather_serial = self._state.weather_choice_serial
+            if self._state.cached_weather(project.site) is not None:
+                weather = None
         if weather is None or weather.is_fallback:
             shared = self._state.cached_weather(project.site)
             if shared is not None:

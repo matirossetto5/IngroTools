@@ -87,6 +87,9 @@ class AppState:
     catalog_dir: Path = DEFAULT_CATALOG_DIR
     climate_cache: dict[tuple[float, float], Any] = field(default_factory=dict)
     """Clima ya descargado por ubicación (lat, lon redondeadas): (WeatherSeries, ángulo óptimo)."""
+    weather_choice_serial: int = 0
+    """Sube cada vez que el usuario elige a mano otra fuente de clima (NASA POWER,
+    TMY propio…); las pantallas que guardan su propia copia la descartan al verlo cambiar."""
 
     @classmethod
     def create(cls, db_path: Path = DEFAULT_DB_PATH, catalog_dir: Path = DEFAULT_CATALOG_DIR) -> AppState:
@@ -147,6 +150,12 @@ class AppState:
         if optimal is None and previous is not None and previous[0] is weather:
             optimal = previous[1]
         self.climate_cache[key] = (weather, optimal)
+
+    def adopt_weather(self, weather: Any, optimal: Any = None) -> None:
+        """El usuario eligió esta serie como clima del proyecto: reemplaza a la
+        guardada para la ubicación y avisa a las otras pantallas."""
+        self.remember_weather(weather, optimal)
+        self.weather_choice_serial += 1
 
 
 def climate_key(site: Site) -> tuple[float, float]:

@@ -1,6 +1,7 @@
 """Pestaña de clima: datos solares y atmosféricos del sitio del proyecto
 abierto (irradiación, temperatura, viento) con gráficos y tablas mensuales.
-Descarga el año meteorológico típico de PVGIS en un hilo aparte."""
+Descarga el año meteorológico típico de PVGIS (o el de NASA POWER, o lee un
+TMY propio en CSV) en un hilo aparte y compara las dos fuentes satelitales."""
 
 from __future__ import annotations
 
@@ -10,8 +11,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -23,9 +26,13 @@ from PySide6.QtWidgets import (
 from engine.climate import (
     MONTH_NAMES,
     MONTHLY_HEADERS,
+    WeatherFileError,
     WeatherSeries,
+    compare_climate_sources,
     find_optimal_tilt_azimuth,
     hourly_matrix,
+    load_custom_tmy,
+    load_nasa_power_tmy,
     load_pvgis_tmy,
     monthly_climate,
     summarize_climate,
@@ -41,8 +48,27 @@ _TYPICAL_DAY_MONTHS = (0, 3, 6, 9)  # enero, abril, julio, octubre: un mes por e
 _HOUR_LABELS = [f"{h} h" for h in range(24)]
 
 
+_SOURCES = (("pvgis", "PVGIS (TMY)"), ("nasa", "NASA POWER (año típico)"))
+_SOURCE_BY_WEATHER = {"pvgis_tmy": 0, "nasa_power": 1}
+_COMMON_TIMEZONES = (
+    "America/Argentina/Buenos_Aires",
+    "America/Montevideo",
+    "America/Santiago",
+    "America/Asuncion",
+    "America/Sao_Paulo",
+    "America/Lima",
+    "America/Bogota",
+    "UTC",
+)
+
+
 def _default_loader(site: Site):
     weather = load_pvgis_tmy(site)
+    return weather, find_optimal_tilt_azimuth(weather)
+
+
+def _default_nasa_loader(site: Site):
+    weather = load_nasa_power_tmy(site)
     return weather, find_optimal_tilt_azimuth(weather)
 
 
@@ -65,10 +91,19 @@ class _ClimateFetchThread(QThread):
 
 
 class ClimatePage(QWidget):
-    def __init__(self, state: AppState, loader: Callable | None = None, parent=None):
+    def __init__(
+        self,
+        state: AppState,
+        loader: Callable | None = None,
+        nasa_loader: Callable | None = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self._state = state
         self._loader = loader or _default_loader
+        self._nasa_loader = nasa_loader or _default_nasa_loader
+        self._adopt_next = False
+        self._comparison_generation = 0
         self._generation = 0
         self._threads: list[_ClimateFetchThread] = []
         self._shown_key: tuple[float, float] | None = None
@@ -82,14 +117,34 @@ class ClimatePage(QWidget):
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
 
+        self.source_combo = QComboBox()
+        for key, label in _SOURCES:
+            self.source_combo.addItem(label, key)
+        self.source_combo.setToolTip(
+            "Fuente de los datos climáticos del proyecto. La elegida es la que usa el diseño y la simulación."
+        )
+        self.source_combo.activated.connect(self._on_source_chosen)
         self.reload_button = QPushButton("Actualizar datos")
-        self.reload_button.setToolTip("Vuelve a descargar los datos climáticos de PVGIS para esta ubicación.")
+        self.reload_button.setToolTip("Vuelve a descargar los datos climáticos de la fuente elegida para esta ubicación.")
         self.reload_button.clicked.connect(lambda: self.load(force=True))
+        self.custom_button = QPushButton("Usar TMY propio (CSV)…")
+        self.custom_button.setToolTip(
+            "Carga un año meteorológico típico propio: columnas time, ghi, dni, dhi, temp_air, wind_speed "
+            "(la hora se interpreta en la zona horaria que elijas)."
+        )
+        self.custom_button.clicked.connect(self._choose_custom_file)
+        self.compare_button = QPushButton("Comparar PVGIS y NASA")
+        self.compare_button.setToolTip("Baja las dos fuentes y muestra la diferencia anual de irradiación y temperatura.")
+        self.compare_button.clicked.connect(self.compare_sources)
         self.export_button = QPushButton("Exportar tabla mensual (CSV)")
         self.export_button.clicked.connect(self._export_csv)
         self.export_button.setEnabled(False)
         buttons = QHBoxLayout()
         buttons.addWidget(self.status_label, stretch=1)
+        buttons.addWidget(QLabel("Fuente:"))
+        buttons.addWidget(self.source_combo)
+        buttons.addWidget(self.custom_button)
+        buttons.addWidget(self.compare_button)
         buttons.addWidget(self.reload_button)
         buttons.addWidget(self.export_button)
 
@@ -101,6 +156,8 @@ class ClimatePage(QWidget):
         self.ghi_heatmap = SvgChart()
         self.temp_heatmap = SvgChart()
         self.monthly_table = ResultsTable()
+        self.comparison_table = ResultsTable()
+        self.comparison_chart = SvgChart()
         self._sections: list[tuple[QLabel, list[QWidget]]] = []
 
         content = QWidget()
@@ -122,6 +179,13 @@ class ClimatePage(QWidget):
             for widget in widgets:
                 layout.addWidget(widget)
             self._sections.append((label, widgets))
+        self.comparison_label = QLabel("Comparación de fuentes (PVGIS y NASA POWER)")
+        self.comparison_label.setStyleSheet("font-weight: bold; font-size: 14px; margin-top: 10px;")
+        self.comparison_note = QLabel("")
+        self.comparison_note.setWordWrap(True)
+        for widget in (self.comparison_label, self.comparison_note, self.comparison_table, self.comparison_chart):
+            widget.setVisible(False)
+            layout.addWidget(widget)
         layout.addStretch()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -153,8 +217,13 @@ class ClimatePage(QWidget):
             self.status_label.setText("Los datos se descargan al abrir esta pestaña.")
         self.reload_button.setEnabled(True)
 
+    @property
+    def source_key(self) -> str:
+        """Fuente elegida en el selector: "pvgis" o "nasa"."""
+        return self.source_combo.currentData() or "pvgis"
+
     def load(self, force: bool = False) -> None:
-        """Muestra el clima del proyecto abierto: usa el ya descargado, o lo baja de PVGIS."""
+        """Muestra el clima del proyecto abierto: usa el ya descargado, o lo baja de la fuente elegida."""
         project = self._state.current_project
         if project is None:
             return
@@ -166,9 +235,14 @@ class ClimatePage(QWidget):
             return
         self._generation += 1
         generation = self._generation
-        self.status_label.setText(f"Descargando datos climáticos de PVGIS para {site.latitude:.4f}, {site.longitude:.4f}…")
+        source_name = dict(_SOURCES)[self.source_key]
+        self.status_label.setText(
+            f"Descargando datos climáticos de {source_name} para {site.latitude:.4f}, {site.longitude:.4f}…"
+        )
         self.reload_button.setEnabled(False)
-        thread = _ClimateFetchThread(site, self._loader, self)
+        self.source_combo.setEnabled(False)
+        loader = self._nasa_loader if self.source_key == "nasa" else self._loader
+        thread = _ClimateFetchThread(site, loader, self)
         thread.succeeded.connect(lambda weather, optimal: self._on_fetched(generation, key, weather, optimal))
         thread.failed.connect(lambda message: self._on_failed(generation, message))
         thread.finished.connect(lambda t=thread: self._threads.remove(t) if t in self._threads else None)
@@ -184,6 +258,7 @@ class ClimatePage(QWidget):
         monthly = self._monthly = monthly_climate(weather)
         self._shown_key = climate_key(weather.site)
         self.status_label.setText(f"Datos: {weather.source_label}.")
+        self._show_source_in_combo(weather.source)
         self.reload_button.setEnabled(True)
         self.export_button.setEnabled(True)
 
@@ -256,6 +331,9 @@ class ClimatePage(QWidget):
     def _clear(self) -> None:
         self._shown_key = None
         self._monthly = None
+        self._comparison_generation += 1
+        for widget in (self.comparison_label, self.comparison_note, self.comparison_table, self.comparison_chart):
+            widget.setVisible(False)
         self.export_button.setEnabled(False)
         for label, widgets in self._sections:
             label.setVisible(False)
@@ -267,18 +345,160 @@ class ClimatePage(QWidget):
                     widget.setVisible(False)
 
     def _on_fetched(self, generation: int, key: tuple[float, float], weather, optimal) -> None:
-        self._state.remember_weather(weather, optimal)
         if generation != self._generation:
+            self._state.remember_weather(weather, optimal)
             return
+        # una fuente elegida a mano pasa a ser el clima del proyecto en todas las pestañas
+        if self._adopt_next:
+            self._adopt_next = False
+            self._state.adopt_weather(weather, optimal)
+        else:
+            self._state.remember_weather(weather, optimal)
+        self.source_combo.setEnabled(True)
         self.show_weather(weather, optimal)
 
     def _on_failed(self, generation: int, message: str) -> None:
         if generation != self._generation:
             return
+        self._adopt_next = False
         self.reload_button.setEnabled(True)
+        self.source_combo.setEnabled(True)
+        shown = self._state.climate_cache.get(self._shown_key) if self._shown_key else None
+        if shown is not None:
+            self._show_source_in_combo(shown[0].source)
         self.status_label.setText(
-            f"No se pudieron descargar los datos climáticos ({message}). Revisá la conexión y tocá “Actualizar datos”."
+            f"No se pudieron descargar los datos climáticos ({message}). "
+            "Revisá la conexión y tocá “Actualizar datos”."
         )
+
+    def _show_source_in_combo(self, source: str) -> None:
+        """Refleja en el selector la fuente de la serie mostrada, sin disparar una descarga.
+        Un TMY propio no es una opción del selector: queda en blanco."""
+        index = _SOURCE_BY_WEATHER.get(source, -1)
+        self.source_combo.blockSignals(True)
+        self.source_combo.setCurrentIndex(index)
+        self.source_combo.blockSignals(False)
+
+    def _on_source_chosen(self, _index: int) -> None:
+        """El usuario cambió la fuente: se baja y pasa a ser la del proyecto."""
+        if self._state.current_project is None:
+            return
+        self._adopt_next = True
+        self.load(force=True)
+
+    # --- TMY propio -----------------------------------------------------
+
+    def load_custom_file(self, path: str | Path, timezone: str | None = None) -> str | None:
+        """Carga un CSV propio como clima del proyecto. Devuelve `None` si salió bien o el
+        mensaje de qué corregir en el archivo."""
+        project = self._state.current_project
+        if project is None:
+            return "Abrí un proyecto primero."
+        try:
+            weather = load_custom_tmy(path, project.site, timezone=timezone)
+            optimal = find_optimal_tilt_azimuth(weather)
+        except WeatherFileError as exc:
+            return str(exc)
+        self._generation += 1  # descarta una descarga en curso: manda el archivo
+        self._state.adopt_weather(weather, optimal)
+        self.show_weather(weather, optimal)
+        self.status_label.setText(
+            f"Datos: {weather.source_label}, hora local {weather.metadata.get('timezone', '')}."
+        )
+        return None
+
+    def _choose_custom_file(self) -> None:
+        project = self._state.current_project
+        if project is None:
+            return
+        path_str, _ = QFileDialog.getOpenFileName(self, "TMY propio", "", "CSV (*.csv);;Todos los archivos (*)")
+        if not path_str:
+            return
+        zones = list(_COMMON_TIMEZONES)
+        default = project.site.timezone or zones[0]
+        if default not in zones:
+            zones.insert(0, default)
+        zone, accepted = QInputDialog.getItem(
+            self,
+            "Zona horaria del archivo",
+            "Zona horaria en la que está escrita la columna «time»\n(si el archivo está en UTC, elegí UTC):",
+            zones,
+            zones.index(default),
+            True,
+        )
+        if not accepted:
+            return
+        error = self.load_custom_file(path_str, zone.strip())
+        if error:
+            QMessageBox.warning(self, "No se pudo usar el archivo", error)
+
+    # --- comparación de fuentes -----------------------------------------
+
+    def compare_sources(self) -> None:
+        """Baja PVGIS y NASA POWER (del caché en disco si ya están) y muestra la diferencia anual."""
+        project = self._state.current_project
+        if project is None:
+            return
+        self._comparison_generation += 1
+        generation = self._comparison_generation
+        self.status_label.setText("Descargando PVGIS y NASA POWER para compararlos…")
+        self.compare_button.setEnabled(False)
+
+        def both(site: Site):
+            return self._loader(site)[0], self._nasa_loader(site)[0]
+
+        thread = _ClimateFetchThread(project.site, both, self)
+        thread.succeeded.connect(lambda pvgis, nasa: self._on_compared(generation, pvgis, nasa))
+        thread.failed.connect(lambda message: self._on_compare_failed(generation, message))
+        thread.finished.connect(lambda t=thread: self._threads.remove(t) if t in self._threads else None)
+        self._threads.append(thread)
+        thread.start()
+
+    def _on_compare_failed(self, generation: int, message: str) -> None:
+        self.compare_button.setEnabled(True)
+        if generation == self._comparison_generation:
+            self.status_label.setText(f"No se pudieron comparar las fuentes ({message}).")
+
+    def _on_compared(self, generation: int, pvgis: WeatherSeries, nasa: WeatherSeries) -> None:
+        self.compare_button.setEnabled(True)
+        if generation != self._comparison_generation:
+            return
+        self.show_comparison(pvgis, nasa)
+
+    def show_comparison(self, pvgis: WeatherSeries, nasa: WeatherSeries) -> None:
+        comparison = compare_climate_sources(pvgis, nasa)
+
+        def row(label: str, ref: float, oth: float, diff: float | None, unit: str, decimals: int = 0):
+            shown_diff = f"{diff:+.1f} %" if diff is not None else f"{oth - ref:+.1f} °C"
+            return [label, f"{num(ref, decimals)} {unit}", f"{num(oth, decimals)} {unit}", shown_diff]
+
+        ref, oth = comparison.reference, comparison.other
+        self.comparison_table.set_rows(
+            ["Dato", "PVGIS", "NASA POWER", "Diferencia (NASA vs PVGIS)"],
+            [
+                row("Irradiación global horizontal (GHI)", ref.annual_ghi_kwh_m2, oth.annual_ghi_kwh_m2,
+                    comparison.ghi_diff_pct, "kWh/m²/año"),
+                row("Irradiación directa normal (DNI)", ref.annual_dni_kwh_m2, oth.annual_dni_kwh_m2,
+                    comparison.dni_diff_pct, "kWh/m²/año"),
+                row("Irradiación difusa horizontal (DHI)", ref.annual_dhi_kwh_m2, oth.annual_dhi_kwh_m2,
+                    comparison.dhi_diff_pct, "kWh/m²/año"),
+                row("Temperatura media", ref.avg_temp_c, oth.avg_temp_c, None, "°C", 1),
+            ],
+        )
+        self.comparison_chart.set_svg(bar_chart_svg(
+            MONTH_LABELS,
+            [("PVGIS", monthly_climate(pvgis).ghi_kwh_m2), ("NASA POWER", monthly_climate(nasa).ghi_kwh_m2)],
+            title="Irradiación global mensual por fuente", unit="kWh/m²", height=260,
+        ))
+        gap = abs(comparison.ghi_diff_pct)
+        self.comparison_note.setText(
+            f"La irradiación global anual de NASA POWER difiere {comparison.ghi_diff_pct:+.1f} % de PVGIS. "
+            + ("Es una diferencia normal entre bases satelitales." if gap <= 5 else
+               "Es una diferencia grande: conviene contrastar con una medición local antes de dimensionar.")
+        )
+        for widget in (self.comparison_label, self.comparison_note, self.comparison_table, self.comparison_chart):
+            widget.setVisible(True)
+        self.status_label.setText("Comparación de fuentes lista (abajo del todo).")
 
     def _export_csv(self) -> None:
         if self._monthly is None:

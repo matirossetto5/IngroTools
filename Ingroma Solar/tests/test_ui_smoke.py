@@ -875,6 +875,109 @@ def test_climate_page_reports_download_failure(qapp, state, rosario_project):
     assert page.reload_button.isEnabled()
 
 
+def _clearsky_weather(site, source, ghi_scale=1.0):
+    from pvlib.location import Location
+
+    from engine.climate import WeatherSeries
+    from engine.climate.optimal_angle import OptimalAngleResult
+
+    times = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
+    data = Location(site.latitude, site.longitude).get_clearsky(times)
+    data["ghi"] *= ghi_scale
+    data["temp_air"], data["wind_speed"] = 18.0, 3.0
+    return WeatherSeries(data=data, source=source, site=site), OptimalAngleResult(30, 0, 1900)
+
+
+def test_climate_page_switches_source_and_design_adopts_it(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    state.select_project(rosario_project)
+    page = ClimatePage(
+        state,
+        loader=lambda site: _clearsky_weather(site, "pvgis_tmy"),
+        nasa_loader=lambda site: _clearsky_weather(site, "nasa_power", 0.9),
+    )
+    design = DesignPage(state)
+    page.load()
+    assert _wait_for(qapp, lambda: page.export_button.isEnabled())
+    assert page.source_combo.currentIndex() == 0
+    assert design._get_weather(rosario_project).source == "pvgis_tmy"
+    serial = state.weather_choice_serial
+
+    page.source_combo.setCurrentIndex(1)
+    page._on_source_chosen(1)
+    assert _wait_for(qapp, lambda: state.cached_weather(rosario_project.site).source == "nasa_power")
+    assert _wait_for(qapp, lambda: page.source_combo.isEnabled())
+    assert page.source_combo.currentIndex() == 1 and "NASA" in page.status_label.text()
+    assert state.weather_choice_serial == serial + 1
+    # el diseño deja su copia de PVGIS y usa la que se eligió
+    assert design._get_weather(rosario_project).source == "nasa_power"
+
+
+def test_climate_page_failed_source_switch_keeps_previous_source(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    def broken(_site):
+        raise ConnectionError("NASA caída (test)")
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=lambda site: _clearsky_weather(site, "pvgis_tmy"), nasa_loader=broken)
+    page.load()
+    assert _wait_for(qapp, lambda: page.export_button.isEnabled())
+    page.source_combo.setCurrentIndex(1)
+    page._on_source_chosen(1)
+    assert _wait_for(qapp, lambda: "No se pudieron descargar" in page.status_label.text())
+    assert page.source_combo.isEnabled() and page.source_combo.currentIndex() == 0
+    assert state.cached_weather(rosario_project.site).source == "pvgis_tmy"
+
+
+def test_climate_page_loads_custom_tmy_in_local_time_and_reports_bad_files(qapp, state, rosario_project, tmp_path):
+    from pvlib.location import Location
+
+    from ui.pages.climate_page import ClimatePage
+
+    site = rosario_project.site
+    utc = pd.date_range("2023-01-01", "2024-01-01", freq="1h", tz="UTC", inclusive="left")
+    df = Location(site.latitude, site.longitude).get_clearsky(utc)[["ghi", "dni", "dhi"]]
+    df["temp_air"], df["wind_speed"] = 20.0, 2.0
+    df.index = utc.tz_convert("America/Argentina/Buenos_Aires").tz_localize(None)
+    df.index.name = "time"
+    good = tmp_path / "mi_tmy.csv"
+    df.to_csv(good)
+
+    state.select_project(rosario_project)
+    page = ClimatePage(state, loader=lambda s: _clearsky_weather(s, "pvgis_tmy"))
+    assert page.load_custom_file(good) is None
+    weather = state.cached_weather(site)
+    assert weather.source == "custom:mi_tmy.csv" and "mi_tmy.csv" in page.status_label.text()
+    assert weather.data.index[0] == utc[0]  # el CSV en hora local vuelve exactamente a los instantes UTC de origen
+    assert page.source_combo.currentIndex() == -1 and page.export_button.isEnabled()
+
+    broken = tmp_path / "roto.csv"
+    df.drop(columns=["dni"]).to_csv(broken)
+    assert "Faltan columnas" in page.load_custom_file(broken)
+    assert state.cached_weather(site).source == "custom:mi_tmy.csv"  # el clima anterior queda
+
+
+def test_climate_page_compares_pvgis_and_nasa(qapp, state, rosario_project):
+    from ui.pages.climate_page import ClimatePage
+
+    state.select_project(rosario_project)
+    page = ClimatePage(
+        state,
+        loader=lambda site: _clearsky_weather(site, "pvgis_tmy"),
+        nasa_loader=lambda site: _clearsky_weather(site, "nasa_power", 0.93),
+    )
+    assert not page.comparison_table.isVisibleTo(page)
+    page.compare_button.click()
+    assert _wait_for(qapp, lambda: page.comparison_table.rowCount() == 4)
+    assert page.comparison_chart.svg().startswith("<svg")
+    ghi_row = [page.comparison_table.item(0, c).text() for c in range(4)]
+    assert "-7.0 %" in ghi_row[3]
+    assert "-7.0 %" in page.comparison_note.text() and "normal" not in page.comparison_note.text()
+    assert page.compare_button.isEnabled()
+
+
 def test_consumption_editor_shows_charts_and_tables(qapp, state):
     import datetime as dt
 
