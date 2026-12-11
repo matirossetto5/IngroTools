@@ -339,3 +339,7 @@ El asistente y el editor de consumo también leen facturas sacadas con el celula
 ### Botón «Siguiente»
 
 Debajo de la barra de pasos, el botón «Siguiente» te lleva al próximo dato que falta (ciudad, factura o precio del kWh), lo deja listo para escribir y, cuando está todo completo, calcula la propuesta. Si cambiás datos después de calcular, pasa a «Actualizar propuesta».
+
+### Ventana angosta y tema del sistema
+
+El asistente rápido se adapta a ventanas angostas (por ejemplo en una notebook chica o con la ventana a media pantalla): las secciones se apilan en una sola columna, las tres opciones pasan una debajo de la otra y los botones de la propuesta se acomodan en varias líneas, sin barra de desplazamiento horizontal. La aplicación siempre se muestra con su tema claro, aunque el sistema operativo esté en modo oscuro.

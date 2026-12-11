@@ -8,10 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ingro_brand.flow_layout import FlowLayout
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QButtonGroup,
     QComboBox,
     QFileDialog,
@@ -316,8 +318,9 @@ class QuickPage(QWidget):
         self.open_design_button = QPushButton("Abrir en Diseño")
         self.open_design_button.setVisible(False)
         self.open_design_button.clicked.connect(self._open_in_design)
-        actions = QHBoxLayout()
-        actions.addWidget(self.client_edit, 1)
+        actions = FlowLayout(h_spacing=8, v_spacing=8)  # en ventana angosta los botones pasan a otra línea
+        self.client_edit.setMinimumWidth(220)
+        actions.addWidget(self.client_edit)
         actions.addWidget(self.company_button)
         actions.addWidget(self.save_button)
         actions.addWidget(self.pdf_button)
@@ -336,14 +339,12 @@ class QuickPage(QWidget):
         layout.addWidget(sub)
         layout.addWidget(self.step_bar)
         layout.addWidget(self.next_button, alignment=Qt.AlignLeft)
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        grid.addWidget(where_box, 0, 0)
-        grid.addWidget(roof_box, 1, 0)
-        grid.addWidget(bill_box, 0, 1, 2, 1)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
+        self._grid = QGridLayout()
+        self._grid.setSpacing(10)
+        self._boxes = (where_box, bill_box, roof_box)
+        self._narrow: bool | None = None
+        self._relayout(narrow=False)
+        layout.addLayout(self._grid)
         layout.addWidget(self.advanced_group)
         layout.addWidget(self.calc_button)
         layout.addWidget(self.status_label)
@@ -368,6 +369,34 @@ class QuickPage(QWidget):
         ):
             signal.connect(self._inputs_changed)
         self._refresh_steps()
+
+    # --- ventana angosta ------------------------------------------------------
+
+    NARROW_WIDTH = 900
+    """Por debajo de este ancho las secciones se apilan en una sola columna (sin barra horizontal)."""
+
+    def _relayout(self, narrow: bool) -> None:
+        if narrow == self._narrow:
+            return
+        self._narrow = narrow
+        where_box, bill_box, roof_box = self._boxes
+        for box in self._boxes:
+            self._grid.removeWidget(box)
+        if narrow:
+            for row, box in enumerate((where_box, bill_box, roof_box)):
+                self._grid.addWidget(box, row, 0)
+            self._grid.setColumnStretch(1, 0)
+        else:
+            self._grid.addWidget(where_box, 0, 0)
+            self._grid.addWidget(roof_box, 1, 0)
+            self._grid.addWidget(bill_box, 0, 1, 2, 1)
+            self._grid.setColumnStretch(1, 1)
+        self._grid.setColumnStretch(0, 1)
+        self.cards_row.setDirection(QBoxLayout.TopToBottom if narrow else QBoxLayout.LeftToRight)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._relayout(event.size().width() < self.NARROW_WIDTH)
 
     # --- formulario ---------------------------------------------------------
 

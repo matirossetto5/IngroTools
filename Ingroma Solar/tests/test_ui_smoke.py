@@ -2171,3 +2171,22 @@ def _quick_page_with_quote_inputs_only(state, representative_year_weather):
         WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
     )
     return page
+
+
+def test_asistente_rapido_se_apila_en_ventana_angosta(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.resize(1100, 800)
+    page.show()
+    qapp.processEvents()
+    where_box, bill_box, roof_box = page._boxes
+    assert bill_box.x() > where_box.x()  # ancho: dos columnas
+    page.resize(560, 800)
+    qapp.processEvents()
+    assert bill_box.x() == where_box.x() == roof_box.x()  # angosto: una columna
+    assert page.cards_row.direction() == page.cards_row.Direction.TopToBottom
+    assert not page._scroll.horizontalScrollBar().isVisible()
+    page.resize(1100, 800)
+    qapp.processEvents()
+    assert bill_box.x() > where_box.x()
