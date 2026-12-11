@@ -4,11 +4,14 @@ exposición, clasificación de cerramiento, Kzt, altitud) que comparten todas la
 
 from __future__ import annotations
 
-from PySide6.QtCore import QUrl
+import unicodedata
+
+from PySide6.QtCore import QSortFilterProxyModel, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QCompleter,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -27,6 +30,47 @@ from .. import reglamento
 from .visor_pagina import abrir_pagina
 
 PERSONALIZADO = "(Personalizado)"
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c)).casefold()
+
+
+class _FiltroSinTildes(QSortFilterProxyModel):
+    """Filtra por «contiene», sin distinguir mayúsculas ni tildes (Cordoba -> Córdoba)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._buscado = ""
+
+    def fijar_texto(self, texto: str) -> None:
+        self._buscado = _sin_tildes(texto.strip())
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, fila, padre) -> bool:
+        item = self.sourceModel().index(fila, 0, padre).data(Qt.DisplayRole) or ""
+        return self._buscado in _sin_tildes(item)
+
+
+def hacer_buscable(combo: QComboBox) -> None:
+    """Deja escribir en el combo para filtrar sus opciones; un texto que no es una opción se descarta."""
+    combo.setEditable(True)
+    combo.setInsertPolicy(QComboBox.NoInsert)
+    filtro = _FiltroSinTildes(combo)
+    filtro.setSourceModel(combo.model())
+    completer = QCompleter(filtro, combo)
+    completer.setCompletionMode(QCompleter.UnfilteredPopupCompletion)
+    completer.setCaseSensitivity(Qt.CaseInsensitive)
+    combo.setCompleter(completer)
+    combo.lineEdit().textEdited.connect(filtro.fijar_texto)
+    completer.activated[str].connect(lambda t: combo.setCurrentIndex(max(combo.findText(t), 0)))
+
+    def restaurar() -> None:
+        i = combo.findText(combo.currentText(), Qt.MatchFixedString)
+        combo.setCurrentIndex(i if i >= 0 else combo.currentIndex())
+        combo.lineEdit().setText(combo.itemText(combo.currentIndex()))
+
+    combo.lineEdit().editingFinished.connect(restaurar)
 CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
 DEFECTOS_VIENTO = {
     "v": "45", "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",
@@ -183,6 +227,7 @@ class FormularioBase(QWidget):
         # propio reglamento. Para otras localidades, «Ver mapa de viento» abre el mapa real.
         form.addRow("Ciudad (Fig. 1.5-1D, opcional)",
                     self._combo("ciudad", [PERSONALIZADO] + ciudades_disponibles()))
+        hacer_buscable(self._campos["ciudad"])
         form.addRow("Categoría de Riesgo (Art. 1.14)",
                     self._combo("categoria_riesgo", ["I", "II", "III", "IV"]))
         self._campos["ciudad"].currentIndexChanged.connect(self._on_ciudad_o_riesgo)
