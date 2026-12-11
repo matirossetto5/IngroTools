@@ -217,6 +217,26 @@ distribución (fase de comercialización, etapa 13 del roadmap).
   Desbloquear, si aparece esa opción.
 
 
+## Asistente rápido
+
+La primera pestaña arma una propuesta en menos de dos minutos, sin pasar por el diseño detallado:
+
+1. Elegí la **ciudad** de la instalación.
+2. Agregá tus **facturas en PDF** con «Agregar facturas PDF…» (o arrastralas a la ventana; podés sumar varias, cuantas más mejor: con un año completo la estimación es más precisa), o cargá a mano los datos de una sola. La tabla muestra qué se leyó de cada una; las marcadas «⚠ Revisar» conviene controlarlas contra el papel.
+3. Indicá los **m² de techo** libres (o dejá «No sé»).
+4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
+
+Con facturas que cubran al menos 9 meses (un año completo es lo ideal) el asistente aprovecha **cómo varía tu consumo durante el año**: calcula el ahorro mes por mes y muestra un gráfico de consumo y generación. Si consumís más cuando los paneles generan menos (por ejemplo, calefacción eléctrica en invierno), el ahorro baja respecto de un consumo parejo; con menos meses se reparte el total en forma pareja y se avisa. La propuesta en PDF incluye el mismo gráfico.
+
+Arriba, una barra de pasos (Dónde, Consumo, Techo, Propuesta) marca con ✓ lo que ya está completo, resalta el paso en curso y dice qué falta; tocá un paso para ir a él. Si cambiás un dato después de calcular, el paso «Propuesta» queda en ⚠ hasta que vuelvas a tocar «Ver mi propuesta». Cada campo tiene un botón «?» que explica en lenguaje común qué es, y debajo de la propuesta, «¿Qué significan estos números?» define kWp, repago y el resto.
+
+Elegí una opción con «Elegir esta opción» y, si querés, escribí el nombre del cliente:
+
+- **Propuesta en PDF…** genera la propuesta para el cliente con tu logo y datos (cargalos en «Datos de mi empresa…»).
+- **Guardar como proyecto** crea el proyecto (y el cliente) con esa opción; «Abrir en Diseño» sigue con el cálculo detallado.
+
+Es una estimación con un panel genérico y costos de referencia: en «Supuestos (avanzado)» ajustá el costo por Wp y el dólar antes de mostrarla.
+
 ## Pestaña Clima
 
 Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,
@@ -311,3 +331,47 @@ En Proyectos: **Exportar base…** guarda clientes, proyectos (con sus
 facturas y curvas), versiones de diseño y catálogo propio en un `.zip`.
 **Importar base…** agrega lo que no existe y, si lo elegís, reemplaza lo que
 ya existe con la versión del respaldo.
+
+### Facturas en foto o PDF escaneado
+
+El asistente y el editor de consumo también leen facturas sacadas con el celular o escaneadas (PNG/JPG o PDF sin texto) mediante reconocimiento de texto (OCR). La lectura es menos exacta que en un PDF digital: los datos que queden dudosos aparecen marcados «para revisar», así que verificá período, kWh e importe antes de seguir. Probado con los modelos de factura de las distribuidoras publicados en argentina.gob.ar/subsidios/facturas.
+
+### Botón «Siguiente»
+
+Debajo de la barra de pasos, el botón «Siguiente» te lleva al próximo dato que falta (ciudad, factura o precio del kWh), lo deja listo para escribir y, cuando está todo completo, calcula la propuesta. Si cambiás datos después de calcular, pasa a «Actualizar propuesta».
+
+### Ventana angosta y tema del sistema
+
+El asistente rápido se adapta a ventanas angostas (por ejemplo en una notebook chica o con la ventana a media pantalla): las secciones se apilan en una sola columna, las tres opciones pasan una debajo de la otra y los botones de la propuesta se acomodan en varias líneas, sin barra de desplazamiento horizontal. La aplicación siempre se muestra con su tema claro, aunque el sistema operativo esté en modo oscuro.
+
+### Corregir lo que se leyó de cada factura
+
+En la lista de facturas cargadas podés corregir el período, los kWh o el importe con doble clic sobre la celda; la fila pasa a «✓ Corregida» y los números se recalculan. Si escribís algo que no se entiende, se vuelve al valor anterior y se avisa. Al pasar el mouse sobre una fila se ve con cuánta seguridad se leyó cada dato y qué avisos hubo.
+
+Al guardar la propuesta como proyecto, las facturas cargadas (con tus correcciones) quedan en el proyecto: al abrirlo en Diseño, el paso de consumo ya las muestra y usa el consumo mes a mes real.
+
+### Retomar una propuesta en el asistente
+
+En la pestaña Proyectos, el botón «Ajustar en el asistente» vuelve a cargar en el asistente rápido un proyecto creado con él: ciudad, facturas, techo, supuestos y la opción que habías elegido. Cambiá lo que haga falta, tocá «Actualizar propuesta» y guardá: se actualiza el mismo proyecto (no se crea uno nuevo). Los proyectos armados directamente en Diseño no se pueden retomar ahí.
+
+Además, al abrir el asistente aparece «Propuestas anteriores»: elegí una de las últimas ocho y tocá «Retomar» para ajustarla sin pasar por la pestaña Proyectos.
+
+### Copiar el resumen
+
+El botón «Copiar resumen» deja en el portapapeles un texto corto con la opción elegida (paneles, cobertura, ahorro por mes, inversión y años de recupero) para pegarlo directo en WhatsApp o en un mail.
+
+### Enviar por WhatsApp
+
+Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o WhatsApp Web) con el texto ya escrito; lo revisás y lo mandás vos. Si escribís el teléfono del cliente (con código de área y sin el 15, por ejemplo `341 5551234`), abre directo ese chat; si lo dejás vacío, elegís el chat en WhatsApp. La aplicación no manda nada por su cuenta y el teléfono no se guarda.
+
+### Avisos de datos poco creíbles
+
+Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Estos avisos se ven en el asistente pero no en el PDF del cliente.
+
+### Tus precios quedan guardados
+
+Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.
+
+Si pasan más de 30 días sin que toques el dólar guardado, arriba de «Supuestos (avanzado)» aparece un aviso: «Revisar dólar» te lleva al campo para actualizarlo y «Sigue igual» confirma que el valor sigue vigente (el aviso se va por otros 30 días).
+
+Los avisos sobre datos dudosos (consumo o precio raros, facturas leídas con poca seguridad) son solo para vos: se ven en la pantalla del asistente pero no se imprimen en la propuesta en PDF del cliente. Sí se imprimen los que le importan a él, como que el techo limita la instalación o que el clima fue estimado.

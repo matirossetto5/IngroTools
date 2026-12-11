@@ -99,6 +99,11 @@ def apply_theme(app: QApplication) -> None:
     """Aplica el estilo visual de la plataforma (Fusion + QSS + ícono) a una
     QApplication recién creada. Llamar una sola vez, al arrancar."""
     install_wheel_guard(app)
+    # La marca es de tema claro (el QSS fija sus colores): si el sistema está en modo oscuro, Fusion
+    # pintaría los widgets sin estilo con la paleta oscura y quedarían letras oscuras sobre fondo oscuro.
+    set_scheme = getattr(app.styleHints(), "setColorScheme", None)  # Qt >= 6.8
+    if set_scheme is not None:
+        set_scheme(Qt.ColorScheme.Light)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())
     if _STYLE_PATH.exists():

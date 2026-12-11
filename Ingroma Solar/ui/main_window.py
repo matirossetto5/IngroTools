@@ -7,6 +7,7 @@ from ui.pages.catalog_page import CatalogPage
 from ui.pages.climate_page import ClimatePage
 from ui.pages.design_page import DesignPage
 from ui.pages.projects_page import ProjectsPage
+from ui.pages.quick_page import QuickPage
 from ui.state import AppState
 from ui.widgets.forms import compact_forms
 
@@ -20,10 +21,12 @@ class MainWindow(QMainWindow):
         self.resize(1000, 800)
 
         self.tabs = QTabWidget()
+        self.quick_page = QuickPage(state)
         self.projects_page = ProjectsPage(state)
         self.design_page = DesignPage(state)
         self.climate_page = ClimatePage(state)
         self.catalog_page = CatalogPage(state)
+        self.tabs.addTab(self.quick_page, "Asistente rápido")
         self.tabs.addTab(self.projects_page, "Proyectos")
         self.tabs.addTab(self.design_page, "Diseño")
         self.tabs.addTab(self.climate_page, "Clima")
@@ -32,6 +35,9 @@ class MainWindow(QMainWindow):
             compact_forms(page)
 
         self.projects_page.project_opened.connect(self._on_project_opened)
+        self.quick_page.project_created.connect(lambda *_: self.projects_page.refresh())
+        self.quick_page.open_requested.connect(self._on_project_opened)
+        self.projects_page.quick_requested.connect(self._on_quick_requested)
         self.projects_page.project_edited.connect(self._on_project_edited)
         self.projects_page.project_deleted.connect(self._on_project_deleted)
         self.projects_page.database_imported.connect(self._on_database_imported)
@@ -68,6 +74,10 @@ class MainWindow(QMainWindow):
         self.design_page.load_project()
         self.climate_page.set_project(project)
         self.tabs.setCurrentWidget(self.design_page)
+
+    def _on_quick_requested(self, project, client_id) -> None:
+        if self.quick_page.load_project(project, client_id):
+            self.tabs.setCurrentWidget(self.quick_page)
 
     def _on_project_edited(self, project, client_id) -> None:
         current = self._state.current_project

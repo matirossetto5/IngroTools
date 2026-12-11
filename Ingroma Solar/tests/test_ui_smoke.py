@@ -73,11 +73,13 @@ def ui_test_inverter() -> Inverter:
 
 def test_main_window_has_expected_tabs(qapp, state):
     window = MainWindow(state)
-    assert window.tabs.count() == 4
-    assert "Proyectos" in window.tabs.tabText(0)
-    assert "Diseño" in window.tabs.tabText(1)
-    assert "Clima" in window.tabs.tabText(2)
-    assert "Catálogo" in window.tabs.tabText(3)
+    assert window.tabs.count() == 5
+    assert "Asistente" in window.tabs.tabText(0)
+    assert "Proyectos" in window.tabs.tabText(1)
+    assert "Diseño" in window.tabs.tabText(2)
+    assert "Clima" in window.tabs.tabText(3)
+    assert "Catálogo" in window.tabs.tabText(4)
+    assert window.tabs.currentWidget() is window.quick_page
 
 
 # --- diálogo de nuevo proyecto ------------------------------------------
@@ -1862,3 +1864,588 @@ def test_catalog_recommendations_filter_the_pickers(qapp, state, rosario_project
     page.panel_picker.recommend_check.setChecked(False)
     page.panel_picker.apply_filters()
     assert page.panel_picker.match_count() == len(page.panel_picker._table)
+
+
+def test_detector_de_factura_precarga_el_formulario_sin_agregarla(qapp, state, monkeypatch):
+    import datetime as dt
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from engine.consumption.bill_extract import detect_bill_data
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    editor = ConsumptionEditor(state.catalog.appliances)
+    editor.fill_form_from_detected(
+        detect_bill_data("Período de consumo: 01/09/2025 al 31/10/2025\nConsumo total 620 kWh\nTotal a pagar $ 98.500,45")
+    )
+    assert editor.bill_kwh_spin.value() == 620 and editor.bill_amount_spin.value() == 98500.45
+    assert editor.bill_end_edit.date().toPython() == dt.date(2025, 10, 31)
+    assert editor.bills() == []  # se confirma con «Agregar factura»
+
+
+def test_asistente_rapido_arma_tres_propuestas_desde_la_factura(qapp, state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    city_site = find_city("Rosario").to_site()
+    state.remember_weather(WeatherSeries(data=representative_year_weather.data, source="synthetic", site=city_site))
+
+    page.calculate()  # sin datos: pide la factura y no calcula
+    assert "kWh" in page.status_label.text() and page.quote() is None
+
+    page.bill_kwh_spin.setValue(600)
+    page.bill_period_combo.setCurrentText("Bimestral")
+    page.bill_amount_spin.setValue(60000)
+    assert page.price_spin.value() == pytest.approx(100)
+    assert "kWh" in page.annual_label.text()
+
+    page.roof_spin.setValue(0)
+    page.calculate()
+    quote = page.quote()
+    assert quote is not None and [o.recommended for o in quote.offers] == [False, True, False]
+    assert page.results.isVisibleTo(page) and page.cards_row.count() == 3
+    assert "paneles" in page.summary_label.text()
+
+    page.roof_spin.setValue(20)
+    page.calculate()
+    assert all(o.n_panels <= 5 for o in page.quote().offers)
+
+
+def test_asistente_rapido_boton_siguiente_guia_paso_a_paso(qapp, state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page.city_combo.setCurrentText("texto que no es una ciudad")
+    assert "ciudad" in page.next_button.text()
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    assert "factura" in page.next_button.text()
+    page.go_next()  # sin factura: no calcula
+    assert page.quote() is None
+    page.bill_kwh_spin.setValue(400)
+    page.bill_amount_spin.setValue(40000)
+    assert "propuesta" in page.next_button.text()
+    page.go_next()
+    assert page.quote() is not None
+    assert page.next_button.isHidden()
+    page.bill_kwh_spin.setValue(500)
+    assert not page.next_button.isHidden() and "Actualizar" in page.next_button.text()
+
+
+def _factura_pdf(path, desde: str, hasta: str, kwh: int, importe: str, extra: str = ""):
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text(
+        (50, 80),
+        f"EDENOR S.A.\nPeriodo de consumo: {desde} al {hasta}\nConsumo total {kwh} kWh\nTotal a pagar $ {importe}\n{extra}",
+        fontsize=10,
+    )
+    doc.save(str(path))
+    return str(path)
+
+
+def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    path = _factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")
+    assert page.add_pdfs([path]) == 1
+    assert page.bills_table.rowCount() == 1 and page.bills_table.isVisibleTo(page)
+    assert "Leída" in page.bills_table.item(0, 4).text()
+    assert page.price_spin.value() == pytest.approx(98500.45 / 620, abs=0.05)
+    assert not page.bill_kwh_spin.isVisibleTo(page)  # con facturas cargadas, el formulario manual no se usa
+
+
+def test_asistente_rapido_permite_corregir_lo_leido_en_la_tabla(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    table = page.bills_table
+    assert "kWh" in table.item(0, 2).toolTip() or "Doble clic" in table.item(0, 2).toolTip()
+
+    table.item(0, 2).setText("700")  # kWh corregido
+    assert page._pdf_bills[0][1].kwh == 700 and "Corregida" in table.item(0, 4).text()
+    assert page.price_spin.value() == pytest.approx(98500.45 / 700, abs=0.05)
+
+    table.item(0, 1).setText("01/10/2025 - 30/11/2025")
+    assert page._pdf_bills[0][1].period_start.isoformat() == "2025-10-01"
+
+    table.item(0, 2).setText("no es un número")  # inválido: vuelve al valor anterior
+    assert page._pdf_bills[0][1].kwh == 700 and table.item(0, 2).text() == "700"
+    assert "No se pudo" in page.status_label.text()
+
+
+def test_asistente_rapido_guarda_las_facturas_cargadas_en_el_proyecto(
+    qapp, state, tmp_path, representative_year_weather
+):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    page.bills_table.item(0, 2).setText("700")
+    page.calculate()
+    project, _client = page.save_as_project()
+    assert [(b.kwh, b.period_start.isoformat()) for b in project.consumption_bills] == [(700, "2025-09-01")]
+    assert state.repository.get_project(project.id).project.consumption_bills[0].kwh == 700
+
+
+def test_asistente_rapido_retoma_un_proyecto_guardado(qapp, state, tmp_path, representative_year_weather):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    first = QuickPage(state)
+    first.city_combo.setCurrentText("Rosario, Santa Fe")
+    first.client_edit.setText("Ana Pérez")
+    first.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    first.roof_spin.setValue(40)
+    first.cost_spin.setValue(1.1)
+    first.calculate()
+    first._choose(0)
+    project, client_id = first.save_as_project()
+
+    other = QuickPage(state)  # otra sesión: parte de cero
+    assert QuickPage.can_resume(project)
+    assert other.load_project(project, client_id)
+    assert other.city_combo.currentText() == "Rosario, Santa Fe" and other.client_edit.text() == "Ana Pérez"
+    assert other.roof_spin.value() == 40 and other.cost_spin.value() == pytest.approx(1.1)
+    assert len(other._pdf_bills) == 1 and other._pdf_bills[0][1].kwh == 620
+    assert other.quote() is not None and other._chosen == 0
+    assert other.open_design_button.isVisibleTo(other)
+
+    other.roof_spin.setValue(20)
+    other.calculate()
+    again, _ = other.save_as_project()
+    assert again.id == project.id  # actualiza el mismo proyecto, no crea otro
+
+
+def test_asistente_rapido_lista_propuestas_anteriores_y_las_retoma(
+    qapp, state, tmp_path, representative_year_weather, rosario_project
+):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    state.repository.save_project(rosario_project, None)  # del modo experto: no aparece
+    page = QuickPage(state)
+    page.refresh_recent()
+    assert not page.recent_box.isVisibleTo(page) and page.recent_combo.count() == 0
+
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.client_edit.setText("Ana Pérez")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    project, _ = page.save_as_project()
+    assert page.recent_combo.count() == 1 and "Ana Pérez" in page.recent_combo.itemText(0)
+
+    other = QuickPage(state)
+    other.refresh_recent()
+    other._resume_recent()
+    assert other.client_edit.text() == "Ana Pérez" and other.bill_kwh_spin.value() == 450
+    assert other.quote() is not None
+
+    state.repository.delete_project(project.id)
+    other._resume_recent()
+    assert "ya no existe" in other.status_label.text() and other.recent_combo.count() == 0
+
+
+def test_asistente_rapido_mensajes_de_exito_en_verde_y_avisos_en_naranja(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    assert "#2c7a4b" in page.status_label.styleSheet()
+    page.add_pdfs([str(tmp_path / "no_existe.pdf")])
+    assert "#b45309" in page.status_label.styleSheet()
+
+
+def test_asistente_rapido_copia_un_resumen_para_compartir(qapp, state, representative_year_weather):
+    from PySide6.QtGui import QGuiApplication
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page = QuickPage(state)
+    page.copy_summary()  # sin propuesta: avisa y no copia
+    assert page.summary_text() is None and "calculá" in page.status_label.text()
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.client_edit.setText("Ana Pérez")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    page.copy_summary()
+    text = QGuiApplication.clipboard().text()
+    assert "Ana Pérez" in text and "Rosario" in text and "paneles" in text and "por mes" in text
+    assert "#2c7a4b" in page.status_label.styleSheet()
+
+
+@pytest.mark.parametrize(
+    ("escrito", "esperado"),
+    [
+        ("341 5551234", "5493415551234"),
+        ("0341-555-1234", "5493415551234"),
+        ("+54 9 341 555 1234", "5493415551234"),
+        ("011 4555-1234", "5491145551234"),
+        ("15 5551234", ""),
+        ("123", ""),
+        ("", ""),
+    ],
+)
+def test_asistente_rapido_normaliza_el_telefono_para_whatsapp(escrito, esperado):
+    from ui.pages.quick_page import QuickPage
+
+    assert QuickPage.normalize_phone(escrito) == esperado
+
+
+def test_asistente_rapido_envia_el_resumen_por_whatsapp(qapp, state, representative_year_weather, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    page = QuickPage(state)
+    page.send_whatsapp()  # sin propuesta
+    assert not opened and "calculá" in page.status_label.text()
+
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    page.phone_edit.setText("12")
+    page.send_whatsapp()  # teléfono inválido: no abre nada
+    assert not opened and "teléfono" in page.status_label.text()
+
+    page.phone_edit.setText("341 5551234")
+    page.send_whatsapp()
+    assert opened[0].startswith("https://wa.me/5493415551234?text=") and "paneles" in opened[0].replace("%20", " ").replace("+", " ")
+    page.phone_edit.clear()
+    page.send_whatsapp()
+    assert opened[1].startswith("https://wa.me/?text=")
+
+
+def test_asistente_rapido_recuerda_los_supuestos_propios(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert page.cost_spin.value() == pytest.approx(0.9) and not state.quick_defaults_path.exists()
+    page.cost_spin.setValue(1.2)
+    page.usd_spin.setValue(1500)
+    assert state.load_quick_defaults()["cost_spin"] == pytest.approx(1.2)
+
+    otra_sesion = QuickPage(state)
+    assert otra_sesion.cost_spin.value() == pytest.approx(1.2) and otra_sesion.usd_spin.value() == 1500
+    assert otra_sesion._assumptions().cost_per_wp_usd == pytest.approx(1.2)
+
+    otra_sesion.reset_assumptions()
+    assert otra_sesion.cost_spin.value() == pytest.approx(0.9) and not state.quick_defaults_path.exists()
+    assert QuickPage(state).cost_spin.value() == pytest.approx(0.9)
+
+
+def test_asistente_rapido_avisa_si_el_dolar_guardado_esta_viejo(qapp, state):
+    import json
+    import time
+
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert not page.usd_is_stale() and not page.usd_notice.isVisibleTo(page)
+    page.usd_spin.setValue(1600)  # lo toca hoy: no hay aviso
+    assert not page.usd_is_stale()
+
+    hace_45_dias = time.time() - 45 * 86400
+    state.quick_defaults_path.write_text(
+        json.dumps({"usd_spin": 1600, "usd_updated": hace_45_dias}), encoding="utf-8"
+    )
+    vieja = QuickPage(state)
+    assert vieja.usd_is_stale() and vieja.usd_notice.isVisibleTo(vieja)
+    assert "45 días" in vieja.usd_notice_label.text()
+
+    vieja._confirm_usd()  # «Sigue igual»
+    assert not vieja.usd_is_stale() and not vieja.usd_notice.isVisibleTo(vieja)
+    assert not QuickPage(state).usd_is_stale()
+
+    # el dólar de fábrica no genera aviso (no hay fecha que comparar)
+    state.quick_defaults_path.write_text(json.dumps({"cost_spin": 1.1}), encoding="utf-8")
+    assert not QuickPage(state).usd_is_stale()
+
+
+def test_asistente_rapido_ignora_un_archivo_de_supuestos_dañado(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    state.quick_defaults_path.parent.mkdir(parents=True, exist_ok=True)
+    state.quick_defaults_path.write_text("{no es json", encoding="utf-8")
+    assert state.load_quick_defaults() == {}
+    assert QuickPage(state).cost_spin.value() == pytest.approx(0.9)
+
+
+def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert not QuickPage.can_resume(rosario_project)
+    assert page.load_project(rosario_project, None) is False
+
+
+def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
+    qapp, state, tmp_path, representative_year_weather
+):
+    pytest.importorskip("pymupdf")
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    periodos = [("01/01/2025", "28/02/2025"), ("01/03/2025", "30/04/2025"), ("01/05/2025", "30/06/2025"),
+                ("01/07/2025", "31/08/2025"), ("01/09/2025", "31/10/2025"), ("01/11/2025", "31/12/2025")]
+    paths = [_factura_pdf(tmp_path / f"f{i}.pdf", d, h, 600 + i * 10, "90.000,00") for i, (d, h) in enumerate(periodos)]
+
+    # Se arrastran 5 archivos juntos (uno desordenado) y después el sexto.
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(p) for p in reversed(paths[:5])])
+    page.dropEvent(QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    assert page.bills_table.rowCount() == 5 and page.bills_table.item(0, 1).text().startswith("01/01/2025")
+    assert "8 de 12" not in page.annual_label.text() and "10 de 12" in page.annual_label.text()
+
+    assert page.add_pdfs([paths[5], paths[0]]) == 1  # la repetida no entra
+    assert "ya hay una factura" in page.status_label.text()
+    assert "12 de 12" in page.annual_label.text()
+
+    page.calculate()
+    quote = page.quote()
+    esperado = sum(600 + i * 10 for i in range(6)) * 365 / 365  # año completo: 6 facturas
+    assert quote.annual_consumption_kwh == pytest.approx(esperado, rel=0.01)
+    assert not any("de los 12 meses" in w for w in quote.warnings)
+    assert quote.seasonal and "mes a mes" in page.notes_label.text()  # año completo: se usa la estacionalidad
+    assert page.monthly_chart.isVisibleTo(page) and "Tu consumo" in page.monthly_chart.svg()
+    page._choice_group.buttons()[0].click()
+    assert page.quote().offers[0].name in page.monthly_chart.svg()  # el gráfico sigue a la opción elegida
+
+    page.bills_table.selectRow(0)
+    page.remove_bill_button.click()
+    page.calculate()
+    assert any("de los 12 meses" in w for w in page.quote().warnings)  # con 5 facturas avisa que extrapoló
+    assert page.quote().seasonal  # 10 meses alcanzan para la estacionalidad
+
+    page.bills_table.selectRow(0)
+    page.remove_bill_button.click()
+    page.calculate()
+    assert not page.quote().seasonal and "mes a mes" not in page.notes_label.text()  # 8 meses: consumo parejo
+    assert any("se aprovecha cómo varía" in w for w in page.quote().warnings)
+
+
+def test_asistente_rapido_informa_los_pdf_que_no_pudo_leer(qapp, state, tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    vacio = tmp_path / "vacio.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((50, 80), "Factura de teléfono", fontsize=10)
+    doc.save(str(vacio))
+    page = QuickPage(state)
+    assert page.add_pdfs([str(vacio), str(tmp_path / "no_existe.pdf")]) == 0
+    assert "vacio.pdf" in page.status_label.text() and "no_existe.pdf" in page.status_label.text()
+    assert page.bills_table.rowCount() == 0 and page.bill_kwh_spin.isVisibleTo(page)
+
+
+def _quick_page_with_quote(state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    site = find_city("Rosario").to_site()
+    state.remember_weather(WeatherSeries(data=representative_year_weather.data, source="synthetic", site=site))
+    page.bill_kwh_spin.setValue(600)
+    page.bill_period_combo.setCurrentText("Bimestral")
+    page.bill_amount_spin.setValue(60000)
+    page.calculate()
+    return page
+
+
+def test_asistente_rapido_guarda_la_opcion_elegida_como_proyecto(qapp, state, representative_year_weather):
+    page = _quick_page_with_quote(state, representative_year_weather)
+    created, opened = [], []
+    page.project_created.connect(lambda p, c: created.append((p, c)))
+    page.open_requested.connect(lambda p, c: opened.append((p, c)))
+
+    assert [b.isChecked() for b in page._choice_group.buttons()] == [False, True, False]  # la recomendada viene marcada
+    page._choice_group.buttons()[2].click()
+    assert page.chosen_offer().name == "Máxima producción"
+
+    page.client_edit.setText("Ana Pérez")
+    project, client_id = page.save_as_project()
+    offer = page.chosen_offer()
+    record = state.repository.get_project(project.id)
+    assert record.client_id == client_id and state.repository.get_client(client_id).name == "Ana Pérez"
+    assert record.project.design_inputs["rec_target_kwp_spin"] == round(offer.array_kwp, 2)
+    assert record.project.annual_consumption_kwh == round(page.quote().annual_consumption_kwh)
+    assert created and page.open_design_button.isVisibleTo(page)
+
+    # Guardar de nuevo con otra opción actualiza el mismo proyecto y no duplica ni al cliente.
+    page._choice_group.buttons()[0].click()
+    again, same_client = page.save_as_project()
+    assert again.id == project.id and same_client == client_id
+    assert len(state.repository.list_projects()) == 1 and len(state.repository.list_clients()) == 1
+
+    page.open_design_button.click()
+    assert opened and opened[0][0].id == project.id
+
+
+def test_asistente_rapido_ventana_principal_abre_el_proyecto_guardado(qapp, state, representative_year_weather):
+    window = MainWindow(state)
+    page = window.quick_page
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Buenos Aires").to_site())
+    )
+    page.bill_kwh_spin.setValue(300)
+    page.bill_amount_spin.setValue(30000)
+    page.calculate()
+    page.save_as_project()
+    assert len(window.projects_page._records) == 1
+    page.open_design_button.click()
+    assert window.tabs.currentWidget() is window.design_page
+    assert state.current_project is not None and state.current_project.site.name.startswith("Buenos Aires")
+
+
+def test_asistente_rapido_arma_la_propuesta_html_y_pide_el_pdf(qapp, state, representative_year_weather, tmp_path, monkeypatch):
+    page = _quick_page_with_quote(state, representative_year_weather)
+    page.client_edit.setText("Ana Pérez")
+    html = page.build_proposal_html()
+    assert "Ana Pérez" in html and page.chosen_offer().name in html
+
+    sent = {}
+    monkeypatch.setattr(page, "export_pdf_to", lambda h, path: sent.update(html=h, path=path) or True)
+    monkeypatch.setattr(
+        "ui.pages.quick_page.QFileDialog.getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "p.pdf"), ""))
+    )
+    page.pdf_button.click()
+    assert sent["path"] == tmp_path / "p.pdf" and "Propuesta de energía solar" in sent["html"]
+
+
+def test_asistente_rapido_guia_paso_a_paso(qapp, state, representative_year_weather):
+    from ui.widgets.guided import CURRENT, DONE, STALE, TODO
+
+    page = _quick_page_with_quote_inputs_only(state, representative_year_weather)
+    assert page.step_bar.states() == [DONE, CURRENT, TODO, TODO]  # ciudad elegida, falta el consumo
+    assert "Falta" in page.step_bar.hint_label.text() and "factura" in page.step_bar.hint_label.text()
+
+    page.bill_kwh_spin.setValue(600)
+    assert page.step_bar.states() == [DONE, CURRENT, TODO, TODO]  # hay kWh pero falta el precio
+    assert "precio" in page.step_bar.hint_label.text()
+    page.bill_amount_spin.setValue(60000)
+    assert page.step_bar.states() == [DONE, DONE, DONE, CURRENT]
+    assert "Todo listo" in page.step_bar.hint_label.text()
+
+    page.calculate()
+    assert page.step_bar.states() == [DONE, DONE, DONE, DONE] and "Propuesta lista" in page.step_bar.hint_label.text()
+
+    page.roof_spin.setValue(25)  # cambiar un dato después de calcular marca la propuesta como desactualizada
+    assert page.step_bar.states()[3] == STALE and "Cambiaste datos" in page.step_bar.hint_label.text()
+    page.calculate()
+    assert page.step_bar.states()[3] == DONE
+
+    page.city_combo.setCurrentText("Atlantis")
+    assert page.step_bar.states()[0] == CURRENT and "ciudad" in page.step_bar.hint_label.text()
+    page.calculate()
+    assert "ciudad" in page.status_label.text()
+
+
+def test_asistente_rapido_explicaciones_y_glosario(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    help_button = page.price_spin.parentWidget().help_button
+    help_label = page.price_spin.parentWidget().help_label
+    assert not help_label.isVisibleTo(page)
+    help_button.click()
+    assert help_label.isVisibleTo(page) and "cargos fijos" in help_label.text()
+    help_button.click()
+    assert not help_label.isVisibleTo(page)
+
+    assert not page.glossary_label.isVisibleTo(page)
+    page.results.setVisible(True)
+    page.glossary_button.click()
+    assert page.glossary_label.isVisibleTo(page) and "kWp" in page.glossary_label.text()
+
+
+def _quick_page_with_quote_inputs_only(state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    return page
+
+
+def test_asistente_rapido_se_apila_en_ventana_angosta(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.resize(1100, 800)
+    page.show()
+    qapp.processEvents()
+    where_box, bill_box, roof_box = page._boxes
+    assert bill_box.x() > where_box.x()  # ancho: dos columnas
+    page.resize(560, 800)
+    qapp.processEvents()
+    assert bill_box.x() == where_box.x() == roof_box.x()  # angosto: una columna
+    assert page.cards_row.direction() == page.cards_row.Direction.TopToBottom
+    assert not page._scroll.horizontalScrollBar().isVisible()
+    page.resize(1100, 800)
+    qapp.processEvents()
+    assert bill_box.x() > where_box.x()

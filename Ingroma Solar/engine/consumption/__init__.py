@@ -1,3 +1,4 @@
+from engine.consumption.bill_extract import DetectedBill, detect_bill_data, detect_bill_in_pdf
 from engine.consumption.bills import (
     BillsAnalysis,
     ElectricBill,
@@ -28,6 +29,7 @@ __all__ = [
     "TEMPLATE_CSV",
     "TEMPLATE_CURVE_CSV",
     "BillsAnalysis",
+    "DetectedBill",
     "ElectricBill",
     "EnergyBalance",
     "MeasuredLoadAnalysis",
@@ -36,6 +38,8 @@ __all__ = [
     "analyze_load_curve",
     "build_load_series",
     "compute_energy_balance",
+    "detect_bill_data",
+    "detect_bill_in_pdf",
     "estimate_tariff_from_bills",
     "monthly_from_annual",
     "parse_bills_csv",

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from engine.storage import BackupError, BackupSummary, export_backup, import_backup
 from engine.storage.client import Client
 from ui.dialogs.new_project_dialog import INSTALLATION_TYPE_LABELS, NewProjectDialog
+from ui.pages.quick_page import QUICK_INPUTS_KEY
 from ui.state import AppState
 from ui.widgets.project_card import STATUS_LABELS, ProjectCard
 
@@ -30,6 +31,7 @@ _ALL_STATUSES = "__all_statuses__"
 
 class ProjectsPage(QWidget):
     project_opened = Signal(object, object)  # (Project, client_id | None)
+    quick_requested = Signal(object, object)  # (Project, client_id | None): retomar en el asistente rápido
     project_edited = Signal(object, object)  # (Project, client_id | None)
     project_deleted = Signal(object)  # id del proyecto borrado
     database_imported = Signal()
@@ -68,6 +70,9 @@ class ProjectsPage(QWidget):
         new_button.clicked.connect(self._create_project)
         open_button = QPushButton("Abrir en Diseño")
         open_button.clicked.connect(self._open_selected)
+        quick_button = QPushButton("Ajustar en el asistente")
+        quick_button.setToolTip("Vuelve a cargar en el asistente rápido un proyecto creado con él, para cambiar la propuesta")
+        quick_button.clicked.connect(self._resume_in_quick)
         edit_button = QPushButton("Editar")
         edit_button.clicked.connect(self._edit_selected)
         delete_button = QPushButton("Eliminar")
@@ -90,6 +95,7 @@ class ProjectsPage(QWidget):
         toolbar = QHBoxLayout()
         toolbar.addWidget(new_button)
         toolbar.addWidget(open_button)
+        toolbar.addWidget(quick_button)
         toolbar.addWidget(edit_button)
         toolbar.addWidget(delete_button)
         toolbar.addStretch()
@@ -312,6 +318,20 @@ class ProjectsPage(QWidget):
             return
         record = self._fresh(record)
         self.project_opened.emit(record.project, record.client_id)
+
+    def _resume_in_quick(self) -> None:
+        record = self._selected_record()
+        if record is None:
+            QMessageBox.information(self, "Nada seleccionado", "Elegí un proyecto del tablero primero.")
+            return
+        record = self._fresh(record)
+        if QUICK_INPUTS_KEY not in record.project.design_inputs:
+            QMessageBox.information(
+                self, "Proyecto del modo experto",
+                "Este proyecto no se creó con el asistente rápido, así que no se puede retomar ahí. Abrilo en Diseño.",
+            )
+            return
+        self.quick_requested.emit(record.project, record.client_id)
 
     def _delete_selected(self) -> None:
         record = self._selected_record()
