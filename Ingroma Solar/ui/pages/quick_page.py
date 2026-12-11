@@ -808,11 +808,12 @@ class QuickPage(QWidget):
         self.calc_button.setText("Ver mi propuesta")
         self._state.remember_weather(weather)
         bill_warnings: list[str] = []
+        internal: list[str] = []  # avisos para el vendedor: no van al PDF del cliente
         monthly_kwh: list[float] | None = None
         if self._pdf_bills:
             consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
             annual_kwh, bill_warnings, monthly_kwh = consumption.annual_kwh, consumption.warnings, consumption.monthly_kwh
-            bill_warnings += [f"{n}: revisá los datos leídos." for n, _, st in self._pdf_bills if st.startswith("⚠")]
+            internal += [f"{n}: revisá los datos leídos." for n, _, st in self._pdf_bills if st.startswith("⚠")]
         else:
             annual_kwh = annual_kwh_from_bill(self.bill_kwh_spin.value(), self._bill_days())
         try:
@@ -828,6 +829,7 @@ class QuickPage(QWidget):
             self._say(str(exc))
             return
         quote.warnings[:0] = bill_warnings
+        quote.internal_warnings[:0] = internal
         if error:
             quote.warnings.insert(0, f"No se pudo descargar el clima de PVGIS ({error}).")
         self._show(quote)
@@ -876,6 +878,7 @@ class QuickPage(QWidget):
         if quote.seasonal:
             notes.append("Se usó cómo varía tu consumo de mes a mes, según tus facturas.")
         notes += [f"⚠ {w}" for w in quote.warnings]
+        notes += [f"⚠ (solo para vos, no va al PDF) {w}" for w in quote.internal_warnings]
         self.notes_label.setText("\n".join(notes))
         self.results.setVisible(True)
         self._refresh_monthly_chart()

@@ -117,6 +117,9 @@ class QuickQuote:
     offers: list[QuickOffer]
     assumptions: QuickAssumptions
     warnings: list[str] = field(default_factory=list)
+    """Avisos que también ve el cliente (límites del techo, clima estimado, facturas incompletas)."""
+    internal_warnings: list[str] = field(default_factory=list)
+    """Avisos solo para quien arma la propuesta (datos raros, lecturas dudosas): no van al PDF del cliente."""
     monthly_consumption_kwh: list[float] = field(default_factory=list)
     """Consumo de cada mes (enero = índice 0): el de las facturas si hay estacionalidad, o parejo por días."""
     seasonal: bool = False
@@ -288,7 +291,8 @@ def build_quick_quote(
         monthly_cons = monthly_from_annual(annual_consumption_kwh)
 
     offers: list[QuickOffer] = []
-    warnings: list[str] = plausibility_warnings(annual_consumption_kwh, price_per_kwh, a.usd_rate)
+    internal_warnings = plausibility_warnings(annual_consumption_kwh, price_per_kwh, a.usd_rate)
+    warnings: list[str] = []
     shares: list[float] | None = None
     seen_panels: set[int] = set()
     base = None
@@ -330,5 +334,5 @@ def build_quick_quote(
     return QuickQuote(
         annual_consumption_kwh=annual_consumption_kwh, price_per_kwh=price_per_kwh, tilt_deg=base.tilt_deg,
         azimuth_deg=base.azimuth_deg, specific_yield_kwh_per_kwp=base.specific_yield_kwh_per_kwp,
-        offers=offers, assumptions=a, warnings=warnings, monthly_consumption_kwh=monthly_cons, seasonal=seasonal,
+        offers=offers, assumptions=a, warnings=warnings, internal_warnings=internal_warnings, monthly_consumption_kwh=monthly_cons, seasonal=seasonal,
     )

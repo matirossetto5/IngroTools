@@ -366,10 +366,12 @@ Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o Wh
 
 ### Avisos de datos poco creíbles
 
-Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Los avisos aparecen también en la propuesta en PDF, así que conviene corregir los datos antes de generarla.
+Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Estos avisos se ven en el asistente pero no en el PDF del cliente.
 
 ### Tus precios quedan guardados
 
 Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.
 
 Si pasan más de 30 días sin que toques el dólar guardado, arriba de «Supuestos (avanzado)» aparece un aviso: «Revisar dólar» te lleva al campo para actualizarlo y «Sigue igual» confirma que el valor sigue vigente (el aviso se va por otros 30 días).
+
+Los avisos sobre datos dudosos (consumo o precio raros, facturas leídas con poca seguridad) son solo para vos: se ven en la pantalla del asistente pero no se imprimen en la propuesta en PDF del cliente. Sí se imprimen los que le importan a él, como que el techo limita la instalación o que el clima fue estimado.

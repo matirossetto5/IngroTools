@@ -154,4 +154,4 @@ def test_avisos_de_datos_poco_creibles(anual, precio, esperado):
 
 def test_el_presupuesto_incluye_los_avisos_de_plausibilidad(representative_year_weather):
     quote = build_quick_quote(representative_year_weather, annual_consumption_kwh=300, price_per_kwh=100)
-    assert any("muy bajo" in w for w in quote.warnings)
+    assert any("muy bajo" in w for w in quote.internal_warnings) and not any("muy bajo" in w for w in quote.warnings)
