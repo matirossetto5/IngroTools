@@ -130,3 +130,23 @@ def test_imagen_sin_motor_de_ocr_avisa(monkeypatch, tmp_path) -> None:
     foto.write_bytes(b"x")
     with pytest.raises(be.OcrUnavailableError):
         be.extract_text_from_image(foto)
+
+
+@pytest.mark.parametrize(
+    ("texto", "desde", "hasta"),
+    [
+        ("Titular del servicio  Periodo: JUN-2022  Hoja 1", date(2022, 6, 1), date(2022, 6, 30)),
+        ("Período facturado: diciembre 2021", date(2021, 12, 1), date(2021, 12, 31)),
+        ("PERIODO: 02/2024", date(2024, 2, 1), date(2024, 2, 29)),
+    ],
+)
+def test_periodo_que_solo_indica_el_mes(texto: str, desde: date, hasta: date) -> None:
+    d = detect_bill_data(f"{texto}\nConsumo total 261 kWh\nTotal a pagar $ 5.789,10")
+    assert (d.period_start, d.period_end) == (desde, hasta)
+    assert d.confidence["period"] == "baja"
+    assert d.needs_review
+
+
+def test_fechas_completas_ganan_al_mes_suelto() -> None:
+    d = detect_bill_data("Periodo: JUN-2022\nConsumo del 07/05/2022 al 07/06/2022\nConsumo total 261 kWh")
+    assert (d.period_start, d.period_end) == (date(2022, 5, 7), date(2022, 6, 7))

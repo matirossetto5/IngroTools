@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -30,6 +30,16 @@ _KWH_BARE_RE = re.compile(
     r"(?:consumo(?:\s+total)?|total\s+a\s+facturar|energia\s+activa)\s*[:.]?\s*(\d{1,3}(?:[.,]\d{3})*|\d{1,6})(?![\d,.]*\s*[/%$])",
 )
 _PERIOD_DESDE_RE = re.compile(rf"desde\s*(?:el\s*)?({_DATE}).{{0,25}}?hasta\s*(?:el\s*)?({_DATE})", re.IGNORECASE)
+_MONTHS = {
+    "ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6,
+    "jul": 7, "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12,
+}
+# "Período: JUN-2022", "Periodo facturado: junio 2022", "PERIODO: 06/2022" (mes completo, sin días).
+_PERIOD_MONTH_RE = re.compile(
+    r"per[ií]odo[^0-9a-z\n]{0,12}(?:facturado|de consumo)?[^0-9a-z\n]{0,6}"
+    r"(?:(?P<name>[a-z]{3,10})[\s./-]*(?P<y1>\d{4}|\d{2})|(?P<m>\d{1,2})[/.-](?P<y2>\d{4}))\b",
+    re.IGNORECASE,
+)
 _KWH_RE = re.compile(rf"({_NUMBER})\s*kwh\b", re.IGNORECASE)
 _AMOUNT_RE = re.compile(rf"\$\s*({_NUMBER})|({_NUMBER})")
 
@@ -268,6 +278,8 @@ def _detect_period(lines: list[str], out: DetectedBill) -> None:
                 candidates.append((2 if near_label else 1, start, end))
                 break
     if not candidates:
+        if _detect_month_period(folded, out):
+            return
         out.warnings.append("No se encontró el período de consumo (fechas desde/hasta).")
         return
     score, start, end = max(candidates, key=lambda c: (c[0], (c[2] - c[1]).days))
@@ -278,6 +290,30 @@ def _detect_period(lines: list[str], out: DetectedBill) -> None:
     days = (end - start).days + 1
     if not 25 <= days <= 70 and days not in (89, 90, 91, 92, 181, 182, 183, 184, 365, 366):
         out.warnings.append(f"El período detectado dura {days} días; verificá las fechas.")
+
+
+def _detect_month_period(folded_lines: list[str], out: DetectedBill) -> bool:
+    """Si la factura solo dice el mes ("Período: JUN-2022") se toma el mes completo, marcado dudoso."""
+    for line in folded_lines:
+        match = _PERIOD_MONTH_RE.search(line)
+        if not match:
+            continue
+        if match["name"]:
+            month = _MONTHS.get(match["name"][:3])
+            year_text = match["y1"]
+        else:
+            month, year_text = int(match["m"]), match["y2"]
+        if month is None or not 1 <= month <= 12:
+            continue
+        year = int(year_text) + (2000 if len(year_text) == 2 else 0)
+        if not 2000 <= year <= 2100:
+            continue
+        out.period_start = date(year, month, 1)
+        out.period_end = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+        out.confidence["period"] = "baja"
+        out.warnings.append("La factura solo indica el mes del período; se tomó el mes completo. Verificá las fechas.")
+        return True
+    return False
 
 
 def _numbers_kwh(line: str) -> list[float]:
