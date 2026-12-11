@@ -85,3 +85,50 @@ def test_consumo_desde_varias_facturas_avisa_si_no_cubren_el_año():
     assert parcial.price_per_kwh == pytest.approx(150)
     with pytest.raises(ValueError):
         consumption_from_bills([])
+
+
+def test_la_generacion_mensual_suma_el_total_y_el_verano_genera_mas(representative_year_weather):
+    from engine.quick import monthly_production_shares
+
+    shares = monthly_production_shares(representative_year_weather, 30, 0)
+    assert sum(shares) == pytest.approx(1) and shares[0] > shares[5]  # enero (verano austral) > junio
+    offer = build_quick_quote(representative_year_weather, 6000, 100).recommended
+    assert sum(offer.monthly_production_kwh) == pytest.approx(offer.annual_production_kwh)
+
+
+def test_la_estacionalidad_del_consumo_cambia_el_ahorro(representative_year_weather):
+    verano = [1.0 if m in (11, 0, 1, 2) else 0.4 for m in range(12)]  # consume más cuando más genera
+    invierno = [1.0 if m in (4, 5, 6, 7) else 0.4 for m in range(12)]  # consume más cuando menos genera
+    parejo = build_quick_quote(representative_year_weather, 6000, 100).recommended
+    a_favor = build_quick_quote(representative_year_weather, 6000, 100, monthly_consumption_kwh=verano)
+    en_contra = build_quick_quote(representative_year_weather, 6000, 100, monthly_consumption_kwh=invierno)
+    assert a_favor.seasonal and not build_quick_quote(representative_year_weather, 6000, 100).seasonal
+    assert sum(a_favor.monthly_consumption_kwh) == pytest.approx(6000)  # el total anual manda
+    # Consumir cuando hay sol nunca perjudica; consumir cuando hay poco sol baja el ahorro.
+    assert a_favor.recommended.annual_saving_ars >= parejo.annual_saving_ars - 1
+    assert parejo.annual_saving_ars > en_contra.recommended.annual_saving_ars
+    assert a_favor.recommended.payback_years < en_contra.recommended.payback_years
+
+
+def test_consumo_mensual_invalido(representative_year_weather):
+    with pytest.raises(ValueError, match="12 valores"):
+        build_quick_quote(representative_year_weather, 6000, 100, monthly_consumption_kwh=[1] * 11)
+    with pytest.raises(ValueError, match="cero"):
+        build_quick_quote(representative_year_weather, 6000, 100, monthly_consumption_kwh=[0] * 12)
+
+
+def test_solo_con_suficientes_meses_de_facturas_se_usa_la_estacionalidad():
+    import datetime as dt
+
+    from engine.consumption.bills import ElectricBill
+    from engine.quick import consumption_from_bills
+
+    def mensual(mes, kwh):
+        ultimo = (dt.date(2025, mes % 12 + 1, 1) - dt.timedelta(days=1)) if mes < 12 else dt.date(2025, 12, 31)
+        return ElectricBill(period_start=dt.date(2025, mes, 1), period_end=ultimo, kwh=kwh, amount=kwh * 100)
+
+    pocas = consumption_from_bills([mensual(m, 300) for m in range(1, 7)])
+    assert pocas.monthly_kwh is None and any("se aprovecha cómo varía" in w for w in pocas.warnings)
+    completo = consumption_from_bills([mensual(m, 300 + m * 10) for m in range(1, 13)])
+    assert completo.monthly_kwh is not None and completo.monthly_kwh[11] > completo.monthly_kwh[0]
+    assert not completo.warnings

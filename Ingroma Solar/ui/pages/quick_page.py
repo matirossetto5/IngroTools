@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
 from engine.consumption.bill_extract import DetectedBill, detect_bill_in_pdf
 from engine.consumption.bills import ElectricBill
+from engine.diagrams.charts import MONTH_LABELS, line_chart_svg
 from engine.formatting import num
 from engine.models import InstallationType, Project
 from engine.models.site import Site
@@ -57,6 +58,7 @@ from ui.pages.design_steps.common import _wrap_scroll
 from ui.state import AppState
 from ui.widgets.guided import CURRENT, DONE, STALE, TODO, StepBar, help_field
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
+from ui.widgets.svg_chart import SvgChart
 
 _GLOSSARY = (
     "• kWp (kilovatio pico): la potencia de los paneles. Más kWp, más energía generada.\n"
@@ -289,6 +291,7 @@ class QuickPage(QWidget):
         self.summary_label.setWordWrap(True)
         self.cards_row = QHBoxLayout()
         self.cards_row.setSpacing(10)
+        self.monthly_chart = SvgChart(min_height=200)
         self.notes_label = QLabel("")
         self.notes_label.setObjectName("fieldHint")
         self.notes_label.setWordWrap(True)
@@ -314,6 +317,7 @@ class QuickPage(QWidget):
         results_layout.addWidget(self.summary_label)
         results_layout.addLayout(self.cards_row)
         results_layout.addLayout(actions)
+        results_layout.addWidget(self.monthly_chart)
         results_layout.addWidget(self.notes_label)
         results_layout.addWidget(self.glossary_button, alignment=Qt.AlignLeft)
         results_layout.addWidget(self.glossary_label)
@@ -553,9 +557,10 @@ class QuickPage(QWidget):
         self.calc_button.setText("Ver mi propuesta")
         self._state.remember_weather(weather)
         bill_warnings: list[str] = []
+        monthly_kwh: list[float] | None = None
         if self._pdf_bills:
             consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
-            annual_kwh, bill_warnings = consumption.annual_kwh, consumption.warnings
+            annual_kwh, bill_warnings, monthly_kwh = consumption.annual_kwh, consumption.warnings, consumption.monthly_kwh
             bill_warnings += [f"{n}: revisá los datos leídos." for n, _, st in self._pdf_bills if st.startswith("⚠")]
         else:
             annual_kwh = annual_kwh_from_bill(self.bill_kwh_spin.value(), self._bill_days())
@@ -566,6 +571,7 @@ class QuickPage(QWidget):
                 self.price_spin.value(),
                 roof_area_m2=self.roof_spin.value() or None,
                 assumptions=self._assumptions(),
+                monthly_consumption_kwh=monthly_kwh,
             )
         except ValueError as exc:
             self.status_label.setText(str(exc))
@@ -611,14 +617,31 @@ class QuickPage(QWidget):
                 "El diseño final se afina en la pestaña Diseño."
             )
         ]
+        if quote.seasonal:
+            notes.append("Se usó cómo varía tu consumo de mes a mes, según tus facturas.")
         notes += [f"⚠ {w}" for w in quote.warnings]
         self.notes_label.setText("\n".join(notes))
         self.results.setVisible(True)
+        self._refresh_monthly_chart()
         self._refresh_steps()
         self.quote_ready.emit(quote)
 
     def _choose(self, index: int) -> None:
         self._chosen = index
+        self._refresh_monthly_chart()
+
+    def _refresh_monthly_chart(self) -> None:
+        offer, quote = self.chosen_offer(), self._quote
+        if offer is None or quote is None or not offer.monthly_production_kwh:
+            self.monthly_chart.set_svg(None)
+            return
+        self.monthly_chart.set_svg(
+            line_chart_svg(
+                MONTH_LABELS,
+                [("Tu consumo", quote.monthly_consumption_kwh), (f"Generación: {offer.name}", offer.monthly_production_kwh)],
+                title="Tu consumo y lo que generan los paneles, mes a mes", unit="kWh",
+            )
+        )
 
     def chosen_offer(self) -> QuickOffer | None:
         return self._quote.offers[self._chosen] if self._quote else None

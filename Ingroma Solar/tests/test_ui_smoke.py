@@ -1978,11 +1978,22 @@ def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
     esperado = sum(600 + i * 10 for i in range(6)) * 365 / 365  # año completo: 6 facturas
     assert quote.annual_consumption_kwh == pytest.approx(esperado, rel=0.01)
     assert not any("de los 12 meses" in w for w in quote.warnings)
+    assert quote.seasonal and "mes a mes" in page.notes_label.text()  # año completo: se usa la estacionalidad
+    assert page.monthly_chart.isVisibleTo(page) and "Tu consumo" in page.monthly_chart.svg()
+    page._choice_group.buttons()[0].click()
+    assert page.quote().offers[0].name in page.monthly_chart.svg()  # el gráfico sigue a la opción elegida
 
     page.bills_table.selectRow(0)
     page.remove_bill_button.click()
     page.calculate()
     assert any("de los 12 meses" in w for w in page.quote().warnings)  # con 5 facturas avisa que extrapoló
+    assert page.quote().seasonal  # 10 meses alcanzan para la estacionalidad
+
+    page.bills_table.selectRow(0)
+    page.remove_bill_button.click()
+    page.calculate()
+    assert not page.quote().seasonal and "mes a mes" not in page.notes_label.text()  # 8 meses: consumo parejo
+    assert any("se aprovecha cómo varía" in w for w in page.quote().warnings)
 
 
 def test_asistente_rapido_informa_los_pdf_que_no_pudo_leer(qapp, state, tmp_path):

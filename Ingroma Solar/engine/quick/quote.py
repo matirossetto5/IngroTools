@@ -11,11 +11,18 @@ porcentaje de autoconsumo supuesto. Todos esos supuestos están en
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from engine.climate.weather import WeatherSeries
-from engine.consumption.bills import BillsAnalysis, ElectricBill, analyze_bills
+from engine.consumption.bills import (
+    DAYS_IN_MONTH,
+    BillsAnalysis,
+    ElectricBill,
+    analyze_bills,
+    monthly_from_annual,
+)
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
@@ -25,6 +32,7 @@ from engine.financial import (
 )
 from engine.financial.tariff import compute_annual_energy_value
 from engine.simulation import project_multi_year_production
+from engine.sizing.energy_yield import estimate_monthly_specific_yield_kwh_per_kwp_day
 from engine.sizing.preliminary import (
     DEFAULT_COST_PER_WP,
     DEFAULT_GENERIC_PANEL_AREA_M2,
@@ -34,6 +42,9 @@ from engine.sizing.preliminary import (
 
 OFFER_PLAN = (("Ahorro básico", 0.5), ("Recomendada", 0.8), ("Máxima producción", 1.0))
 RECOMMENDED = "Recomendada"
+MIN_MONTHS_FOR_SEASONALITY = 9
+"""Meses con factura que hacen falta para confiar en la forma estacional del consumo; con menos,
+los meses sin dato se rellenan con el promedio y el perfil sale casi plano."""
 ROOF_USABLE_FRACTION = 0.7
 """Fracción del techo que realmente se puede cubrir (separaciones, chimeneas, sombras, bordes)."""
 
@@ -82,6 +93,8 @@ class QuickOffer:
     recommended: bool = False
     cash_flows: list[float] = field(default_factory=list)
     """Flujo de caja neto de cada año (el año 0 es la inversión), en valores de hoy."""
+    monthly_production_kwh: list[float] = field(default_factory=list)
+    """Generación estimada de cada mes del primer año (enero = índice 0)."""
 
     @property
     def headline(self) -> str:
@@ -98,6 +111,10 @@ class QuickQuote:
     offers: list[QuickOffer]
     assumptions: QuickAssumptions
     warnings: list[str] = field(default_factory=list)
+    monthly_consumption_kwh: list[float] = field(default_factory=list)
+    """Consumo de cada mes (enero = índice 0): el de las facturas si hay estacionalidad, o parejo por días."""
+    seasonal: bool = False
+    """True si `monthly_consumption_kwh` sale de facturas y no de repartir el total anual."""
 
     @property
     def recommended(self) -> QuickOffer:
@@ -130,6 +147,11 @@ class BillsConsumption:
     analysis: BillsAnalysis
     warnings: list[str]
 
+    @property
+    def monthly_kwh(self) -> list[float] | None:
+        """Consumo mes a mes si las facturas alcanzan para mostrar la estacionalidad; si no, `None`."""
+        return self.analysis.monthly_kwh if len(self.analysis.measured_months) >= MIN_MONTHS_FOR_SEASONALITY else None
+
 
 def consumption_from_bills(bills: list[ElectricBill]) -> BillsConsumption:
     """Consumo anual y precio medio a partir de una o más facturas (de cualquier período).
@@ -139,28 +161,49 @@ def consumption_from_bills(bills: list[ElectricBill]) -> BillsConsumption:
     if not analysis.complete_year:
         warnings.append(
             f"Las facturas cubren {len(analysis.measured_months)} de los 12 meses: el resto se estimó con el "
-            "consumo diario medio. Con más facturas la estimación mejora."
+            "consumo diario medio. Con más facturas la estimación mejora"
+            + ("." if len(analysis.measured_months) >= MIN_MONTHS_FOR_SEASONALITY
+               else f" y, desde {MIN_MONTHS_FOR_SEASONALITY} meses, se aprovecha cómo varía tu consumo en el año.")
         )
     return BillsConsumption(analysis.annual_kwh, analysis.avg_price_per_kwh, analysis, warnings)
 
 
+def monthly_production_shares(weather: WeatherSeries, tilt_deg: float, azimuth_deg: float) -> list[float]:
+    """Parte de la generación anual que cae en cada mes (suma 1), según el sol del sitio."""
+    per_day = estimate_monthly_specific_yield_kwh_per_kwp_day(weather, tilt_deg, azimuth_deg)
+    monthly = [max(float(per_day.get(m, 0.0)), 0.0) * DAYS_IN_MONTH[m - 1] for m in range(1, 13)]
+    total = sum(monthly)
+    if total <= 0:
+        return [d / sum(DAYS_IN_MONTH) for d in DAYS_IN_MONTH]
+    return [v / total for v in monthly]
+
+
 def _evaluate(
-    n_panels: int, specific_yield: float, annual_kwh: float, price: float, a: QuickAssumptions
+    n_panels: int, specific_yield: float, monthly_cons: list[float], shares: list[float], price: float,
+    a: QuickAssumptions,
 ) -> _Evaluation:
     array_kwp = n_panels * a.panel_wp / 1000
     production = array_kwp * specific_yield
     capex_usd = array_kwp * 1000 * a.cost_per_wp_usd
     capex_ars = capex_usd * a.usd_rate
+    annual_kwh = sum(monthly_cons)
     tariff = ElectricityTariff(
         energy_price_per_kwh=price,
         export_price_per_kwh=price * a.export_price_fraction,
         annual_escalation=a.tariff_escalation,
         compensation_scheme=CompensationScheme.NET_BILLING,
     )
-    # Cuanto más grande el sistema, menor la parte de lo generado que se usa en el momento:
-    # solo se autoconsume lo que la casa gasta durante las horas de sol.
-    used_ratio = min(1.0, a.self_consumption_ratio * annual_kwh / production) if production > 0 else 0.0
-    first_year = compute_annual_energy_value(production, annual_kwh, tariff, 1, used_ratio)
+
+    def energy_value(year: int, production_kwh: float) -> float:
+        """Valor de la energía del año, mes por mes: en cada mes solo se aprovecha en el momento
+        lo que la casa gasta durante las horas de sol; el resto se inyecta."""
+        total = 0.0
+        for month in range(12):
+            produced, consumed = production_kwh * shares[month], monthly_cons[month]
+            used = min(1.0, a.self_consumption_ratio * consumed / produced) if produced > 0 else 0.0
+            total += compute_annual_energy_value(produced, consumed, tariff, year, used)
+        return total
+
     econ = evaluate_project_economics(
         capex=CapexBreakdown(other=capex_ars),
         production_by_year_kwh=project_multi_year_production(production, a.degradation, a.years),
@@ -168,12 +211,11 @@ def _evaluate(
         tariff=tariff,
         opex=OpexParameters(annual_om_cost=capex_ars * a.om_fraction_of_capex),
         discount_rate=a.discount_rate,
-        self_consumption_ratio=used_ratio,
+        annual_value_fn=energy_value,
     )
-    life_saving = float(econ.cash_flows.sum())
     return _Evaluation(
-        array_kwp, production, capex_usd, capex_ars, econ.simple_payback_years, first_year, life_saving,
-        [float(v) for v in econ.cash_flows],
+        array_kwp, production, capex_usd, capex_ars, econ.simple_payback_years, energy_value(1, production),
+        float(econ.cash_flows.sum()), [float(v) for v in econ.cash_flows],
     )
 
 
@@ -183,9 +225,14 @@ def build_quick_quote(
     price_per_kwh: float,
     roof_area_m2: float | None = None,
     assumptions: QuickAssumptions | None = None,
+    monthly_consumption_kwh: Sequence[float] | None = None,
 ) -> QuickQuote:
     """Arma las tres propuestas. `roof_area_m2` limita la cantidad de paneles
-    a lo que entra en el techo (se usa `ROOF_USABLE_FRACTION` de la superficie)."""
+    a lo que entra en el techo (se usa `ROOF_USABLE_FRACTION` de la superficie).
+
+    Con `monthly_consumption_kwh` (12 valores, p. ej. de un año de facturas) el ahorro se calcula mes
+    por mes con esa estacionalidad; sin él, el consumo anual se reparte parejo por días. El total anual
+    manda: si los meses no suman `annual_consumption_kwh` se escalan."""
     a = assumptions or QuickAssumptions()
     if annual_consumption_kwh <= 0:
         raise ValueError("El consumo anual debe ser mayor a cero")
@@ -198,8 +245,20 @@ def build_quick_quote(
         if max_panels < 1:
             raise ValueError("El techo es muy chico para instalar un panel")
 
+    seasonal = monthly_consumption_kwh is not None
+    if seasonal:
+        if len(monthly_consumption_kwh) != 12 or any(v < 0 for v in monthly_consumption_kwh):
+            raise ValueError("El consumo mensual necesita 12 valores no negativos")
+        total = sum(monthly_consumption_kwh)
+        if total <= 0:
+            raise ValueError("El consumo mensual no puede ser cero en todos los meses")
+        monthly_cons = [v * annual_consumption_kwh / total for v in monthly_consumption_kwh]
+    else:
+        monthly_cons = monthly_from_annual(annual_consumption_kwh)
+
     offers: list[QuickOffer] = []
     warnings: list[str] = []
+    shares: list[float] | None = None
     seen_panels: set[int] = set()
     base = None
     for name, coverage in OFFER_PLAN:
@@ -215,7 +274,9 @@ def build_quick_quote(
         if n_panels in seen_panels:
             continue  # el techo ya limitó una propuesta a esta misma cantidad
         seen_panels.add(n_panels)
-        ev = _evaluate(n_panels, prelim.specific_yield_kwh_per_kwp, annual_consumption_kwh, price_per_kwh, a)
+        if shares is None:
+            shares = monthly_production_shares(weather, prelim.tilt_deg, prelim.azimuth_deg)
+        ev = _evaluate(n_panels, prelim.specific_yield_kwh_per_kwp, monthly_cons, shares, price_per_kwh, a)
         offers.append(
             QuickOffer(
                 name=name, target_coverage=coverage, n_panels=n_panels, array_kwp=ev.array_kwp,
@@ -223,7 +284,7 @@ def build_quick_quote(
                 area_m2=n_panels * a.panel_area_m2, capex_ars=ev.capex_ars, capex_usd=ev.capex_usd,
                 annual_saving_ars=ev.first_year_saving, monthly_saving_ars=ev.first_year_saving / 12,
                 payback_years=ev.payback, saving_over_life_ars=ev.life_saving, limited_by_roof=limited,
-                cash_flows=ev.cash_flows,
+                cash_flows=ev.cash_flows, monthly_production_kwh=[ev.production * x for x in shares],
             )
         )
     assert base is not None
@@ -238,5 +299,5 @@ def build_quick_quote(
     return QuickQuote(
         annual_consumption_kwh=annual_consumption_kwh, price_per_kwh=price_per_kwh, tilt_deg=base.tilt_deg,
         azimuth_deg=base.azimuth_deg, specific_yield_kwh_per_kwp=base.specific_yield_kwh_per_kwp,
-        offers=offers, assumptions=a, warnings=warnings,
+        offers=offers, assumptions=a, warnings=warnings, monthly_consumption_kwh=monthly_cons, seasonal=seasonal,
     )

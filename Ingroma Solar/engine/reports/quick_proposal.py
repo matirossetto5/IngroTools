@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from engine.diagrams.charts import cashflow_chart_svg
+from engine.diagrams.charts import MONTH_LABELS, cashflow_chart_svg, line_chart_svg
 from engine.formatting import num
 from engine.quick.quote import QuickOffer, QuickQuote
 from engine.reports.company import CompanyProfile
@@ -126,6 +126,23 @@ def _savings(d: QuickProposalData) -> str:
     )
 
 
+def _monthly(d: QuickProposalData) -> str:
+    quote, offer = d.quote, d.offer
+    if not offer.monthly_production_kwh or not quote.monthly_consumption_kwh:
+        return ""
+    chart = line_chart_svg(
+        MONTH_LABELS,
+        [("Tu consumo", quote.monthly_consumption_kwh), ("Lo que generan los paneles", offer.monthly_production_kwh)],
+        title="Consumo y generación, mes a mes", unit="kWh",
+    )
+    note = (
+        "Los paneles generan más en verano y menos en invierno. El consumo mostrado sale de tus facturas."
+        if quote.seasonal else
+        "Los paneles generan más en verano y menos en invierno. El consumo se repartió parejo a lo largo del año."
+    )
+    return f'<section><h2>Mes a mes</h2><div class="chart">{chart}</div><p class="small">{esc(note)}</p></section>'
+
+
 def _options(d: QuickProposalData) -> str:
     rows = []
     for o in d.quote.offers:
@@ -191,7 +208,7 @@ def _footer(d: QuickProposalData) -> str:
 def generate_quick_proposal_html(data: QuickProposalData) -> str:
     body = (
         '<div class="page">'
-        + _header(data) + _title(data) + _tiles(data) + _price(data) + _savings(data) + _options(data)
+        + _header(data) + _title(data) + _tiles(data) + _price(data) + _savings(data) + _monthly(data) + _options(data)
         + _environment(data) + _conditions(data) + _footer(data) + "</div>"
     )
     return (

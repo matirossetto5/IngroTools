@@ -31,3 +31,16 @@ def test_propuesta_incluye_opcion_elegida_comparacion_y_condiciones(representati
 def test_la_propuesta_muestra_las_advertencias_del_calculo(representative_year_weather):
     _, html = _html(representative_year_weather, roof_area_m2=15)
     assert "techo limita" in html
+
+
+def test_la_propuesta_incluye_el_grafico_mes_a_mes(representative_year_weather):
+    verano = [1.0 if m in (11, 0, 1, 2) else 0.5 for m in range(12)]
+    quote = build_quick_quote(representative_year_weather, 6000, 100, monthly_consumption_kwh=verano)
+    data = QuickProposalData(
+        company=CompanyProfile(name="Solar Sur"), quote=quote, offer=quote.recommended,
+        client_name="Ana", site_name="Rosario",
+    )
+    html = generate_quick_proposal_html(data)
+    assert "Mes a mes" in html and "sale de tus facturas" in html
+    _, parejo = _html(representative_year_weather)
+    assert "se repartió parejo" in parejo
