@@ -18,6 +18,7 @@ ui = [
     "pillow>=10",
     "python-docx>=1.1",
     "openpyxl>=3.1",  # planilla de materiales y presupuesto a Excel
+    "pymupdf>=1.24",  # lectura de facturas en PDF (detector de datos)
 ]
 dev = [
     "pytest>=8.0",

@@ -73,11 +73,13 @@ def ui_test_inverter() -> Inverter:
 
 def test_main_window_has_expected_tabs(qapp, state):
     window = MainWindow(state)
-    assert window.tabs.count() == 4
-    assert "Proyectos" in window.tabs.tabText(0)
-    assert "Diseño" in window.tabs.tabText(1)
-    assert "Clima" in window.tabs.tabText(2)
-    assert "Catálogo" in window.tabs.tabText(3)
+    assert window.tabs.count() == 5
+    assert "Asistente" in window.tabs.tabText(0)
+    assert "Proyectos" in window.tabs.tabText(1)
+    assert "Diseño" in window.tabs.tabText(2)
+    assert "Clima" in window.tabs.tabText(3)
+    assert "Catálogo" in window.tabs.tabText(4)
+    assert window.tabs.currentWidget() is window.quick_page
 
 
 # --- diálogo de nuevo proyecto ------------------------------------------
@@ -1881,3 +1883,51 @@ def test_detector_de_factura_precarga_el_formulario_sin_agregarla(qapp, state, m
     assert editor.bill_kwh_spin.value() == 620 and editor.bill_amount_spin.value() == 98500.45
     assert editor.bill_end_edit.date().toPython() == dt.date(2025, 10, 31)
     assert editor.bills() == []  # se confirma con «Agregar factura»
+
+
+def test_asistente_rapido_arma_tres_propuestas_desde_la_factura(qapp, state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    city_site = find_city("Rosario").to_site()
+    state.remember_weather(WeatherSeries(data=representative_year_weather.data, source="synthetic", site=city_site))
+
+    page.calculate()  # sin datos: pide la factura y no calcula
+    assert "kWh" in page.status_label.text() and page.quote() is None
+
+    page.bill_kwh_spin.setValue(600)
+    page.bill_period_combo.setCurrentText("Bimestral")
+    page.bill_amount_spin.setValue(60000)
+    assert page.price_spin.value() == pytest.approx(100)
+    assert "kWh" in page.annual_label.text()
+
+    page.roof_spin.setValue(0)
+    page.calculate()
+    quote = page.quote()
+    assert quote is not None and [o.recommended for o in quote.offers] == [False, True, False]
+    assert page.results.isVisibleTo(page) and page.cards_row.count() == 3
+    assert "paneles" in page.summary_label.text()
+
+    page.roof_spin.setValue(20)
+    page.calculate()
+    assert all(o.n_panels <= 5 for o in page.quote().offers)
+
+
+def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    path = tmp_path / "f.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text(
+        (50, 80), "EDENOR S.A.\nPeriodo de consumo: 01/09/2025 al 31/10/2025\nConsumo total 620 kWh\nTotal a pagar $ 98.500,45",
+        fontsize=10,
+    )
+    doc.save(str(path))
+    page = QuickPage(state)
+    page.load_detected_pdf(str(path))
+    assert page.bill_kwh_spin.value() == 620 and page.bill_period_combo.currentText() == "Bimestral"
+    assert page.price_spin.value() == pytest.approx(98500.45 / 620, abs=0.05)

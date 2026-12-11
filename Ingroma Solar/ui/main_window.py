@@ -7,6 +7,7 @@ from ui.pages.catalog_page import CatalogPage
 from ui.pages.climate_page import ClimatePage
 from ui.pages.design_page import DesignPage
 from ui.pages.projects_page import ProjectsPage
+from ui.pages.quick_page import QuickPage
 from ui.state import AppState
 from ui.widgets.forms import compact_forms
 
@@ -20,10 +21,12 @@ class MainWindow(QMainWindow):
         self.resize(1000, 800)
 
         self.tabs = QTabWidget()
+        self.quick_page = QuickPage(state)
         self.projects_page = ProjectsPage(state)
         self.design_page = DesignPage(state)
         self.climate_page = ClimatePage(state)
         self.catalog_page = CatalogPage(state)
+        self.tabs.addTab(self.quick_page, "Asistente rápido")
         self.tabs.addTab(self.projects_page, "Proyectos")
         self.tabs.addTab(self.design_page, "Diseño")
         self.tabs.addTab(self.climate_page, "Clima")
