@@ -58,6 +58,7 @@ from engine.consumption.analysis import (
     monthly_rows,
     typical_day_kw,
 )
+from engine.consumption.bill_extract import DetectedBill, detect_bill_in_pdf
 from engine.diagrams.charts import (
     MONTH_LABELS,
     bar_chart_svg,
@@ -370,12 +371,16 @@ class ConsumptionEditor(QWidget):
 
         add_button = QPushButton("Agregar factura")
         add_button.clicked.connect(self._add_bill)
+        detect_button = QPushButton("Detectar desde factura (PDF)…")
+        detect_button.setToolTip("Lee el PDF de la factura y precarga el formulario para que lo revises")
+        detect_button.clicked.connect(self._detect_from_pdf)
         import_button = QPushButton("Importar CSV…")
         import_button.clicked.connect(self._import_csv)
         template_button = QPushButton("Guardar plantilla CSV…")
         template_button.clicked.connect(self._save_csv_template)
         buttons = QHBoxLayout()
         buttons.addWidget(add_button)
+        buttons.addWidget(detect_button)
         buttons.addWidget(import_button)
         buttons.addWidget(template_button)
         buttons.addStretch()
@@ -486,6 +491,48 @@ class ConsumptionEditor(QWidget):
                 self, "Importación con observaciones", f"Se importaron {len(bills)} facturas.\n\n{shown}"
             )
         return len(bills)
+
+    def _detect_from_pdf(self) -> None:
+        path_str, _ = QFileDialog.getOpenFileName(self, "Factura eléctrica", "", "Factura en PDF (*.pdf)")
+        if not path_str:
+            return
+        try:
+            detected = detect_bill_in_pdf(path_str)
+        except Exception as exc:  # noqa: BLE001 - PDF dañado/protegido o falta la librería: se informa al usuario
+            QMessageBox.warning(self, "No se pudo leer la factura", str(exc))
+            return
+        self.fill_form_from_detected(detected)
+
+    def fill_form_from_detected(self, detected: DetectedBill) -> None:
+        """Precarga el formulario con lo detectado y avisa qué revisar. No
+        agrega la factura: el usuario la confirma con «Agregar factura»."""
+        if detected.period_start and detected.period_end:
+            self.bill_period_combo.setCurrentText("Personalizado")
+            self.bill_start_edit.setDate(_to_qdate(detected.period_start))
+            self.bill_end_edit.setDate(_to_qdate(detected.period_end))
+        if detected.kwh is not None:
+            self.bill_kwh_spin.setValue(detected.kwh)
+        self.bill_amount_spin.setValue(detected.amount or 0)
+        self.bill_injected_spin.setValue(detected.injected_kwh)
+        found = [
+            f"{label}: {value}"
+            for label, value in (("Distribuidora", detected.distributor), ("Tarifa", detected.tariff))
+            if value
+        ]
+        notes = list(detected.warnings)
+        doubtful = [k for k, v in detected.confidence.items() if v == "baja"]
+        if doubtful:
+            notes.append("Datos poco seguros: " + ", ".join(doubtful))
+        if not detected.has_core_data:
+            notes.append("Completá a mano lo que falta.")
+        message = "Revisá el formulario y tocá «Agregar factura» para confirmarla."
+        if found:
+            message = "\n".join(found) + "\n\n" + message
+        if notes:
+            message += "\n\n" + "\n".join(f"• {n}" for n in notes)
+        (QMessageBox.warning if detected.needs_review else QMessageBox.information)(
+            self, "Factura leída", message
+        )
 
     def _save_csv_template(self) -> None:
         path_str, _ = QFileDialog.getSaveFileName(self, "Guardar plantilla", "plantilla_facturas.csv", "CSV (*.csv)")

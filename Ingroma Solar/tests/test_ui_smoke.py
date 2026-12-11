@@ -1862,3 +1862,22 @@ def test_catalog_recommendations_filter_the_pickers(qapp, state, rosario_project
     page.panel_picker.recommend_check.setChecked(False)
     page.panel_picker.apply_filters()
     assert page.panel_picker.match_count() == len(page.panel_picker._table)
+
+
+def test_detector_de_factura_precarga_el_formulario_sin_agregarla(qapp, state, monkeypatch):
+    import datetime as dt
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from engine.consumption.bill_extract import detect_bill_data
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    editor = ConsumptionEditor(state.catalog.appliances)
+    editor.fill_form_from_detected(
+        detect_bill_data("Período de consumo: 01/09/2025 al 31/10/2025\nConsumo total 620 kWh\nTotal a pagar $ 98.500,45")
+    )
+    assert editor.bill_kwh_spin.value() == 620 and editor.bill_amount_spin.value() == 98500.45
+    assert editor.bill_end_edit.date().toPython() == dt.date(2025, 10, 31)
+    assert editor.bills() == []  # se confirma con «Agregar factura»

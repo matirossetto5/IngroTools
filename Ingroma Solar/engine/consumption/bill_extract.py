@@ -1,0 +1,274 @@
+"""Detector automático de datos de una factura eléctrica a partir de su texto
+(el que se extrae de un PDF digital de la distribuidora).
+
+Devuelve lo que encuentra —período, kWh consumidos, importe total, energía
+inyectada, distribuidora y tarifa— y deja constancia de qué tan seguro está
+de cada dato, para que la interfaz los muestre precargados y el usuario los
+confirme antes de sumarlos: una lectura equivocada nunca entra sola al
+cálculo. Es heurístico (palabras clave + formato argentino de fechas y
+números); las facturas escaneadas o fotos requieren OCR, que acá no se hace."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from engine.consumption.bills import ElectricBill
+from engine.consumption.csv_import import parse_date, parse_number
+
+_DATE = r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}"
+_NUMBER = r"-?\d[\d.,]*"
+_PERIOD_RE = re.compile(rf"({_DATE})\s*(?:al|a|hasta|-|–|—)\s*({_DATE})", re.IGNORECASE)
+_PERIOD_DESDE_RE = re.compile(rf"desde\s*(?:el\s*)?({_DATE}).{{0,25}}?hasta\s*(?:el\s*)?({_DATE})", re.IGNORECASE)
+_KWH_RE = re.compile(rf"({_NUMBER})\s*kwh\b", re.IGNORECASE)
+_AMOUNT_RE = re.compile(rf"\$\s*({_NUMBER})|({_NUMBER})")
+
+_DISTRIBUTORS = (
+    ("Edenor", "edenor"),
+    ("Edesur", "edesur"),
+    ("EDELAP", "edelap"),
+    ("EPEC", "epec"),
+    ("EPE Santa Fe", "empresa provincial de la energia"),
+    ("EPE Santa Fe", "epe santa fe"),
+    ("EDEA", "edea"),
+    ("EDES", "edes s.a"),
+    ("Cooperativa eléctrica", "cooperativa"),
+    ("EMSA Misiones", "emsa"),
+    ("EDET", "edet"),
+    ("EDESA", "edesa"),
+    ("ENERSA", "enersa"),
+    ("EDEMSA", "edemsa"),
+    ("Energía San Juan", "energia san juan"),
+    ("Energía de Catamarca", "ecsapem"),
+    ("DPEC Corrientes", "dpec"),
+    ("SECHEEP", "secheep"),
+    ("Camuzzi/EDERSA", "edersa"),
+    ("EDEN", "eden s.a"),
+)
+_TARIFF_RE = re.compile(r"\b(T[123]\s*[-–]?\s*(?:R[1-9]|G[1-9]|AP|[A-Z]{1,3}\d?))\b", re.IGNORECASE)
+
+_KWH_PRIORITY = (
+    # (palabras clave de la línea, puntaje): se prefiere el consumo total del período.
+    (("consumo total", "total consumo", "energia total", "total energia", "consumo del periodo",
+      "consumo facturado", "energia consumida", "total kwh"), 3),
+    (("consumo", "energia activa", "energia", "kwh consumidos"), 2),
+)
+_KWH_EXCLUDE = ("inyect", "genera", "entreg", "excedent", "saldo", "credito", "potencia", "promedio",
+                "anterior", "mismo periodo", "equivalente", "ahorro", "bonific")
+_INJECT_WORDS = ("inyect", "excedente", "energia entregada", "generacion distribuida", "energia generada")
+_AMOUNT_WORDS = (
+    ("total a pagar", 4), ("importe total", 4), ("total factura", 4), ("total de la factura", 4),
+    ("importe a pagar", 4), ("monto a pagar", 4), ("total a abonar", 4), ("total facturado", 3),
+    ("total", 1),
+)
+_AMOUNT_EXCLUDE = ("subtotal", "sub total", "sub-total", "iva", "impuesto", "anterior", "vencido",
+                   "interes", "kwh", "mora", "recargo", "saldo", "pagos")
+
+
+@dataclass
+class DetectedBill:
+    """Datos detectados de una factura; los que no se encontraron quedan en `None`."""
+
+    period_start: date | None = None
+    period_end: date | None = None
+    kwh: float | None = None
+    amount: float | None = None
+    injected_kwh: float = 0.0
+    distributor: str | None = None
+    tariff: str | None = None
+    confidence: dict[str, str] = field(default_factory=dict)
+    """Por campo: `alta` (palabra clave clara) o `baja` (inferido/ambiguo)."""
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def has_core_data(self) -> bool:
+        return None not in (self.period_start, self.period_end, self.kwh)
+
+    @property
+    def needs_review(self) -> bool:
+        return (not self.has_core_data) or "baja" in self.confidence.values() or bool(self.warnings)
+
+    def to_bill(self) -> ElectricBill:
+        """Arma la factura; falla con `ValueError` si faltan datos o son inválidos."""
+        if not self.has_core_data:
+            missing = [
+                name for name, value in (("período", self.period_start and self.period_end), ("kWh", self.kwh))
+                if not value
+            ]
+            raise ValueError("No se detectó: " + ", ".join(missing))
+        try:
+            return ElectricBill(
+                period_start=self.period_start,  # type: ignore[arg-type]
+                period_end=self.period_end,  # type: ignore[arg-type]
+                kwh=self.kwh,  # type: ignore[arg-type]
+                amount=self.amount,
+                injected_kwh=self.injected_kwh,
+            )
+        except ValidationError as exc:
+            raise ValueError(exc.errors()[0]["msg"]) from exc
+
+
+def _fold(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text.lower())
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def extract_text_from_pdf(path: str | Path) -> str:
+    """Texto de un PDF digital. Usa PyMuPDF (o pypdf si no está); un PDF
+    escaneado devuelve texto vacío y el llamador debe avisarlo."""
+    path = Path(path)
+    try:
+        import pymupdf
+    except ImportError:
+        pymupdf = None
+    if pymupdf is not None:
+        with pymupdf.open(str(path)) as doc:
+            return "\n".join(page.get_text() for page in doc)
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise RuntimeError("Para leer PDF instalá PyMuPDF: pip install pymupdf") from exc
+    return "\n".join(page.extract_text() or "" for page in PdfReader(str(path)).pages)
+
+
+def _safe_date(text: str) -> date | None:
+    try:
+        return parse_date(text)
+    except ValueError:
+        return None
+
+
+def _detect_period(lines: list[str], out: DetectedBill) -> None:
+    folded = [_fold(ln) for ln in lines]
+    candidates: list[tuple[int, date, date]] = []
+    for idx, line in enumerate(lines):
+        # El período puede estar en la línea de la etiqueta o en la siguiente.
+        window = " ".join(lines[idx : idx + 2])
+        near_label = any(k in " ".join(folded[idx : idx + 2]) for k in ("periodo", "consumo", "facturad", "lectura"))
+        for regex in (_PERIOD_DESDE_RE, _PERIOD_RE):
+            match = regex.search(line) or regex.search(window)
+            if not match:
+                continue
+            start, end = _safe_date(match[1]), _safe_date(match[2])
+            if start and end and start < end and (end - start).days <= 400:
+                candidates.append((2 if near_label else 1, start, end))
+                break
+    if not candidates:
+        out.warnings.append("No se encontró el período de consumo (fechas desde/hasta).")
+        return
+    score, start, end = max(candidates, key=lambda c: (c[0], (c[2] - c[1]).days))
+    out.period_start, out.period_end = start, end
+    out.confidence["period"] = "alta" if score == 2 else "baja"
+    # Las facturas suelen expresar "hasta" como la fecha de la lectura siguiente
+    # (exclusiva). Se lo avisa si el período da un número de días raro.
+    days = (end - start).days + 1
+    if not 25 <= days <= 70 and days not in (89, 90, 91, 92, 181, 182, 183, 184, 365, 366):
+        out.warnings.append(f"El período detectado dura {days} días; verificá las fechas.")
+
+
+def _numbers_kwh(line: str) -> list[float]:
+    values = []
+    for match in _KWH_RE.finditer(line):
+        try:
+            values.append(parse_number(match[1]))
+        except ValueError:
+            continue
+    return values
+
+
+def _detect_kwh(lines: list[str], out: DetectedBill) -> None:
+    best: tuple[int, float] | None = None
+    injected: list[float] = []
+    for idx, line in enumerate(lines):
+        folded = _fold(line)
+        # El valor puede venir en la línea siguiente a la etiqueta (tablas partidas).
+        values = _numbers_kwh(line) or (_numbers_kwh(lines[idx + 1]) if idx + 1 < len(lines) else [])
+        if not values:
+            continue
+        if any(w in folded for w in _INJECT_WORDS):
+            injected.append(values[0])
+            continue
+        if any(w in folded for w in _KWH_EXCLUDE):
+            continue
+        for words, score in _KWH_PRIORITY:
+            if any(w in folded for w in words):
+                if best is None or score > best[0]:
+                    best = (score, values[0])
+                break
+    if best is not None:
+        out.kwh = best[1]
+        out.confidence["kwh"] = "alta" if best[0] >= 3 else "baja"
+    else:
+        # Último recurso: el mayor valor en kWh del documento, marcado como dudoso.
+        every = [v for ln in lines for v in _numbers_kwh(ln)]
+        if every:
+            out.kwh = max(every)
+            out.confidence["kwh"] = "baja"
+        else:
+            out.warnings.append("No se encontró el consumo en kWh.")
+    if injected:
+        out.injected_kwh = max(injected)
+        out.confidence["injected_kwh"] = "alta"
+
+
+def _detect_amount(lines: list[str], out: DetectedBill) -> None:
+    best: tuple[int, float] | None = None
+    for idx, line in enumerate(lines):
+        folded = _fold(line)
+        if any(w in folded for w in _AMOUNT_EXCLUDE):
+            continue
+        for word, score in _AMOUNT_WORDS:
+            if word not in folded:
+                continue
+            tail = line[folded.index(word) + len(word) :] if len(folded) == len(line) else line
+            found = _AMOUNT_RE.findall(tail) or (_AMOUNT_RE.findall(lines[idx + 1]) if idx + 1 < len(lines) else [])
+            for dollar, bare in found:
+                raw = dollar or bare
+                try:
+                    value = parse_number(raw)
+                except ValueError:
+                    continue
+                if value > 0 and (best is None or score > best[0]):
+                    best = (score, value)
+                break
+            break
+    if best is not None:
+        out.amount = best[1]
+        out.confidence["amount"] = "alta" if best[0] >= 3 else "baja"
+
+
+def _detect_distributor_and_tariff(text: str, out: DetectedBill) -> None:
+    folded = _fold(text)
+    for name, needle in _DISTRIBUTORS:
+        if re.search(rf"\b{re.escape(needle)}", folded):
+            out.distributor = name
+            break
+    match = _TARIFF_RE.search(text)
+    if match:
+        out.tariff = re.sub(r"\s+", "", match[1].upper()).replace("–", "-")
+
+
+def detect_bill_data(text: str) -> DetectedBill:
+    """Detecta los datos de una factura eléctrica en `text`."""
+    detected = DetectedBill()
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        detected.warnings.append("El documento no tiene texto (¿es un PDF escaneado o una foto?).")
+        return detected
+    _detect_period(lines, detected)
+    _detect_kwh(lines, detected)
+    _detect_amount(lines, detected)
+    _detect_distributor_and_tariff(text, detected)
+    if detected.kwh is not None and detected.period_start and detected.period_end and detected.injected_kwh > detected.kwh * 5:
+        detected.warnings.append("La energía inyectada detectada es mucho mayor que el consumo; verificala.")
+    return detected
+
+
+def detect_bill_in_pdf(path: str | Path) -> DetectedBill:
+    return detect_bill_data(extract_text_from_pdf(path))
