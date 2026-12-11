@@ -1967,6 +1967,27 @@ def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
     assert not page.bill_kwh_spin.isVisibleTo(page)  # con facturas cargadas, el formulario manual no se usa
 
 
+def test_asistente_rapido_permite_corregir_lo_leido_en_la_tabla(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    table = page.bills_table
+    assert "kWh" in table.item(0, 2).toolTip() or "Doble clic" in table.item(0, 2).toolTip()
+
+    table.item(0, 2).setText("700")  # kWh corregido
+    assert page._pdf_bills[0][1].kwh == 700 and "Corregida" in table.item(0, 4).text()
+    assert page.price_spin.value() == pytest.approx(98500.45 / 700, abs=0.05)
+
+    table.item(0, 1).setText("01/10/2025 - 30/11/2025")
+    assert page._pdf_bills[0][1].period_start.isoformat() == "2025-10-01"
+
+    table.item(0, 2).setText("no es un número")  # inválido: vuelve al valor anterior
+    assert page._pdf_bills[0][1].kwh == 700 and table.item(0, 2).text() == "700"
+    assert "No se pudo" in page.status_label.text()
+
+
 def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
     qapp, state, tmp_path, representative_year_weather
 ):

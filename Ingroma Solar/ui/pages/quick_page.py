@@ -6,6 +6,7 @@ la pestaña Diseño (modo experto)."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from ingro_brand.flow_layout import FlowLayout
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
 from engine.consumption.bill_extract import IMAGE_SUFFIXES, DetectedBill, detect_bill_in_file
 from engine.consumption.bills import ElectricBill
+from engine.consumption.csv_import import parse_date, parse_number
 from engine.diagrams.charts import MONTH_LABELS, line_chart_svg
 from engine.formatting import num
 from engine.models import InstallationType, Project
@@ -187,7 +189,10 @@ class QuickPage(QWidget):
         self.bills_table.setHorizontalHeaderLabels(["Archivo", "Período", "kWh", "Importe", "Estado"])
         self.bills_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.bills_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.bills_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        # Período, kWh e importe se corrigen ahí mismo (doble clic); archivo y estado no se editan.
+        self.bills_table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.bills_table.itemChanged.connect(self._on_bill_cell_edited)
+        self._bill_notes: dict[str, str] = {}
         self.bills_table.setMaximumHeight(170)
         self.bills_table.setVisible(False)
         self.remove_bill_button = QPushButton("Quitar seleccionada")
@@ -467,6 +472,7 @@ class QuickPage(QWidget):
                 problems.append(f"{name}: ya hay una factura de ese período")
                 continue
             self._pdf_bills.append((name, bill, self._status_of(detected)))
+            self._bill_notes[name] = self._notes_of(detected)
             added += 1
         self._pdf_bills.sort(key=lambda row: row[1].period_start)
         self._refresh_bills_table()
@@ -483,6 +489,42 @@ class QuickPage(QWidget):
             return "⚠ Revisar" + (f" ({', '.join(doubtful)})" if doubtful else "")
         return "✓ Leída"
 
+    @staticmethod
+    def _notes_of(detected: DetectedBill) -> str:
+        """Qué se leyó y con cuánta seguridad, para mostrar al pasar el mouse sobre la fila."""
+        lines = ["Doble clic en período, kWh o importe para corregirlos."]
+        if detected.confidence:
+            lines.append("Seguridad de lectura: " + ", ".join(f"{k}: {v}" for k, v in detected.confidence.items()))
+        lines += detected.warnings
+        return "\n".join(lines)
+
+    def _on_bill_cell_edited(self, item: QTableWidgetItem) -> None:
+        """Aplica la corrección del usuario a la factura de esa fila; si el texto no sirve, la deja como estaba."""
+        row, column = item.row(), item.column()
+        if not 0 <= row < len(self._pdf_bills) or column not in (1, 2, 3):
+            return
+        name, bill, _status = self._pdf_bills[row]
+        text = item.text().strip()
+        try:
+            if column == 1:
+                dates = re.findall(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}", text)
+                if len(dates) != 2:
+                    raise ValueError("Escribí el período como 01/03/2024 – 31/03/2024")
+                update = {"period_start": parse_date(dates[0]), "period_end": parse_date(dates[1])}
+            elif column == 2:
+                update = {"kwh": parse_number(text)}
+            else:
+                update = {"amount": parse_number(text.replace("$", "")) or None}
+            corrected = ElectricBill.model_validate({**bill.model_dump(), **update})
+        except (ValueError, TypeError) as exc:
+            self.status_label.setText(f"No se pudo aplicar el cambio: {exc}")
+            self._refresh_bills_table()
+            return
+        self._pdf_bills[row] = (name, corrected, "✓ Corregida")
+        self._pdf_bills.sort(key=lambda r: r[1].period_start)
+        self.status_label.setText("Dato corregido.")
+        self._refresh_bills_table()
+
     def _remove_selected_bill(self) -> None:
         row = self.bills_table.currentRow()
         if 0 <= row < len(self._pdf_bills):
@@ -490,6 +532,7 @@ class QuickPage(QWidget):
             self._refresh_bills_table()
 
     def _refresh_bills_table(self) -> None:
+        self.bills_table.blockSignals(True)
         self.bills_table.setRowCount(len(self._pdf_bills))
         for row, (name, bill, status) in enumerate(self._pdf_bills):
             cells = (
@@ -497,7 +540,12 @@ class QuickPage(QWidget):
                 f"$ {num(bill.amount)}" if bill.amount else "—", status,
             )
             for column, text in enumerate(cells):
-                self.bills_table.setItem(row, column, QTableWidgetItem(text))
+                cell = QTableWidgetItem(text)
+                if column not in (1, 2, 3):
+                    cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
+                cell.setToolTip(self._bill_notes.get(name, ""))
+                self.bills_table.setItem(row, column, cell)
+        self.bills_table.blockSignals(False)
         has_bills = bool(self._pdf_bills)
         self.bills_table.setVisible(has_bills)
         self.remove_bill_button.setVisible(has_bills)
