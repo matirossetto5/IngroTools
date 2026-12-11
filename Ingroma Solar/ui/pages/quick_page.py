@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import quote_plus
 
 from ingro_brand.flow_layout import FlowLayout
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
@@ -337,6 +338,13 @@ class QuickPage(QWidget):
         self.pdf_button = QPushButton("Propuesta en PDF…")
         self.pdf_button.setObjectName("primaryButton")
         self.pdf_button.clicked.connect(self._export_pdf)
+        self.phone_edit = QLineEdit()
+        self.phone_edit.setPlaceholderText("WhatsApp del cliente (opcional)")
+        self.phone_edit.setToolTip("Con código de área y sin el 15, por ejemplo 341 5551234. Si lo dejás vacío elegís el chat en WhatsApp.")
+        self.phone_edit.setMinimumWidth(190)
+        self.whatsapp_button = QPushButton("Enviar por WhatsApp")
+        self.whatsapp_button.setToolTip("Abre WhatsApp con el resumen ya escrito; lo revisás y lo mandás vos")
+        self.whatsapp_button.clicked.connect(self.send_whatsapp)
         self.copy_button = QPushButton("Copiar resumen")
         self.copy_button.setToolTip("Copia un resumen corto para pegarlo en WhatsApp o en un mail")
         self.copy_button.clicked.connect(self.copy_summary)
@@ -352,6 +360,8 @@ class QuickPage(QWidget):
         actions.addWidget(self.save_button)
         actions.addWidget(self.pdf_button)
         actions.addWidget(self.copy_button)
+        actions.addWidget(self.phone_edit)
+        actions.addWidget(self.whatsapp_button)
         actions.addWidget(self.open_design_button)
         results_layout.addWidget(self.summary_label)
         results_layout.addLayout(self.cards_row)
@@ -806,6 +816,38 @@ class QuickPage(QWidget):
             lines.append(f"• Se paga en unos {num(offer.payback_years, 1)} años")
         lines.append("Estimación orientativa; el diseño final puede variar.")
         return "\n".join(lines)
+
+    @staticmethod
+    def normalize_phone(raw: str) -> str:
+        """Número en el formato de WhatsApp para Argentina (54 9 + área + número), o "" si no sirve."""
+        digits = re.sub(r"\D", "", raw)
+        digits = digits.removeprefix("00")
+        digits = digits.removeprefix("54")
+        digits = digits.removeprefix("9") if digits.startswith("9") and len(digits) == 11 else digits
+        digits = digits.lstrip("0")
+        if len(digits) != 10:  # área (2-4 dígitos) + número, 10 en total
+            return ""
+        return "549" + digits
+
+    def whatsapp_url(self) -> QUrl | None:
+        text = self.summary_text()
+        if text is None:
+            return None
+        phone = self.normalize_phone(self.phone_edit.text())
+        return QUrl(f"https://wa.me/{phone}?text={quote_plus(text)}")
+
+    def send_whatsapp(self) -> None:
+        if self.phone_edit.text().strip() and not self.normalize_phone(self.phone_edit.text()):
+            self._say("El teléfono no parece válido: escribilo con código de área y sin el 15 (10 dígitos).")
+            return
+        url = self.whatsapp_url()
+        if url is None:
+            self._say("Primero calculá la propuesta.")
+            return
+        if QDesktopServices.openUrl(url):
+            self._say("Se abrió WhatsApp con el resumen: revisalo y mandalo.", ok=True)
+        else:
+            self._say("No se pudo abrir WhatsApp. Usá «Copiar resumen» y pegalo en el chat.")
 
     def copy_summary(self) -> None:
         text = self.summary_text()

@@ -359,3 +359,7 @@ Además, al abrir el asistente aparece «Propuestas anteriores»: elegí una de 
 ### Copiar el resumen
 
 El botón «Copiar resumen» deja en el portapapeles un texto corto con la opción elegida (paneles, cobertura, ahorro por mes, inversión y años de recupero) para pegarlo directo en WhatsApp o en un mail.
+
+### Enviar por WhatsApp
+
+Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o WhatsApp Web) con el texto ya escrito; lo revisás y lo mandás vos. Si escribís el teléfono del cliente (con código de área y sin el 15, por ejemplo `341 5551234`), abre directo ese chat; si lo dejás vacío, elegís el chat en WhatsApp. La aplicación no manda nada por su cuenta y el teléfono no se guarda.

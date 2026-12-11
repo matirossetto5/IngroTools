@@ -2113,6 +2113,56 @@ def test_asistente_rapido_copia_un_resumen_para_compartir(qapp, state, represent
     assert "#2c7a4b" in page.status_label.styleSheet()
 
 
+@pytest.mark.parametrize(
+    ("escrito", "esperado"),
+    [
+        ("341 5551234", "5493415551234"),
+        ("0341-555-1234", "5493415551234"),
+        ("+54 9 341 555 1234", "5493415551234"),
+        ("011 4555-1234", "5491145551234"),
+        ("15 5551234", ""),
+        ("123", ""),
+        ("", ""),
+    ],
+)
+def test_asistente_rapido_normaliza_el_telefono_para_whatsapp(escrito, esperado):
+    from ui.pages.quick_page import QuickPage
+
+    assert QuickPage.normalize_phone(escrito) == esperado
+
+
+def test_asistente_rapido_envia_el_resumen_por_whatsapp(qapp, state, representative_year_weather, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    page = QuickPage(state)
+    page.send_whatsapp()  # sin propuesta
+    assert not opened and "calculá" in page.status_label.text()
+
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    page.bill_kwh_spin.setValue(450)
+    page.bill_amount_spin.setValue(45000)
+    page.calculate()
+    page.phone_edit.setText("12")
+    page.send_whatsapp()  # teléfono inválido: no abre nada
+    assert not opened and "teléfono" in page.status_label.text()
+
+    page.phone_edit.setText("341 5551234")
+    page.send_whatsapp()
+    assert opened[0].startswith("https://wa.me/5493415551234?text=") and "paneles" in opened[0].replace("%20", " ").replace("+", " ")
+    page.phone_edit.clear()
+    page.send_whatsapp()
+    assert opened[1].startswith("https://wa.me/?text=")
+
+
 def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
     from ui.pages.quick_page import QuickPage
 
