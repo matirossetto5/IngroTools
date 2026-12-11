@@ -2009,6 +2009,48 @@ def test_asistente_rapido_guarda_las_facturas_cargadas_en_el_proyecto(
     assert state.repository.get_project(project.id).project.consumption_bills[0].kwh == 700
 
 
+def test_asistente_rapido_retoma_un_proyecto_guardado(qapp, state, tmp_path, representative_year_weather):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    first = QuickPage(state)
+    first.city_combo.setCurrentText("Rosario, Santa Fe")
+    first.client_edit.setText("Ana Pérez")
+    first.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    first.roof_spin.setValue(40)
+    first.cost_spin.setValue(1.1)
+    first.calculate()
+    first._choose(0)
+    project, client_id = first.save_as_project()
+
+    other = QuickPage(state)  # otra sesión: parte de cero
+    assert QuickPage.can_resume(project)
+    assert other.load_project(project, client_id)
+    assert other.city_combo.currentText() == "Rosario, Santa Fe" and other.client_edit.text() == "Ana Pérez"
+    assert other.roof_spin.value() == 40 and other.cost_spin.value() == pytest.approx(1.1)
+    assert len(other._pdf_bills) == 1 and other._pdf_bills[0][1].kwh == 620
+    assert other.quote() is not None and other._chosen == 0
+    assert other.open_design_button.isVisibleTo(other)
+
+    other.roof_spin.setValue(20)
+    other.calculate()
+    again, _ = other.save_as_project()
+    assert again.id == project.id  # actualiza el mismo proyecto, no crea otro
+
+
+def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert not QuickPage.can_resume(rosario_project)
+    assert page.load_project(rosario_project, None) is False
+
+
 def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
     qapp, state, tmp_path, representative_year_weather
 ):

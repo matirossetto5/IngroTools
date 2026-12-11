@@ -73,6 +73,9 @@ _GLOSSARY = (
     "• Se paga en: los años que tardás en recuperar la inversión con el ahorro. Después, el ahorro es ganancia.\n"
     "• Ocupa: los m² de techo que necesitan los paneles."
 )
+QUICK_INPUTS_KEY = "quick_wizard"
+"""Clave de `Project.design_inputs` donde el asistente guarda lo cargado, para retomarlo."""
+
 _BILL_PERIODS = {"Mensual": 30, "Bimestral": 61, "Trimestral": 91}
 _RUNNING: set[QThread] = set()
 """Descargas en curso: se mantienen vivas hasta terminar aunque se cierre la ventana."""
@@ -123,6 +126,8 @@ class QuickPage(QWidget):
         """Facturas leídas de PDF: (archivo, factura, estado)."""
         self.setAcceptDrops(True)
         self._saved_project: Project | None = None
+        self._resume: tuple[Project, object, int] | None = None
+        """Proyecto retomado desde el tablero: se vuelve a enlazar al recalcular (proyecto, cliente, opción elegida)."""
         self._saved_client_id = None
         self._pdf_page = None
         self._choice_group: QButtonGroup | None = None
@@ -700,11 +705,16 @@ class QuickPage(QWidget):
     def _show(self, quote: QuickQuote) -> None:
         self._quote = quote
         self._stale = False
-        self._saved_project = None
-        self._saved_client_id = None
-        self.open_design_button.setVisible(False)
+        # Recalcular no desvincula el proyecto ya guardado: el próximo «Guardar» lo actualiza en vez de duplicarlo.
+        self.open_design_button.setVisible(self._saved_project is not None)
+        resume, self._resume = self._resume, None
         rec = quote.recommended
         self._chosen = quote.offers.index(rec)
+        if resume is not None:
+            self._saved_project, self._saved_client_id, chosen = resume
+            self.open_design_button.setVisible(True)
+            if 0 <= chosen < len(quote.offers):
+                self._chosen = chosen
         self.summary_label.setText(
             f"Con {rec.n_panels} paneles ({num(rec.array_kwp, 1)} kWp) generás cerca del {num(rec.coverage * 100)} % "
             f"de lo que consumís y ahorrás alrededor de $ {num(rec.monthly_saving_ars)} por mes."
@@ -823,6 +833,7 @@ class QuickPage(QWidget):
                 "prelim_coverage_spin": offer.target_coverage,
                 "coverage_spin": offer.target_coverage,
                 "rec_target_kwp_spin": round(offer.array_kwp, 2),
+                QUICK_INPUTS_KEY: self._wizard_inputs(),
             },
             **({"id": previous.id} if previous is not None else {}),
         )
@@ -836,6 +847,64 @@ class QuickPage(QWidget):
         self.status_label.setText(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.")
         self.project_created.emit(project, client_id)
         return project, client_id
+
+    def _wizard_inputs(self) -> dict:
+        """Lo que se cargó en el asistente, para poder retomarlo después desde el tablero."""
+        return {
+            "city": self.city_combo.currentText(),
+            "kwh": self.bill_kwh_spin.value(),
+            "period": self.bill_period_combo.currentText(),
+            "amount": self.bill_amount_spin.value(),
+            "price": self.price_spin.value(),
+            "roof_m2": self.roof_spin.value(),
+            "cost_per_wp_usd": self.cost_spin.value(),
+            "usd_rate": self.usd_spin.value(),
+            "self_consumption_pct": self.selfuse_spin.value(),
+            "export_pct": self.export_spin.value(),
+            "chosen": self._chosen,
+        }
+
+    @staticmethod
+    def can_resume(project: Project) -> bool:
+        return QUICK_INPUTS_KEY in project.design_inputs
+
+    def load_project(self, project: Project, client_id) -> bool:
+        """Vuelve a cargar en el asistente un proyecto creado con él (ciudad, facturas, techo y supuestos)
+        y recalcula la propuesta. Devuelve `False` si el proyecto no viene del asistente."""
+        data = project.design_inputs.get(QUICK_INPUTS_KEY)
+        if not isinstance(data, dict):
+            return False
+        widgets = (
+            self.city_combo, self.bill_kwh_spin, self.bill_period_combo, self.bill_amount_spin, self.price_spin,
+            self.roof_spin, self.cost_spin, self.usd_spin, self.selfuse_spin, self.export_spin,
+        )
+        for widget in widgets:
+            widget.blockSignals(True)
+        try:
+            self.city_combo.setCurrentText(str(data.get("city", self.city_combo.currentText())))
+            self.bill_kwh_spin.setValue(float(data.get("kwh", 0)))
+            self.bill_period_combo.setCurrentText(str(data.get("period", "Mensual")))
+            self.bill_amount_spin.setValue(float(data.get("amount", 0)))
+            self.price_spin.setValue(float(data.get("price", 0)))
+            self.roof_spin.setValue(float(data.get("roof_m2", 0)))
+            self.cost_spin.setValue(float(data.get("cost_per_wp_usd", self.cost_spin.value())))
+            self.usd_spin.setValue(float(data.get("usd_rate", self.usd_spin.value())))
+            self.selfuse_spin.setValue(float(data.get("self_consumption_pct", self.selfuse_spin.value())))
+            self.export_spin.setValue(float(data.get("export_pct", self.export_spin.value())))
+        finally:
+            for widget in widgets:
+                widget.blockSignals(False)
+        self.client_edit.setText(project.client_name or "")
+        self._pdf_bills = [
+            (f"Factura {b.period_start:%m/%Y}", b, "✓ Del proyecto") for b in project.consumption_bills
+        ]
+        self._bill_notes = {}
+        self._refresh_bills_table()
+        self._quote = None
+        self._resume = (project, client_id, int(data.get("chosen", -1)))
+        self._refresh_steps()
+        self.calculate()
+        return True
 
     def _open_in_design(self) -> None:
         if self._saved_project is not None:

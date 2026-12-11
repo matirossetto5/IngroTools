@@ -37,6 +37,7 @@ class MainWindow(QMainWindow):
         self.projects_page.project_opened.connect(self._on_project_opened)
         self.quick_page.project_created.connect(lambda *_: self.projects_page.refresh())
         self.quick_page.open_requested.connect(self._on_project_opened)
+        self.projects_page.quick_requested.connect(self._on_quick_requested)
         self.projects_page.project_edited.connect(self._on_project_edited)
         self.projects_page.project_deleted.connect(self._on_project_deleted)
         self.projects_page.database_imported.connect(self._on_database_imported)
@@ -73,6 +74,10 @@ class MainWindow(QMainWindow):
         self.design_page.load_project()
         self.climate_page.set_project(project)
         self.tabs.setCurrentWidget(self.design_page)
+
+    def _on_quick_requested(self, project, client_id) -> None:
+        if self.quick_page.load_project(project, client_id):
+            self.tabs.setCurrentWidget(self.quick_page)
 
     def _on_project_edited(self, project, client_id) -> None:
         current = self._state.current_project

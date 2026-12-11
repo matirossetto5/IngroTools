@@ -349,3 +349,7 @@ El asistente rápido se adapta a ventanas angostas (por ejemplo en una notebook 
 En la lista de facturas cargadas podés corregir el período, los kWh o el importe con doble clic sobre la celda; la fila pasa a «✓ Corregida» y los números se recalculan. Si escribís algo que no se entiende, se vuelve al valor anterior y se avisa. Al pasar el mouse sobre una fila se ve con cuánta seguridad se leyó cada dato y qué avisos hubo.
 
 Al guardar la propuesta como proyecto, las facturas cargadas (con tus correcciones) quedan en el proyecto: al abrirlo en Diseño, el paso de consumo ya las muestra y usa el consumo mes a mes real.
+
+### Retomar una propuesta en el asistente
+
+En la pestaña Proyectos, el botón «Ajustar en el asistente» vuelve a cargar en el asistente rápido un proyecto creado con él: ciudad, facturas, techo, supuestos y la opción que habías elegido. Cambiá lo que haga falta, tocá «Actualizar propuesta» y guardá: se actualiza el mismo proyecto (no se crea uno nuevo). Los proyectos armados directamente en Diseño no se pueden retomar ahí.
