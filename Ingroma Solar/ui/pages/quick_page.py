@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QButtonGroup,
     QComboBox,
     QFileDialog,
@@ -19,16 +20,20 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
-from engine.consumption.bill_extract import detect_bill_in_pdf
+from engine.consumption.bill_extract import DetectedBill, detect_bill_in_pdf
+from engine.consumption.bills import ElectricBill
 from engine.formatting import num
 from engine.models import InstallationType, Project
 from engine.models.site import Site
@@ -39,6 +44,7 @@ from engine.quick import (
     QuickQuote,
     annual_kwh_from_bill,
     build_quick_quote,
+    consumption_from_bills,
     find_city,
 )
 from engine.reports.company import CompanyProfile
@@ -93,6 +99,9 @@ class QuickPage(QWidget):
         self._state = state
         self._quote: QuickQuote | None = None
         self._chosen = 0
+        self._pdf_bills: list[tuple[str, ElectricBill, str]] = []
+        """Facturas leídas de PDF: (archivo, factura, estado)."""
+        self.setAcceptDrops(True)
         self._saved_project: Project | None = None
         self._saved_client_id = None
         self._pdf_page = None
@@ -115,8 +124,11 @@ class QuickPage(QWidget):
 
         # 2. Consumo
         bill_box, bill = _step_box(
-            2, "¿Cuánto consume?", "Copiá los datos de una factura reciente, o dejá que la leamos del PDF."
+            2, "¿Cuánto consume?",
+            "Agregá tus facturas en PDF (cuantas más, mejor: con un año completo la estimación es más precisa) "
+            "o copiá los datos de una.",
         )
+        self._bill_form = bill
         self.bill_kwh_spin = NoScrollDoubleSpinBox()
         self.bill_kwh_spin.setRange(0, 1_000_000)
         self.bill_kwh_spin.setDecimals(0)
@@ -137,8 +149,22 @@ class QuickPage(QWidget):
             "Se calcula como importe ÷ kWh de la factura e incluye cargos fijos e impuestos, "
             "así que puede dar algo más alto que el precio real de la energía. Podés corregirlo."
         )
-        self.read_pdf_button = QPushButton("Leer factura PDF…")
+        self.read_pdf_button = QPushButton("Agregar facturas PDF…")
+        self.read_pdf_button.setToolTip(
+            "Elegí una o varias facturas (o arrastralas a esta ventana): con un año completo la estimación es mucho más precisa"
+        )
         self.read_pdf_button.clicked.connect(self._read_pdf)
+        self.bills_table = QTableWidget(0, 5)
+        self.bills_table.setHorizontalHeaderLabels(["Archivo", "Período", "kWh", "Importe", "Estado"])
+        self.bills_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.bills_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.bills_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.bills_table.setMaximumHeight(170)
+        self.bills_table.setVisible(False)
+        self.remove_bill_button = QPushButton("Quitar seleccionada")
+        self.remove_bill_button.setObjectName("dangerButton")
+        self.remove_bill_button.clicked.connect(self._remove_selected_bill)
+        self.remove_bill_button.setVisible(False)
         self.annual_label = QLabel("")
         self.annual_label.setObjectName("fieldHint")
         bill.addRow("Consumo de la factura", self.bill_kwh_spin)
@@ -146,6 +172,8 @@ class QuickPage(QWidget):
         bill.addRow("Importe total", self.bill_amount_spin)
         bill.addRow("Precio del kWh", self.price_spin)
         bill.addRow(self.read_pdf_button)
+        bill.addRow(self.bills_table)
+        bill.addRow(self.remove_bill_button)
         bill.addRow(self.annual_label)
 
         # 3. Techo
@@ -284,39 +312,97 @@ class QuickPage(QWidget):
             self.price_spin.blockSignals(True)
             self.price_spin.setValue(amount / kwh)
             self.price_spin.blockSignals(False)
-        if kwh > 0:
-            annual = annual_kwh_from_bill(kwh, self._bill_days())
+        self._refresh_annual_label()
+
+    def _refresh_annual_label(self) -> None:
+        if self._pdf_bills:
+            consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
+            months = len(consumption.analysis.measured_months)
+            self.annual_label.setText(
+                f"Con {len(self._pdf_bills)} factura{'s' if len(self._pdf_bills) != 1 else ''} ({months} de 12 meses): "
+                f"consumo anual estimado {num(consumption.annual_kwh)} kWh ({num(consumption.annual_kwh / 12)} por mes)"
+            )
+        elif self.bill_kwh_spin.value() > 0:
+            annual = annual_kwh_from_bill(self.bill_kwh_spin.value(), self._bill_days())
             self.annual_label.setText(f"Consumo anual estimado: {num(annual)} kWh ({num(annual / 12)} kWh por mes)")
         else:
             self.annual_label.setText("")
 
-    def _read_pdf(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Factura eléctrica", "", "Factura en PDF (*.pdf)")
-        if path:
-            self.load_detected_pdf(path)
+    # --- facturas en PDF (una o varias) ----------------------------------------------
 
-    def load_detected_pdf(self, path: str) -> None:
-        """Completa el formulario con lo que el detector encuentra en el PDF; el usuario revisa antes de calcular."""
-        try:
-            detected = detect_bill_in_pdf(path)
-        except Exception as exc:  # noqa: BLE001 - PDF dañado o librería ausente: se informa
-            QMessageBox.warning(self, "No se pudo leer la factura", str(exc))
-            return
-        if detected.kwh is not None:
-            self.bill_kwh_spin.setValue(detected.kwh)
-        if detected.period_start and detected.period_end:
-            days = (detected.period_end - detected.period_start).days + 1
-            nearest = min(_BILL_PERIODS, key=lambda k: abs(_BILL_PERIODS[k] - days))
-            self.bill_period_combo.setCurrentText(nearest)
-        if detected.amount:
-            self.bill_amount_spin.setValue(detected.amount)
-        found = [v for v in (detected.distributor, detected.tariff) if v]
-        notes = list(detected.warnings)
-        if not detected.has_core_data:
-            notes.append("Completá a mano lo que falta.")
-        elif detected.needs_review:
-            notes.append("Revisá que los valores coincidan con la factura.")
-        self.status_label.setText(" · ".join(found + notes) if notes or found else "Factura leída.")
+    def _read_pdf(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Facturas eléctricas", "", "Facturas en PDF (*.pdf)")
+        if paths:
+            self.add_pdfs(paths)
+
+    def dragEnterEvent(self, event) -> None:
+        if any(u.toLocalFile().lower().endswith(".pdf") for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.toLocalFile().lower().endswith(".pdf")]
+        if paths:
+            event.acceptProposedAction()
+            self.add_pdfs(paths)
+
+    def add_pdfs(self, paths: list[str]) -> int:
+        """Lee cada PDF y suma a la lista las facturas con período y consumo detectados.
+        Las dudosas entran marcadas para revisar; las ilegibles o repetidas se informan y no entran.
+        Devuelve cuántas se agregaron."""
+        added, problems = 0, []
+        for path in paths:
+            name = Path(path).name
+            try:
+                detected = detect_bill_in_pdf(path)
+                bill = detected.to_bill()
+            except Exception as exc:  # noqa: BLE001 - PDF dañado, escaneado o sin datos: se informa por archivo
+                problems.append(f"{name}: {exc}")
+                continue
+            if any(b.period_start == bill.period_start and b.period_end == bill.period_end for _, b, _ in self._pdf_bills):
+                problems.append(f"{name}: ya hay una factura de ese período")
+                continue
+            self._pdf_bills.append((name, bill, self._status_of(detected)))
+            added += 1
+        self._pdf_bills.sort(key=lambda row: row[1].period_start)
+        self._refresh_bills_table()
+        self.status_label.setText(
+            " · ".join(p for p in (f"{added} factura(s) agregada(s)" if added else "", *problems) if p)
+            or "No se agregó ninguna factura."
+        )
+        return added
+
+    @staticmethod
+    def _status_of(detected: DetectedBill) -> str:
+        if detected.needs_review:
+            doubtful = [k for k, v in detected.confidence.items() if v == "baja"]
+            return "⚠ Revisar" + (f" ({', '.join(doubtful)})" if doubtful else "")
+        return "✓ Leída"
+
+    def _remove_selected_bill(self) -> None:
+        row = self.bills_table.currentRow()
+        if 0 <= row < len(self._pdf_bills):
+            del self._pdf_bills[row]
+            self._refresh_bills_table()
+
+    def _refresh_bills_table(self) -> None:
+        self.bills_table.setRowCount(len(self._pdf_bills))
+        for row, (name, bill, status) in enumerate(self._pdf_bills):
+            cells = (
+                name, f"{bill.period_start:%d/%m/%Y} – {bill.period_end:%d/%m/%Y}", num(bill.kwh),
+                f"$ {num(bill.amount)}" if bill.amount else "—", status,
+            )
+            for column, text in enumerate(cells):
+                self.bills_table.setItem(row, column, QTableWidgetItem(text))
+        has_bills = bool(self._pdf_bills)
+        self.bills_table.setVisible(has_bills)
+        self.remove_bill_button.setVisible(has_bills)
+        for widget in (self.bill_kwh_spin, self.bill_period_combo, self.bill_amount_spin):
+            self._bill_form.setRowVisible(widget, not has_bills)  # con PDFs cargados, el formulario manual sobra
+        if has_bills:
+            consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
+            if consumption.price_per_kwh:
+                self.price_spin.setValue(consumption.price_per_kwh)
+        self._refresh_annual_label()
 
     # --- cálculo --------------------------------------------------------------
 
@@ -335,8 +421,8 @@ class QuickPage(QWidget):
         if site is None:
             self.status_label.setText("Elegí una ciudad de la lista.")
             return
-        if self.bill_kwh_spin.value() <= 0:
-            self.status_label.setText("Ingresá los kWh de la factura (o leé el PDF).")
+        if not self._pdf_bills and self.bill_kwh_spin.value() <= 0:
+            self.status_label.setText("Ingresá los kWh de la factura o agregá facturas en PDF.")
             return
         if self.price_spin.value() <= 0:
             self.status_label.setText("Ingresá el importe de la factura o el precio del kWh.")
@@ -358,10 +444,17 @@ class QuickPage(QWidget):
         self.calc_button.setEnabled(True)
         self.calc_button.setText("Ver mi propuesta")
         self._state.remember_weather(weather)
+        bill_warnings: list[str] = []
+        if self._pdf_bills:
+            consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
+            annual_kwh, bill_warnings = consumption.annual_kwh, consumption.warnings
+            bill_warnings += [f"{n}: revisá los datos leídos." for n, _, st in self._pdf_bills if st.startswith("⚠")]
+        else:
+            annual_kwh = annual_kwh_from_bill(self.bill_kwh_spin.value(), self._bill_days())
         try:
             quote = build_quick_quote(
                 weather,
-                annual_kwh_from_bill(self.bill_kwh_spin.value(), self._bill_days()),
+                annual_kwh,
                 self.price_spin.value(),
                 roof_area_m2=self.roof_spin.value() or None,
                 assumptions=self._assumptions(),
@@ -369,6 +462,7 @@ class QuickPage(QWidget):
         except ValueError as exc:
             self.status_label.setText(str(exc))
             return
+        quote.warnings[:0] = bill_warnings
         if error:
             quote.warnings.insert(0, f"No se pudo descargar el clima de PVGIS ({error}).")
         self._show(quote)

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from engine.climate.weather import WeatherSeries
+from engine.consumption.bills import BillsAnalysis, ElectricBill, analyze_bills
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
@@ -119,6 +120,28 @@ class _Evaluation(NamedTuple):
     first_year_saving: float
     life_saving: float
     cash_flows: list[float]
+
+
+@dataclass
+class BillsConsumption:
+    annual_kwh: float
+    price_per_kwh: float | None
+    """Importe ÷ kWh de las facturas con importe; `None` si ninguna lo trae."""
+    analysis: BillsAnalysis
+    warnings: list[str]
+
+
+def consumption_from_bills(bills: list[ElectricBill]) -> BillsConsumption:
+    """Consumo anual y precio medio a partir de una o más facturas (de cualquier período).
+    Con menos de un año de facturas, los meses sin dato se completan con el consumo diario medio."""
+    analysis = analyze_bills(bills)
+    warnings = list(analysis.warnings)
+    if not analysis.complete_year:
+        warnings.append(
+            f"Las facturas cubren {len(analysis.measured_months)} de los 12 meses: el resto se estimó con el "
+            "consumo diario medio. Con más facturas la estimación mejora."
+        )
+    return BillsConsumption(analysis.annual_kwh, analysis.avg_price_per_kwh, analysis, warnings)
 
 
 def _evaluate(

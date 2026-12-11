@@ -66,3 +66,22 @@ def test_mas_paneles_no_mejoran_el_repago_porque_sobra_energia(representative_ye
     assert paybacks == sorted(paybacks) and paybacks[0] < paybacks[-1]
     ahorro = [o.annual_saving_ars for o in q.offers]
     assert ahorro == sorted(ahorro)  # igual ahorran más en total
+
+
+def test_consumo_desde_varias_facturas_avisa_si_no_cubren_el_año():
+    import datetime as dt
+
+    from engine.consumption.bills import ElectricBill
+    from engine.quick import consumption_from_bills
+
+    bimestres = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12)]
+    bills = [
+        ElectricBill(period_start=dt.date(2025, a, 1), period_end=dt.date(2025, b, 28 if b == 2 else 30),
+                     kwh=600, amount=90000)
+        for a, b in bimestres[:3]
+    ]
+    parcial = consumption_from_bills(bills)
+    assert len(parcial.analysis.measured_months) == 6 and any("de los 12 meses" in w for w in parcial.warnings)
+    assert parcial.price_per_kwh == pytest.approx(150)
+    with pytest.raises(ValueError):
+        consumption_from_bills([])

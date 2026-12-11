@@ -1916,21 +1916,87 @@ def test_asistente_rapido_arma_tres_propuestas_desde_la_factura(qapp, state, rep
     assert all(o.n_panels <= 5 for o in page.quote().offers)
 
 
-def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
-    pymupdf = pytest.importorskip("pymupdf")
-    from ui.pages.quick_page import QuickPage
+def _factura_pdf(path, desde: str, hasta: str, kwh: int, importe: str, extra: str = ""):
+    import pymupdf
 
-    path = tmp_path / "f.pdf"
     doc = pymupdf.open()
     doc.new_page().insert_text(
-        (50, 80), "EDENOR S.A.\nPeriodo de consumo: 01/09/2025 al 31/10/2025\nConsumo total 620 kWh\nTotal a pagar $ 98.500,45",
+        (50, 80),
+        f"EDENOR S.A.\nPeriodo de consumo: {desde} al {hasta}\nConsumo total {kwh} kWh\nTotal a pagar $ {importe}\n{extra}",
         fontsize=10,
     )
     doc.save(str(path))
+    return str(path)
+
+
+def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
     page = QuickPage(state)
-    page.load_detected_pdf(str(path))
-    assert page.bill_kwh_spin.value() == 620 and page.bill_period_combo.currentText() == "Bimestral"
+    path = _factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")
+    assert page.add_pdfs([path]) == 1
+    assert page.bills_table.rowCount() == 1 and page.bills_table.isVisibleTo(page)
+    assert "Leída" in page.bills_table.item(0, 4).text()
     assert page.price_spin.value() == pytest.approx(98500.45 / 620, abs=0.05)
+    assert not page.bill_kwh_spin.isVisibleTo(page)  # con facturas cargadas, el formulario manual no se usa
+
+
+def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
+    qapp, state, tmp_path, representative_year_weather
+):
+    pytest.importorskip("pymupdf")
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    periodos = [("01/01/2025", "28/02/2025"), ("01/03/2025", "30/04/2025"), ("01/05/2025", "30/06/2025"),
+                ("01/07/2025", "31/08/2025"), ("01/09/2025", "31/10/2025"), ("01/11/2025", "31/12/2025")]
+    paths = [_factura_pdf(tmp_path / f"f{i}.pdf", d, h, 600 + i * 10, "90.000,00") for i, (d, h) in enumerate(periodos)]
+
+    # Se arrastran 5 archivos juntos (uno desordenado) y después el sexto.
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(p) for p in reversed(paths[:5])])
+    page.dropEvent(QDropEvent(QPointF(5, 5), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    assert page.bills_table.rowCount() == 5 and page.bills_table.item(0, 1).text().startswith("01/01/2025")
+    assert "8 de 12" not in page.annual_label.text() and "10 de 12" in page.annual_label.text()
+
+    assert page.add_pdfs([paths[5], paths[0]]) == 1  # la repetida no entra
+    assert "ya hay una factura" in page.status_label.text()
+    assert "12 de 12" in page.annual_label.text()
+
+    page.calculate()
+    quote = page.quote()
+    esperado = sum(600 + i * 10 for i in range(6)) * 365 / 365  # año completo: 6 facturas
+    assert quote.annual_consumption_kwh == pytest.approx(esperado, rel=0.01)
+    assert not any("de los 12 meses" in w for w in quote.warnings)
+
+    page.bills_table.selectRow(0)
+    page.remove_bill_button.click()
+    page.calculate()
+    assert any("de los 12 meses" in w for w in page.quote().warnings)  # con 5 facturas avisa que extrapoló
+
+
+def test_asistente_rapido_informa_los_pdf_que_no_pudo_leer(qapp, state, tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    vacio = tmp_path / "vacio.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((50, 80), "Factura de teléfono", fontsize=10)
+    doc.save(str(vacio))
+    page = QuickPage(state)
+    assert page.add_pdfs([str(vacio), str(tmp_path / "no_existe.pdf")]) == 0
+    assert "vacio.pdf" in page.status_label.text() and "no_existe.pdf" in page.status_label.text()
+    assert page.bills_table.rowCount() == 0 and page.bill_kwh_spin.isVisibleTo(page)
 
 
 def _quick_page_with_quote(state, representative_year_weather):

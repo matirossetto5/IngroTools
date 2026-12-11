@@ -222,7 +222,7 @@ distribución (fase de comercialización, etapa 13 del roadmap).
 La primera pestaña arma una propuesta en menos de dos minutos, sin pasar por el diseño detallado:
 
 1. Elegí la **ciudad** de la instalación.
-2. Cargá los datos de una **factura** (kWh, período e importe) o tocá «Leer factura PDF…»; revisá lo que se completó.
+2. Agregá tus **facturas en PDF** con «Agregar facturas PDF…» (o arrastralas a la ventana; podés sumar varias, cuantas más mejor: con un año completo la estimación es más precisa), o cargá a mano los datos de una sola. La tabla muestra qué se leyó de cada una; las marcadas «⚠ Revisar» conviene controlarlas contra el papel.
 3. Indicá los **m² de techo** libres (o dejá «No sé»).
 4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
 
