@@ -132,3 +132,26 @@ def test_solo_con_suficientes_meses_de_facturas_se_usa_la_estacionalidad():
     completo = consumption_from_bills([mensual(m, 300 + m * 10) for m in range(1, 13)])
     assert completo.monthly_kwh is not None and completo.monthly_kwh[11] > completo.monthly_kwh[0]
     assert not completo.warnings
+
+
+@pytest.mark.parametrize(
+    ("anual", "precio", "esperado"),
+    [
+        (5400, 100, []),  # 450 kWh/mes a $100: normal
+        (300, 100, ["muy bajo"]),  # 25 kWh/mes
+        (36000, 100, ["muy alto"]),  # 3.000 kWh/mes
+        (5400, 1, ["precio del kWh"]),  # ~US$ 0,0007: casi seguro un error de tipeo
+        (5400, 10000, ["precio del kWh"]),  # ~US$ 6,9
+    ],
+)
+def test_avisos_de_datos_poco_creibles(anual, precio, esperado):
+    from engine.quick.quote import plausibility_warnings
+
+    avisos = plausibility_warnings(anual, precio, usd_rate=1450)
+    assert len(avisos) == len(esperado)
+    assert all(texto in aviso for texto, aviso in zip(esperado, avisos, strict=True))
+
+
+def test_el_presupuesto_incluye_los_avisos_de_plausibilidad(representative_year_weather):
+    quote = build_quick_quote(representative_year_weather, annual_consumption_kwh=300, price_per_kwh=100)
+    assert any("muy bajo" in w for w in quote.warnings)

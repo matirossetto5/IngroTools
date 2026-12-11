@@ -43,6 +43,12 @@ from engine.sizing.preliminary import (
 OFFER_PLAN = (("Ahorro básico", 0.5), ("Recomendada", 0.8), ("Máxima producción", 1.0))
 RECOMMENDED = "Recomendada"
 MIN_MONTHS_FOR_SEASONALITY = 9
+LOW_MONTHLY_KWH = 60.0
+"""Por debajo, un hogar casi no consume: suele ser una factura bimestral cargada como mensual (o un error)."""
+HIGH_MONTHLY_KWH = 2000.0
+"""Por encima, ya no es una vivienda típica (comercio, industria, o un período mal elegido)."""
+LOW_PRICE_USD_PER_KWH = 0.01
+HIGH_PRICE_USD_PER_KWH = 0.50
 """Meses con factura que hacen falta para confiar en la forma estacional del consumo; con menos,
 los meses sin dato se rellenan con el promedio y el perfil sale casi plano."""
 ROOF_USABLE_FRACTION = 0.7
@@ -219,6 +225,31 @@ def _evaluate(
     )
 
 
+def plausibility_warnings(annual_kwh: float, price_per_kwh: float, usd_rate: float) -> list[str]:
+    """Avisos cuando los datos cargados se ven raros (errores de tipeo, período mal elegido, etc.)."""
+    out: list[str] = []
+    monthly = annual_kwh / 12
+    if monthly < LOW_MONTHLY_KWH:
+        out.append(
+            f"El consumo es muy bajo ({round(monthly)} kWh por mes). Revisá que los kWh y el período "
+            "(mensual, bimestral…) sean los de la factura."
+        )
+    elif monthly > HIGH_MONTHLY_KWH:
+        out.append(
+            f"El consumo es muy alto para una vivienda ({round(monthly)} kWh por mes). Revisá los kWh y el período; "
+            "si es un comercio o una industria, conviene el modo experto."
+        )
+    price_usd = price_per_kwh / usd_rate if usd_rate > 0 else 0.0
+    if price_usd and not LOW_PRICE_USD_PER_KWH <= price_usd <= HIGH_PRICE_USD_PER_KWH:
+        pesos = f"{price_per_kwh:,.0f}".replace(",", ".")
+        dollars = f"{price_usd:.3f}".replace(".", ",")
+        out.append(
+            f"El precio del kWh ($ {pesos} ≈ US$ {dollars}) se ve fuera de lo común. "
+            "Revisá el importe y los kWh de la factura: de ahí sale el ahorro."
+        )
+    return out
+
+
 def build_quick_quote(
     weather: WeatherSeries,
     annual_consumption_kwh: float,
@@ -257,7 +288,7 @@ def build_quick_quote(
         monthly_cons = monthly_from_annual(annual_consumption_kwh)
 
     offers: list[QuickOffer] = []
-    warnings: list[str] = []
+    warnings: list[str] = plausibility_warnings(annual_consumption_kwh, price_per_kwh, a.usd_rate)
     shares: list[float] | None = None
     seen_panels: set[int] = set()
     base = None

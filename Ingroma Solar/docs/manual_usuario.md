@@ -363,3 +363,7 @@ El botón «Copiar resumen» deja en el portapapeles un texto corto con la opci�
 ### Enviar por WhatsApp
 
 Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o WhatsApp Web) con el texto ya escrito; lo revisás y lo mandás vos. Si escribís el teléfono del cliente (con código de área y sin el 15, por ejemplo `341 5551234`), abre directo ese chat; si lo dejás vacío, elegís el chat en WhatsApp. La aplicación no manda nada por su cuenta y el teléfono no se guarda.
+
+### Avisos de datos poco creíbles
+
+Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Los avisos aparecen también en la propuesta en PDF, así que conviene corregir los datos antes de generarla.
