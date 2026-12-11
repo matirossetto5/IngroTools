@@ -335,3 +335,7 @@ ya existe con la versión del respaldo.
 ### Facturas en foto o PDF escaneado
 
 El asistente y el editor de consumo también leen facturas sacadas con el celular o escaneadas (PNG/JPG o PDF sin texto) mediante reconocimiento de texto (OCR). La lectura es menos exacta que en un PDF digital: los datos que queden dudosos aparecen marcados «para revisar», así que verificá período, kWh e importe antes de seguir. Probado con los modelos de factura de las distribuidoras publicados en argentina.gob.ar/subsidios/facturas.
+
+### Botón «Siguiente»
+
+Debajo de la barra de pasos, el botón «Siguiente» te lleva al próximo dato que falta (ciudad, factura o precio del kWh), lo deja listo para escribir y, cuando está todo completo, calcula la propuesta. Si cambiás datos después de calcular, pasa a «Actualizar propuesta».

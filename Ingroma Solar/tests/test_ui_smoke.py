@@ -1916,6 +1916,31 @@ def test_asistente_rapido_arma_tres_propuestas_desde_la_factura(qapp, state, rep
     assert all(o.n_panels <= 5 for o in page.quote().offers)
 
 
+def test_asistente_rapido_boton_siguiente_guia_paso_a_paso(qapp, state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page.city_combo.setCurrentText("texto que no es una ciudad")
+    assert "ciudad" in page.next_button.text()
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    assert "factura" in page.next_button.text()
+    page.go_next()  # sin factura: no calcula
+    assert page.quote() is None
+    page.bill_kwh_spin.setValue(400)
+    page.bill_amount_spin.setValue(40000)
+    assert "propuesta" in page.next_button.text()
+    page.go_next()
+    assert page.quote() is not None
+    assert page.next_button.isHidden()
+    page.bill_kwh_spin.setValue(500)
+    assert not page.next_button.isHidden() and "Actualizar" in page.next_button.text()
+
+
 def _factura_pdf(path, desde: str, hasta: str, kwh: int, importe: str, extra: str = ""):
     import pymupdf
 

@@ -131,6 +131,10 @@ class QuickPage(QWidget):
 
         self.step_bar = StepBar(["Dónde", "Consumo", "Techo", "Propuesta"])
         self.step_bar.step_clicked.connect(self._go_to_step)
+        self.next_button = QPushButton("Siguiente")
+        self.next_button.setObjectName("primaryButton")
+        self.next_button.setToolTip("Te lleva al próximo paso que falta y, cuando está todo, calcula la propuesta")
+        self.next_button.clicked.connect(self.go_next)
 
         # 1. Dónde
         where_box, where = _step_box(1, "¿Dónde está la instalación?", "Elegí la ciudad más cercana: de ahí sale el sol que recibe.")
@@ -331,6 +335,7 @@ class QuickPage(QWidget):
         layout.addWidget(header)
         layout.addWidget(sub)
         layout.addWidget(self.step_bar)
+        layout.addWidget(self.next_button, alignment=Qt.AlignLeft)
         grid = QGridLayout()
         grid.setSpacing(10)
         grid.addWidget(where_box, 0, 0)
@@ -514,6 +519,31 @@ class QuickPage(QWidget):
         else:
             hint = "Todo listo: tocá «Ver mi propuesta». El techo es opcional."
         self.step_bar.set_hint(hint)
+        self.next_button.setText(self._next_label())
+        self.next_button.setVisible(not (self._quote is not None and not self._stale))
+
+    def _next_label(self) -> str:
+        if self._site() is None:
+            return "Siguiente: elegir la ciudad ›"
+        if not self._pdf_bills and self.bill_kwh_spin.value() <= 0:
+            return "Siguiente: cargar la factura ›"
+        if self.price_spin.value() <= 0:
+            return "Siguiente: completar el precio del kWh ›"
+        return "Ver mi propuesta ›" if self._quote is None else "Actualizar propuesta ›"
+
+    def go_next(self) -> None:
+        """Lleva al próximo paso pendiente (y le da el foco); si ya está todo, calcula."""
+        if self._site() is None:
+            self._go_to_step(0)
+            self.city_combo.setFocus()
+        elif not self._pdf_bills and self.bill_kwh_spin.value() <= 0:
+            self._go_to_step(1)
+            self.bill_kwh_spin.setFocus()
+        elif self.price_spin.value() <= 0:
+            self._go_to_step(1)
+            self.bill_amount_spin.setFocus()
+        else:
+            self.calculate()
 
     def _inputs_changed(self, *_args) -> None:
         if self._quote is not None:
