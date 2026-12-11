@@ -55,8 +55,18 @@ from ui.dialogs.company_dialog import CompanyDialog
 from ui.pages.design_page import _synthetic_clearsky_weather
 from ui.pages.design_steps.common import _wrap_scroll
 from ui.state import AppState
+from ui.widgets.guided import CURRENT, DONE, STALE, TODO, StepBar, help_field
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
+_GLOSSARY = (
+    "• kWp (kilovatio pico): la potencia de los paneles. Más kWp, más energía generada.\n"
+    "• Genera X % de tu consumo: la energía que producen los paneles en un año comparada con lo que consumís. "
+    "Parte se usa en el momento y el resto se inyecta a la red.\n"
+    "• Ahorrás por mes: lo que dejás de pagar en la factura de luz, más lo que te reconozcan por inyectar.\n"
+    "• Inversión: lo que cuesta la instalación llave en mano (estimada).\n"
+    "• Se paga en: los años que tardás en recuperar la inversión con el ahorro. Después, el ahorro es ganancia.\n"
+    "• Ocupa: los m² de techo que necesitan los paneles."
+)
 _BILL_PERIODS = {"Mensual": 30, "Bimestral": 61, "Trimestral": 91}
 _RUNNING: set[QThread] = set()
 """Descargas en curso: se mantienen vivas hasta terminar aunque se cierre la ventana."""
@@ -113,6 +123,9 @@ class QuickPage(QWidget):
         sub.setObjectName("pageSubheader")
         sub.setWordWrap(True)
 
+        self.step_bar = StepBar(["Dónde", "Consumo", "Techo", "Propuesta"])
+        self.step_bar.step_clicked.connect(self._go_to_step)
+
         # 1. Dónde
         where_box, where = _step_box(1, "¿Dónde está la instalación?", "Elegí la ciudad más cercana: de ahí sale el sol que recibe.")
         self.city_combo = QComboBox()
@@ -120,7 +133,11 @@ class QuickPage(QWidget):
         self.city_combo.addItems([c.label for c in ARGENTINE_CITIES])
         self.city_combo.setCurrentText("Buenos Aires, CABA")
         self.city_combo.setMinimumWidth(260)
-        where.addRow("Ciudad", self.city_combo)
+        where.addRow("Ciudad", help_field(
+            self.city_combo,
+            "De la ciudad sale cuánto sol recibe el lugar a lo largo del año. Si la tuya no está, elegí la más cercana: "
+            "las diferencias entre ciudades vecinas son chicas.",
+        ))
 
         # 2. Consumo
         bill_box, bill = _step_box(
@@ -167,10 +184,22 @@ class QuickPage(QWidget):
         self.remove_bill_button.setVisible(False)
         self.annual_label = QLabel("")
         self.annual_label.setObjectName("fieldHint")
-        bill.addRow("Consumo de la factura", self.bill_kwh_spin)
-        bill.addRow("La factura cubre", self.bill_period_combo)
-        bill.addRow("Importe total", self.bill_amount_spin)
-        bill.addRow("Precio del kWh", self.price_spin)
+        self._manual_rows = [
+            help_field(self.bill_kwh_spin, "Son los kWh (kilovatios hora) que figuran como consumo en la factura: "
+                       "la energía que usaste en ese período."),
+            help_field(self.bill_period_combo, "Cada cuánto te llega la factura. Es para pasar el consumo de la factura "
+                       "a un año completo."),
+            help_field(self.bill_amount_spin, "El total a pagar de esa factura, con impuestos. Sirve para calcular cuánto "
+                       "cuesta el kWh que te vas a ahorrar."),
+        ]
+        bill.addRow("Consumo de la factura", self._manual_rows[0])
+        bill.addRow("La factura cubre", self._manual_rows[1])
+        bill.addRow("Importe total", self._manual_rows[2])
+        bill.addRow("Precio del kWh", help_field(
+            self.price_spin,
+            "Lo que te cuesta hoy cada kWh. Si cargaste el importe, sale de importe ÷ kWh e incluye cargos fijos e "
+            "impuestos, así que puede ser algo más alto que el precio real de la energía: corregilo si lo conocés.",
+        ))
         bill.addRow(self.read_pdf_button)
         bill.addRow(self.bills_table)
         bill.addRow(self.remove_bill_button)
@@ -185,7 +214,11 @@ class QuickPage(QWidget):
         self.roof_spin.setDecimals(0)
         self.roof_spin.setSuffix(" m²")
         self.roof_spin.setSpecialValueText("No sé")
-        roof.addRow("Superficie libre", self.roof_spin)
+        roof.addRow("Superficie libre", help_field(
+            self.roof_spin,
+            "Los m² de techo (o terreno) donde se pueden poner los paneles, sin sombras ni obstáculos. Cada panel ocupa "
+            "unos 2,6 m²; usamos el 70 % de lo que indiques para dejar lugar a separaciones y bordes.",
+        ))
 
         # Supuestos avanzados (plegados)
         defaults = QuickAssumptions()
@@ -215,10 +248,18 @@ class QuickPage(QWidget):
         self.export_spin.setValue(defaults.export_price_fraction * 100)
         self.export_spin.setSuffix(" %")
         self.export_spin.setToolTip("Lo que paga la distribuidora por la energía que inyectás, como % del precio de compra.")
-        adv.addRow("Costo llave en mano", self.cost_spin)
-        adv.addRow("Dólar", self.usd_spin)
-        adv.addRow("Consumo en horas de sol", self.selfuse_spin)
-        adv.addRow("Pago por energía inyectada", self.export_spin)
+        adv.addRow("Costo llave en mano", help_field(
+            self.cost_spin, "Lo que cuesta instalar cada Wp (vatio pico) de paneles, con todo incluido: equipos, "
+            "mano de obra y trámites. Ponelo según tus precios; es lo que más mueve el repago."))
+        adv.addRow("Dólar", help_field(
+            self.usd_spin, "Cuántos pesos vale un dólar. Los equipos se cotizan en dólares y la inversión en pesos "
+            "sale de acá: actualizalo al del día."))
+        adv.addRow("Consumo en horas de sol", help_field(
+            self.selfuse_spin, "Qué parte de lo que consumís ocurre de día, cuando los paneles generan. Eso lo usás "
+            "directo y ahorra todo su precio; lo que generen de más se inyecta a la red y se paga menos."))
+        adv.addRow("Pago por energía inyectada", help_field(
+            self.export_spin, "Lo que reconoce la distribuidora por la energía que inyectás, como porcentaje de lo que "
+            "pagás por comprarla. Depende de la distribuidora y la provincia."))
         self.advanced_group.toggled.connect(self._toggle_advanced)
         self._toggle_advanced(False)
 
@@ -230,6 +271,13 @@ class QuickPage(QWidget):
         self.status_label = QLabel("")
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color: #b45309;")
+        self.glossary_button = QPushButton("¿Qué significan estos números?")
+        self.glossary_button.setCheckable(True)
+        self.glossary_label = QLabel(_GLOSSARY)
+        self.glossary_label.setObjectName("fieldHint")
+        self.glossary_label.setWordWrap(True)
+        self.glossary_label.setVisible(False)
+        self.glossary_button.toggled.connect(self.glossary_label.setVisible)
 
         # Resultado
         self.results = QWidget()
@@ -267,11 +315,14 @@ class QuickPage(QWidget):
         results_layout.addLayout(self.cards_row)
         results_layout.addLayout(actions)
         results_layout.addWidget(self.notes_label)
+        results_layout.addWidget(self.glossary_button, alignment=Qt.AlignLeft)
+        results_layout.addWidget(self.glossary_label)
 
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.addWidget(header)
         layout.addWidget(sub)
+        layout.addWidget(self.step_bar)
         grid = QGridLayout()
         grid.setSpacing(10)
         grid.addWidget(where_box, 0, 0)
@@ -287,12 +338,23 @@ class QuickPage(QWidget):
         layout.addStretch()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(_wrap_scroll(content))
+        self._scroll = _wrap_scroll(content)
+        outer.addWidget(self._scroll)
+        self._step_targets = [where_box, bill_box, roof_box, self.results]
+        self._stale = False
 
         for spin in (self.bill_kwh_spin, self.bill_amount_spin):
             spin.valueChanged.connect(self._on_bill_changed)
         self.bill_period_combo.currentIndexChanged.connect(self._on_bill_changed)
         self.price_spin.valueChanged.connect(self._on_bill_changed)
+        for signal in (
+            self.city_combo.currentTextChanged, self.bill_kwh_spin.valueChanged, self.price_spin.valueChanged,
+            self.roof_spin.valueChanged, self.cost_spin.valueChanged, self.usd_spin.valueChanged,
+            self.selfuse_spin.valueChanged, self.export_spin.valueChanged, self.bill_period_combo.currentIndexChanged,
+            self.bill_amount_spin.valueChanged,
+        ):
+            signal.connect(self._inputs_changed)
+        self._refresh_steps()
 
     # --- formulario ---------------------------------------------------------
 
@@ -313,6 +375,7 @@ class QuickPage(QWidget):
             self.price_spin.setValue(amount / kwh)
             self.price_spin.blockSignals(False)
         self._refresh_annual_label()
+        self._inputs_changed()  # el precio puede haber cambiado con las señales bloqueadas
 
     def _refresh_annual_label(self) -> None:
         if self._pdf_bills:
@@ -396,13 +459,63 @@ class QuickPage(QWidget):
         has_bills = bool(self._pdf_bills)
         self.bills_table.setVisible(has_bills)
         self.remove_bill_button.setVisible(has_bills)
-        for widget in (self.bill_kwh_spin, self.bill_period_combo, self.bill_amount_spin):
-            self._bill_form.setRowVisible(widget, not has_bills)  # con PDFs cargados, el formulario manual sobra
+        for row in self._manual_rows:
+            self._bill_form.setRowVisible(row, not has_bills)  # con PDFs cargados, el formulario manual sobra
         if has_bills:
             consumption = consumption_from_bills([b for _, b, _ in self._pdf_bills])
             if consumption.price_per_kwh:
                 self.price_spin.setValue(consumption.price_per_kwh)
         self._refresh_annual_label()
+        self._inputs_changed()
+
+    # --- pasos y guía ---------------------------------------------------------------
+
+    def _missing_message(self) -> str | None:
+        """Qué falta para poder calcular, en palabras simples (`None` si ya se puede)."""
+        if self._site() is None:
+            return "Elegí una ciudad de la lista."
+        if not self._pdf_bills and self.bill_kwh_spin.value() <= 0:
+            return "Cargá los kWh de tu factura o agregá facturas en PDF."
+        if self.price_spin.value() <= 0:
+            return "Falta el precio del kWh: ingresá el importe de la factura o el precio directamente."
+        return None
+
+    def step_states(self) -> list[str]:
+        where_ok = self._site() is not None
+        bill_ok = bool(self._pdf_bills or self.bill_kwh_spin.value() > 0) and self.price_spin.value() > 0
+        states = [DONE if where_ok else TODO, DONE if bill_ok else TODO, DONE if where_ok and bill_ok else TODO]
+        if self._quote is not None:
+            states.append(STALE if self._stale else DONE)
+        else:
+            states.append(TODO)
+        for index, state in enumerate(states):
+            if state == TODO:
+                states[index] = CURRENT
+                break
+        return states
+
+    def _refresh_steps(self) -> None:
+        self.step_bar.set_states(self.step_states())
+        missing = self._missing_message()
+        if missing:
+            hint = f"Falta: {missing}"
+        elif self._quote is not None and self._stale:
+            hint = "Cambiaste datos: tocá «Ver mi propuesta» para actualizar los números."
+        elif self._quote is not None:
+            hint = "Propuesta lista: elegí una opción y generá el PDF para tu cliente o guardala como proyecto."
+        else:
+            hint = "Todo listo: tocá «Ver mi propuesta». El techo es opcional."
+        self.step_bar.set_hint(hint)
+
+    def _inputs_changed(self, *_args) -> None:
+        if self._quote is not None:
+            self._stale = True
+        self._refresh_steps()
+
+    def _go_to_step(self, index: int) -> None:
+        target = self._step_targets[index]
+        if target.isVisibleTo(self):
+            self._scroll.ensureWidgetVisible(target)
 
     # --- cálculo --------------------------------------------------------------
 
@@ -418,14 +531,9 @@ class QuickPage(QWidget):
 
     def calculate(self) -> None:
         site = self._site()
-        if site is None:
-            self.status_label.setText("Elegí una ciudad de la lista.")
-            return
-        if not self._pdf_bills and self.bill_kwh_spin.value() <= 0:
-            self.status_label.setText("Ingresá los kWh de la factura o agregá facturas en PDF.")
-            return
-        if self.price_spin.value() <= 0:
-            self.status_label.setText("Ingresá el importe de la factura o el precio del kWh.")
+        missing = self._missing_message()
+        if missing or site is None:
+            self.status_label.setText(missing or "")
             return
         self.status_label.setText("")
         weather = self._state.cached_weather(site)
@@ -474,6 +582,7 @@ class QuickPage(QWidget):
 
     def _show(self, quote: QuickQuote) -> None:
         self._quote = quote
+        self._stale = False
         self._saved_project = None
         self._saved_client_id = None
         self.open_design_button.setVisible(False)
@@ -505,6 +614,7 @@ class QuickPage(QWidget):
         notes += [f"⚠ {w}" for w in quote.warnings]
         self.notes_label.setText("\n".join(notes))
         self.results.setVisible(True)
+        self._refresh_steps()
         self.quote_ready.emit(quote)
 
     def _choose(self, index: int) -> None:

@@ -226,6 +226,8 @@ La primera pestaña arma una propuesta en menos de dos minutos, sin pasar por el
 3. Indicá los **m² de techo** libres (o dejá «No sé»).
 4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
 
+Arriba, una barra de pasos (Dónde, Consumo, Techo, Propuesta) marca con ✓ lo que ya está completo, resalta el paso en curso y dice qué falta; tocá un paso para ir a él. Si cambiás un dato después de calcular, el paso «Propuesta» queda en ⚠ hasta que vuelvas a tocar «Ver mi propuesta». Cada campo tiene un botón «?» que explica en lenguaje común qué es, y debajo de la propuesta, «¿Qué significan estos números?» define kWp, repago y el resto.
+
 Elegí una opción con «Elegir esta opción» y, si querés, escribí el nombre del cliente:
 
 - **Propuesta en PDF…** genera la propuesta para el cliente con tu logo y datos (cargalos en «Datos de mi empresa…»).

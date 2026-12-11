@@ -2076,3 +2076,62 @@ def test_asistente_rapido_arma_la_propuesta_html_y_pide_el_pdf(qapp, state, repr
     )
     page.pdf_button.click()
     assert sent["path"] == tmp_path / "p.pdf" and "Propuesta de energía solar" in sent["html"]
+
+
+def test_asistente_rapido_guia_paso_a_paso(qapp, state, representative_year_weather):
+    from ui.widgets.guided import CURRENT, DONE, STALE, TODO
+
+    page = _quick_page_with_quote_inputs_only(state, representative_year_weather)
+    assert page.step_bar.states() == [DONE, CURRENT, TODO, TODO]  # ciudad elegida, falta el consumo
+    assert "Falta" in page.step_bar.hint_label.text() and "factura" in page.step_bar.hint_label.text()
+
+    page.bill_kwh_spin.setValue(600)
+    assert page.step_bar.states() == [DONE, CURRENT, TODO, TODO]  # hay kWh pero falta el precio
+    assert "precio" in page.step_bar.hint_label.text()
+    page.bill_amount_spin.setValue(60000)
+    assert page.step_bar.states() == [DONE, DONE, DONE, CURRENT]
+    assert "Todo listo" in page.step_bar.hint_label.text()
+
+    page.calculate()
+    assert page.step_bar.states() == [DONE, DONE, DONE, DONE] and "Propuesta lista" in page.step_bar.hint_label.text()
+
+    page.roof_spin.setValue(25)  # cambiar un dato después de calcular marca la propuesta como desactualizada
+    assert page.step_bar.states()[3] == STALE and "Cambiaste datos" in page.step_bar.hint_label.text()
+    page.calculate()
+    assert page.step_bar.states()[3] == DONE
+
+    page.city_combo.setCurrentText("Atlantis")
+    assert page.step_bar.states()[0] == CURRENT and "ciudad" in page.step_bar.hint_label.text()
+    page.calculate()
+    assert "ciudad" in page.status_label.text()
+
+
+def test_asistente_rapido_explicaciones_y_glosario(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    help_button = page.price_spin.parentWidget().help_button
+    help_label = page.price_spin.parentWidget().help_label
+    assert not help_label.isVisibleTo(page)
+    help_button.click()
+    assert help_label.isVisibleTo(page) and "cargos fijos" in help_label.text()
+    help_button.click()
+    assert not help_label.isVisibleTo(page)
+
+    assert not page.glossary_label.isVisibleTo(page)
+    page.results.setVisible(True)
+    page.glossary_button.click()
+    assert page.glossary_label.isVisibleTo(page) and "kWp" in page.glossary_label.text()
+
+
+def _quick_page_with_quote_inputs_only(state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    return page
