@@ -3,6 +3,7 @@ datos local y el proyecto/diseño que se está editando en un momento dado."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,30 @@ class AppState:
     def company_path(self) -> Path:
         """Datos de la empresa, junto al catálogo propio (fuera de la base de proyectos)."""
         return self.catalog_dir.parent / "empresa.json"
+
+    @property
+    def quick_defaults_path(self) -> Path:
+        """Supuestos del asistente rápido que el usuario fijó como propios (costo por Wp, dólar...)."""
+        return self.catalog_dir.parent / "asistente_supuestos.json"
+
+    def load_quick_defaults(self) -> dict[str, float]:
+        """Valores guardados; si no hay archivo o está dañado, `{}` (se usan los de fábrica)."""
+        try:
+            raw = json.loads(self.quick_defaults_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {k: float(v) for k, v in raw.items() if isinstance(v, int | float) and not isinstance(v, bool)}
+
+    def save_quick_defaults(self, values: dict[str, float] | None) -> None:
+        """Guarda los supuestos propios; con `None` se borran y vuelven los de fábrica."""
+        path = self.quick_defaults_path
+        if values is None:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(values, indent=2), encoding="utf-8")
 
     def load_company(self) -> CompanyProfile:
         return CompanyProfile.load(self.company_path)

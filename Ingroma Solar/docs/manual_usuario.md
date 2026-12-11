@@ -367,3 +367,7 @@ Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o Wh
 ### Avisos de datos poco creíbles
 
 Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Los avisos aparecen también en la propuesta en PDF, así que conviene corregir los datos antes de generarla.
+
+### Tus precios quedan guardados
+
+Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.

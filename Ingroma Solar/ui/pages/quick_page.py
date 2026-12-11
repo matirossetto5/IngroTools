@@ -297,6 +297,11 @@ class QuickPage(QWidget):
         adv.addRow("Pago por energía inyectada", help_field(
             self.export_spin, "Lo que reconoce la distribuidora por la energía que inyectás, como porcentaje de lo que "
             "pagás por comprarla. Depende de la distribuidora y la provincia."))
+        self.reset_defaults_button = QPushButton("Volver a los valores de fábrica")
+        self.reset_defaults_button.setToolTip("Descarta tus valores guardados y usa los que trae la aplicación")
+        self.reset_defaults_button.clicked.connect(self.reset_assumptions)
+        adv.addRow(self.reset_defaults_button)
+        self._load_saved_assumptions()
         self.advanced_group.toggled.connect(self._toggle_advanced)
         self._toggle_advanced(False)
 
@@ -408,6 +413,42 @@ class QuickPage(QWidget):
         ):
             signal.connect(self._inputs_changed)
         self._refresh_steps()
+
+    _ASSUMPTION_SPINS = ("cost_spin", "usd_spin", "selfuse_spin", "export_spin")
+
+    def _load_saved_assumptions(self) -> None:
+        """Pone en el formulario los supuestos propios guardados (si hay) y empieza a guardar los cambios."""
+        saved = self._state.load_quick_defaults()
+        for name in self._ASSUMPTION_SPINS:
+            if name in saved:
+                getattr(self, name).setValue(saved[name])
+        factory = QuickAssumptions()
+        self._factory_values = {
+            "cost_spin": factory.cost_per_wp_usd, "usd_spin": factory.usd_rate,
+            "selfuse_spin": factory.self_consumption_ratio * 100, "export_spin": factory.export_price_fraction * 100,
+        }
+        for name in self._ASSUMPTION_SPINS:
+            getattr(self, name).valueChanged.connect(self._save_assumptions)
+
+    def _save_assumptions(self, *_args) -> None:
+        values = {n: getattr(self, n).value() for n in self._ASSUMPTION_SPINS}
+        try:
+            self._state.save_quick_defaults(None if values == self._factory_values else values)
+        except OSError:
+            pass  # sin permiso de escritura: los valores rigen en esta sesión pero no se recuerdan
+
+    def reset_assumptions(self) -> None:
+        for name, value in self._factory_values.items():
+            spin = getattr(self, name)
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        try:
+            self._state.save_quick_defaults(None)
+        except OSError:
+            pass
+        self._inputs_changed()
+        self._say("Supuestos restablecidos a los valores de fábrica.", ok=True)
 
     def _say(self, text: str, ok: bool = False) -> None:
         """Mensaje de estado: verde si algo salió bien, naranja si es un aviso o un problema."""

@@ -2163,6 +2163,33 @@ def test_asistente_rapido_envia_el_resumen_por_whatsapp(qapp, state, representat
     assert opened[1].startswith("https://wa.me/?text=")
 
 
+def test_asistente_rapido_recuerda_los_supuestos_propios(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert page.cost_spin.value() == pytest.approx(0.9) and not state.quick_defaults_path.exists()
+    page.cost_spin.setValue(1.2)
+    page.usd_spin.setValue(1500)
+    assert state.load_quick_defaults()["cost_spin"] == pytest.approx(1.2)
+
+    otra_sesion = QuickPage(state)
+    assert otra_sesion.cost_spin.value() == pytest.approx(1.2) and otra_sesion.usd_spin.value() == 1500
+    assert otra_sesion._assumptions().cost_per_wp_usd == pytest.approx(1.2)
+
+    otra_sesion.reset_assumptions()
+    assert otra_sesion.cost_spin.value() == pytest.approx(0.9) and not state.quick_defaults_path.exists()
+    assert QuickPage(state).cost_spin.value() == pytest.approx(0.9)
+
+
+def test_asistente_rapido_ignora_un_archivo_de_supuestos_dañado(qapp, state):
+    from ui.pages.quick_page import QuickPage
+
+    state.quick_defaults_path.parent.mkdir(parents=True, exist_ok=True)
+    state.quick_defaults_path.write_text("{no es json", encoding="utf-8")
+    assert state.load_quick_defaults() == {}
+    assert QuickPage(state).cost_spin.value() == pytest.approx(0.9)
+
+
 def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
     from ui.pages.quick_page import QuickPage
 
