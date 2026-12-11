@@ -1,3 +1,4 @@
+import sys
 from datetime import date
 
 import pytest
@@ -76,3 +77,56 @@ def test_lee_un_pdf_digital(tmp_path):
     doc.save(str(path))
     d = detect_bill_in_pdf(path)
     assert d.kwh == 620 and d.period_end == date(2025, 10, 31) and d.distributor == "Edenor"
+
+
+# --- facturas reales leídas por OCR (modelos públicos de argentina.gob.ar/subsidios/facturas) -------------
+
+EDEA_OCR = """\
+Edea  CUENTA N°: 73
+PERIODO: 03/21 CUOTA 2 de 2
+AV.  FECHAVENCIMIENTO:18/08
+Domiclio de consumo: AV.  CONSUMOS ENTRE:
+Medidor N°102307  22/04/202123/06/2021
+Consumos registrados  TOTAL A PAGAR:  $*****1.168,72
+Estado anterior al22/04
+Consumo: 322 R
+Total a Facturar: 322  Tarifas aplicadas
+Gasto diaro de electricidad: $**28,561.  FECHA  C.EUO  C.VARIABLE  KWH  DAS
+SUBTOTAL IMPUESTOS  283,33
+TOTAL FACTURA  1.168,72
+"""
+
+
+def test_ocr_edea_fechas_pegadas_monto_con_asteriscos_y_consumo_sin_unidad() -> None:
+    d = detect_bill_data(EDEA_OCR)
+    assert (d.period_start, d.period_end) == (date(2021, 4, 22), date(2021, 6, 23))
+    assert d.kwh == 322
+    assert d.amount == pytest.approx(1168.72)
+    assert d.distributor == "EDEA"
+    assert d.confidence["kwh"] == "baja"  # sin unidad: se pide revisar
+
+
+def test_periodo_con_y_entre_fechas() -> None:
+    d = detect_bill_data("Período de consumo: 22/04/2021 y 23/06/2021\nConsumo total 322 kWh\nTotal a pagar $ 9.500,00")
+    assert (d.period_start, d.period_end) == (date(2021, 4, 22), date(2021, 6, 23))
+
+
+def test_un_kwh_suelto_no_es_el_consumo() -> None:
+    d = detect_bill_data("Precio por 1 kWh $ 45,3\nTotal a pagar $ 8.200,00")
+    assert d.kwh is None
+
+
+def test_un_monto_chico_suelto_no_es_el_total() -> None:
+    d = detect_bill_data("Total 8\nTotal a pagar $ 12.345,67")
+    assert d.amount == pytest.approx(12345.67)
+
+
+def test_imagen_sin_motor_de_ocr_avisa(monkeypatch, tmp_path) -> None:
+    import engine.consumption.bill_extract as be
+
+    monkeypatch.setattr(be, "_OCR_ENGINE", None)
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", None)
+    foto = tmp_path / "factura.png"
+    foto.write_bytes(b"x")
+    with pytest.raises(be.OcrUnavailableError):
+        be.extract_text_from_image(foto)

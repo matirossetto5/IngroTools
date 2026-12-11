@@ -21,9 +21,14 @@ from pydantic import ValidationError
 from engine.consumption.bills import ElectricBill
 from engine.consumption.csv_import import parse_date, parse_number
 
-_DATE = r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}"
+_DATE = r"\d{1,2}[/\-.]\d{1,2}[/\-.](?:\d{4}|\d{2})"
 _NUMBER = r"-?\d[\d.,]*"
-_PERIOD_RE = re.compile(rf"({_DATE})\s*(?:al|a|hasta|-|–|—)\s*({_DATE})", re.IGNORECASE)
+# Entre las dos fechas puede haber "al", "y", un guion... o nada: el OCR suele pegarlas.
+_PERIOD_RE = re.compile(rf"({_DATE})\s*(?:(?:al|a|hasta|y|e|-|–|—)\s*)?({_DATE})", re.IGNORECASE)
+# Consumo sin la unidad (muchas facturas escriben "Consumo: 322" a secas).
+_KWH_BARE_RE = re.compile(
+    r"(?:consumo(?:\s+total)?|total\s+a\s+facturar|energia\s+activa)\s*[:.]?\s*(\d{1,3}(?:[.,]\d{3})*|\d{1,6})(?![\d,.]*\s*[/%$])",
+)
 _PERIOD_DESDE_RE = re.compile(rf"desde\s*(?:el\s*)?({_DATE}).{{0,25}}?hasta\s*(?:el\s*)?({_DATE})", re.IGNORECASE)
 _KWH_RE = re.compile(rf"({_NUMBER})\s*kwh\b", re.IGNORECASE)
 _AMOUNT_RE = re.compile(rf"\$\s*({_NUMBER})|({_NUMBER})")
@@ -66,6 +71,9 @@ _AMOUNT_WORDS = (
     ("importe a pagar", 4), ("monto a pagar", 4), ("total a abonar", 4), ("total facturado", 3),
     ("total", 1),
 )
+MIN_PLAUSIBLE_KWH = 5.0  # "1 kWh" es una unidad suelta (p. ej. precio por kWh), no el consumo
+MAX_PLAUSIBLE_KWH = 20_000.0
+MIN_PLAUSIBLE_AMOUNT = 50.0  # una factura real nunca es de $1 o $8: es otro número suelto
 _AMOUNT_EXCLUDE = ("subtotal", "sub total", "sub-total", "iva", "impuesto", "anterior", "vencido",
                    "interes", "kwh", "mora", "recargo", "saldo", "pagos")
 
@@ -118,6 +126,85 @@ def _fold(text: str) -> str:
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp")
+_OCR_ENGINE = None
+
+
+class OcrUnavailableError(RuntimeError):
+    """No está instalado el motor de OCR (`pip install rapidocr-onnxruntime`)."""
+
+
+def _ocr_engine():
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None:
+        try:
+            from rapidocr_onnxruntime import (
+                RapidOCR,
+            )
+        except ImportError as exc:
+            raise OcrUnavailableError(
+                "Para leer fotos o PDF escaneados instalá el reconocimiento de texto: pip install rapidocr-onnxruntime"
+            ) from exc
+        _OCR_ENGINE = RapidOCR()
+    return _OCR_ENGINE
+
+
+def _lines_from_ocr(results) -> str:
+    """Arma renglones de texto con las cajas que devuelve el OCR: las que están a la misma altura
+    se juntan, de izquierda a derecha, como se leen en la factura."""
+    boxes = []
+    for box, text, _conf in results or []:
+        ys = [p[1] for p in box]
+        xs = [p[0] for p in box]
+        boxes.append(((min(ys) + max(ys)) / 2, max(ys) - min(ys), min(xs), text))
+    if not boxes:
+        return ""
+    heights = sorted(h for _, h, _, _ in boxes)
+    tolerance = max(4.0, heights[len(heights) // 2] * 0.6)
+    boxes.sort()
+    lines: list[list[tuple[float, float, str]]] = []
+    line_y = None
+    for y, _h, x, text in boxes:
+        if line_y is None or abs(y - line_y) > tolerance:
+            lines.append([])
+            line_y = y
+        lines[-1].append((x, y, text))
+        line_y = sum(p[1] for p in lines[-1]) / len(lines[-1])
+    return "\n".join("  ".join(t for _, _, t in sorted(line)) for line in lines)
+
+
+def extract_text_from_image(path: str | Path) -> str:
+    """Texto de una foto o captura de una factura, con OCR."""
+    results, _ = _ocr_engine()(str(path))
+    return _lines_from_ocr(results)
+
+
+def extract_text(path: str | Path) -> str:
+    """Texto de una factura en PDF (digital o escaneado) o imagen. Los PDF con texto se leen
+    directo; los escaneados y las imágenes pasan por OCR."""
+    path = Path(path)
+    if path.suffix.lower() in IMAGE_SUFFIXES:
+        return extract_text_from_image(path)
+    text = extract_text_from_pdf(path)
+    if len(text.strip()) >= 40:
+        return text
+    return _ocr_pdf_pages(path) or text
+
+
+def _ocr_pdf_pages(path: Path) -> str:
+    try:
+        import pymupdf
+    except ImportError:
+        return ""
+    parts = []
+    with pymupdf.open(str(path)) as doc:
+        for page in doc:
+            png = page.get_pixmap(dpi=200).tobytes("png")
+            results, _ = _ocr_engine()(png)
+            parts.append(_lines_from_ocr(results))
+    return "\n".join(parts)
+
+
 def extract_text_from_pdf(path: str | Path) -> str:
     """Texto de un PDF digital. Usa PyMuPDF (o pypdf si no está); un PDF
     escaneado devuelve texto vacío y el llamador debe avisarlo."""
@@ -149,13 +236,13 @@ def _detect_period(lines: list[str], out: DetectedBill) -> None:
     for idx, line in enumerate(lines):
         # El período puede estar en la línea de la etiqueta o en la siguiente.
         window = " ".join(lines[idx : idx + 2])
-        near_label = any(k in " ".join(folded[idx : idx + 2]) for k in ("periodo", "consumo", "facturad", "lectura"))
+        near_label = any(k in " ".join(folded[idx : idx + 2]) for k in ("periodo", "consumo", "facturad", "lectura", "entre"))
         for regex in (_PERIOD_DESDE_RE, _PERIOD_RE):
             match = regex.search(line) or regex.search(window)
             if not match:
                 continue
             start, end = _safe_date(match[1]), _safe_date(match[2])
-            if start and end and start < end and (end - start).days <= 400:
+            if start and end and start < end and (end - start).days <= 200:
                 candidates.append((2 if near_label else 1, start, end))
                 break
     if not candidates:
@@ -181,6 +268,23 @@ def _numbers_kwh(line: str) -> list[float]:
     return values
 
 
+def _bare_consumption(lines: list[str]) -> float | None:
+    """Consumo escrito sin unidad ("Consumo: 322"); solo se usa si no hay nada en kWh."""
+    for line in lines:
+        folded = _fold(line)
+        if any(w in folded for w in _KWH_EXCLUDE):
+            continue
+        match = _KWH_BARE_RE.search(folded)
+        if match:
+            try:
+                value = parse_number(match[1])
+            except ValueError:
+                continue
+            if 1 <= value <= 100_000:
+                return value
+    return None
+
+
 def _detect_kwh(lines: list[str], out: DetectedBill) -> None:
     best: tuple[int, float] | None = None
     injected: list[float] = []
@@ -195,6 +299,8 @@ def _detect_kwh(lines: list[str], out: DetectedBill) -> None:
             continue
         if any(w in folded for w in _KWH_EXCLUDE):
             continue
+        if values[0] < MIN_PLAUSIBLE_KWH:
+            continue
         for words, score in _KWH_PRIORITY:
             if any(w in folded for w in words):
                 if best is None or score > best[0]:
@@ -205,9 +311,13 @@ def _detect_kwh(lines: list[str], out: DetectedBill) -> None:
         out.confidence["kwh"] = "alta" if best[0] >= 3 else "baja"
     else:
         # Último recurso: el mayor valor en kWh del documento, marcado como dudoso.
-        every = [v for ln in lines for v in _numbers_kwh(ln)]
+        every = [v for ln in lines for v in _numbers_kwh(ln) if MIN_PLAUSIBLE_KWH <= v <= MAX_PLAUSIBLE_KWH]
+        bare = _bare_consumption(lines)
         if every:
             out.kwh = max(every)
+            out.confidence["kwh"] = "baja"
+        elif bare is not None:
+            out.kwh = bare
             out.confidence["kwh"] = "baja"
         else:
             out.warnings.append("No se encontró el consumo en kWh.")
@@ -218,6 +328,7 @@ def _detect_kwh(lines: list[str], out: DetectedBill) -> None:
 
 def _detect_amount(lines: list[str], out: DetectedBill) -> None:
     best: tuple[int, float] | None = None
+    lines = [ln.replace("*", " ") for ln in lines]  # relleno de asteriscos: "$*****1.168,72"
     for idx, line in enumerate(lines):
         folded = _fold(line)
         if any(w in folded for w in _AMOUNT_EXCLUDE):
@@ -233,7 +344,7 @@ def _detect_amount(lines: list[str], out: DetectedBill) -> None:
                     value = parse_number(raw)
                 except ValueError:
                     continue
-                if value > 0 and (best is None or score > best[0]):
+                if value >= MIN_PLAUSIBLE_AMOUNT and (best is None or score > best[0]):
                     best = (score, value)
                 break
             break
@@ -270,5 +381,10 @@ def detect_bill_data(text: str) -> DetectedBill:
     return detected
 
 
+def detect_bill_in_file(path: str | Path) -> DetectedBill:
+    """Detecta los datos de una factura en PDF (digital o escaneado) o en una imagen."""
+    return detect_bill_data(extract_text(path))
+
+
 def detect_bill_in_pdf(path: str | Path) -> DetectedBill:
-    return detect_bill_data(extract_text_from_pdf(path))
+    return detect_bill_in_file(path)

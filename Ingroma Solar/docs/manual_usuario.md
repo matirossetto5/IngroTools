@@ -331,3 +331,7 @@ En Proyectos: **Exportar base…** guarda clientes, proyectos (con sus
 facturas y curvas), versiones de diseño y catálogo propio en un `.zip`.
 **Importar base…** agrega lo que no existe y, si lo elegís, reemplaza lo que
 ya existe con la versión del respaldo.
+
+### Facturas en foto o PDF escaneado
+
+El asistente y el editor de consumo también leen facturas sacadas con el celular o escaneadas (PNG/JPG o PDF sin texto) mediante reconocimiento de texto (OCR). La lectura es menos exacta que en un PDF digital: los datos que queden dudosos aparecen marcados «para revisar», así que verificá período, kWh e importe antes de seguir. Probado con los modelos de factura de las distribuidoras publicados en argentina.gob.ar/subsidios/facturas.

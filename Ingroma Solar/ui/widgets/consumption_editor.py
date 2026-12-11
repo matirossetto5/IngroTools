@@ -58,7 +58,7 @@ from engine.consumption.analysis import (
     monthly_rows,
     typical_day_kw,
 )
-from engine.consumption.bill_extract import DetectedBill, detect_bill_in_pdf
+from engine.consumption.bill_extract import DetectedBill, detect_bill_in_file
 from engine.diagrams.charts import (
     MONTH_LABELS,
     bar_chart_svg,
@@ -371,8 +371,8 @@ class ConsumptionEditor(QWidget):
 
         add_button = QPushButton("Agregar factura")
         add_button.clicked.connect(self._add_bill)
-        detect_button = QPushButton("Detectar desde factura (PDF)…")
-        detect_button.setToolTip("Lee el PDF de la factura y precarga el formulario para que lo revises")
+        detect_button = QPushButton("Detectar desde factura (PDF o foto)…")
+        detect_button.setToolTip("Lee el PDF o la foto de la factura y precarga el formulario para que lo revises")
         detect_button.clicked.connect(self._detect_from_pdf)
         import_button = QPushButton("Importar CSV…")
         import_button.clicked.connect(self._import_csv)
@@ -493,11 +493,11 @@ class ConsumptionEditor(QWidget):
         return len(bills)
 
     def _detect_from_pdf(self) -> None:
-        path_str, _ = QFileDialog.getOpenFileName(self, "Factura eléctrica", "", "Factura en PDF (*.pdf)")
+        path_str, _ = QFileDialog.getOpenFileName(self, "Factura eléctrica", "", "Factura (*.pdf *.png *.jpg *.jpeg)")
         if not path_str:
             return
         try:
-            detected = detect_bill_in_pdf(path_str)
+            detected = detect_bill_in_file(path_str)
         except Exception as exc:  # noqa: BLE001 - PDF dañado/protegido o falta la librería: se informa al usuario
             QMessageBox.warning(self, "No se pudo leer la factura", str(exc))
             return

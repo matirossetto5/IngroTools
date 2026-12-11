@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
-from engine.consumption.bill_extract import DetectedBill, detect_bill_in_pdf
+from engine.consumption.bill_extract import IMAGE_SUFFIXES, DetectedBill, detect_bill_in_file
 from engine.consumption.bills import ElectricBill
 from engine.diagrams.charts import MONTH_LABELS, line_chart_svg
 from engine.formatting import num
@@ -98,6 +98,10 @@ def _step_box(number: int, title: str, hint: str) -> tuple[QGroupBox, QFormLayou
     hint_label.setWordWrap(True)
     form.addRow(hint_label)
     return box, form
+
+
+def _is_bill_file(path: str) -> bool:
+    return path.lower().endswith((".pdf", *IMAGE_SUFFIXES))
 
 
 class QuickPage(QWidget):
@@ -398,16 +402,16 @@ class QuickPage(QWidget):
     # --- facturas en PDF (una o varias) ----------------------------------------------
 
     def _read_pdf(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Facturas eléctricas", "", "Facturas en PDF (*.pdf)")
+        paths, _ = QFileDialog.getOpenFileNames(self, "Facturas eléctricas", "", "Facturas (*.pdf *.png *.jpg *.jpeg)")
         if paths:
             self.add_pdfs(paths)
 
     def dragEnterEvent(self, event) -> None:
-        if any(u.toLocalFile().lower().endswith(".pdf") for u in event.mimeData().urls()):
+        if any(_is_bill_file(u.toLocalFile()) for u in event.mimeData().urls()):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:
-        paths = [u.toLocalFile() for u in event.mimeData().urls() if u.toLocalFile().lower().endswith(".pdf")]
+        paths = [u.toLocalFile() for u in event.mimeData().urls() if _is_bill_file(u.toLocalFile())]
         if paths:
             event.acceptProposedAction()
             self.add_pdfs(paths)
@@ -420,7 +424,7 @@ class QuickPage(QWidget):
         for path in paths:
             name = Path(path).name
             try:
-                detected = detect_bill_in_pdf(path)
+                detected = detect_bill_in_file(path)
                 bill = detected.to_bill()
             except Exception as exc:  # noqa: BLE001 - PDF dañado, escaneado o sin datos: se informa por archivo
                 problems.append(f"{name}: {exc}")
