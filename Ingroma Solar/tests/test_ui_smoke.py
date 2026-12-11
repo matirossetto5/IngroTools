@@ -2078,6 +2078,17 @@ def test_asistente_rapido_lista_propuestas_anteriores_y_las_retoma(
     assert "ya no existe" in other.status_label.text() and other.recent_combo.count() == 0
 
 
+def test_asistente_rapido_mensajes_de_exito_en_verde_y_avisos_en_naranja(qapp, state, tmp_path):
+    pytest.importorskip("pymupdf")
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    assert "#2c7a4b" in page.status_label.styleSheet()
+    page.add_pdfs([str(tmp_path / "no_existe.pdf")])
+    assert "#b45309" in page.status_label.styleSheet()
+
+
 def test_proyecto_del_modo_experto_no_se_retoma_en_el_asistente(qapp, state, rosario_project):
     from ui.pages.quick_page import QuickPage
 

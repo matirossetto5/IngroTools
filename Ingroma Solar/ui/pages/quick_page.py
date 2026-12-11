@@ -395,6 +395,11 @@ class QuickPage(QWidget):
             signal.connect(self._inputs_changed)
         self._refresh_steps()
 
+    def _say(self, text: str, ok: bool = False) -> None:
+        """Mensaje de estado: verde si algo salió bien, naranja si es un aviso o un problema."""
+        self.status_label.setStyleSheet(f"color: {'#2c7a4b' if ok else '#b45309'};")
+        self.status_label.setText(text)
+
     # --- ventana angosta ------------------------------------------------------
 
     NARROW_WIDTH = 900
@@ -496,9 +501,10 @@ class QuickPage(QWidget):
             added += 1
         self._pdf_bills.sort(key=lambda row: row[1].period_start)
         self._refresh_bills_table()
-        self.status_label.setText(
+        self._say(
             " · ".join(p for p in (f"{added} factura(s) agregada(s)" if added else "", *problems) if p)
-            or "No se agregó ninguna factura."
+            or "No se agregó ninguna factura.",
+            ok=bool(added) and not problems,
         )
         return added
 
@@ -537,12 +543,12 @@ class QuickPage(QWidget):
                 update = {"amount": parse_number(text.replace("$", "")) or None}
             corrected = ElectricBill.model_validate({**bill.model_dump(), **update})
         except (ValueError, TypeError) as exc:
-            self.status_label.setText(f"No se pudo aplicar el cambio: {exc}")
+            self._say(f"No se pudo aplicar el cambio: {exc}")
             self._refresh_bills_table()
             return
         self._pdf_bills[row] = (name, corrected, "✓ Corregida")
         self._pdf_bills.sort(key=lambda r: r[1].period_start)
-        self.status_label.setText("Dato corregido.")
+        self._say("Dato corregido.", ok=True)
         self._refresh_bills_table()
 
     def _remove_selected_bill(self) -> None:
@@ -668,9 +674,9 @@ class QuickPage(QWidget):
         site = self._site()
         missing = self._missing_message()
         if missing or site is None:
-            self.status_label.setText(missing or "")
+            self._say(missing or "")
             return
-        self.status_label.setText("")
+        self._say("")
         weather = self._state.cached_weather(site)
         if weather is not None:
             self._finish(weather, "")
@@ -705,7 +711,7 @@ class QuickPage(QWidget):
                 monthly_consumption_kwh=monthly_kwh,
             )
         except ValueError as exc:
-            self.status_label.setText(str(exc))
+            self._say(str(exc))
             return
         quote.warnings[:0] = bill_warnings
         if error:
@@ -859,7 +865,7 @@ class QuickPage(QWidget):
             return None
         self._saved_project, self._saved_client_id = project, client_id
         self.open_design_button.setVisible(True)
-        self.status_label.setText(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.")
+        self._say(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.", ok=True)
         self.refresh_recent()
         self.project_created.emit(project, client_id)
         return project, client_id
@@ -904,7 +910,7 @@ class QuickPage(QWidget):
         try:
             record = self._state.repository.get_project(project_id)
         except KeyError:
-            self.status_label.setText("Esa propuesta ya no existe.")
+            self._say("Esa propuesta ya no existe.")
             self.refresh_recent()
             return
         self.load_project(record.project, client_id)
@@ -1011,12 +1017,12 @@ class QuickPage(QWidget):
         page.loadFinished.connect(lambda ok: page.printToPdf(str(path)) if ok else self._pdf_done(str(path), False))
         page.pdfPrintingFinished.connect(self._pdf_done)
         page.setHtml(html, QUrl("about:blank"))
-        self.status_label.setText("Generando el PDF…")
+        self._say("Generando el PDF…")
         return True
 
     def _pdf_done(self, file_path: str, ok: bool) -> None:
         self._pdf_page = None
-        self.status_label.setText(f"PDF guardado en {file_path}" if ok else f"No se pudo generar el PDF en {file_path}")
+        self._say(f"PDF guardado en {file_path}" if ok else f"No se pudo generar el PDF en {file_path}", ok=ok)
         if ok:
             QDesktopServices.openUrl(QUrl.fromLocalFile(file_path))
         self.pdf_finished.emit(file_path, ok)
