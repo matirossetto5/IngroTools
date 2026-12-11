@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from engine.climate.weather import WeatherSeries
 from engine.financial import (
@@ -78,6 +79,8 @@ class QuickOffer:
     """Ahorro acumulado neto de la inversión durante la vida útil (valores de hoy)."""
     limited_by_roof: bool = False
     recommended: bool = False
+    cash_flows: list[float] = field(default_factory=list)
+    """Flujo de caja neto de cada año (el año 0 es la inversión), en valores de hoy."""
 
     @property
     def headline(self) -> str:
@@ -107,9 +110,20 @@ def annual_kwh_from_bill(kwh: float, bill_days: int) -> float:
     return kwh / bill_days * 365
 
 
+class _Evaluation(NamedTuple):
+    array_kwp: float
+    production: float
+    capex_usd: float
+    capex_ars: float
+    payback: float | None
+    first_year_saving: float
+    life_saving: float
+    cash_flows: list[float]
+
+
 def _evaluate(
     n_panels: int, specific_yield: float, annual_kwh: float, price: float, a: QuickAssumptions
-) -> tuple[float, float, float, float, float | None, float, float]:
+) -> _Evaluation:
     array_kwp = n_panels * a.panel_wp / 1000
     production = array_kwp * specific_yield
     capex_usd = array_kwp * 1000 * a.cost_per_wp_usd
@@ -134,7 +148,10 @@ def _evaluate(
         self_consumption_ratio=used_ratio,
     )
     life_saving = float(econ.cash_flows.sum())
-    return array_kwp, production, capex_usd, capex_ars, econ.simple_payback_years, first_year, life_saving
+    return _Evaluation(
+        array_kwp, production, capex_usd, capex_ars, econ.simple_payback_years, first_year, life_saving,
+        [float(v) for v in econ.cash_flows],
+    )
 
 
 def build_quick_quote(
@@ -175,16 +192,15 @@ def build_quick_quote(
         if n_panels in seen_panels:
             continue  # el techo ya limitó una propuesta a esta misma cantidad
         seen_panels.add(n_panels)
-        array_kwp, production, capex_usd, capex_ars, payback, year1, life_saving = _evaluate(
-            n_panels, prelim.specific_yield_kwh_per_kwp, annual_consumption_kwh, price_per_kwh, a
-        )
+        ev = _evaluate(n_panels, prelim.specific_yield_kwh_per_kwp, annual_consumption_kwh, price_per_kwh, a)
         offers.append(
             QuickOffer(
-                name=name, target_coverage=coverage, n_panels=n_panels, array_kwp=array_kwp,
-                annual_production_kwh=production, coverage=min(1.0, production / annual_consumption_kwh),
-                area_m2=n_panels * a.panel_area_m2, capex_ars=capex_ars, capex_usd=capex_usd,
-                annual_saving_ars=year1, monthly_saving_ars=year1 / 12, payback_years=payback,
-                saving_over_life_ars=life_saving, limited_by_roof=limited,
+                name=name, target_coverage=coverage, n_panels=n_panels, array_kwp=ev.array_kwp,
+                annual_production_kwh=ev.production, coverage=min(1.0, ev.production / annual_consumption_kwh),
+                area_m2=n_panels * a.panel_area_m2, capex_ars=ev.capex_ars, capex_usd=ev.capex_usd,
+                annual_saving_ars=ev.first_year_saving, monthly_saving_ars=ev.first_year_saving / 12,
+                payback_years=ev.payback, saving_over_life_ars=ev.life_saving, limited_by_roof=limited,
+                cash_flows=ev.cash_flows,
             )
         )
     assert base is not None

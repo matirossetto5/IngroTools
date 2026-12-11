@@ -217,6 +217,22 @@ distribución (fase de comercialización, etapa 13 del roadmap).
   Desbloquear, si aparece esa opción.
 
 
+## Asistente rápido
+
+La primera pestaña arma una propuesta en menos de dos minutos, sin pasar por el diseño detallado:
+
+1. Elegí la **ciudad** de la instalación.
+2. Cargá los datos de una **factura** (kWh, período e importe) o tocá «Leer factura PDF…»; revisá lo que se completó.
+3. Indicá los **m² de techo** libres (o dejá «No sé»).
+4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
+
+Elegí una opción con «Elegir esta opción» y, si querés, escribí el nombre del cliente:
+
+- **Propuesta en PDF…** genera la propuesta para el cliente con tu logo y datos (cargalos en «Datos de mi empresa…»).
+- **Guardar como proyecto** crea el proyecto (y el cliente) con esa opción; «Abrir en Diseño» sigue con el cálculo detallado.
+
+Es una estimación con un panel genérico y costos de referencia: en «Supuestos (avanzado)» ajustá el costo por Wp y el dólar antes de mostrarla.
+
 ## Pestaña Clima
 
 Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,

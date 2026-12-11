@@ -6,8 +6,12 @@ la pestaña Diseño (modo experto)."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QThread, Signal
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -16,6 +20,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -25,6 +30,7 @@ from PySide6.QtWidgets import (
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
 from engine.consumption.bill_extract import detect_bill_in_pdf
 from engine.formatting import num
+from engine.models import InstallationType, Project
 from engine.models.site import Site
 from engine.quick import (
     ARGENTINE_CITIES,
@@ -35,6 +41,11 @@ from engine.quick import (
     build_quick_quote,
     find_city,
 )
+from engine.reports.company import CompanyProfile
+from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
+from engine.storage.client import Client
+from ui.branding import logo_data_uri
+from ui.dialogs.company_dialog import CompanyDialog
 from ui.pages.design_page import _synthetic_clearsky_weather
 from ui.pages.design_steps.common import _wrap_scroll
 from ui.state import AppState
@@ -73,11 +84,19 @@ def _step_box(number: int, title: str, hint: str) -> tuple[QGroupBox, QFormLayou
 
 class QuickPage(QWidget):
     quote_ready = Signal(object)
+    project_created = Signal(object, object)  # (Project, client_id | None): ya está en la base
+    open_requested = Signal(object, object)  # el usuario quiere seguir en Diseño
+    pdf_finished = Signal(str, bool)
 
     def __init__(self, state: AppState, parent=None):
         super().__init__(parent)
         self._state = state
         self._quote: QuickQuote | None = None
+        self._chosen = 0
+        self._saved_project: Project | None = None
+        self._saved_client_id = None
+        self._pdf_page = None
+        self._choice_group: QButtonGroup | None = None
 
         header = QLabel("Asistente rápido")
         header.setObjectName("pageHeader")
@@ -197,8 +216,28 @@ class QuickPage(QWidget):
         self.notes_label = QLabel("")
         self.notes_label.setObjectName("fieldHint")
         self.notes_label.setWordWrap(True)
+        self.client_edit = QLineEdit()
+        self.client_edit.setPlaceholderText("Nombre del cliente (opcional)")
+        self.save_button = QPushButton("Guardar como proyecto")
+        self.save_button.setToolTip("Crea el proyecto con esta opción para afinarlo en la pestaña Diseño")
+        self.save_button.clicked.connect(self.save_as_project)
+        self.pdf_button = QPushButton("Propuesta en PDF…")
+        self.pdf_button.setObjectName("primaryButton")
+        self.pdf_button.clicked.connect(self._export_pdf)
+        self.company_button = QPushButton("Datos de mi empresa…")
+        self.company_button.clicked.connect(self._edit_company)
+        self.open_design_button = QPushButton("Abrir en Diseño")
+        self.open_design_button.setVisible(False)
+        self.open_design_button.clicked.connect(self._open_in_design)
+        actions = QHBoxLayout()
+        actions.addWidget(self.client_edit, 1)
+        actions.addWidget(self.company_button)
+        actions.addWidget(self.save_button)
+        actions.addWidget(self.pdf_button)
+        actions.addWidget(self.open_design_button)
         results_layout.addWidget(self.summary_label)
         results_layout.addLayout(self.cards_row)
+        results_layout.addLayout(actions)
         results_layout.addWidget(self.notes_label)
 
         content = QWidget()
@@ -341,7 +380,11 @@ class QuickPage(QWidget):
 
     def _show(self, quote: QuickQuote) -> None:
         self._quote = quote
+        self._saved_project = None
+        self._saved_client_id = None
+        self.open_design_button.setVisible(False)
         rec = quote.recommended
+        self._chosen = quote.offers.index(rec)
         self.summary_label.setText(
             f"Con {rec.n_panels} paneles ({num(rec.array_kwp, 1)} kWp) generás cerca del {num(rec.coverage * 100)} % "
             f"de lo que consumís y ahorrás alrededor de $ {num(rec.monthly_saving_ars)} por mes."
@@ -350,8 +393,13 @@ class QuickPage(QWidget):
             item = self.cards_row.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
-        for offer in quote.offers:
-            self.cards_row.addWidget(self._offer_card(offer), 1)
+        self._choice_group = QButtonGroup(self)
+        for index, offer in enumerate(quote.offers):
+            card, choose = self._offer_card(offer)
+            choose.setChecked(index == self._chosen)
+            choose.clicked.connect(lambda _checked=False, i=index: self._choose(i))
+            self._choice_group.addButton(choose)
+            self.cards_row.addWidget(card, 1)
         a = quote.assumptions
         notes = [
             (
@@ -365,8 +413,14 @@ class QuickPage(QWidget):
         self.results.setVisible(True)
         self.quote_ready.emit(quote)
 
+    def _choose(self, index: int) -> None:
+        self._chosen = index
+
+    def chosen_offer(self) -> QuickOffer | None:
+        return self._quote.offers[self._chosen] if self._quote else None
+
     @staticmethod
-    def _offer_card(offer: QuickOffer) -> QFrame:
+    def _offer_card(offer: QuickOffer) -> tuple[QFrame, QPushButton]:
         card = QFrame()
         card.setObjectName("prelimCard")
         box = QVBoxLayout(card)
@@ -388,7 +442,124 @@ class QuickPage(QWidget):
         )
         detail.setObjectName("prelimCardDetail")
         detail.setWordWrap(True)
-        for widget in (title, value, detail):
+        choose = QPushButton("Elegir esta opción")
+        choose.setCheckable(True)
+        choose.setAutoExclusive(True)
+        for widget in (title, value, detail, choose):
             box.addWidget(widget)
         box.setAlignment(Qt.AlignTop)
-        return card
+        return card, choose
+
+    # --- guardar como proyecto ----------------------------------------------------
+
+    def _client_id_for(self, name: str):
+        """Reusa el cliente si ya existe con ese nombre; si no, lo crea."""
+        repo = self._state.repository
+        for client in repo.list_clients():
+            if client.name.strip().lower() == name.lower():
+                return client.id
+        return repo.add_client(Client(name=name)).id
+
+    def save_as_project(self) -> tuple[Project, object] | None:
+        """Crea (o actualiza, si ya se guardó esta cotización) el proyecto con la
+        opción elegida, y lo deja listo para abrir en la pestaña Diseño."""
+        offer, quote, site = self.chosen_offer(), self._quote, self._site()
+        if offer is None or quote is None or site is None:
+            return None
+        client_name = self.client_edit.text().strip()
+        client_id = self._client_id_for(client_name) if client_name else None
+        previous = self._saved_project
+        project = Project(
+            name=f"{client_name or site.name} — {num(offer.array_kwp, 1)} kWp",
+            client_name=client_name or None,
+            installation_type=InstallationType.RESIDENTIAL,
+            site=site,
+            annual_consumption_kwh=round(quote.annual_consumption_kwh),
+            notes=(
+                f"Creado con el asistente rápido: opción «{offer.name}», {offer.n_panels} paneles de "
+                f"{num(quote.assumptions.panel_wp)} Wp, inversión estimada US$ {num(offer.capex_usd)}."
+            ),
+            design_inputs={
+                "prelim_consumption_spin": round(quote.annual_consumption_kwh),
+                "prelim_coverage_spin": offer.target_coverage,
+                "coverage_spin": offer.target_coverage,
+                "rec_target_kwp_spin": round(offer.array_kwp, 2),
+            },
+            **({"id": previous.id} if previous is not None else {}),
+        )
+        try:
+            self._state.repository.save_project(project, client_id)
+        except Exception as exc:  # noqa: BLE001 - base bloqueada o sin permisos: se informa y no se pierde la cotización
+            QMessageBox.critical(self, "No se pudo guardar el proyecto", str(exc))
+            return None
+        self._saved_project, self._saved_client_id = project, client_id
+        self.open_design_button.setVisible(True)
+        self.status_label.setText(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.")
+        self.project_created.emit(project, client_id)
+        return project, client_id
+
+    def _open_in_design(self) -> None:
+        if self._saved_project is not None:
+            self.open_requested.emit(self._saved_project, self._saved_client_id)
+
+    # --- propuesta en PDF ------------------------------------------------------------
+
+    def _company(self) -> CompanyProfile:
+        company = self._state.load_company()
+        if not company.logo_data_uri:
+            company.logo_data_uri = logo_data_uri()
+        return company
+
+    def _edit_company(self) -> None:
+        dialog = CompanyDialog(self._state.load_company(), self)
+        if dialog.exec() and dialog.company is not None:
+            try:
+                self._state.save_company(dialog.company)
+            except OSError as exc:
+                QMessageBox.critical(self, "No se pudieron guardar los datos", str(exc))
+
+    def build_proposal_html(self) -> str | None:
+        offer, quote, site = self.chosen_offer(), self._quote, self._site()
+        if offer is None or quote is None or site is None:
+            return None
+        return generate_quick_proposal_html(
+            QuickProposalData(
+                company=self._company(), quote=quote, offer=offer, client_name=self.client_edit.text().strip(),
+                site_name=site.name,
+            )
+        )
+
+    def _export_pdf(self) -> None:
+        html = self.build_proposal_html()
+        if html is None:
+            return
+        stem = (self.client_edit.text().strip() or "cliente").replace(" ", "_")
+        path, _ = QFileDialog.getSaveFileName(self, "Propuesta en PDF", f"propuesta_{stem}.pdf", "PDF (*.pdf)")
+        if path:
+            self.export_pdf_to(html, Path(path))
+
+    def export_pdf_to(self, html: str, path: Path) -> bool:
+        """Imprime `html` a PDF con el motor web de Qt. El resultado llega de forma
+        asíncrona por `pdf_finished(ruta, ok)`; False si el motor no está disponible."""
+        try:
+            from PySide6.QtWebEngineCore import QWebEnginePage
+        except ImportError:
+            QMessageBox.information(
+                self, "PDF no disponible",
+                "Esta instalación no incluye el motor web de Qt, y sin él no se puede generar el PDF.",
+            )
+            return False
+        page = QWebEnginePage(self)
+        self._pdf_page = page
+        page.loadFinished.connect(lambda ok: page.printToPdf(str(path)) if ok else self._pdf_done(str(path), False))
+        page.pdfPrintingFinished.connect(self._pdf_done)
+        page.setHtml(html, QUrl("about:blank"))
+        self.status_label.setText("Generando el PDF…")
+        return True
+
+    def _pdf_done(self, file_path: str, ok: bool) -> None:
+        self._pdf_page = None
+        self.status_label.setText(f"PDF guardado en {file_path}" if ok else f"No se pudo generar el PDF en {file_path}")
+        if ok:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(file_path))
+        self.pdf_finished.emit(file_path, ok)

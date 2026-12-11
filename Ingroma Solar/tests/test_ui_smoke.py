@@ -1931,3 +1931,82 @@ def test_asistente_rapido_lee_un_pdf_de_factura(qapp, state, tmp_path):
     page.load_detected_pdf(str(path))
     assert page.bill_kwh_spin.value() == 620 and page.bill_period_combo.currentText() == "Bimestral"
     assert page.price_spin.value() == pytest.approx(98500.45 / 620, abs=0.05)
+
+
+def _quick_page_with_quote(state, representative_year_weather):
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    site = find_city("Rosario").to_site()
+    state.remember_weather(WeatherSeries(data=representative_year_weather.data, source="synthetic", site=site))
+    page.bill_kwh_spin.setValue(600)
+    page.bill_period_combo.setCurrentText("Bimestral")
+    page.bill_amount_spin.setValue(60000)
+    page.calculate()
+    return page
+
+
+def test_asistente_rapido_guarda_la_opcion_elegida_como_proyecto(qapp, state, representative_year_weather):
+    page = _quick_page_with_quote(state, representative_year_weather)
+    created, opened = [], []
+    page.project_created.connect(lambda p, c: created.append((p, c)))
+    page.open_requested.connect(lambda p, c: opened.append((p, c)))
+
+    assert [b.isChecked() for b in page._choice_group.buttons()] == [False, True, False]  # la recomendada viene marcada
+    page._choice_group.buttons()[2].click()
+    assert page.chosen_offer().name == "Máxima producción"
+
+    page.client_edit.setText("Ana Pérez")
+    project, client_id = page.save_as_project()
+    offer = page.chosen_offer()
+    record = state.repository.get_project(project.id)
+    assert record.client_id == client_id and state.repository.get_client(client_id).name == "Ana Pérez"
+    assert record.project.design_inputs["rec_target_kwp_spin"] == round(offer.array_kwp, 2)
+    assert record.project.annual_consumption_kwh == round(page.quote().annual_consumption_kwh)
+    assert created and page.open_design_button.isVisibleTo(page)
+
+    # Guardar de nuevo con otra opción actualiza el mismo proyecto y no duplica ni al cliente.
+    page._choice_group.buttons()[0].click()
+    again, same_client = page.save_as_project()
+    assert again.id == project.id and same_client == client_id
+    assert len(state.repository.list_projects()) == 1 and len(state.repository.list_clients()) == 1
+
+    page.open_design_button.click()
+    assert opened and opened[0][0].id == project.id
+
+
+def test_asistente_rapido_ventana_principal_abre_el_proyecto_guardado(qapp, state, representative_year_weather):
+    window = MainWindow(state)
+    page = window.quick_page
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Buenos Aires").to_site())
+    )
+    page.bill_kwh_spin.setValue(300)
+    page.bill_amount_spin.setValue(30000)
+    page.calculate()
+    page.save_as_project()
+    assert len(window.projects_page._records) == 1
+    page.open_design_button.click()
+    assert window.tabs.currentWidget() is window.design_page
+    assert state.current_project is not None and state.current_project.site.name.startswith("Buenos Aires")
+
+
+def test_asistente_rapido_arma_la_propuesta_html_y_pide_el_pdf(qapp, state, representative_year_weather, tmp_path, monkeypatch):
+    page = _quick_page_with_quote(state, representative_year_weather)
+    page.client_edit.setText("Ana Pérez")
+    html = page.build_proposal_html()
+    assert "Ana Pérez" in html and page.chosen_offer().name in html
+
+    sent = {}
+    monkeypatch.setattr(page, "export_pdf_to", lambda h, path: sent.update(html=h, path=path) or True)
+    monkeypatch.setattr(
+        "ui.pages.quick_page.QFileDialog.getSaveFileName", staticmethod(lambda *a, **k: (str(tmp_path / "p.pdf"), ""))
+    )
+    page.pdf_button.click()
+    assert sent["path"] == tmp_path / "p.pdf" and "Propuesta de energía solar" in sent["html"]

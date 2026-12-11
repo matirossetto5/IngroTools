@@ -35,6 +35,8 @@ class MainWindow(QMainWindow):
             compact_forms(page)
 
         self.projects_page.project_opened.connect(self._on_project_opened)
+        self.quick_page.project_created.connect(lambda *_: self.projects_page.refresh())
+        self.quick_page.open_requested.connect(self._on_project_opened)
         self.projects_page.project_edited.connect(self._on_project_edited)
         self.projects_page.project_deleted.connect(self._on_project_deleted)
         self.projects_page.database_imported.connect(self._on_database_imported)
