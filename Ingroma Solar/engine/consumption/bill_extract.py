@@ -173,22 +173,44 @@ def _lines_from_ocr(results) -> str:
     return "\n".join("  ".join(t for _, _, t in sorted(line)) for line in lines)
 
 
-def extract_text_from_image(path: str | Path) -> str:
-    """Texto de una foto o captura de una factura, con OCR."""
-    results, _ = _ocr_engine()(str(path))
+def extract_text_from_image(path: str | Path, enhance: bool = False) -> str:
+    """Texto de una foto o captura de una factura, con OCR. `enhance` mejora contraste y tamaño
+    antes (ayuda en fotos oscuras, pero en capturas limpias puede empeorar la lectura)."""
+    results, _ = _ocr_engine()(_prepare_image(path) if enhance else str(path))
     return _lines_from_ocr(results)
 
 
-def extract_text(path: str | Path) -> str:
-    """Texto de una factura en PDF (digital o escaneado) o imagen. Los PDF con texto se leen
-    directo; los escaneados y las imágenes pasan por OCR."""
+def _prepare_image(path: str | Path):
+    """Imagen lista para el OCR: escala de grises, contraste y tamaño mínimo (las fotos chicas o
+    con poca luz se leen mucho mejor así). Sin Pillow/numpy se le pasa el archivo tal cual."""
+    try:
+        import numpy as np
+        from PIL import Image, ImageOps
+    except ImportError:
+        return str(path)
+    with Image.open(path) as img:
+        gray = ImageOps.autocontrast(ImageOps.exif_transpose(img).convert("L"), cutoff=1)
+    if gray.width < 1600:
+        factor = 1600 / gray.width
+        gray = gray.resize((1600, round(gray.height * factor)), Image.LANCZOS)
+    return np.array(gray)
+
+
+def extract_text_and_source(path: str | Path) -> tuple[str, bool]:
+    """Texto de una factura en PDF (digital o escaneado) o imagen, y si hizo falta OCR.
+    Los PDF con texto se leen directo; los escaneados y las imágenes pasan por OCR."""
     path = Path(path)
     if path.suffix.lower() in IMAGE_SUFFIXES:
-        return extract_text_from_image(path)
+        return extract_text_from_image(path), True
     text = extract_text_from_pdf(path)
     if len(text.strip()) >= 40:
-        return text
-    return _ocr_pdf_pages(path) or text
+        return text, False
+    ocr = _ocr_pdf_pages(path)
+    return (ocr, True) if ocr else (text, False)
+
+
+def extract_text(path: str | Path) -> str:
+    return extract_text_and_source(path)[0]
 
 
 def _ocr_pdf_pages(path: Path) -> str:
@@ -383,7 +405,19 @@ def detect_bill_data(text: str) -> DetectedBill:
 
 def detect_bill_in_file(path: str | Path) -> DetectedBill:
     """Detecta los datos de una factura en PDF (digital o escaneado) o en una imagen."""
-    return detect_bill_data(extract_text(path))
+    text, used_ocr = extract_text_and_source(path)
+    detected = detect_bill_data(text)
+    if used_ocr and Path(path).suffix.lower() in IMAGE_SUFFIXES and not detected.has_core_data:
+        # Segunda pasada con la imagen mejorada; se queda con la que detectó más datos.
+        retry = detect_bill_data(extract_text_from_image(path, enhance=True))
+        found = lambda d: sum(v is not None for v in (d.period_start, d.kwh, d.amount))
+        if found(retry) > found(detected):
+            detected = retry
+    if used_ocr:
+        # Una foto se lee con errores (un dígito de más o de menos pasa inadvertido): se pide revisar todo.
+        detected.confidence = dict.fromkeys(detected.confidence, "baja")
+        detected.warnings.insert(0, "Factura leída desde una foto: revisá todos los datos contra el papel.")
+    return detected
 
 
 def detect_bill_in_pdf(path: str | Path) -> DetectedBill:
