@@ -11,7 +11,7 @@ Genera `dist/IngromaSolar/` (modo onedir: más rápido de arrancar que un
 
 import os
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 APP_NAME = "IngromaSolar"
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
@@ -19,6 +19,16 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 # pvlib trae embebidas las bases CEC/Sandia de paneles e inversores
 # (Etapa 2) como archivos CSV que PyInstaller no detecta automáticamente.
 datas = collect_data_files("pvlib")
+
+# OCR de facturas en foto (rapidocr + onnxruntime): los modelos .onnx y los config.yaml son datos que
+# PyInstaller no detecta, y onnxruntime trae librerías nativas. Si el OCR no está instalado, la app
+# igual arranca y solo lee facturas en PDF con texto (ver `OcrUnavailableError`).
+binaries = []
+try:
+    datas += collect_data_files("rapidocr_onnxruntime")
+    binaries += collect_dynamic_libs("onnxruntime")
+except Exception:  # noqa: BLE001 - paquete opcional ausente
+    pass
 
 # Marca común de la plataforma (shared/ingro_brand): el paquete se importa
 # desde `shared/` y sus assets + QSS no los detecta PyInstaller solos.
@@ -31,9 +41,9 @@ datas += [
 a = Analysis(
     [os.path.join(ROOT, "ui", "app.py")],
     pathex=[ROOT, SHARED],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
-    hiddenimports=[],
+    hiddenimports=["rapidocr_onnxruntime", "onnxruntime"],
     hookspath=[],
     runtime_hooks=[],
     excludes=[],

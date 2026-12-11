@@ -47,6 +47,12 @@ nueva, conviene:
   [manual de usuario](manual_usuario.md).
 - Confirmar que la búsqueda de paneles/inversores del catálogo funciona
   (ejercita la carga de los CSV de pvlib empaquetados).
+- Confirmar que el asistente rápido lee una factura en foto (PNG/JPG): ejercita el OCR empaquetado.
+  El spec incluye los modelos de `rapidocr_onnxruntime` (`.onnx`, unos 13 MB) y las librerías nativas de
+  `onnxruntime`; junto con OpenCV (~85 MB), onnxruntime (~66 MB), shapely y pyclipper suman unos 170 MB sin comprimir a la
+  carpeta de la aplicación (medido en Linux; el instalador comprimido pesa bastante menos). Si el tamaño importa más
+  que leer fotos, se puede instalar sin el OCR (`pip install -e ".[ui]"` y quitar `rapidocr-onnxruntime` de
+  `pyproject.toml`): la app sigue leyendo PDF con texto y avisa que falta el reconocimiento para fotos.
 
 ## Versión
 
