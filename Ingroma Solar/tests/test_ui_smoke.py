@@ -1988,6 +1988,27 @@ def test_asistente_rapido_permite_corregir_lo_leido_en_la_tabla(qapp, state, tmp
     assert "No se pudo" in page.status_label.text()
 
 
+def test_asistente_rapido_guarda_las_facturas_cargadas_en_el_proyecto(
+    qapp, state, tmp_path, representative_year_weather
+):
+    pytest.importorskip("pymupdf")
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    page.city_combo.setCurrentText("Rosario, Santa Fe")
+    state.remember_weather(
+        WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
+    )
+    page.add_pdfs([_factura_pdf(tmp_path / "f.pdf", "01/09/2025", "31/10/2025", 620, "98.500,45")])
+    page.bills_table.item(0, 2).setText("700")
+    page.calculate()
+    project, _client = page.save_as_project()
+    assert [(b.kwh, b.period_start.isoformat()) for b in project.consumption_bills] == [(700, "2025-09-01")]
+    assert state.repository.get_project(project.id).project.consumption_bills[0].kwh == 700
+
+
 def test_asistente_rapido_suma_varias_facturas_y_usa_el_año_completo(
     qapp, state, tmp_path, representative_year_weather
 ):

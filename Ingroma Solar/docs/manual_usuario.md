@@ -347,3 +347,5 @@ El asistente rápido se adapta a ventanas angostas (por ejemplo en una notebook 
 ### Corregir lo que se leyó de cada factura
 
 En la lista de facturas cargadas podés corregir el período, los kWh o el importe con doble clic sobre la celda; la fila pasa a «✓ Corregida» y los números se recalculan. Si escribís algo que no se entiende, se vuelve al valor anterior y se avisa. Al pasar el mouse sobre una fila se ve con cuánta seguridad se leyó cada dato y qué avisos hubo.
+
+Al guardar la propuesta como proyecto, las facturas cargadas (con tus correcciones) quedan en el proyecto: al abrirlo en Diseño, el paso de consumo ya las muestra y usa el consumo mes a mes real.

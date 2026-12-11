@@ -813,6 +813,7 @@ class QuickPage(QWidget):
             installation_type=InstallationType.RESIDENTIAL,
             site=site,
             annual_consumption_kwh=round(quote.annual_consumption_kwh),
+            consumption_bills=[bill for _, bill, _ in self._pdf_bills],  # con las correcciones del usuario
             notes=(
                 f"Creado con el asistente rápido: opción «{offer.name}», {offer.n_panels} paneles de "
                 f"{num(quote.assumptions.panel_wp)} Wp, inversión estimada US$ {num(offer.capex_usd)}."
