@@ -371,3 +371,5 @@ Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fue
 ### Tus precios quedan guardados
 
 Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.
+
+Si pasan más de 30 días sin que toques el dólar guardado, arriba de «Supuestos (avanzado)» aparece un aviso: «Revisar dólar» te lleva al campo para actualizarlo y «Sigue igual» confirma que el valor sigue vigente (el aviso se va por otros 30 días).

@@ -7,6 +7,7 @@ la pestaña Diseño (modo experto)."""
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -74,6 +75,9 @@ _GLOSSARY = (
     "• Se paga en: los años que tardás en recuperar la inversión con el ahorro. Después, el ahorro es ganancia.\n"
     "• Ocupa: los m² de techo que necesitan los paneles."
 )
+USD_UPDATED_KEY = "usd_updated"
+"""Clave (en el archivo de supuestos propios) de cuándo se tocó por última vez el dólar."""
+
 QUICK_INPUTS_KEY = "quick_wizard"
 """Clave de `Project.design_inputs` donde el asistente guarda lo cargado, para retomarlo."""
 
@@ -297,6 +301,20 @@ class QuickPage(QWidget):
         adv.addRow("Pago por energía inyectada", help_field(
             self.export_spin, "Lo que reconoce la distribuidora por la energía que inyectás, como porcentaje de lo que "
             "pagás por comprarla. Depende de la distribuidora y la provincia."))
+        self.usd_notice = QWidget()
+        notice_row = QHBoxLayout(self.usd_notice)
+        notice_row.setContentsMargins(0, 0, 0, 0)
+        self.usd_notice_label = QLabel("")
+        self.usd_notice_label.setWordWrap(True)
+        self.usd_notice_label.setStyleSheet("color: #b45309;")
+        review_button = QPushButton("Revisar dólar")
+        review_button.clicked.connect(self._review_usd)
+        keep_button = QPushButton("Sigue igual")
+        keep_button.clicked.connect(self._confirm_usd)
+        notice_row.addWidget(self.usd_notice_label, 1)
+        notice_row.addWidget(review_button)
+        notice_row.addWidget(keep_button)
+        self.usd_notice.setVisible(False)
         self.reset_defaults_button = QPushButton("Volver a los valores de fábrica")
         self.reset_defaults_button.setToolTip("Descarta tus valores guardados y usa los que trae la aplicación")
         self.reset_defaults_button.clicked.connect(self.reset_assumptions)
@@ -389,6 +407,7 @@ class QuickPage(QWidget):
         self._narrow: bool | None = None
         self._relayout(narrow=False)
         layout.addLayout(self._grid)
+        layout.addWidget(self.usd_notice)
         layout.addWidget(self.advanced_group)
         layout.addWidget(self.calc_button)
         layout.addWidget(self.status_label)
@@ -419,6 +438,7 @@ class QuickPage(QWidget):
     def _load_saved_assumptions(self) -> None:
         """Pone en el formulario los supuestos propios guardados (si hay) y empieza a guardar los cambios."""
         saved = self._state.load_quick_defaults()
+        self._usd_updated: float | None = saved.get(USD_UPDATED_KEY)
         for name in self._ASSUMPTION_SPINS:
             if name in saved:
                 getattr(self, name).setValue(saved[name])
@@ -429,13 +449,50 @@ class QuickPage(QWidget):
         }
         for name in self._ASSUMPTION_SPINS:
             getattr(self, name).valueChanged.connect(self._save_assumptions)
+        self._refresh_usd_notice()
+
+    USD_STALE_DAYS = 30
+    """Pasado este tiempo sin tocar el dólar guardado, se sugiere revisarlo."""
 
     def _save_assumptions(self, *_args) -> None:
+        if self.sender() is self.usd_spin:
+            self._usd_updated = time.time()
         values = {n: getattr(self, n).value() for n in self._ASSUMPTION_SPINS}
+        if values == self._factory_values:
+            to_save = None
+        else:
+            to_save = {**values, **({USD_UPDATED_KEY: self._usd_updated} if self._usd_updated else {})}
         try:
-            self._state.save_quick_defaults(None if values == self._factory_values else values)
+            self._state.save_quick_defaults(to_save)
         except OSError:
             pass  # sin permiso de escritura: los valores rigen en esta sesión pero no se recuerdan
+        self._refresh_usd_notice()
+
+    def usd_is_stale(self) -> bool:
+        """El dólar es un valor propio (guardado) y hace más de `USD_STALE_DAYS` días que no se toca."""
+        if not self._usd_updated or self.usd_spin.value() == self._factory_values["usd_spin"]:
+            return False
+        return (time.time() - self._usd_updated) > self.USD_STALE_DAYS * 86400
+
+    def _refresh_usd_notice(self) -> None:
+        stale = self.usd_is_stale()
+        self.usd_notice.setVisible(stale)
+        if stale:
+            days = int((time.time() - self._usd_updated) // 86400)
+            self.usd_notice_label.setText(
+                f"Hace {days} días que no actualizás el dólar ($ {num(self.usd_spin.value())}). ¿Sigue vigente?"
+            )
+
+    def _review_usd(self) -> None:
+        self.advanced_group.setChecked(True)
+        self._go_to_step(1)
+        self.usd_spin.setFocus()
+        self.usd_spin.selectAll()
+
+    def _confirm_usd(self) -> None:
+        self._usd_updated = time.time()
+        self._save_assumptions()
+        self._say("Listo: el dólar queda como vigente.", ok=True)
 
     def reset_assumptions(self) -> None:
         for name, value in self._factory_values.items():
@@ -443,10 +500,12 @@ class QuickPage(QWidget):
             spin.blockSignals(True)
             spin.setValue(value)
             spin.blockSignals(False)
+        self._usd_updated = None
         try:
             self._state.save_quick_defaults(None)
         except OSError:
             pass
+        self._refresh_usd_notice()
         self._inputs_changed()
         self._say("Supuestos restablecidos a los valores de fábrica.", ok=True)
 

@@ -2181,6 +2181,34 @@ def test_asistente_rapido_recuerda_los_supuestos_propios(qapp, state):
     assert QuickPage(state).cost_spin.value() == pytest.approx(0.9)
 
 
+def test_asistente_rapido_avisa_si_el_dolar_guardado_esta_viejo(qapp, state):
+    import json
+    import time
+
+    from ui.pages.quick_page import QuickPage
+
+    page = QuickPage(state)
+    assert not page.usd_is_stale() and not page.usd_notice.isVisibleTo(page)
+    page.usd_spin.setValue(1600)  # lo toca hoy: no hay aviso
+    assert not page.usd_is_stale()
+
+    hace_45_dias = time.time() - 45 * 86400
+    state.quick_defaults_path.write_text(
+        json.dumps({"usd_spin": 1600, "usd_updated": hace_45_dias}), encoding="utf-8"
+    )
+    vieja = QuickPage(state)
+    assert vieja.usd_is_stale() and vieja.usd_notice.isVisibleTo(vieja)
+    assert "45 días" in vieja.usd_notice_label.text()
+
+    vieja._confirm_usd()  # «Sigue igual»
+    assert not vieja.usd_is_stale() and not vieja.usd_notice.isVisibleTo(vieja)
+    assert not QuickPage(state).usd_is_stale()
+
+    # el dólar de fábrica no genera aviso (no hay fecha que comparar)
+    state.quick_defaults_path.write_text(json.dumps({"cost_spin": 1.1}), encoding="utf-8")
+    assert not QuickPage(state).usd_is_stale()
+
+
 def test_asistente_rapido_ignora_un_archivo_de_supuestos_dañado(qapp, state):
     from ui.pages.quick_page import QuickPage
 
