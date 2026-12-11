@@ -36,6 +36,10 @@ class DesignSession:
     heatmap: Any = None
     tariff_structure: Any = None
     economic_scheme: Any = None
+    economic_currency: str = "ARS"
+    """Moneda del análisis con el que se calculó `economic_result` ("ARS" o "USD")."""
+    economic_exchange_rate: float = 1.0
+    """Tipo de cambio inicial (pesos por dólar) usado en ese análisis."""
     consumption_source: str = ""
     electrical: Any = None
     """Cables y protecciones (`ElectricalDesign`) del dimensionamiento vigente."""
@@ -74,6 +78,7 @@ class DesignSession:
                 round(self.economic_result.irr, 4) if self.economic_result.irr is not None else None
             )
             snapshot["lcoe_per_kwh"] = round(self.economic_result.lcoe_per_kwh, 4)
+            snapshot["economic_currency"] = self.economic_currency
         return snapshot
 
 

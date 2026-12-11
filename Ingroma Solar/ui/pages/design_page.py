@@ -9,10 +9,9 @@ parámetros se piden en cada paso."""
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import datetime as dt
 import webbrowser
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +82,7 @@ from engine.electrical.system_design import WiringInputs, design_electrical_syst
 from engine.financial import (
     CapexBreakdown,
     CompensationScheme,
+    CurrencyModel,
     ElectricityTariff,
     OpexParameters,
     TariffStructure,
@@ -1336,7 +1336,6 @@ class DesignPage(QWidget):
             self.cost_bos_spin, self.cost_labor_spin, self.cost_battery_spin, self.opex_spin,
         )
         self.cost_currency_combo.currentIndexChanged.connect(self._sync_cost_currency)
-        self._sync_cost_currency()
         self.inverter_replacement_spin = _int_spin(0, 0, 40)
         self.inverter_replacement_spin.setSpecialValueText("(sin reemplazo)")
         self.inverter_replacement_spin.setPrefix("año ")
@@ -1404,7 +1403,30 @@ class DesignPage(QWidget):
         _years_suffix(self.lifetime_spin)
         analysis_form.addRow("Vida útil analizada", self.lifetime_spin)
 
+        self.analysis_currency_combo = QComboBox()
+        self.analysis_currency_combo.addItem("$ (pesos)", "ARS")
+        self.analysis_currency_combo.addItem("US$ (dólares)", "USD")
+        self.analysis_currency_combo.setToolTip(
+            "Moneda en que se expresan VAN, flujo de caja y LCOE. En dólares, cada año se convierte con el "
+            "tipo de cambio de ese año (el inicial más la devaluación estimada)."
+        )
+        analysis_form.addRow("Moneda del análisis", self.analysis_currency_combo)
+        self.analysis_currency_combo.currentIndexChanged.connect(self._sync_cost_currency)
+        self.devaluation_spin = _percent_spin(0.0, minimum=0.0, maximum=300.0)
+        self.devaluation_spin.setToolTip(
+            "Devaluación anual estimada del peso. Hace subir en pesos los costos dolarizados y baja en dólares "
+            "el ahorro (la tarifa está en pesos). Si es igual a la escalación de la tarifa, el ahorro en "
+            "dólares queda constante. 0 = tipo de cambio fijo."
+        )
+        self.devaluation_label = QLabel("Devaluación anual estimada")
+        analysis_form.addRow(self.devaluation_label, self.devaluation_spin)
+        self._sync_cost_currency()
+
         self.discount_rate_spin = _percent_spin(10.0, minimum=1.0)
+        self.discount_rate_spin.setToolTip(
+            "Tasa de descuento en la moneda del análisis: una tasa en dólares suele ser bastante menor que "
+            "una en pesos nominales."
+        )
         analysis_form.addRow("Tasa de descuento", self.discount_rate_spin)
 
         self.down_payment_spin = _percent_spin(100.0, maximum=100.0)
@@ -1440,14 +1462,14 @@ class DesignPage(QWidget):
         years = battery_replacement_years(life, int(self.lifetime_spin.value()))
         return years, self.cost_battery_spin.value() * fx * sizing.n_batteries, life, auto
 
-    def _battery_assumption_row(self, sizing) -> dict[str, str]:
+    def _battery_assumption_row(self, sizing, view: float = 1.0, cur: str = "$") -> dict[str, str]:
         years, cost, life, auto = self._battery_replacement_plan(sizing, self._cost_to_local())
         if life is None:
             return {}
         origin = "según ciclos simulados y vida de la química" if auto else "indicada"
         text = f"vida {num(life, 1)} años ({origin}); "
         text += (f"reemplazo en {'el año' if len(years) == 1 else 'los años'} " + ", ".join(map(str, years))
-                 + f" ($ {num(cost)} cada uno)") if years else "sin reemplazo dentro de la vida analizada"
+                 + f" ({cur} {num(cost * view)} cada uno)") if years else "sin reemplazo dentro de la vida analizada"
         return {"Reemplazo de baterías": text}
 
     def load_project(self) -> None:
@@ -1573,10 +1595,27 @@ class DesignPage(QWidget):
             return self.exchange_rate_spin.value()
         return 1.0
 
+    def _analysis_in_usd(self) -> bool:
+        return self.analysis_currency_combo.currentData() == "USD"
+
+    def _currency_symbol(self) -> str:
+        """Símbolo de la moneda en que se muestran los resultados económicos."""
+        return "US$" if self._analysis_in_usd() else "$"
+
+    def _currency_model(self) -> CurrencyModel:
+        return CurrencyModel(
+            analysis_currency=self.analysis_currency_combo.currentData(),
+            initial_exchange_rate=self.exchange_rate_spin.value(),
+            annual_devaluation=self.devaluation_spin.value() / 100,
+        )
+
     def _sync_cost_currency(self, *_args) -> None:
         usd = self.cost_currency_combo.currentData() == "USD"
-        self.exchange_rate_spin.setVisible(usd)
-        self.exchange_rate_label.setVisible(usd)
+        needs_fx = usd or self._analysis_in_usd()
+        self.exchange_rate_spin.setVisible(needs_fx)
+        self.exchange_rate_label.setVisible(needs_fx)
+        self.devaluation_spin.setVisible(needs_fx)
+        self.devaluation_label.setVisible(needs_fx)
         for spin in self._cost_spins:
             spin.setPrefix("US$ " if usd else "$ ")
 
@@ -2485,7 +2524,10 @@ class DesignPage(QWidget):
             inverter_replacement_cost=self.cost_inverter_spin.value() * fx * sizing.n_inverters if replacement_year else 0.0,
             battery_replacement_years=battery_years,
             battery_replacement_cost=battery_cost if battery_years else 0.0,
+            # equipos en dólares: sus reemplazos y el O&M suben en pesos con la devaluación
+            local_currency_drift=self.devaluation_spin.value() / 100 if self.cost_currency_combo.currentData() == "USD" else 0.0,
         )
+        currency = self._currency_model()
         utility = sizing.installation_type == InstallationType.UTILITY_SCALE
         scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
         escalation = self.escalation_spin.value() / 100
@@ -2514,7 +2556,7 @@ class DesignPage(QWidget):
             QMessageBox.critical(self, "Tarifa inválida", str(exc))
             return
 
-        def evaluate(selected_scheme, capex_override=None, cash_purchase=False):
+        def evaluate(selected_scheme, capex_override=None, cash_purchase=False, in_analysis_currency=True):
             tariff.compensation_scheme = selected_scheme
             terms = dict(financing)
             if cash_purchase:
@@ -2529,7 +2571,8 @@ class DesignPage(QWidget):
                 annual_consumption_kwh=balance.consumption_kwh if balance is not None else 0.0,
                 tariff=tariff, opex=opex, discount_rate=self.discount_rate_spin.value() / 100,
                 self_consumption_ratio=0.0 if balance is None else None,
-                consumption_growth_rate=growth, annual_value_fn=value_fn, **terms,
+                consumption_growth_rate=growth, annual_value_fn=value_fn,
+                currency=currency if in_analysis_currency else None, **terms,
             )
 
         try:
@@ -2542,12 +2585,21 @@ class DesignPage(QWidget):
             return
         tariff.compensation_scheme = scheme
         # Para la propuesta: la misma economía con el precio de venta, al contado.
-        self._evaluate_for_client = lambda price_capex: evaluate(scheme, price_capex, cash_purchase=True)
+        # La propuesta al cliente va siempre en pesos nominales.
+        self._evaluate_for_client = lambda price_capex: evaluate(
+            scheme, price_capex, cash_purchase=True, in_analysis_currency=False
+        )
         self._production_by_year = production
         design.economic_result = result
         design.capex = capex
         design.tariff_structure = structure
         design.economic_scheme = scheme
+        design.economic_currency = currency.analysis_currency
+        design.economic_exchange_rate = currency.initial_exchange_rate
+        cur = self._currency_symbol()
+        # el desglose del CAPEX se muestra en la moneda del análisis (el guardado queda en pesos)
+        view = 1.0 / currency.initial_exchange_rate if currency.in_usd else 1.0
+        capex_total_view = capex.total * view
 
         irr_text = f"{num(result.irr * 100, 1)} %" if result.irr is not None else "no se encontró"
         payback_text = (
@@ -2557,27 +2609,27 @@ class DesignPage(QWidget):
             f"{num(result.discounted_payback_years, 1)} años" if result.discounted_payback_years is not None else "no se recupera"
         )
         self.economics_kpis.set_cards([
-            ("Inversión (CAPEX)", f"$ {num(capex.total)}", None),
-            ("VAN", f"$ {num(result.npv)}", "good" if result.npv > 0 else "bad"),
+            ("Inversión (CAPEX)", f"{cur} {num(capex_total_view)}", None),
+            ("VAN", f"{cur} {num(result.npv)}", "good" if result.npv > 0 else "bad"),
             ("TIR", irr_text, None),
             ("Recupero simple", payback_text, "good" if result.simple_payback_years is not None else "bad"),
-            ("LCOE", f"$ {num(result.lcoe_per_kwh, 2)}/kWh", None),
+            ("LCOE", f"{cur} {num(result.lcoe_per_kwh, 2)}/kWh", None),
         ])
         self._mark_calculated("economics")
         self._refresh_proposal_price()
         self.economics_table.set_pairs([
-            ("CAPEX total", f"$ {num(capex.total)}"), ("VAN", f"$ {num(result.npv)}"), ("TIR", irr_text),
+            ("CAPEX total", f"{cur} {num(capex_total_view)}"), ("VAN", f"{cur} {num(result.npv)}"), ("TIR", irr_text),
             ("Payback simple", payback_text), ("Payback descontado", disc_text),
-            ("LCOE", f"$ {num(result.lcoe_per_kwh, 2)} / kWh"),
+            ("LCOE", f"{cur} {num(result.lcoe_per_kwh, 2)} / kWh"),
         ], headers=("Indicador", "Valor"))
         parts = [(label, value) for label, value in (
             ("Módulos", capex.modules), ("Inversores", capex.inverters), ("Baterías", capex.batteries),
             ("Estructura", capex.structure), ("BOS eléctrico", capex.electrical_bos),
             ("Mano de obra", capex.installation_labor)) if value > 0]
-        self.capex_chart.set_svg(stacked_bar_svg(parts, unit="$") if parts else None)
+        self.capex_chart.set_svg(stacked_bar_svg([(n, v * view) for n, v in parts], unit=cur) if parts else None)
         total = capex.total or 1.0
-        self.capex_table.set_rows(["Rubro", "Monto", "%"], [[n, f"$ {num(v)}", f"{num(v / total * 100)} %"] for n, v in parts]
-                                  + [["Total", f"$ {num(capex.total)}", "100 %"]])
+        self.capex_table.set_rows(["Rubro", "Monto", "%"], [[n, f"{cur} {num(v * view)}", f"{num(v / total * 100)} %"] for n, v in parts]
+                                  + [["Total", f"{cur} {num(capex_total_view)}", "100 %"]])
         years = [int(y) for y in result.cash_flows.index]
         flows = [float(v) for v in result.cash_flows.to_list()]
         cumulative = []
@@ -2585,13 +2637,13 @@ class DesignPage(QWidget):
         for v in flows:
             acc += v
             cumulative.append(acc)
-        self.cashflow_chart.set_svg(cashflow_chart_svg(years, flows, cumulative))
+        self.cashflow_chart.set_svg(cashflow_chart_svg(years, flows, cumulative, currency=cur))
         if comparison:
             self.schemes_table.set_rows(
                 ["Esquema", "VAN", "TIR", "Payback simple", "LCOE"],
-                [[label, f"$ {num(r.npv)}", f"{num(r.irr * 100, 1)} %" if r.irr is not None else "—",
+                [[label, f"{cur} {num(r.npv)}", f"{num(r.irr * 100, 1)} %" if r.irr is not None else "—",
                   f"{num(r.simple_payback_years, 1)} años" if r.simple_payback_years is not None else "—",
-                  f"$ {num(r.lcoe_per_kwh, 2)}"] for label, r in comparison],
+                  f"{cur} {num(r.lcoe_per_kwh, 2)}"] for label, r in comparison],
             )
         else:
             self.schemes_table.setVisible(False)
@@ -2601,11 +2653,11 @@ class DesignPage(QWidget):
 
         self._append_result(
             "\n--- Análisis económico (Etapa 7) ---\n"
-            f"CAPEX total: $ {num(capex.total)}\n"
-            f"VAN: $ {num(result.npv)}\n"
+            f"CAPEX total: {cur} {num(capex_total_view)}\n"
+            f"VAN: {cur} {num(result.npv)}\n"
             f"TIR: {irr_text}\n"
             f"Payback simple: {payback_text}\n"
-            f"LCOE: $ {num(result.lcoe_per_kwh, 2)} / kWh"
+            f"LCOE: {cur} {num(result.lcoe_per_kwh, 2)} / kWh"
         )
         if balance is None and not utility:
             self._append_result("Aviso: sin balance horario, no se pudo valorizar con la tarifa mensual.")
@@ -2638,6 +2690,7 @@ class DesignPage(QWidget):
             dc_cable=design.electrical.dc_cable if design.electrical is not None else None,
             ac_cable=design.electrical.ac_cable if design.electrical is not None else None,
             grounding_cable=design.electrical.grounding_cable if design.electrical is not None else None,
+            electrical=design.electrical,
             protections=design.electrical.protection_devices if design.electrical is not None else [],
             min_cell_temp_c=design.sizing_result.min_cell_temp_c,
             max_cell_temp_c=design.sizing_result.max_cell_temp_c,
@@ -2702,9 +2755,13 @@ class DesignPage(QWidget):
 
         diagram_svg, layout_svg, view3d_svg, _ = self._diagram_svgs(sizing, panel, inverter)
 
+        # Los importes del informe van en la moneda con la que se calculó la economía.
+        report_usd = design.economic_currency == "USD"
+        cur = "US$" if report_usd else "$"
+        view = 1.0 / design.economic_exchange_rate if report_usd else 1.0
         bom_items = []
         if design.capex is not None:
-            fx = self._cost_to_local()  # el cómputo va en pesos, igual que el CAPEX
+            fx = self._cost_to_local() * view  # el cómputo va en pesos, igual que el CAPEX
             bom_items = [
                 BOMItem("Paneles", panel.name, sizing.n_panels, "u", self.cost_per_panel_spin.value() * fx),
                 BOMItem("Inversor", inverter.name, sizing.n_inverters, "u", self.cost_inverter_spin.value() * fx),
@@ -2716,6 +2773,9 @@ class DesignPage(QWidget):
             if battery is not None:
                 bom_items.insert(2, BOMItem("Baterías", battery.name, sizing.n_batteries, "u",
                                             self.cost_battery_spin.value() * fx))
+        report_capex = design.capex
+        if report_usd and design.capex is not None:
+            report_capex = CapexBreakdown(**{f.name: getattr(design.capex, f.name) * view for f in fields(design.capex)})
 
         multi_year = None
         losses_rows = None
@@ -2746,10 +2806,17 @@ class DesignPage(QWidget):
                 "Degradación anual de los paneles": f"{num(self._losses.annual_degradation * 100, 2)} %",
                 "Reemplazo de inversores": (
                     f"año {int(self.inverter_replacement_spin.value())} "
-                    f"($ {num(self.cost_inverter_spin.value() * self._cost_to_local() * sizing.n_inverters)})"
+                    f"({cur} {num(self.cost_inverter_spin.value() * self._cost_to_local() * sizing.n_inverters * view)})"
                     if 0 < self.inverter_replacement_spin.value() <= self.lifetime_spin.value() else "Sin reemplazo"
                 ),
-                **self._battery_assumption_row(sizing),
+                **self._battery_assumption_row(sizing, view, cur),
+                **(
+                    {
+                        "Moneda del análisis": "dólares (US$), con el tipo de cambio de cada año",
+                        "Tipo de cambio inicial": f"$ {num(design.economic_exchange_rate, 2)} por US$",
+                        "Devaluación anual estimada": f"{num(self.devaluation_spin.value(), 1)} %",
+                    } if report_usd else {}
+                ),
                 "Pago inicial": f"{num(self.down_payment_spin.value())} %"
                 + (f" (crédito {num(self.loan_rate_spin.value(), 1)} % a {int(self.loan_term_spin.value())} años)"
                    if self.down_payment_spin.value() < 100 else ""),
@@ -2765,7 +2832,7 @@ class DesignPage(QWidget):
             compliance_issues=design.compliance_issues, bom_items=bom_items,
             system_rows=system_summary_rows(sizing, panel, inverter, battery),
             daily_profile_kw=design.daily_profile, production_heatmap_kwh=design.heatmap,
-            capex=design.capex, tariff_rows=tariff_rows, economic_assumptions=assumptions,
+            capex=report_capex, tariff_rows=tariff_rows, economic_assumptions=assumptions, currency_symbol=cur,
             cable_rows=cable_rows(design.electrical) if design.electrical is not None else None,
             protection_rows=protection_rows(design.electrical) if design.electrical is not None else None,
             electrical_inputs=self._electrical_input_rows() if design.electrical is not None else None,

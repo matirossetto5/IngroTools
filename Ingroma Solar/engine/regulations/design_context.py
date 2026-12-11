@@ -10,6 +10,7 @@ el checklist se puede correr en cualquier etapa del proceso de diseño
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from engine.catalog.battery import Battery
 from engine.catalog.cabling import CableSpec, ProtectionDevice
@@ -17,6 +18,9 @@ from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.models.project import Project
 from engine.sizing.string_config import StringConfiguration
+
+if TYPE_CHECKING:
+    from engine.electrical.system_design import ElectricalDesign
 
 
 @dataclass
@@ -39,6 +43,9 @@ class DesignContext:
     string_configurations: list[StringConfiguration] = field(default_factory=list)
     """Configuración de cada grupo de inversores distinto (si hay más de uno);
     si queda vacía se usa `string_configuration`."""
+    electrical: ElectricalDesign | None = None
+    """Diseño eléctrico completo (cables por grupo con su caída de tensión y los límites
+    elegidos); permite verificar la caída de tensión de cada circuito."""
     min_cell_temp_c: float | None = None
     """Temperatura de celda mínima de diseño (Voc máxima); `None` = la del motor."""
     max_cell_temp_c: float | None = None

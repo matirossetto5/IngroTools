@@ -81,3 +81,8 @@ def test_invalid_inputs_are_rejected(sample_panel, sample_inverter):
         _design(sample_panel, sample_inverter, derating=0)
     with pytest.raises(ValueError):
         _design(sample_panel, sample_inverter, ac_length_m=0)
+
+
+def test_extremely_long_run_does_not_crash_and_reports_the_excess_drop(sample_panel, sample_inverter):
+    group = _design(sample_panel, sample_inverter, dc_length_m=50000.0).groups[0]
+    assert group.dc_cable.voltage_drop_pct > 1.5  # la regla normativa lo avisa; antes: KeyError

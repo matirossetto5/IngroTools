@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from engine.financial.costs import CapexBreakdown, OpexParameters
+from engine.financial.currency import CurrencyModel
 from engine.financial.financing import build_debt_service_schedule
 from engine.financial.metrics import (
     compute_discounted_payback_years,
@@ -30,6 +31,8 @@ class EconomicResult:
     simple_payback_years: float | None
     discounted_payback_years: float | None
     lcoe_per_kwh: float
+    currency: str = "ARS"
+    """Moneda en la que están expresados los flujos y las métricas."""
 
 
 def build_project_cash_flows(
@@ -98,9 +101,15 @@ def evaluate_project_economics(
     loan_interest_rate: float = 0.0,
     loan_term_years: int = 0,
     annual_value_fn: Callable[[int, float], float] | None = None,
+    currency: CurrencyModel | None = None,
 ) -> EconomicResult:
     """Arma el flujo de caja del proyecto y calcula VAN, TIR, payback
-    simple/descontado y LCOE en un solo paso."""
+    simple/descontado y LCOE en un solo paso.
+
+    Todos los importes de entrada están en pesos (nominales). Con `currency` en dólares,
+    el flujo, el CAPEX y el OPEX de cada año se pasan a dólares con el tipo de cambio de
+    ese año antes de calcular las métricas; `discount_rate` es entonces una tasa en
+    dólares. Los costos dolarizados se devalúan con `OpexParameters.local_currency_drift`."""
     cash_flows = build_project_cash_flows(
         capex.total,
         production_by_year_kwh,
@@ -115,17 +124,23 @@ def evaluate_project_economics(
         annual_value_fn,
     )
 
+    capex_total = capex.total
+    opex_by_year = [opex.annual_cost(capex.total, year) for year in production_by_year_kwh.index]
+    if currency is not None and currency.in_usd:
+        cash_flows = pd.Series(
+            [currency.to_analysis(float(v), int(y)) for y, v in cash_flows.items()], index=cash_flows.index
+        )
+        capex_total = currency.to_analysis(capex_total, 0)
+        opex_by_year = [currency.to_analysis(v, int(y)) for y, v in zip(production_by_year_kwh.index, opex_by_year, strict=True)]
+
     npv = compute_npv(cash_flows.to_list(), discount_rate)
     try:
         irr = compute_irr(cash_flows.to_list())
     except ValueError:
         irr = None
 
-    opex_by_year = [
-        opex.annual_cost(capex.total, year) for year in production_by_year_kwh.index
-    ]
     lcoe = compute_lcoe(
-        capex.total, opex_by_year, production_by_year_kwh.to_list(), discount_rate
+        capex_total, opex_by_year, production_by_year_kwh.to_list(), discount_rate
     )
 
     return EconomicResult(
@@ -137,4 +152,5 @@ def evaluate_project_economics(
             cash_flows.to_list(), discount_rate
         ),
         lcoe_per_kwh=lcoe,
+        currency=currency.analysis_currency if currency is not None else "ARS",
     )

@@ -178,13 +178,15 @@ def _section_by_ampacity(current_a: float, table: dict[float, float], derating: 
     )
 
 
-def _section_by_drop(current_a, length_m, max_drop_pct, voltage_v, phases, minimum) -> float:
-    for section in STANDARD_CROSS_SECTIONS_MM2:
-        if section < minimum:
-            continue
+def _section_by_drop(current_a, length_m, max_drop_pct, voltage_v, phases, minimum, table) -> float:
+    """Menor sección que cumple la caída. Si ninguna de las que tienen ampacidad en la
+    tabla alcanza (tendido larguísimo), devuelve la mayor de ellas: la caída resultante
+    supera el límite y la regla normativa de caída de tensión lo avisa."""
+    candidates = [s for s in STANDARD_CROSS_SECTIONS_MM2 if s >= minimum and s in table]
+    for section in candidates:
         if compute_voltage_drop_percent(current_a, length_m, section, voltage_v, phases=phases) <= max_drop_pct:
             return section
-    return STANDARD_CROSS_SECTIONS_MM2[-1]
+    return candidates[-1]
 
 
 def _size_cable(
@@ -193,7 +195,7 @@ def _size_cable(
     max_voltage_v: float, cable_name: str,
 ) -> CableSizing:
     by_ampacity = _section_by_ampacity(design_current_a, table, derating, minimum)
-    by_drop = _section_by_drop(operating_current_a, length_m, max_drop_pct, voltage_v, phases, minimum)
+    by_drop = _section_by_drop(operating_current_a, length_m, max_drop_pct, voltage_v, phases, minimum, table)
     section = max(by_ampacity, by_drop)
     if section == minimum and by_ampacity == minimum and by_drop == minimum:
         governed = "sección mínima"

@@ -637,6 +637,50 @@ def test_no_wind_or_snow_in_design_and_old_inputs_are_ignored(qapp, state, rosar
     assert "CIRSOC" not in html and "viento" not in html.lower().replace("viento medio", "")
 
 
+def test_analysis_currency_usd_with_devaluation(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    page._run_sizing()
+    QTest.qWait(200)
+    page._run_simulation()
+    page.tariff_spin.setValue(100)
+    page.escalation_spin.setValue(20)
+    page.exchange_rate_spin.setValue(1000)
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("ARS"))  # costos en pesos
+
+    page._run_economics()  # costos y análisis en pesos, como antes
+    assert state.design.economic_result.currency == "ARS" and state.design.economic_currency == "ARS"
+    assert "$ " in page.economics_table.item(0, 1).text() and "US$" not in page.economics_table.item(0, 1).text()
+    assert page.devaluation_spin.isHidden()  # costos en pesos y análisis en pesos: no hace falta
+
+    page.cost_currency_combo.setCurrentIndex(page.cost_currency_combo.findData("USD"))  # equipos en dólares
+    page._run_economics()
+    ars = state.design.economic_result
+
+    page.analysis_currency_combo.setCurrentIndex(page.analysis_currency_combo.findData("USD"))
+    assert not page.devaluation_spin.isHidden()  # con análisis en dólares sí se pide
+    page.devaluation_spin.setValue(20)  # igual a la escalación de la tarifa
+    page._run_economics()
+    usd = state.design.economic_result
+    assert usd.currency == "USD" and state.design.economic_exchange_rate == 1000
+    assert page.economics_table.item(0, 1).text().startswith("US$ ")
+    assert state.design.capex.total == pytest.approx(-ars.cash_flows.loc[0])  # el CAPEX guardado sigue en pesos
+    assert usd.cash_flows.loc[0] == pytest.approx(ars.cash_flows.loc[0] / 1000)
+    assert state.design.to_snapshot()["economic_currency"] == "USD"
+
+    # con devaluación = escalación, el resultado en dólares no depende de ese valor común
+    page.escalation_spin.setValue(35)
+    page.devaluation_spin.setValue(35)
+    page._run_economics()
+    assert state.design.economic_result.npv == pytest.approx(usd.npv, rel=1e-6)
+
+    html = page._build_report_html()
+    assert "US$" in html and "Devaluación anual estimada" in html
+
+    page.devaluation_spin.setValue(60)
+    page._run_economics()
+    assert state.design.economic_result.npv < usd.npv
+
+
 def test_tiered_tariff_and_financing_change_results(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     page.consumption_spin.setValue(4800)
