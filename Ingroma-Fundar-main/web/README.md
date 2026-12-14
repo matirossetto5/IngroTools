@@ -50,7 +50,7 @@ corresponda a esa versión (`pyodide-lock.json` dice cuál).
 
 ## Publicar en Firebase
 
-Sitio de Hosting propio (`ingrotools-fundar`), salvo que se publique todo junto en el sitio unificado.
+Se publica junto con las demás herramientas en el sitio unificado (ver `../../portal/README.md`).
 
 1. Una sola vez: `firebase hosting:sites:create ingrotools-fundar`.
 2. Authentication: activar **Correo electrónico/contraseña**; los mails autorizados están en `.env.firebase`.
