@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#1a3b5d" />
+    <meta name="theme-color" content="#3b4426" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -11,39 +11,111 @@
     <meta name="apple-mobile-web-app-title" content="IngroTools" />
     <title>INGROMA IngroTools</title>
     <style>
-      :root { --fondo:#f1f5f9; --tarjeta:#fff; --borde:#e2e8f0; --texto:#0f172a; --suave:#64748b; --marca:#1a3b5d; }
-      @media (prefers-color-scheme: dark) { :root { --fondo:#0f172a; --tarjeta:#1e293b; --borde:#334155; --texto:#f1f5f9; --suave:#94a3b8; } }
+      :root {
+        --acento:var(--oliva); --oliva:#4b5532; --oliva-osc:#333b21; --mostaza:#d1c033; --crema:#f1f3c6;
+        --fondo:#f6f7e8; --tarjeta:#fff; --borde:#e3e6c8; --texto:#14170c; --suave:#5d6448;
+        --sombra:0 1px 2px rgba(20,23,12,.06), 0 6px 18px rgba(20,23,12,.07);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --fondo:#0d0f08; --tarjeta:#181c0f; --borde:#2d3320; --texto:#f1f3c6; --suave:#a3aa86; --sombra:none; --acento:var(--mostaza); }
+      }
       * { box-sizing: border-box; }
-      body { margin:0; background:var(--fondo); color:var(--texto); font-family: Inter,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif; }
-      header { background:var(--marca); color:#fff; }
-      .ancho { max-width:56rem; margin:0 auto; padding:0 16px; }
-      header .ancho { display:flex; align-items:center; gap:12px; padding-top:14px; padding-bottom:14px; }
-      header img { width:36px; height:36px; border-radius:8px; background:#fff; padding:2px; }
-      h1 { font-size:1.15rem; margin:0; font-weight:600; }
-      main { padding-top:20px; padding-bottom:32px; }
-      p.intro { color:var(--suave); font-size:.9rem; margin:0 0 16px; }
-      .rejilla { display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(15rem,1fr)); }
-      a.tarjeta { display:block; background:var(--tarjeta); border:1px solid var(--borde); border-radius:14px; padding:16px; color:inherit; text-decoration:none; border-top:4px solid var(--c); }
-      a.tarjeta:hover, a.tarjeta:focus-visible { box-shadow:0 2px 10px rgba(0,0,0,.12); outline:none; }
-      a.tarjeta h2 { margin:0 0 4px; font-size:1.05rem; }
-      a.tarjeta p { margin:0; color:var(--suave); font-size:.85rem; line-height:1.35; }
-      footer { color:var(--suave); font-size:.75rem; padding-bottom:24px; }
+      html { -webkit-text-size-adjust: 100%; }
+      body { margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--fondo); color:var(--texto);
+        font-family: Inter,'Segoe UI',system-ui,-apple-system,Roboto,sans-serif; }
+      .ancho { width:100%; max-width:70rem; margin:0 auto; padding-left:20px; padding-right:20px; }
+
+      .portada { background:linear-gradient(135deg,var(--oliva-osc) 0%,var(--oliva) 100%); color:#fff; border-bottom:4px solid var(--mostaza); padding:28px 0 64px; }
+      .barra { display:flex; align-items:center; gap:12px; margin-bottom:36px; }
+      .barra img { height:34px; width:auto; display:block; }
+      .barra .estado { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:.78rem; color:rgba(255,255,255,.8); }
+      .punto { width:8px; height:8px; border-radius:50%; background:#4ade80; }
+      .punto.sin { background:#fbbf24; }
+      .portada h1 { margin:0 0 8px; font-size:clamp(1.6rem,4.5vw,2.4rem); line-height:1.15; font-weight:700; letter-spacing:-.01em; }
+      .portada p { margin:0; max-width:36rem; color:var(--crema); opacity:.88; font-size:1rem; line-height:1.5; }
+
+      main { margin-top:-40px !important; padding-bottom:28px; flex:1; }
+      .rejilla { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(14rem,1fr)); }
+      a.tarjeta { --c:var(--acento); position:relative; display:flex; flex-direction:column; gap:10px; background:var(--tarjeta); border:1px solid var(--borde);
+        border-radius:16px; padding:20px; color:inherit; text-decoration:none; box-shadow:var(--sombra); overflow:hidden;
+        transition:transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+      a.tarjeta::before { content:""; position:absolute; inset:0 0 auto 0; height:4px; background:var(--mostaza); }
+      a.tarjeta:hover, a.tarjeta:focus-visible { transform:translateY(-3px); border-color:var(--mostaza); outline:none;
+        box-shadow:0 10px 28px rgba(15,23,42,.14); }
+      .icono { width:46px; height:46px; border-radius:12px; display:grid; place-items:center; color:var(--c);
+        background:color-mix(in srgb, var(--c) 12%, transparent); }
+      .icono svg { width:26px; height:26px; }
+      a.tarjeta h2 { margin:0; font-size:1.15rem; font-weight:650; }
+      a.tarjeta .norma { align-self:flex-start; font-size:.7rem; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+        color:var(--c); background:color-mix(in srgb, var(--c) 10%, transparent); padding:2px 8px; border-radius:999px; }
+      a.tarjeta p { margin:0; color:var(--suave); font-size:.875rem; line-height:1.45; flex:1; }
+      a.tarjeta .abrir { font-size:.85rem; font-weight:600; color:var(--c); display:flex; align-items:center; gap:6px; }
+      a.tarjeta .abrir::after { content:"→"; transition:transform .15s ease; }
+      a.tarjeta:hover .abrir::after { transform:translateX(4px); }
+
+      .instalar { display:none; margin-top:20px; align-items:center; gap:12px; background:var(--tarjeta); border:1px dashed var(--borde);
+        border-radius:14px; padding:12px 16px; font-size:.85rem; color:var(--suave); }
+      .instalar.ver { display:flex; }
+      .instalar button { margin-left:auto; border:0; background:var(--oliva); color:#fff; font:inherit; font-weight:600; padding:8px 14px; border-radius:10px; cursor:pointer; }
+      footer { padding-top:8px; padding-bottom:24px; color:var(--suave); font-size:.75rem; line-height:1.5; }
+      @media (max-width:520px) { .portada { padding-bottom:56px; } .barra { margin-bottom:26px; } }
     </style>
   </head>
   <body>
-    <header><div class="ancho"><img src="./icons/icon-192.png" alt="" /><h1>INGROMA <span style="opacity:.65;font-weight:400">· IngroTools</span></h1></div></header>
-    <main class="ancho">
-      <p class="intro">Elegí la herramienta. Se pide el ingreso una sola vez para todas.</p>
-      <div class="rejilla">
-        <a class="tarjeta" style="--c:#0f766e" href="entrepisos/"><h2>Entrepisos</h2><p>Losetas pretensadas y entrepisos: verificaciones, planos y memoria.</p></a>
-        <a class="tarjeta" style="--c:#1a3b5d" href="hydra/"><h2>Ingrohydra</h2><p>Hidráulica: cálculo y verificación de instalaciones.</p></a>
-        <a class="tarjeta" style="--c:#0369a1" href="wind/"><h2>Ingrowind</h2><p>Viento CIRSOC 102 (2025 y 2005): edificios, carteles, cubiertas, silos y más.</p></a>
-        <a class="tarjeta" style="--c:#4b5a28" href="fundar/"><h2>Fundar</h2><p>Fundaciones de hormigón armado: zapata aislada y base combinada.</p></a>
+    <div class="portada">
+      <div class="ancho">
+        <div class="barra">
+          <img src="./img/logo_blanco.png" alt="INGROMA" />
+          <span class="estado"><span class="punto" id="punto"></span><span id="estado">En línea</span></span>
+        </div>
+        <h1>Herramientas de ingeniería</h1>
+        <p>Elegí una herramienta para empezar. Ingresás una sola vez y el cálculo corre en tu dispositivo, también sin conexión.</p>
       </div>
+    </div>
+
+    <main class="ancho">
+      <div class="rejilla">
+        <a class="tarjeta" href="entrepisos/">
+          <span class="icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 17l9 4 9-4"/></svg></span>
+          <span class="norma">Losas y steel deck</span>
+          <h2>Entrepisos</h2>
+          <p>Losetas pretensadas SHAP y steel deck Alcor 75: verificaciones, cómputo y memoria de cálculo.</p>
+          <span class="abrir">Abrir</span>
+        </a>
+        <a class="tarjeta" href="hydra/">
+          <span class="icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5A6 6 0 0 1 6 13.5C6 9.2 12 3 12 3z"/><path d="M9.5 14a2.6 2.6 0 0 0 2.5 2.4"/></svg></span>
+          <span class="norma">Hidráulica</span>
+          <h2>Ingrohydra</h2>
+          <p>Cálculo y verificación hidráulica de instalaciones, con memoria y exportación.</p>
+          <span class="abrir">Abrir</span>
+        </a>
+        <a class="tarjeta" href="wind/">
+          <span class="icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10a3 3 0 1 0-3-3"/><path d="M3 12h15a3 3 0 1 1-3 3"/><path d="M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/></svg></span>
+          <span class="norma">CIRSOC 102 · 2025 y 2005</span>
+          <h2>Ingrowind</h2>
+          <p>Acción del viento en edificios, carteles, cubiertas, silos, paneles solares y otras estructuras.</p>
+          <span class="abrir">Abrir</span>
+        </a>
+        <a class="tarjeta" href="fundar/">
+          <span class="icono"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="8" rx="1"/><path d="M3 21l2-6h14l2 6"/><path d="M2 21h20"/><path d="M12 11v4"/></svg></span>
+          <span class="norma">CIRSOC 201 · 2024</span>
+          <h2>Fundar</h2>
+          <p>Fundaciones directas de hormigón armado: zapata aislada y base combinada de hasta 8 columnas.</p>
+          <span class="abrir">Abrir</span>
+        </a>
+      </div>
+      <div class="instalar" id="instalar"><span>Instalá IngroTools en este dispositivo para abrirla como una app.</span><button id="instalarBoton" type="button">Instalar</button></div>
     </main>
-    <footer class="ancho">Instalable en el celular desde el menú del navegador («Agregar a pantalla de inicio»). Cada herramienta funciona sin conexión después de abrirla una vez.</footer>
+
+    <footer class="ancho">Cada herramienta funciona sin conexión después de abrirla una vez. En el celular también podés usar «Agregar a pantalla de inicio» del navegador.</footer>
+
     <script>
-      if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+      const estado = () => { const on = navigator.onLine; document.getElementById('estado').textContent = on ? 'En línea' : 'Sin conexión'; document.getElementById('punto').classList.toggle('sin', !on); };
+      addEventListener('online', estado); addEventListener('offline', estado); estado();
+      let pedido = null;
+      addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedido = e; document.getElementById('instalar').classList.add('ver'); });
+      document.getElementById('instalarBoton').addEventListener('click', async () => { if (!pedido) return; pedido.prompt(); await pedido.userChoice; pedido = null; document.getElementById('instalar').classList.remove('ver'); });
+      if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
     </script>
   </body>
 </html>

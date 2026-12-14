@@ -1,11 +1,11 @@
 // Service worker del menú de IngroTools. Solo guarda el menú (la raíz); cada herramienta (/entrepisos/, /hydra/, /wind/,
 // /fundar/) tiene el suyo, con su propia copia sin conexión. Subir VERSION fuerza a descartar lo guardado.
-const VERSION = 'ingrotools-menu-v2';
-const PROPIOS = ['icons/', 'manifest.webmanifest'];
+const VERSION = 'ingrotools-menu-v4';
+const PROPIOS = ['icons/', 'img/', 'manifest.webmanifest'];
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll([BASE, BASE + 'manifest.webmanifest', BASE + 'icons/icon-192.png'])));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll([BASE, BASE + 'manifest.webmanifest', BASE + 'icons/icon-192.png', BASE + 'img/logo_blanco.png'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
