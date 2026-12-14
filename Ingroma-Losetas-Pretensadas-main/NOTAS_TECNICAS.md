@@ -5,7 +5,7 @@
 > sistema **steel deck Alcor 75**: ver «Steel deck Alcor 75» al final.
 
 > **2026-10-21 (segunda tanda):** φ = 0,9 en flexión, voladizos, vibraciones del steel deck, buscador y comparación,
-> datos del proyecto y casos guardados, coma decimal en las memorias y asistente de IA también en steel deck.
+> datos del proyecto y casos guardados, coma decimal en las memorias.
 > Ver «Funciones agregadas el 2026-10-21» al final.
 
 ## Losas huecas pretensadas SHAP
@@ -229,7 +229,6 @@ interpola entre 55 y 80 mm. Si no alcanza, se calculan las líneas de puntales p
   «Guardar caso» descarga un `.entrepiso.json` con las tres pestañas; «Abrir caso» lo carga (campos faltantes o inválidos
   vuelven al valor por defecto). En la app de escritorio la descarga pregunta dónde guardar (`run_local.py`).
 - **Memorias** con coma decimal y fecha en formato argentino (`utils/format.ts`).
-- **Asistente de IA** también en la pestaña de steel deck, con los datos y resultados de la placa.
 - **Cómputo de materiales por m²** (`utils/takeoff.ts`), en el panel, la memoria y la comparación del buscador. Cantidades netas,
   sin desperdicios ni solapes:
   - SHAP: losa (m²), mortero 1:3 en juntas = consumo de la ficha por metro de junta / ancho de la losa (0,60 o 1,20 m), hormigón
