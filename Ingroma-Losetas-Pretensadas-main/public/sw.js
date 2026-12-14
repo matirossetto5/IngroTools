@@ -2,7 +2,7 @@
 // - Páginas (navegación): red primero, y si falla, la copia guardada.
 // - Resto de archivos propios (js, css, imágenes con hash): copia guardada primero, se completa en la primera visita.
 // Subir VERSION fuerza a los celulares a descartar lo guardado.
-const VERSION = 'entrepisos-v1';
+const VERSION = 'entrepisos-v1b';
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {

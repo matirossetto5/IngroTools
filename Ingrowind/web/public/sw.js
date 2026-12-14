@@ -4,7 +4,7 @@
 // - py/ingrowind.zip: red primero (así llega el cálculo corregido); si falla, la copia guardada.
 // - Resto de archivos propios (js, css, pyodide, íconos): copia guardada primero, se completa en la primera visita.
 // Subir VERSION fuerza a los dispositivos a descartar lo guardado.
-const VERSION = 'ingrowind-v1';
+const VERSION = 'ingrowind-v1b';
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {
