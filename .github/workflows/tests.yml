@@ -88,6 +88,35 @@ jobs:
       - run: pip install -e ".[dev,ui]"
       - run: python -m pytest -q tests
 
+  hydra-web:
+    name: Ingrohydra web (Pyodide)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Ingrohydra/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: Ingrohydra/web/package-lock.json
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm ci
+      - name: Tipos (tsc --noEmit, modo estricto)
+        run: npm run typecheck
+      - name: Pruebas de la web (vitest)
+        run: npm test
+      - name: Compila (copia Pyodide y empaqueta el código de cálculo)
+        run: npm run build
+      - name: El motor de Python de la web da los mismos números que el de escritorio
+        working-directory: Ingrohydra
+        run: |
+          pip install pytest
+          PYTHONPATH=../shared python -m pytest -q tests/test_web_api.py
+
   wind:
     name: Ingrowind
     runs-on: ubuntu-latest
