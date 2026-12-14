@@ -5,7 +5,7 @@ lo pide por la herramienta web de Solar y le devuelve el año meteorológico tí
 `Ingroma Solar/web/public/clima/*.json`.
 
 ```
-GET https://<proyecto>.netlify.app/tmy?lat=-31.42&lon=-64.19
+GET https://ingrotools-pvgis.netlify.app/tmy?lat=-31.42&lon=-64.19
 ```
 
 - **Gratis:** plan Free de Netlify (permite uso comercial; si se pasara del cupo mensual, el sitio se pausa, no cobra).
@@ -28,3 +28,10 @@ Después, en `Ingroma Solar/web/.env.firebase`: `VITE_PROXY_PVGIS=https://<proye
 publicar el portal (`node portal/construir.mjs` + `firebase deploy --only hosting` desde `portal/`).
 
 Tipos: `npm install && npm run typecheck`.
+
+## Publicado
+
+- Proyecto de Netlify `ingrotools-pvgis` (equipo personal, plan gratuito): https://ingrotools-pvgis.netlify.app
+- Acceso: la versión de producción es pública (la usa la app desde el navegador); las vistas previas siguen pidiendo
+  el inicio de sesión del equipo de Netlify.
+- Ya configurado en `Ingroma Solar/web/.env.firebase` (`VITE_PROXY_PVGIS`).
