@@ -15,6 +15,7 @@ const APPS = [
   ['hydra', 'Ingrohydra/web'],
   ['wind', 'Ingrowind/web'],
   ['fundar', 'Ingroma-Fundar-main/web'],
+  ['cz', 'IngroCZ/web'],
 ];
 const sinBuild = process.argv.includes('--sin-build');
 const salida = join(aqui, 'dist');

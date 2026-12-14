@@ -1,6 +1,6 @@
 # Sitio unificado de IngroTools
 
-Un solo link (`https://ingrotools.web.app`) con un menú y las cuatro herramientas en carpetas:
+Un solo link (`https://ingrotools.web.app`) con un menú y las herramientas en carpetas:
 
 | Ruta | Herramienta |
 |---|---|
@@ -9,6 +9,7 @@ Un solo link (`https://ingrotools.web.app`) con un menú y las cuatro herramient
 | `/hydra/` | Ingrohydra (`Ingrohydra/web`) |
 | `/wind/` | Ingrowind (`Ingrowind/web`) |
 | `/fundar/` | Fundar (`Ingroma-Fundar-main/web`) |
+| `/cz/` | IngroCZ (`IngroCZ/web`) |
 
 Todas comparten dominio, así que **se inicia sesión una sola vez**. Cada herramienta conserva su service worker,
 su caché sin conexión y sus datos guardados; no se modificó su código (todas se compilan con rutas relativas).
