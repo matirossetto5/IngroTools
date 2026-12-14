@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import http.client
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 

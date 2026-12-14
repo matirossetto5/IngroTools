@@ -19,7 +19,7 @@ from html import escape
 from ingrocz import entrada
 from ingrocz.cargas import carga_correa_local
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
-from ingrocz.dominio import TipoAccion, TipoArmado
+from ingrocz.dominio import TipoAccion
 from ingrocz.materiales import CATALOGO_ACEROS
 from ingrocz.proyecto import NOMBRES_TIPO_CORREA, TIPOS_CORREA
 
