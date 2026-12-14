@@ -221,6 +221,9 @@ jobs:
         run: npm run typecheck
       - name: Pruebas de la web (vitest)
         run: npm test
+      - name: Tipos del intermediario de PVGIS (proxy-pvgis, función de Netlify)
+        working-directory: proxy-pvgis
+        run: npm ci && npm run typecheck
       - name: Compila (copia Pyodide y las ruedas, empaqueta el código de cálculo)
         run: npm run build
       - name: Pruebas del puente Python (web_api)

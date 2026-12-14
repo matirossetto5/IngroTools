@@ -24,19 +24,33 @@ export default function App() {
 
   const tipo = cat?.tipologias.find((t) => t.id === estado.tipologia) ?? cat?.tipologias[0];
   const valores = useMemo(() => ({ ...(tipo?.defectos ?? {}), ...(tipo ? estado.datos[tipo.id] : {}) }), [tipo, estado.datos]);
-  const ciudad = cat?.ciudades.find((c) => c.etiqueta === valores.ciudad);
+  // Ubicación: una ciudad de la lista (con su clima incluido) o coordenadas propias (clima pedido en el momento).
+  const ubicacion = useMemo(() => {
+    if (!cat) return undefined;
+    if (valores.ciudad === 'coordenadas') {
+      const lat = Number((valores.lat ?? '').replace(',', '.'));
+      const lon = Number((valores.lon ?? '').replace(',', '.'));
+      const valida = valores.lat?.trim() && valores.lon?.trim() && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+      return valida ? { clave: `${lat.toFixed(3)},${lon.toFixed(3)}`, lat, lon, archivo: undefined as string | undefined } : undefined;
+    }
+    const c = cat.ciudades.find((x) => x.etiqueta === valores.ciudad);
+    return c ? { clave: c.etiqueta, lat: c.lat, lon: c.lon, archivo: c.clima } : undefined;
+  }, [cat, valores.ciudad, valores.lat, valores.lon]);
 
-  // El clima se pide al elegir la ciudad (no en cada tecla): PVGIS o, sin conexión, lo que quedó guardado del lugar.
+  // El clima se pide al cambiar de lugar, no en cada tecla: con coordenadas se espera a que se deje de tipear.
   useEffect(() => {
     if (!cat) return;
-    // Ciudad que no está en la lista (archivo de datos viejo o editado): se calcula igual y Python avisa el error.
-    if (!ciudad) return setClima({ tmy: null, origen: 'ninguno', id: `sin-ciudad|${valores.ciudad}`, buscando: false });
+    // Sin lugar válido (coordenadas incompletas, ciudad de un archivo viejo): se calcula igual y Python avisa qué falta.
+    if (!ubicacion) return setClima({ tmy: null, origen: 'ninguno', id: `sin-lugar|${valores.ciudad}`, buscando: false });
     let vigente = true;
     setClima((c) => ({ ...c, buscando: true }));
-    pedirClima(ciudad.lat, ciudad.lon, ciudad.clima).then((r) => { if (vigente) setClima({ ...r, id: `${ciudad.etiqueta}|${r.origen}`, buscando: false }); });
-    return () => { vigente = false; };
+    const t = setTimeout(() => {
+      pedirClima(ubicacion.lat, ubicacion.lon, ubicacion.archivo)
+        .then((r) => { if (vigente) setClima({ ...r, id: `${ubicacion.clave}|${r.origen}`, buscando: false }); });
+    }, ubicacion.archivo ? 0 : 800);
+    return () => { vigente = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cat, ciudad]);
+  }, [cat, ubicacion?.clave]);
 
   const calculo = useCalculo(tipo?.id ?? '', valores, clima.tmy, clima.id, !!tipo && !clima.buscando);
 

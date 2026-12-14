@@ -35,4 +35,5 @@ jobs:
           if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "Solar web: clima TMY de PVGIS por ciudad"
+          git pull --rebase origin "${GITHUB_REF_NAME}"   # por si alguien subió algo mientras bajaba
           git push

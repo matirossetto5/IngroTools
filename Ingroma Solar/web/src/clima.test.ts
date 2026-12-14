@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claveClima, expandir, tmyValido, urlPvgis } from './clima';
+import { claveClima, expandir, tmyValido, urlProxy, urlPvgis } from './clima';
 
 describe('clima', () => {
   it('arma la consulta de PVGIS con 3 decimales', () => {
@@ -18,5 +18,8 @@ describe('clima', () => {
     const t = expandir({ tiempo: ['20050101:0000', '20050101:0100'], 'G(h)': [0, 10], 'Gb(n)': [0, 5], 'Gd(h)': [0, 4], T2m: [20.5, 21], WS10m: [1, 2], lat: -31.4, lon: -64.2 });
     expect(t.outputs.tmy_hourly[1]).toEqual({ 'time(UTC)': '20050101:0100', 'G(h)': 10, 'Gb(n)': 5, 'Gd(h)': 4, T2m: 21, WS10m: 2 });
     expect(tmyValido(t)).toBe(false); // dos horas no son un año
+  });
+  it('arma la consulta al intermediario sin barras dobles', () => {
+    expect(urlProxy('https://x.netlify.app/', -31.4201, -64.1888)).toBe('https://x.netlify.app/tmy?lat=-31.420&lon=-64.189');
   });
 });

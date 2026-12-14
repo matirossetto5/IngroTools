@@ -2,10 +2,16 @@
 // 1. lo ya guardado en este dispositivo para esa ubicación (~1 km);
 // 2. el archivo que viene con la app (public/clima/, bajado de PVGIS por scripts/bajar_clima.py): PVGIS no habilita
 //    CORS, así que el navegador en general no puede consultarlo directo;
-// 3. PVGIS directo (por si algún día lo habilita, o para un lugar sin archivo);
-// 4. nada: Python usa la estimación de cielo despejado y lo avisa.
+// 3. el intermediario gratuito (función de Netlify en `proxy-pvgis/`, URL en VITE_PROXY_PVGIS): cualquier ubicación;
+// 4. PVGIS directo (por si algún día habilita CORS);
+// 5. nada: Python usa la estimación de cielo despejado y lo avisa.
 export type Tmy = { outputs: { tmy_hourly: unknown[] }; inputs?: unknown };
 export type OrigenClima = 'red' | 'incluido' | 'guardado' | 'ninguno';
+
+export const PROXY_PVGIS: string = (import.meta.env.VITE_PROXY_PVGIS ?? '').trim();
+
+export const urlProxy = (base: string, lat: number, lon: number): string =>
+  `${base.replace(/\/+$/, '')}/tmy?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
 
 // Formato compacto de public/clima/*.json: una lista por columna, en vez de una fila por hora.
 export type ClimaCompacto = { tiempo: string[]; 'G(h)': number[]; 'Gb(n)': number[]; 'Gd(h)': number[]; T2m: number[]; WS10m: number[]; lat?: number; lon?: number };
@@ -48,9 +54,16 @@ const guardar = async (clave: string, t: Tmy): Promise<void> => {
   try { await (await caches.open(CACHE)).put(clave, new Response(JSON.stringify(t), { headers: { 'content-type': 'application/json' } })); } catch { /* sin caché */ }
 };
 
-const delArchivo = async (archivo: string): Promise<Tmy | null> => {
+const pedirConTiempo = async (url: string, esperaMs: number): Promise<Response> => {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), esperaMs);
+  try { return await fetch(url, { signal: ctl.signal }); } finally { clearTimeout(t); }
+};
+
+// Archivo incluido o respuesta del intermediario: los dos vienen en formato compacto.
+const compactoDe = async (url: string, esperaMs = 30000): Promise<Tmy | null> => {
   try {
-    const r = await fetch(archivo);
+    const r = await pedirConTiempo(url, esperaMs);
     if (!r.ok) return null;
     const c = (await r.json()) as ClimaCompacto; // si el servidor devuelve otra cosa (p. ej. index.html), falla acá
     const t = Array.isArray(c?.tiempo) && COLUMNAS.every((k) => Array.isArray(c[k]) && c[k].length === c.tiempo.length) ? expandir(c) : null;
@@ -58,16 +71,19 @@ const delArchivo = async (archivo: string): Promise<Tmy | null> => {
   } catch { return null; }
 };
 
-export const pedirClima = async (lat: number, lon: number, archivo?: string, esperaMs = 25000): Promise<{ tmy: Tmy | null; origen: OrigenClima }> => {
+export const pedirClima = async (lat: number, lon: number, archivo?: string, proxy = PROXY_PVGIS, esperaMs = 25000): Promise<{ tmy: Tmy | null; origen: OrigenClima }> => {
   const clave = claveClima(lat, lon);
   const guardado = await leerGuardado(clave);
   if (guardado) return { tmy: guardado, origen: 'guardado' };
-  const incluido = archivo ? await delArchivo(archivo) : null;
+  const incluido = archivo ? await compactoDe(archivo) : null;
   if (incluido) return { tmy: incluido, origen: 'incluido' };
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), esperaMs);
+  const intermediario = proxy ? await compactoDe(urlProxy(proxy, lat, lon), esperaMs + 5000) : null;
+  if (intermediario) {
+    await guardar(clave, intermediario);
+    return { tmy: intermediario, origen: 'red' };
+  }
   try {
-    const r = await fetch(urlPvgis(lat, lon), { signal: ctl.signal });
+    const r = await pedirConTiempo(urlPvgis(lat, lon), esperaMs);
     if (!r.ok) throw new Error(`PVGIS respondió ${r.status}`);
     const json: unknown = await r.json();
     if (!tmyValido(json)) throw new Error('respuesta incompleta');
@@ -75,5 +91,5 @@ export const pedirClima = async (lat: number, lon: number, archivo?: string, esp
     return { tmy: json, origen: 'red' };
   } catch {
     return { tmy: null, origen: 'ninguno' };
-  } finally { clearTimeout(t); }
+  }
 };

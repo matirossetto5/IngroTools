@@ -24,6 +24,7 @@ import pandas as pd
 from pvlib.location import Location
 
 from engine.climate.weather import WeatherSeries
+from engine.models import CountryCode, Site
 from engine.quick import ARGENTINE_CITIES, QuickAssumptions, build_quick_quote, find_city
 from engine.reports.company import CompanyProfile
 from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
@@ -32,6 +33,7 @@ MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "
 ANIO_TMY = 2023  # año sin bisiestos al que se llevan los doce meses del TMY (cada mes viene de un año distinto)
 
 SUPUESTOS = QuickAssumptions()
+COORDENADAS = "coordenadas"  # valor del combo de ciudad para una ubicación propia
 
 
 def _f(valor: float) -> str:
@@ -43,7 +45,15 @@ def _spec() -> list[dict]:
     return [
         {
             "titulo": "Ubicación y consumo", "abierta": True, "campos": [
-                {"tipo": "combo", "k": "ciudad", "etiqueta": "Ciudad", "opciones": [[c.label, c.label] for c in ARGENTINE_CITIES]},
+                {"tipo": "combo", "k": "ciudad", "etiqueta": "Ciudad", "opciones": [[c.label, c.label] for c in ARGENTINE_CITIES]
+                 + [[COORDENADAS, "Otra ubicación (coordenadas)…"]]},
+                {"tipo": "num", "k": "lat", "etiqueta": "Latitud", "unidad": "°", "si": {"ciudad": [COORDENADAS]},
+                 "ayuda": "Negativa al sur del ecuador (Argentina: entre -22 y -55). Se puede copiar de Google Maps."},
+                {"tipo": "num", "k": "lon", "etiqueta": "Longitud", "unidad": "°", "si": {"ciudad": [COORDENADAS]},
+                 "ayuda": "Negativa al oeste de Greenwich (Argentina: entre -53 y -74)."},
+                {"tipo": "num", "k": "alt", "etiqueta": "Altitud", "unidad": "m", "si": {"ciudad": [COORDENADAS]}},
+                {"tipo": "nota", "si": {"ciudad": [COORDENADAS]},
+                 "etiqueta": "El clima de una ubicación propia se pide a PVGIS en el momento (hace falta internet la primera vez)."},
                 {"tipo": "num", "k": "consumo_anual", "etiqueta": "Consumo anual", "unidad": "kWh/año",
                  "ayuda": "Sumá los kWh de las facturas de 12 meses. Si cargás los meses de abajo, se usa esa suma."},
                 {"tipo": "num", "k": "precio_kwh", "etiqueta": "Precio del kWh", "unidad": "$/kWh",
@@ -97,6 +107,7 @@ def _defectos() -> dict[str, str]:
         "precio_inyeccion": _f(a.export_price_fraction * 100), "aumento_tarifa": _f(a.tariff_escalation * 100),
         "degradacion": _f(a.degradation * 100), "anios": _f(a.years), "mantenimiento": _f(a.om_fraction_of_capex * 100),
         "panel_wp": _f(a.panel_wp), "panel_m2": _f(a.panel_area_m2),
+        "lat": "", "lon": "", "alt": "0",
         "cliente": "", "lugar": "", "empresa": "", "telefono": "", "mail": "", "profesional": "",
     }
     d.update({f"mes_{i + 1}": "" for i in range(12)})
@@ -168,6 +179,21 @@ def _num(datos: dict, k: str, defecto: float | None = None) -> float | None:
         raise ValueError(f"«{datos[k]}» no es un número") from None
 
 
+def _sitio(datos: dict) -> Site:
+    if str(datos.get("ciudad", "")) == COORDENADAS:
+        lat, lon = _num(datos, "lat"), _num(datos, "lon")
+        if lat is None or lon is None:
+            raise ValueError("Ingresá la latitud y la longitud del lugar")
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("La latitud va de -90 a 90 y la longitud de -180 a 180")
+        return Site(name=f"{lat:.4f}, {lon:.4f}", latitude=lat, longitude=lon, altitude_m=_num(datos, "alt", 0.0) or 0.0,
+                    country=CountryCode.ARGENTINA)
+    ciudad = find_city(str(datos.get("ciudad", "")))
+    if ciudad is None:
+        raise ValueError("Elegí una ciudad de la lista")
+    return ciudad.to_site()
+
+
 def _supuestos(datos: dict) -> QuickAssumptions:
     a = SUPUESTOS
 
@@ -210,10 +236,7 @@ def calcular(tipo: str, entrada_json: str) -> str:
 
 def _calcular(entrada: dict) -> dict:
     datos = entrada.get("datos", {})
-    ciudad = find_city(str(datos.get("ciudad", "")))
-    if ciudad is None:
-        raise ValueError("Elegí una ciudad de la lista")
-    sitio = ciudad.to_site()
+    sitio = _sitio(datos)
 
     mensual = [_num(datos, f"mes_{i + 1}") for i in range(12)]
     if all(m is not None for m in mensual):
@@ -253,10 +276,10 @@ def _calcular(entrada: dict) -> dict:
         d = _oferta(o)
         d["propuesta_html"] = generate_quick_proposal_html(QuickProposalData(
             company=empresa, quote=cot, offer=o, client_name=str(datos.get("cliente", "")).strip(),
-            site_name=str(datos.get("lugar", "")).strip() or ciudad.label, issue_date=dt.date.today()))
+            site_name=str(datos.get("lugar", "")).strip() or sitio.name, issue_date=dt.date.today()))
         ofertas.append(d)
     return {
-        "ok": True, "ciudad": ciudad.label, "consumo_anual": cot.annual_consumption_kwh, "precio_kwh": cot.price_per_kwh,
+        "ok": True, "ciudad": sitio.name, "consumo_anual": cot.annual_consumption_kwh, "precio_kwh": cot.price_per_kwh,
         "inclinacion": cot.tilt_deg, "azimut": cot.azimuth_deg, "rendimiento": cot.specific_yield_kwh_per_kwp,
         "consumo_mensual": list(cot.monthly_consumption_kwh), "estacional": bool(cot.seasonal),
         "clima": {"fuente": clima.source, "etiqueta": clima.source_label, "respaldo": bool(clima.is_fallback)},

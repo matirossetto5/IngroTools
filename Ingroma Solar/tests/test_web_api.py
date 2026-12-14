@@ -99,3 +99,15 @@ def test_archivos_de_clima_unicos_y_legibles():
     archivos = [c["clima"] for c in cat["ciudades"]]
     assert len(set(archivos)) == len(archivos) and all(a.startswith("clima/") and a.endswith(".json") for a in archivos)
     assert web_api.archivo_clima("Río Gallegos, Santa Cruz") == "clima/rio-gallegos-santa-cruz.json"
+
+
+def test_ubicacion_propia_por_coordenadas():
+    cat = json.loads(web_api.catalogos())
+    opciones = [o[0] for c in cat["tipologias"][0]["secciones"][0]["campos"] if c.get("k") == "ciudad" for o in c["opciones"]]
+    assert opciones[-1] == web_api.COORDENADAS
+    base = dict(_defectos(), ciudad=web_api.COORDENADAS)
+    assert "latitud" in _calcular(base)["error"]
+    assert "-90 a 90" in _calcular(dict(base, lat="-120", lon="-64"))["error"]
+    r = _calcular(dict(base, lat="-31,42", lon="-64.19", alt="400"), _tmy_pvgis())
+    assert r["ok"] and r["ciudad"] == "-31.4200, -64.1900" and r["clima"]["fuente"] == "pvgis_tmy"
+    assert "-31.4200, -64.1900" in r["ofertas"][1]["propuesta_html"]
