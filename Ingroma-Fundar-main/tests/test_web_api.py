@@ -1,0 +1,112 @@
+"""Puente web (`web_api.py`): mismos resultados que el controlador de escritorio y formularios coherentes con él."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import web_api as w  # noqa: E402
+from fundar import controlador as ctrl  # noqa: E402
+
+CAT = json.loads(w.catalogos())
+TIPOS = {t["id"]: t for t in CAT["tipologias"]}
+
+
+def _claves_spec(tipo: dict) -> set[str]:
+    return {c["k"] for s in tipo["secciones"] for c in s["campos"] if "k" in c}
+
+
+def _calcular(tid: str, datos: dict, hipotesis: list | None = None) -> dict:
+    t = TIPOS[tid]
+    return json.loads(w.calcular(tid, json.dumps({"datos": datos, "hipotesis": hipotesis or t["hipotesis"]})))
+
+
+def test_catalogo_tiene_las_dos_tipologias():
+    assert set(TIPOS) == {"aislada", "combinada"}
+    assert CAT["tipos_accion"][:3] == ["D", "L", "Lr"]
+
+
+@pytest.mark.parametrize("tid", ["aislada", "combinada"])
+def test_todo_campo_del_formulario_tiene_valor_inicial(tid):
+    t = TIPOS[tid]
+    faltan = _claves_spec(t) - set(t["defectos"])
+    assert not faltan, faltan
+
+
+@pytest.mark.parametrize("tid", ["aislada", "combinada"])
+def test_condiciones_apuntan_a_campos_que_existen(tid):
+    t = TIPOS[tid]
+    for s in t["secciones"]:
+        for si in [s.get("si", {})] + [c.get("si", {}) for c in s["campos"]]:
+            assert set(si) <= set(t["defectos"]), si
+
+
+def test_aislada_web_igual_al_controlador():
+    d = TIPOS["aislada"]["defectos"]
+    web = _calcular("aislada", d)
+    campos = {k: (v in ("1", "true") if k in w.CASILLAS else v) for k, v in d.items()}
+    campos["db"], campos["db_top"] = "0.016", ""
+    rz, combos = ctrl.calcular_desde_hipotesis(campos, TIPOS["aislada"]["hipotesis"])
+    assert web["ok"] and web["verifica"] == bool(rz.verifica)
+    assert len(web["combos"]) == len(combos)
+    assert {r["nombre"] for r in web["resumen"]} == {v.nombre for v in rz.verificaciones}
+    assert "Informe" in web["informe_txt"] or len(web["informe_txt"]) > 500
+    assert {g["rubro"] for g in web["computo"]} >= {"Hormigón", "Acero"}
+
+
+def test_diametros_van_en_mm_y_se_pasan_a_m():
+    c = w._campos({"db": "20", "db_top": "", "incluir_sup": "1", "tronco_gancho_2": "", "L": "2,6"})
+    assert c["db"] == "0.02" and c["db_top"] == "" and c["incluir_sup"] is True and c["tronco_gancho_2"] is False
+    assert c["L"] == "2,6"  # el controlador acepta coma decimal
+
+
+def test_cambiar_el_diametro_cambia_la_armadura():
+    d = dict(TIPOS["aislada"]["defectos"])
+    a = _calcular("aislada", d)["armaduras"][0]
+    d["db"] = "25"
+    assert _calcular("aislada", d)["armaduras"][0] != a
+
+
+def test_datos_incompletos_no_rompen():
+    d = dict(TIPOS["aislada"]["defectos"], L="")
+    r = _calcular("aislada", d)
+    assert r["ok"] is False and r["error"]
+
+
+def test_combinada_dos_columnas_calcula():
+    r = _calcular("combinada", TIPOS["combinada"]["defectos"])
+    assert r["ok"] and r["resumen"] and r["armaduras"] and r["computo"] == [] and "columna" in r["informe_txt"].lower()
+
+
+def test_ajustar_reparte_las_columnas_nuevas_dentro_de_L():
+    d = dict(TIPOS["combinada"]["defectos"], n_columnas="3", L="6")
+    n = json.loads(w.ajustar("combinada", json.dumps(d), "2"))
+    assert n["bx_3"] == "0.4" and n["pos_y_3"] == "0" and n["pos_x_3"] == "1.5"  # -3 + 6/4*3
+    assert n["pos_x_1"] == d["pos_x_1"]  # no toca lo existente
+    d["bx_3"] = "0.5"
+    assert json.loads(w.ajustar("combinada", json.dumps(d), "2"))["bx_3"] == "0.5"
+    assert json.loads(w.ajustar("aislada", json.dumps(d), "2")) == d
+
+
+def _tres_columnas(**cambios) -> dict:
+    d = dict(TIPOS["combinada"]["defectos"], n_columnas="3")
+    return {**json.loads(w.ajustar("combinada", json.dumps(d), "2")), **cambios}
+
+
+def test_combinada_tres_columnas_con_posiciones_validas():
+    assert _calcular("combinada", _tres_columnas(pos_x_3="0"))["ok"]
+
+
+def test_columnas_superpuestas_dan_mensaje_claro():
+    r = _calcular("combinada", _tres_columnas())  # la columna nueva cae sobre una existente
+    assert not r["ok"] and "superponen" in r["error"]
+
+
+def test_el_informe_html_no_deja_etiquetas_sin_escapar():
+    d = dict(TIPOS["aislada"]["defectos"])
+    h = _calcular("aislada", d)["informe_html"]
+    assert "<script" not in h and "<p " in h
