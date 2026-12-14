@@ -63,7 +63,13 @@ from gui.ejecutar_otras_estructuras import calcular_resultados_oe, generar_repor
 from gui.ejecutar_paneles_solares import MODOS as MODOS_PANELES
 from gui.ejecutar_paneles_solares import calcular_resultados_paneles, generar_reporte_paneles
 from gui.ejecutar_silos import CASOS_AGRUPADO, calcular_resultados_silo, generar_reporte_silo
+from reportes import escena_3d as e3d
+from reportes import escenas_tipologias as et
 from reportes import unidades as un
+from reportes import visual_edificio
+from reportes.esquemas import dibujar_cartel, dibujar_curvas
+from reportes.mapa_zonas_cr import CASOS_CR, dibujar_mapa_zonas_cr
+from reportes.mapa_zonas_cr import disponible as mapa_cr_disponible
 from ui.widgets.memoria_html import a_html
 from viento102.edificio_cr.area_efectiva import TIPO_TRAMO, TIPO_TRIBUTARIA, area_efectiva_viento
 from viento102.edificio_sprfv import alturas_cubierta
@@ -1055,16 +1061,39 @@ def catalogos() -> str:
     }, ensure_ascii=False)
 
 
-def calcular(tipo: str, datos_json: str) -> str:
-    """Calcula la tipología con los datos del formulario (diccionario de textos) y devuelve JSON con las tarjetas, la
-    memoria (HTML guiado y texto) y, si la tipología tiene la 2005, la comparación entre ediciones."""
+class _Ultimo:
+    """Último cálculo (tipo, datos) -> resultado: el modelo 3D y los esquemas se piden después del cálculo con los
+    mismos datos y así no se recalcula."""
+
+    clave: tuple[str, str] | None = None
+    res: dict | None = None
+
+
+def _ejecutar(tipo: str, datos_json: str) -> tuple[Formulario, dict]:
+    """Corre la tipología (deja puesta la unidad pedida); ante datos inválidos lanza la excepción del ejecutor."""
     datos = json.loads(datos_json)
     unidad = datos.pop("_unidad", "kN/m²")
     un.poner(unidad if unidad in un.UNIDADES else "kN/m²")
     f = Formulario(dict(TIPOLOGIAS[tipo]["defectos"], **datos))
+    if _Ultimo.clave == (tipo, datos_json) and _Ultimo.res is not None:
+        return f, _Ultimo.res
+    _Ultimo.clave, _Ultimo.res = None, None
+    res = TIPOLOGIAS[tipo]["calcular"](f)
+    _Ultimo.clave, _Ultimo.res = (tipo, datos_json), res
+    return f, res
+
+
+def calcular(tipo: str, datos_json: str) -> str:
+    """Calcula la tipología con los datos del formulario (diccionario de textos) y devuelve JSON con las tarjetas, la
+    memoria (HTML guiado y texto), los casos del modelo 3D y de los esquemas y, si la tipología tiene la 2005, la
+    comparación entre ediciones."""
+    _Ultimo.clave, _Ultimo.res = None, None
     try:
-        res = TIPOLOGIAS[tipo]["calcular"](f)
+        f, res = _ejecutar(tipo, datos_json)
     except (ErrorEntrada, ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError) as exc:
+        datos = json.loads(datos_json)
+        datos.pop("_unidad", None)
+        f = Formulario(dict(TIPOLOGIAS[tipo]["defectos"], **datos))
         derivados = {}
         try:  # los campos calculados se muestran aunque el resto de los datos falle
             derivados = _alturas_sprfv(f) if tipo == "edificio_sprfv" else _area_comp(f) if tipo == "edificio_cr" else {}
@@ -1081,8 +1110,178 @@ def calcular(tipo: str, datos_json: str) -> str:
         "memoria_html": memoria_html,
         "memoria_txt": res["reporte"],
         "norma": "2025" if citas_2025 else "2005",
+        "vistas": _vistas(tipo, res["r"]),
     }
     if res.get("comparacion"):
         salida["comparacion_html"] = _html(res["comparacion"])
         salida["comparacion_txt"] = res["comparacion"]
     return json.dumps(salida, ensure_ascii=False)
+
+
+# ============================================================================ modelo 3D y esquemas
+# Las mismas escenas (``reportes/escena_3d.py``, ``reportes/escenas_tipologias.py``) y los mismos esquemas de
+# matplotlib que el escritorio. La escena se entrega como JSON y la pinta el visor del navegador; los esquemas, como
+# SVG (matplotlib se carga recién cuando se pide el primero).
+
+NAVE = "Geometría de la nave"
+DIRECCIONES = {
+    "Viento normal a la cumbrera": DireccionViento.NORMAL_A_CUMBRERA,
+    "Viento paralelo a la cumbrera": DireccionViento.PARALELA_A_CUMBRERA,
+}
+OPCIONES_SPRFV = [
+    {"k": "gcpi", "etiqueta": "Presión interna", "valores": ["GCpi+", "GCpi-"]},
+    {"k": "techo", "etiqueta": "Cubierta", "valores": ["Succión", "Presión"]},
+]
+
+
+def _casos_ca(r) -> list[str]:
+    if getattr(r, "norma", "2025") == "2005":
+        return ["Sin modelo 3D (2005)"]
+    return et.casos_cubierta_aislada(r)
+
+
+def _escena_ca(r, caso: str):
+    if getattr(r, "norma", "2025") == "2005":
+        return et.vacia("El modelo 3D de cubierta aislada todavía está disponible solo para CIRSOC 102-25.")
+    return et.escena_cubierta_aislada(r, caso)
+
+
+ESCENAS: dict[str, tuple[Callable, Callable]] = {
+    "edificio_cr": (et.casos_cr, et.escena_cr),
+    "cartel": (et.casos_cartel, et.escena_cartel),
+    "cubierta_aislada": (_casos_ca, _escena_ca),
+    "cubiertas_curvas": (et.casos_curvas, et.escena_curvas),
+    "silos": (et.casos_silo, et.escena_silo),
+    "paneles_solares": (et.casos_paneles, et.escena_paneles),
+    "otras_estructuras": (et.casos_otras, et.escena_otras),
+}
+
+
+def _direcciones(r) -> list[str]:
+    return [n for n, d in DIRECCIONES.items() if d in r.resultados]
+
+
+def _vistas(tipo: str, r) -> dict:
+    """Casos que ofrecen el selector del modelo 3D y el de los esquemas (y, en la nave, las opciones comunes)."""
+    if tipo == "edificio_sprfv":
+        return {"casos3d": [NAVE, *_direcciones(r)], "esquemas": _direcciones(r), "opciones": OPCIONES_SPRFV}
+    esquemas = {"cartel": ["Elevación y Caso C"], "cubiertas_curvas": ["Corte"]}.get(tipo, [])
+    if tipo == "edificio_cr" and mapa_cr_disponible(r):
+        esquemas = list(CASOS_CR)
+    return {"casos3d": ESCENAS[tipo][0](r), "esquemas": esquemas, "opciones": []}
+
+
+def _geo_sprfv(r):
+    a = r.args
+    return visual_edificio.geometria_valida(a.cumbrera, a.normal_cumbrera, a.altura, a.theta)
+
+
+def _n(x: float) -> float:
+    return round(float(x), 4)
+
+
+def _pt(p) -> list[float]:
+    return [_n(c) for c in p]
+
+
+def _flecha_json(fl) -> dict:
+    return {"desde": _pt(fl.desde), "hasta": _pt(fl.hasta), "color": list(fl.color),
+            "normal": _pt(fl.normal_cara) if fl.normal_cara is not None else None, "grosor": fl.grosor,
+            "rotulo": fl.rotulo, "grupo": fl.grupo}
+
+
+def escena_a_json(esc) -> dict:
+    """Escena -> diccionario para el visor web (mismos campos que pinta ``ui/widgets/visor_3d.py``)."""
+    leyenda = None
+    if esc.leyenda is not None:
+        marcas = []
+        for k in range(5):
+            t = -1 + k / 2
+            texto = un.fmt_valor(t * esc.leyenda.p_max_kn, 2, True)
+            marcas.append("0" if float(texto) == 0 else texto)
+        leyenda = {"titulo": esc.leyenda.titulo, "marcas": marcas,
+                   "paleta": [[_n((t + 1) / 2), list(c)] for t, c in e3d.paleta_leyenda(17)]}
+    return {
+        "caras": [{"poligono": [_pt(q) for q in c.poligono], "color": list(c.color), "normal": _pt(c.normal),
+                   "titulo": c.titulo, "detalle": c.detalle, "cuerpo": c.cuerpo, "capa": c.capa, "borde": c.borde}
+                  for c in esc.caras],
+        "flechas": [_flecha_json(fl) for fl in esc.flechas],
+        "cotas": [{"a": _pt(c.a), "b": _pt(c.b), "texto": c.texto, "desplazamiento": _pt(c.desplazamiento)}
+                  for c in esc.cotas],
+        "lineas": [{"a": _pt(li.a), "b": _pt(li.b), "color": list(li.color), "grosor": li.grosor} for li in esc.lineas],
+        "viento": _flecha_json(esc.viento) if esc.viento is not None else None,
+        "leyenda": leyenda,
+        "titulo": esc.titulo,
+        "subtitulo": esc.subtitulo,
+        "aviso": esc.aviso,
+        "huella": [_pt(q) for q in esc.huella],
+        "vista": list(esc.vista) if esc.vista else None,
+    }
+
+
+def _opciones(opciones_json: str) -> tuple[bool, bool]:
+    op = json.loads(opciones_json or "{}")
+    return op.get("gcpi", "GCpi+") == "GCpi+", op.get("techo", "Succión") == "Succión"
+
+
+def _resultado_o_error(tipo: str, datos_json: str):
+    try:
+        return _ejecutar(tipo, datos_json)[1]["r"], ""
+    except Exception as exc:  # noqa: BLE001 -- el visor muestra el motivo en lugar del modelo
+        return None, _mensaje(exc) if isinstance(exc, ErrorEntrada | ValueError) else "Datos incompletos o inválidos."
+
+
+def escena(tipo: str, datos_json: str, caso: str, opciones_json: str = "{}") -> str:
+    """JSON de la escena 3D del caso pedido, con los datos del formulario (reusa el último cálculo)."""
+    r, motivo = _resultado_o_error(tipo, datos_json)
+    if r is None:
+        esc = et.vacia(f"Sin modelo 3D: {motivo}" if motivo else "Completá datos válidos para ver el modelo 3D.")
+    elif tipo == "edificio_sprfv":
+        geo = _geo_sprfv(r)
+        if caso == NAVE or caso not in DIRECCIONES or DIRECCIONES[caso] not in r.resultados:
+            esc = e3d.escena_nave(geo)
+        else:
+            gcpi_pos, succion = _opciones(opciones_json)
+            d = DIRECCIONES[caso]
+            esc = e3d.escena_presiones(geo, r.resultados[d], d, gcpi_pos, succion)
+    else:
+        casos, fabrica = ESCENAS[tipo]
+        esc = fabrica(r, caso if caso in casos(r) else casos(r)[0])
+    return json.dumps(escena_a_json(esc), ensure_ascii=False)
+
+
+def _a_svg(dibujar, ancho: float, alto: float) -> str:
+    import io
+
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    matplotlib.rcParams["svg.fonttype"] = "none"  # texto como texto: más liviano y nítido en el navegador
+    matplotlib.rcParams["svg.hashsalt"] = "ingrowind"  # mismo SVG para los mismos datos
+    fig = Figure(figsize=(ancho, alto))
+    dibujar(fig)
+    salida = io.StringIO()
+    fig.savefig(salida, format="svg", bbox_inches="tight", facecolor="white", metadata={"Date": None})
+    return salida.getvalue()
+
+
+def esquema(tipo: str, datos_json: str, caso: str, opciones_json: str = "{}") -> str:
+    """SVG del esquema 2D pedido (zonas en planta de la nave, mapa de zonas de C&R, cartel o corte de la cubierta
+    curva). Requiere matplotlib, que el navegador carga la primera vez."""
+    r, _motivo = _resultado_o_error(tipo, datos_json)
+    if tipo == "edificio_sprfv":
+        if r is None:
+            return _a_svg(lambda fig: visual_edificio.dibujar_esquema_presiones(
+                fig, None, None, DireccionViento.NORMAL_A_CUMBRERA, True, True, con_3d=False), 10, 6.5)
+        d = DIRECCIONES.get(caso, DireccionViento.NORMAL_A_CUMBRERA)
+        gcpi_pos, succion = _opciones(opciones_json)
+        return _a_svg(lambda fig: visual_edificio.dibujar_esquema_presiones(
+            fig, _geo_sprfv(r), r.resultados.get(d), d, gcpi_pos, succion, con_3d=False,
+            rumbo_cumbrera=getattr(r.args, "rumbo_cumbrera", None)), 10, 6.5)
+    if tipo == "edificio_cr":
+        return _a_svg(lambda fig: dibujar_mapa_zonas_cr(fig, r, caso if caso in CASOS_CR else CASOS_CR[0]), 10, 6.5)
+    if tipo == "cartel":
+        return _a_svg(lambda fig: dibujar_cartel(fig, r), 8, 6.5)
+    if tipo == "cubiertas_curvas":
+        return _a_svg(lambda fig: dibujar_curvas(fig, r), 9, 5.5)
+    raise KeyError(f"La tipología {tipo} no tiene esquemas 2D")

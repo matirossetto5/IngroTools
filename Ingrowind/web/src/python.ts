@@ -1,4 +1,5 @@
 import type { Catalogos, Resultado } from './types';
+import type { Escena } from './visor3d';
 
 // Cliente del worker de Python (Pyodide): el cálculo es el mismo código que la aplicación de escritorio.
 type Espera = { resolve: (v: string) => void; reject: (e: Error) => void };
@@ -42,3 +43,12 @@ export const cargarCatalogos = async (): Promise<Catalogos> => JSON.parse(await 
 
 export const calcular = async (tipo: string, datos: Record<string, string>): Promise<Resultado> =>
   JSON.parse(await python.llamar('calcular', [tipo, JSON.stringify(datos)]));
+
+type Datos = Record<string, string>;
+
+export const pedirEscena = async (tipo: string, datos: Datos, caso: string, opciones: Datos): Promise<Escena> =>
+  JSON.parse(await python.llamar('escena', [tipo, JSON.stringify(datos), caso, JSON.stringify(opciones)]));
+
+// Devuelve el SVG del esquema. El primero tarda más: el worker carga matplotlib (unos 9 MB, una sola vez).
+export const pedirEsquema = (tipo: string, datos: Datos, caso: string, opciones: Datos): Promise<string> =>
+  python.llamar('esquema', [tipo, JSON.stringify(datos), caso, JSON.stringify(opciones)]);

@@ -25,7 +25,8 @@ export default function App() {
 
   const tipo = cat?.tipologias.find((t) => t.id === estado.tipologia) ?? cat?.tipologias[0];
   const valores = { ...(tipo?.defectos ?? {}), ...(tipo ? estado.datos[tipo.id] : {}) };
-  const calculo = useCalculo(tipo?.id ?? '', { ...valores, _unidad: estado.unidad }, !!tipo);
+  const datosCalculo = { ...valores, _unidad: estado.unidad };
+  const calculo = useCalculo(tipo?.id ?? '', datosCalculo, !!tipo);
   const derivados = calculo.resultado?.derivados ?? {};
 
   const cambiar = (k: string, v: string) => {
@@ -106,7 +107,7 @@ export default function App() {
             </div>
             <div className="grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
               <Formulario tipo={tipo} cat={cat} valores={valores} derivados={derivados} onChange={cambiar} />
-              <PanelResultado calculo={calculo} titulo={tipo.titulo} archivo={`memoria_ingrowind_${tipo.id}`} encabezado={encabezado} />
+              <PanelResultado calculo={calculo} tipo={tipo.id} datos={datosCalculo} titulo={tipo.titulo} archivo={`memoria_ingrowind_${tipo.id}`} encabezado={encabezado} />
             </div>
           </>
         )}

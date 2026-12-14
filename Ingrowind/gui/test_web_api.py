@@ -108,6 +108,78 @@ QtWidgets = pytest.importorskip("PySide6.QtWidgets", reason="paridad con el escr
                                 exc_type=ImportError)
 
 # (página, clave web, función que arma, ediciones de prueba en formato web)
+
+# ---------------------------------------------------------------------------- modelo 3D y esquemas
+
+
+@pytest.mark.parametrize("tipo", TIPOS)
+def test_cada_tipologia_ofrece_modelo_3d_igual_al_escritorio(tipo):
+    """Los casos del selector y cada escena salen de las mismas funciones que usa el escritorio."""
+    from reportes import escena_3d
+
+    datos = json.dumps({"_unidad": "kN/m²"})
+    r = json.loads(w.calcular(tipo, datos))
+    vistas = r["vistas"]
+    assert vistas["casos3d"], tipo
+    res = w._Ultimo.res["r"]
+    for caso in vistas["casos3d"]:
+        e = json.loads(w.escena(tipo, datos, caso, json.dumps({"gcpi": "GCpi-", "techo": "Presión"})))
+        if tipo == "edificio_sprfv":
+            geo = w._geo_sprfv(res)
+            d = w.DIRECCIONES.get(caso)
+            esperada = (escena_3d.escena_nave(geo) if d is None
+                        else escena_3d.escena_presiones(geo, res.resultados[d], d, False, False))
+        else:
+            esperada = w.ESCENAS[tipo][1](res, caso)
+        assert len(e["caras"]) == len(esperada.caras) and len(e["flechas"]) == len(esperada.flechas), (tipo, caso)
+        assert e["titulo"] == esperada.titulo
+        assert e["caras"] or e["aviso"]
+        if e["leyenda"]:
+            assert len(e["leyenda"]["marcas"]) == 5 and e["leyenda"]["marcas"][2] == "0"
+
+
+def test_escena_con_datos_invalidos_explica_el_motivo():
+    e = json.loads(w.escena("edificio_sprfv", json.dumps({"altura": "-3"}), w.NAVE))
+    assert not e["caras"] and "Sin modelo 3D" in e["aviso"]
+
+
+def test_el_modelo_3d_no_necesita_matplotlib():
+    """La web descarga matplotlib solo para los esquemas 2D: las escenas no pueden importarlo."""
+    import subprocess
+    import sys
+
+    codigo = ("import builtins; real = builtins.__import__\n"
+              "def imp(n, *a, **k):\n"
+              "    if n.split('.')[0] in ('matplotlib', 'mpl_toolkits'): raise ImportError(n)\n"
+              "    return real(n, *a, **k)\n"
+              "builtins.__import__ = imp\n"
+              "import json, web_api as w\n"
+              "for t in w.TIPOLOGIAS:\n"
+              "    r = json.loads(w.calcular(t, '{}'))\n"
+              "    for c in r['vistas']['casos3d']: w.escena(t, '{}', c)\n")
+    from pathlib import Path
+
+    raiz = Path(w.__file__).resolve().parent
+    salida = subprocess.run([sys.executable, "-c", codigo], cwd=raiz, capture_output=True, text=True)
+    assert salida.returncode == 0, salida.stderr[-2000:]
+
+
+@pytest.mark.parametrize("tipo", ["edificio_sprfv", "edificio_cr", "cartel", "cubiertas_curvas"])
+def test_esquemas_2d_en_svg(tipo):
+    pytest.importorskip("matplotlib")
+    datos = json.dumps({})
+    vistas = json.loads(w.calcular(tipo, datos))["vistas"]
+    assert vistas["esquemas"], tipo
+    for caso in vistas["esquemas"]:
+        svg = w.esquema(tipo, datos, caso, "{}")
+        assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "</svg>" in svg
+    assert w.esquema(tipo, datos, vistas["esquemas"][0]) == w.esquema(tipo, datos, vistas["esquemas"][0])
+
+
+def test_sin_esquemas_2d_en_las_demas():
+    for tipo in ("cubierta_aislada", "silos", "paneles_solares", "otras_estructuras"):
+        assert json.loads(w.calcular(tipo, "{}"))["vistas"]["esquemas"] == []
+
 CASOS = [
     ("ui.pages.edificio_sprfv_page:EdificioSprfvPage", "edificio_sprfv", w.armar_sprfv, [
         {}, {"norma": "2005", "ciudad": "Córdoba", "v": "43"}, {"metodo_g": "flexible", "n1": "1.2", "beta": "2"},

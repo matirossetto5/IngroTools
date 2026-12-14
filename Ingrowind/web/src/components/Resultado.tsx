@@ -2,6 +2,7 @@ import React from 'react';
 import { Boton } from '../ui';
 import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
 import type { EstadoCalculo } from '../hook';
+import { PanelVistas } from './Vistas';
 
 export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; encabezado: string }> =
   ({ titulo, archivo, html, txt, encabezado }) => (
@@ -17,8 +18,8 @@ export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; 
     </section>
   );
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string }> =
-  ({ calculo, titulo, archivo, encabezado }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo; tipo: string; datos: Record<string, string>; titulo: string; archivo: string; encabezado: string }> =
+  ({ calculo, tipo, datos, titulo, archivo, encabezado }) => {
     const r = calculo.resultado;
     if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
     return (
@@ -40,6 +41,9 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
             {r.avisos.map((a, i) => <li key={i}>⚠ {a}</li>)}
           </ul>
         )}
+        {r.ok && r.vistas && r.vistas.casos3d.length > 0 && (
+          <PanelVistas tipo={tipo} datos={datos} vistas={r.vistas} activo={calculo.estado === 'listo'} />
+        )}
         {r.ok && r.comparacion_html && (
           <details className="bg-white rounded-xl border border-slate-200 p-4">
             <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Comparación 2005 / 2025</summary>
@@ -52,3 +56,4 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
       </div>
     );
   };
+

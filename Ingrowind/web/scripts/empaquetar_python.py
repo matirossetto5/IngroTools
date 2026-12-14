@@ -1,7 +1,8 @@
 """Empaqueta el código de cálculo de Ingrowind en public/py/ingrowind.zip, que el navegador descomprime dentro de
 Pyodide. Es el MISMO código de escritorio (núcleo `viento102`, ejecutores `gui/ejecutar_*.py`, memoria guiada
-`ui/widgets/memoria_html.py`) más el puente `web_api.py`: no hay una segunda copia de las fórmulas. Quedan afuera los
-tests y todo lo que usa Qt o matplotlib."""
+`ui/widgets/memoria_html.py`), las escenas 3D y los esquemas de `reportes/` más el puente `web_api.py`: no hay una
+segunda copia de las fórmulas ni de los dibujos. Quedan afuera los tests y todo lo que usa Qt (matplotlib, que usan
+los esquemas, lo carga el navegador recién cuando se pide uno)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,9 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parents[1]
 WIND = WEB.parent
 SALIDA = WEB / "public" / "py" / "ingrowind.zip"
-SUELTOS = ["web_api.py", "gui/__init__.py", "reportes/__init__.py", "reportes/unidades.py", "ui/__init__.py",
+SUELTOS = ["web_api.py", "gui/__init__.py", "reportes/__init__.py", "reportes/unidades.py",
+           "reportes/escena_3d.py", "reportes/escenas_tipologias.py", "reportes/visual_edificio.py",
+           "reportes/mapa_zonas_cr.py", "reportes/esquemas.py", "ui/__init__.py",
            "ui/citas.py", "ui/widgets/__init__.py", "ui/widgets/memoria_html.py"]
 
 

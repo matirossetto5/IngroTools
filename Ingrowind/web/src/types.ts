@@ -18,6 +18,11 @@ export type Ciudad = { v: Record<string, number>; v2005: number | null };
 
 export type Catalogos = { tipologias: Tipologia[]; ciudades: Record<string, Ciudad>; personalizado: string; unidades: string[] };
 
+export type OpcionVista = { k: string; etiqueta: string; valores: string[] };
+
+// Casos del modelo 3D y de los esquemas 2D que ofrece la tipología con el resultado actual.
+export type Vistas = { casos3d: string[]; esquemas: string[]; opciones: OpcionVista[] };
+
 export type Tarjeta = { titulo: string; valor: string; sub: string };
 
 export type Resultado = {
@@ -31,6 +36,7 @@ export type Resultado = {
   comparacion_html?: string;
   comparacion_txt?: string;
   norma?: '2025' | '2005';
+  vistas?: Vistas;
 };
 
 export const CAMPOS_IDENT = ['Obra', 'Comitente', 'Ubicación', 'Profesional', 'Revisión'] as const;
