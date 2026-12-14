@@ -107,3 +107,10 @@ Se publica `www/` en cualquier hosting estático con HTTPS (Vercel, Netlify…);
 «Agregar a pantalla de inicio» (Safari) o «Instalar app» (Chrome) y funciona sin conexión tras la primera visita.
 El service worker no se registra en la ventana Qt de escritorio. Al cambiar la app, subir `VERSION` en `public/sw.js`.
 Pendiente: el asistente IA no tiene clave en la versión web (hace falta un backend que guarde `GEMINI_API_KEY`).
+
+### Publicar en Firebase
+
+1. Crear el proyecto en la consola de Firebase; activar **Authentication → Google** y **Firestore**.
+2. Poner el ID en `.firebaserc`, y la config web y los mails autorizados en `.env.production.local` (modelo: `.env.example`). Los mismos mails van en `firestore.rules`.
+3. `npm run build` y `firebase deploy` (Hosting + reglas). Sin las variables `VITE_FIREBASE_*` la app se compila sin login: no publicar así.
+4. El `www/` que se versiona se compila sin Firebase (es el de escritorio); el de Hosting se compila aparte con las variables.
