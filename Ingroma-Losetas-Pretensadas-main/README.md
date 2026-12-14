@@ -99,3 +99,11 @@ PySide6 serviría para unificar el aspecto con el resto de la plataforma y sacar
 implica portar `calculations.ts`, el formulario, los gráficos y el informe, con riesgo de que cambien los números. Si se
 decide hacerlo, los tests de `utils/calculations.test.ts` sirven como valores de referencia del portado. Conviene
 reevaluarlo si se quiere embeber el módulo en el shell o si se elimina el asistente de IA.
+
+## Versión web instalable (PWA)
+
+`npm run build` deja en `www/` una web instalable: `manifest.webmanifest`, `sw.js` (service worker) e `icons/`.
+Se publica `www/` en cualquier hosting estático con HTTPS (Vercel, Netlify…); en el celular se instala con
+«Agregar a pantalla de inicio» (Safari) o «Instalar app» (Chrome) y funciona sin conexión tras la primera visita.
+El service worker no se registra en la ventana Qt de escritorio. Al cambiar la app, subir `VERSION` en `public/sw.js`.
+Pendiente: el asistente IA no tiene clave en la versión web (hace falta un backend que guarde `GEMINI_API_KEY`).

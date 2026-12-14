@@ -20,3 +20,10 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+// Versión web instalable (PWA). En la ventana Qt de escritorio el lanzador inyecta __INGRO_ENV__ y no hace falta.
+if ('serviceWorker' in navigator && !(window as any).__INGRO_ENV__) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker no registrado:', e));
+  });
+}
