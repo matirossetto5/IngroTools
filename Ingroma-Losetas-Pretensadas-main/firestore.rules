@@ -5,7 +5,7 @@ service cloud.firestore {
     function autorizado() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email in ['matirossetto5@gmail.com'];
+        && request.auth.token.email in ['rossetto.ing@gmail.com'];
     }
     match /usuarios/{uid}/{documento=**} {
       allow read, write: if autorizado() && request.auth.uid == uid;
