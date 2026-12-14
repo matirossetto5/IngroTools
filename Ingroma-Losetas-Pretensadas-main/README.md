@@ -88,7 +88,8 @@ El service worker no se registra en la ventana Qt de escritorio. Al cambiar la a
 
 Proyecto: `ingrotools` (config en `.env.firebase`, no secreta).
 
-1. En la consola de Firebase: activar **Authentication → Google** y crear **Firestore**.
+1. En la consola de Firebase: **Authentication → Sign-in method**: activar **Correo electrónico/contraseña** (y Google, opcional); crear **Firestore**.
+   Crear el usuario en Authentication → Users → «Agregar usuario» (correo y contraseña) y, en Settings → User actions, desactivar «Enable create (sign-up)».
 2. Mails autorizados: `VITE_ALLOWED_EMAILS` en `.env.firebase` y la lista de `firestore.rules` (deben coincidir).
 3. `npm run build:web` (genera `dist-web/` con login) y `firebase deploy`.
 4. `npm run build` sigue generando el `www/` de escritorio, sin Firebase ni login.
