@@ -1,6 +1,6 @@
 // Service worker del menú de IngroTools. Solo guarda el menú (la raíz); cada herramienta (/entrepisos/, /hydra/, /wind/,
 // /fundar/) tiene el suyo, con su propia copia sin conexión. Subir VERSION fuerza a descartar lo guardado.
-const VERSION = 'ingrotools-menu-v1';
+const VERSION = 'ingrotools-menu-v2';
 const PROPIOS = ['icons/', 'manifest.webmanifest'];
 const BASE = new URL('./', self.location).pathname;
 
@@ -9,7 +9,11 @@ self.addEventListener('install', (e) => {
   self.skipWaiting();
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ingrotools-menu') && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ingrotools-menu') && k !== VERSION).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim())
+    // Antes la raíz era Entrepisos: una pestaña con esa página vieja se recarga sola para mostrar el menú.
+    .then(() => self.clients.matchAll({ type: 'window' }))
+    .then((cs) => cs.forEach((c) => { const r = new URL(c.url).pathname; if (r === BASE || r === BASE + 'index.html') c.navigate(c.url); })));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
