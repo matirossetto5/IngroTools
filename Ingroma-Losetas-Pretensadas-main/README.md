@@ -110,7 +110,9 @@ Pendiente: el asistente IA no tiene clave en la versión web (hace falta un back
 
 ### Publicar en Firebase
 
-1. Crear el proyecto en la consola de Firebase; activar **Authentication → Google** y **Firestore**.
-2. Poner el ID en `.firebaserc`, y la config web y los mails autorizados en `.env.production.local` (modelo: `.env.example`). Los mismos mails van en `firestore.rules`.
-3. `npm run build` y `firebase deploy` (Hosting + reglas). Sin las variables `VITE_FIREBASE_*` la app se compila sin login: no publicar así.
-4. El `www/` que se versiona se compila sin Firebase (es el de escritorio); el de Hosting se compila aparte con las variables.
+Proyecto: `ingrotools` (config en `.env.firebase`, no secreta).
+
+1. En la consola de Firebase: activar **Authentication → Google** y crear **Firestore**.
+2. Mails autorizados: `VITE_ALLOWED_EMAILS` en `.env.firebase` y la lista de `firestore.rules` (deben coincidir).
+3. `npm run build:web` (genera `dist-web/` con login) y `firebase deploy`.
+4. `npm run build` sigue generando el `www/` de escritorio, sin Firebase ni login.
