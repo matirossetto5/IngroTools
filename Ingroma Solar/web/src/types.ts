@@ -12,7 +12,7 @@ export type Campo =
 
 export type Seccion = { titulo: string; abierta: boolean; campos: Campo[]; si?: Condicion };
 export type Tipologia = { id: string; titulo: string; secciones: Seccion[]; defectos: Record<string, string> };
-export type Ciudad = { etiqueta: string; lat: number; lon: number; alt: number };
+export type Ciudad = { etiqueta: string; lat: number; lon: number; alt: number; clima: string };
 export type Catalogos = { tipologias: Tipologia[]; ciudades: Ciudad[] };
 
 export type Oferta = {

@@ -92,3 +92,10 @@ def test_supuestos_editables_y_coma_decimal():
 def test_errores_claros(cambio, mensaje):
     r = _calcular(dict(_defectos(), **cambio))
     assert not r["ok"] and mensaje in r["error"]
+
+
+def test_archivos_de_clima_unicos_y_legibles():
+    cat = json.loads(web_api.catalogos())
+    archivos = [c["clima"] for c in cat["ciudades"]]
+    assert len(set(archivos)) == len(archivos) and all(a.startswith("clima/") and a.endswith(".json") for a in archivos)
+    assert web_api.archivo_clima("Río Gallegos, Santa Cruz") == "clima/rio-gallegos-santa-cruz.json"

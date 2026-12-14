@@ -4,8 +4,9 @@ Reutiliza tal cual el motor de escritorio (`engine.quick.build_quick_quote` y la
 acá solo vive lo que en la aplicación de escritorio hace la interfaz Qt:
 
 * la **especificación del formulario** (ciudad, consumo, precio del kWh, techo, supuestos y datos de la propuesta);
-* el **clima**: el navegador baja el año típico (TMY) de PVGIS y se lo pasa a Python como JSON; este módulo lo convierte en
-  la misma serie horaria que usa el escritorio. Sin PVGIS (sin conexión) se usa la estimación de cielo despejado, igual que
+* el **clima**: el año típico (TMY) de PVGIS de cada ciudad viene ya descargado con la app (`web/public/clima/`, lo arma
+  `web/scripts/bajar_clima.py`); el navegador lo pasa a Python como JSON y este módulo lo convierte en la misma serie
+  horaria que usa el escritorio. Sin PVGIS (sin conexión) se usa la estimación de cielo despejado, igual que
   el escritorio, y la propuesta lo avisa;
 * el resultado en JSON: tres ofertas, producción mensual, flujo de fondos y la propuesta HTML de cada oferta.
 
@@ -16,6 +17,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
+import unicodedata
 
 import pandas as pd
 from pvlib.location import Location
@@ -100,12 +103,20 @@ def _defectos() -> dict[str, str]:
     return d
 
 
+def archivo_clima(etiqueta: str) -> str:
+    """Archivo (relativo a la app) con el TMY de PVGIS ya descargado de una ciudad: `clima/cordoba-cordoba.json`.
+    Lo genera `web/scripts/bajar_clima.py` (PVGIS no se puede consultar directo desde el navegador)."""
+    ascii_ = unicodedata.normalize("NFKD", etiqueta).encode("ascii", "ignore").decode().lower()
+    return "clima/" + re.sub(r"[^a-z0-9]+", "-", ascii_).strip("-") + ".json"
+
+
 def catalogos() -> str:
     """Formularios, valores iniciales y ciudades (con coordenadas, para que el navegador pida el clima)."""
     return json.dumps({
         "tipologias": [{"id": "rapida", "titulo": "Cotización rápida", "secciones": _spec(), "defectos": _defectos(), "hipotesis": []}],
         "tipos_accion": [],
-        "ciudades": [{"etiqueta": c.label, "lat": c.latitude, "lon": c.longitude, "alt": c.altitude_m} for c in ARGENTINE_CITIES],
+        "ciudades": [{"etiqueta": c.label, "lat": c.latitude, "lon": c.longitude, "alt": c.altitude_m, "clima": archivo_clima(c.label)}
+                     for c in ARGENTINE_CITIES],
     }, ensure_ascii=False)
 
 

@@ -1,5 +1,5 @@
 // Service worker del menú de IngroTools. Solo guarda el menú (la raíz); cada herramienta (/entrepisos/, /hydra/, /wind/,
-// /fundar/) tiene el suyo, con su propia copia sin conexión. Subir VERSION fuerza a descartar lo guardado.
+// /fundar/, /cz/, /solar/) tiene el suyo, con su propia copia sin conexión. Subir VERSION fuerza a descartar lo guardado.
 const VERSION = 'ingrotools-menu-v4';
 const PROPIOS = ['icons/', 'img/', 'manifest.webmanifest'];
 const BASE = new URL('./', self.location).pathname;

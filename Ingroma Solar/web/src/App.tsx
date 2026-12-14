@@ -28,12 +28,15 @@ export default function App() {
 
   // El clima se pide al elegir la ciudad (no en cada tecla): PVGIS o, sin conexión, lo que quedó guardado del lugar.
   useEffect(() => {
-    if (!ciudad) return;
+    if (!cat) return;
+    // Ciudad que no está en la lista (archivo de datos viejo o editado): se calcula igual y Python avisa el error.
+    if (!ciudad) return setClima({ tmy: null, origen: 'ninguno', id: `sin-ciudad|${valores.ciudad}`, buscando: false });
     let vigente = true;
     setClima((c) => ({ ...c, buscando: true }));
-    pedirClima(ciudad.lat, ciudad.lon).then((r) => { if (vigente) setClima({ ...r, id: `${ciudad.etiqueta}|${r.origen}`, buscando: false }); });
+    pedirClima(ciudad.lat, ciudad.lon, ciudad.clima).then((r) => { if (vigente) setClima({ ...r, id: `${ciudad.etiqueta}|${r.origen}`, buscando: false }); });
     return () => { vigente = false; };
-  }, [ciudad]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cat, ciudad]);
 
   const calculo = useCalculo(tipo?.id ?? '', valores, clima.tmy, clima.id, !!tipo && !clima.buscando);
 
@@ -56,7 +59,7 @@ export default function App() {
     if (archivo.current) archivo.current.value = '';
   };
 
-  const climaTexto = clima.buscando ? 'buscando el clima del lugar…' : clima.origen === 'red' ? 'descargado ahora' : clima.origen === 'guardado' ? 'guardado en este dispositivo' : 'sin conexión a PVGIS';
+  const climaTexto = clima.buscando ? 'buscando el clima del lugar…' : clima.origen === 'red' ? 'descargado ahora' : clima.origen === 'incluido' ? 'incluido en la app' : clima.origen === 'guardado' ? 'guardado en este dispositivo' : 'sin conexión a PVGIS';
 
   return (
     <div className="min-h-screen">
@@ -72,12 +75,12 @@ export default function App() {
 
       <main className="max-w-7xl mx-auto px-4 py-4 space-y-4">
         {errorPython && <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{errorPython}</div>}
-        {!cat && !errorPython && <p className="text-sm text-slate-500">Iniciando el motor de cálculo… (la primera vez baja unos 50 MB; después queda guardado y funciona sin conexión)</p>}
+        {!cat && !errorPython && <p className="text-sm text-slate-500">Iniciando el motor de cálculo… (la primera vez baja unos 60 MB; después queda guardado y funciona sin conexión)</p>}
 
         {cat && tipo && (
           <>
             <div className="flex flex-wrap items-start gap-2">
-              <p className="text-xs text-slate-500 mr-auto">Se recalcula al editar. El clima del lugar se baja de PVGIS y queda guardado para usarlo sin conexión.</p>
+              <p className="text-xs text-slate-500 mr-auto">Se recalcula al editar. El clima de cada ciudad es el año típico de PVGIS y queda guardado para usarlo sin conexión.</p>
               <Boton onClick={restablecer}>Valores iniciales</Boton>
             </div>
             <div className="grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] gap-4 items-start">

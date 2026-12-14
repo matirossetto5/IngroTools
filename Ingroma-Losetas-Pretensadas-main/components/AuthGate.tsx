@@ -6,7 +6,6 @@ type Acciones = {
   entrarCorreo: (mail: string, clave: string) => Promise<void>;
   entrarGoogle: () => Promise<void>;
   recuperar: (mail: string) => Promise<void>;
-  crear: (mail: string, clave: string) => Promise<void>;
   salir: () => Promise<void>;
 };
 
@@ -17,8 +16,6 @@ const mensajeError = (e: any): string => {
   if (/too-many-requests/.test(c)) return 'Demasiados intentos. Esperá unos minutos o restablecé la contraseña.';
   if (/network-request-failed/.test(c)) return 'Sin conexión. Revisá internet e intentá de nuevo.';
   if (/popup-closed|cancelled-popup/.test(c)) return '';
-  if (/email-already-in-use/.test(c)) return 'Ese correo ya tiene cuenta: ingresá con su contraseña (o usá «Olvidé mi contraseña»).';
-  if (/weak-password/.test(c)) return 'La contraseña es muy corta: usá al menos 6 caracteres.';
   if (/operation-not-allowed/.test(c)) return 'Este método de ingreso no está habilitado en Firebase.';
   return e?.message ?? 'No se pudo iniciar sesión.';
 };
@@ -33,8 +30,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [ocupado, setOcupado] = useState(false);
   const [mail, setMail] = useState('');
   const [clave, setClave] = useState('');
-  const [clave2, setClave2] = useState('');
-  const [creando, setCreando] = useState(false);
   const acciones = useRef<Acciones | null>(null);
   const [listo, setListo] = useState(false);
 
@@ -49,7 +44,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         entrarCorreo: async (m, c) => { await a.signInWithEmailAndPassword(auth, m.trim(), c); },
         entrarGoogle: async () => { await a.signInWithPopup(auth, new a.GoogleAuthProvider()); },
         recuperar: async (m) => { await a.sendPasswordResetEmail(auth, m.trim()); },
-        crear: async (m, c) => { await a.createUserWithEmailAndPassword(auth, m.trim(), c); },
         salir: () => a.signOut(auth),
       };
       setListo(true);
@@ -73,25 +67,15 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {estado === 'cargando' && <p className="text-slate-500 text-sm text-center">Cargando…</p>}
         {estado === 'sin-sesion' && (
           <>
-            <form className="space-y-3" onSubmit={(e) => {
-              e.preventDefault();
-              if (!creando) return void ejecutar(() => acciones.current!.entrarCorreo(mail, clave));
-              // Solo se pueden crear cuentas de los correos autorizados (las reglas de la base de datos también lo exigen).
-              if (!mailPermitido(mail.trim())) return setError('Ese correo no está autorizado para usar esta aplicación.');
-              if (clave !== clave2) return setError('Las contraseñas no coinciden.');
-              ejecutar(() => acciones.current!.crear(mail, clave));
-            }}>
+            {/* No hay alta de cuentas desde acá: las crea el administrador en la consola de Firebase (con el registro de
+                usuarios nuevos desactivado), así nadie puede adelantarse a registrar un correo autorizado. */}
+            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); ejecutar(() => acciones.current!.entrarCorreo(mail, clave)); }}>
               <input type="email" autoComplete="username" required placeholder="Correo" value={mail} onChange={(e) => setMail(e.target.value)} className={inp} />
-              <input type="password" autoComplete={creando ? 'new-password' : 'current-password'} required minLength={creando ? 6 : undefined} placeholder={creando ? 'Contraseña nueva (mínimo 6)' : 'Contraseña'} value={clave} onChange={(e) => setClave(e.target.value)} className={inp} />
-              {creando && <input type="password" autoComplete="new-password" required placeholder="Repetí la contraseña" value={clave2} onChange={(e) => setClave2(e.target.value)} className={inp} />}
+              <input type="password" autoComplete="current-password" required placeholder="Contraseña" value={clave} onChange={(e) => setClave(e.target.value)} className={inp} />
               <button type="submit" disabled={!listo || ocupado} className="w-full rounded-lg bg-slate-900 text-white py-2.5 text-sm font-medium disabled:opacity-50">
-                {creando ? 'Crear cuenta' : 'Ingresar'}
+                Ingresar
               </button>
             </form>
-            <button type="button" onClick={() => { setCreando(!creando); setError(''); setAviso(''); }}
-              className="block mx-auto text-xs underline text-slate-600">
-              {creando ? 'Ya tengo cuenta: ingresar' : 'Primera vez: crear mi cuenta'}
-            </button>
             <button type="button" disabled={!listo || ocupado || !mail}
               onClick={() => ejecutar(() => acciones.current!.recuperar(mail), 'Si el correo está registrado, te enviamos un enlace para restablecer la contraseña.')}
               className="block mx-auto text-xs underline text-slate-600 disabled:opacity-40">

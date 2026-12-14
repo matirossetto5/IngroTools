@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claveClima, tmyValido, urlPvgis } from './clima';
+import { claveClima, expandir, tmyValido, urlPvgis } from './clima';
 
 describe('clima', () => {
   it('arma la consulta de PVGIS con 3 decimales', () => {
@@ -13,5 +13,10 @@ describe('clima', () => {
     expect(tmyValido(null)).toBe(false);
     expect(tmyValido({ outputs: { tmy_hourly: new Array(100) } })).toBe(false);
     expect(tmyValido({ outputs: { tmy_hourly: new Array(8760) } })).toBe(true);
+  });
+  it('el archivo compacto vuelve al formato de PVGIS', () => {
+    const t = expandir({ tiempo: ['20050101:0000', '20050101:0100'], 'G(h)': [0, 10], 'Gb(n)': [0, 5], 'Gd(h)': [0, 4], T2m: [20.5, 21], WS10m: [1, 2], lat: -31.4, lon: -64.2 });
+    expect(t.outputs.tmy_hourly[1]).toEqual({ 'time(UTC)': '20050101:0100', 'G(h)': 10, 'Gb(n)': 5, 'Gd(h)': 4, T2m: 21, WS10m: 2 });
+    expect(tmyValido(t)).toBe(false); // dos horas no son un año
   });
 });

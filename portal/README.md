@@ -18,12 +18,23 @@ su caché sin conexión y sus datos guardados; no se modificó su código (todas
 ## Armar y publicar
 
 ```bash
-node portal/construir.mjs          # compila las 4 (npm run build:web) y arma portal/dist
+node portal/construir.mjs          # compila las 6 (npm run build:web) y arma portal/dist
 cd portal && firebase deploy --only hosting
 ```
 
 `--sin-build` solo copia lo ya compilado. El sitio usa el Hosting `ingrotools` (el de Entrepisos), por lo que Entrepisos
 pasa de la raíz a `/entrepisos/`. Los sitios por separado (`ingrotools-hydra`, `ingrotools-wind`, `ingrotools-fundar`)
 dejan de hacer falta; pueden seguir publicados hasta que se decida apagarlos.
+
+Publicar **solo desde esta carpeta**: Entrepisos ya no tiene Hosting propio (su `firebase.json` quedó solo con las
+reglas de Firestore) y los `firebase.json` de las otras herramientas apuntan a sus sitios viejos por separado.
+
+**Acceso.** Las cuentas se crean a mano en la consola de Firebase (Authentication → Users → «Agregar usuario») y el
+registro de usuarios nuevos tiene que estar **desactivado** (Authentication → Settings → User actions → «Enable create
+(sign-up)»): las pantallas de ingreso ya no ofrecen crear cuenta. El login solo oculta la interfaz: los archivos
+publicados (código y cálculo) se pueden descargar sin sesión, porque Firebase Hosting no los protege.
+
+**Sin conexión.** Todas las herramientas comparten el almacenamiento del navegador: cada service worker borra solo sus
+propias copias viejas (prefijo de su `VERSION`), nunca las de otra herramienta, las del menú ni el clima de Solar.
 
 Quien tenga instalada la app de Entrepisos en el celu debe volver a instalarla desde el link nuevo.

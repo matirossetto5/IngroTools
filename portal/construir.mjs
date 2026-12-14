@@ -1,5 +1,5 @@
 // Arma el sitio único de IngroTools en portal/dist: el menú en la raíz y cada herramienta en su carpeta
-// (/entrepisos, /hydra, /wind, /fundar), todas con el mismo login (mismo dominio). Cada una se compila con su propio
+// (/entrepisos, /hydra, /wind, /fundar, /cz, /solar), todas con el mismo login (mismo dominio). Cada una se compila con su propio
 // `npm run build:web` (modo firebase: con login) y se copia entera: no se toca su código.
 //   node construir.mjs            compila todo y arma dist/
 //   node construir.mjs --sin-build  solo copia lo ya compilado (dist-web de cada app)

@@ -8,15 +8,18 @@ máxima producción) con inversión, ahorro, recupero y la **propuesta para el c
 (`../engine`: `engine.quick`, clima, finanzas y propuesta), que corre dentro del navegador con
 [Pyodide](https://pyodide.org) más numpy, pandas, scipy y pvlib. Funciona sin conexión después de la segunda visita.
 
-**Clima.** Al elegir la ciudad, el navegador baja el año meteorológico típico (TMY) de PVGIS
-(`re.jrc.ec.europa.eu`) y lo guarda en el dispositivo (Cache API) por ubicación: la próxima vez sale al instante y sin
-internet. Python (`web_api.clima_pvgis`) lo convierte en la misma serie horaria del escritorio. Si no hay conexión ni
-copia guardada, se usa la estimación de cielo despejado del escritorio y la pantalla avisa que **sobrestima** la
-producción.
+**Clima.** PVGIS no habilita CORS, así que el navegador no puede consultarlo directo. El año meteorológico típico (TMY)
+de cada ciudad viene con la app en `public/clima/<ciudad>.json` (formato compacto, una lista por columna). Lo baja
+`scripts/bajar_clima.py`, que corre el workflow **«Clima PVGIS para Solar web»** (GitHub sí llega a PVGIS) cuando cambia
+la lista de ciudades o el script, o a mano desde Actions; commitea los archivos nuevos en la misma rama. Python
+(`web_api.clima_pvgis`) lo convierte en la misma serie horaria del escritorio. Orden: copia guardada en el dispositivo →
+archivo incluido → PVGIS directo → estimación de cielo despejado del escritorio, y en ese caso la pantalla avisa que
+**sobrestima** la producción.
 
 ```
 web/
 ├── src/                 interfaz (React + Tailwind): formulario genérico, clima (PVGIS), ofertas y propuesta, login
+├── public/clima/        TMY de PVGIS por ciudad (lo genera scripts/bajar_clima.py)
 ├── public/py-worker.js  worker que arranca Pyodide, carga numpy/pandas/scipy/h5py/pydantic y pvlib, y llama a web_api
 ├── vendor/              ruedas para Pyodide 0.29 (~47 MB; se copian a public/pyodide): sin depender de ningún CDN
 ├── scripts/             preparar.mjs y empaquetar_python.py (zip con `engine` sin Qt)

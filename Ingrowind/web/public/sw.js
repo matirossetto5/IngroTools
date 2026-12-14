@@ -5,6 +5,9 @@
 // - Resto de archivos propios (js, css, pyodide, íconos): copia guardada primero, se completa en la primera visita.
 // Subir VERSION fuerza a los dispositivos a descartar lo guardado.
 const VERSION = 'ingrowind-v1b';
+// Todas las herramientas comparten dominio (y almacenamiento): al actualizarse, cada una borra solo SUS copias viejas
+// (las que empiezan con «ingrowind-v»), nunca las de las otras herramientas, las del menú ni el clima guardado de Solar.
+const PREFIJO = 'ingrowind-v';
 const BASE = new URL('./', self.location).pathname;
 
 self.addEventListener('install', (e) => {
@@ -14,7 +17,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIJO) && k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
   );
 });
 

@@ -1,7 +1,27 @@
-// Clima del lugar: año meteorológico típico (TMY) de PVGIS, pedido desde el navegador y guardado en el dispositivo
-// por ubicación (a ~1 km). Así la segunda cotización del mismo lugar sale al instante y también sin conexión.
+// Clima del lugar: año meteorológico típico (TMY) de PVGIS. En orden:
+// 1. lo ya guardado en este dispositivo para esa ubicación (~1 km);
+// 2. el archivo que viene con la app (public/clima/, bajado de PVGIS por scripts/bajar_clima.py): PVGIS no habilita
+//    CORS, así que el navegador en general no puede consultarlo directo;
+// 3. PVGIS directo (por si algún día lo habilita, o para un lugar sin archivo);
+// 4. nada: Python usa la estimación de cielo despejado y lo avisa.
 export type Tmy = { outputs: { tmy_hourly: unknown[] }; inputs?: unknown };
-export type OrigenClima = 'red' | 'guardado' | 'ninguno';
+export type OrigenClima = 'red' | 'incluido' | 'guardado' | 'ninguno';
+
+// Formato compacto de public/clima/*.json: una lista por columna, en vez de una fila por hora.
+export type ClimaCompacto = { tiempo: string[]; 'G(h)': number[]; 'Gb(n)': number[]; 'Gd(h)': number[]; T2m: number[]; WS10m: number[]; lat?: number; lon?: number };
+const COLUMNAS = ['G(h)', 'Gb(n)', 'Gd(h)', 'T2m', 'WS10m'] as const;
+
+// Vuelve al formato de PVGIS, que es el que lee Python (`web_api.clima_pvgis`).
+export const expandir = (c: ClimaCompacto): Tmy => ({
+  inputs: { location: { latitude: c.lat, longitude: c.lon } },
+  outputs: {
+    tmy_hourly: c.tiempo.map((t, i) => {
+      const fila: Record<string, string | number> = { 'time(UTC)': t };
+      for (const k of COLUMNAS) fila[k] = c[k][i];
+      return fila;
+    }),
+  },
+});
 
 const CACHE = 'solar-clima-v1';
 
@@ -28,10 +48,22 @@ const guardar = async (clave: string, t: Tmy): Promise<void> => {
   try { await (await caches.open(CACHE)).put(clave, new Response(JSON.stringify(t), { headers: { 'content-type': 'application/json' } })); } catch { /* sin caché */ }
 };
 
-export const pedirClima = async (lat: number, lon: number, esperaMs = 25000): Promise<{ tmy: Tmy | null; origen: OrigenClima }> => {
+const delArchivo = async (archivo: string): Promise<Tmy | null> => {
+  try {
+    const r = await fetch(archivo);
+    if (!r.ok) return null;
+    const c = (await r.json()) as ClimaCompacto; // si el servidor devuelve otra cosa (p. ej. index.html), falla acá
+    const t = Array.isArray(c?.tiempo) && COLUMNAS.every((k) => Array.isArray(c[k]) && c[k].length === c.tiempo.length) ? expandir(c) : null;
+    return tmyValido(t) ? t : null;
+  } catch { return null; }
+};
+
+export const pedirClima = async (lat: number, lon: number, archivo?: string, esperaMs = 25000): Promise<{ tmy: Tmy | null; origen: OrigenClima }> => {
   const clave = claveClima(lat, lon);
   const guardado = await leerGuardado(clave);
   if (guardado) return { tmy: guardado, origen: 'guardado' };
+  const incluido = archivo ? await delArchivo(archivo) : null;
+  if (incluido) return { tmy: incluido, origen: 'incluido' };
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), esperaMs);
   try {

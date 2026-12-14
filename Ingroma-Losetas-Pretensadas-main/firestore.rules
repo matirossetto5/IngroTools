@@ -2,7 +2,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // No se exige email_verified: las cuentas de correo y contraseña las crea el administrador en la consola
-    // (con el registro de usuarios nuevos desactivado), así que el mail ya es de confianza.
+    // (con el registro de usuarios nuevos desactivado; la pantalla de ingreso tampoco ofrece crear cuenta), así que el
+    // mail ya es de confianza.
     // Solo los mails de INGROMA (misma lista que VITE_ALLOWED_EMAILS). Cada usuario ve y edita solo lo suyo.
     function autorizado() {
       return request.auth != null
