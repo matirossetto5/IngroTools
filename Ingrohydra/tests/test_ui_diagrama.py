@@ -93,3 +93,96 @@ def test_conductales_page_calcular_actualiza_diagrama(qapp):
     page.tabla.setItem(0, 9, QTableWidgetItem("-0.20"))  # cota inicial del primer tramo
     page._calcular()
     assert page.diagrama_perfil._res is not None
+
+
+def test_diagrama_bajantes_sin_excepcion(qapp):
+    from ingrohydra.procedimientos import bajantes as proc
+    from ui.widgets.diagrama import DiagramaBajantes
+    resultados = proc.dimensionar_tramos([("B1", 0.003), ("B2", 0.009), ("B3", 0.5)], 0.33)
+    d = DiagramaBajantes()
+    d.resize(700, 300)
+    d.mostrar(resultados, 0.33)
+    d.grab()
+    d.mostrar(resultados * 4, 0.2)   # más bajadas que las que entran: se avisa
+    d.grab()
+    d.limpiar()
+    d.grab()
+
+
+def test_diagrama_presion_sin_excepcion(qapp):
+    from ingrohydra.procedimientos import presion as proc
+    from ui.widgets.diagrama import DiagramaPresion
+    d = DiagramaPresion()
+    d.resize(700, 280)
+    d.mostrar(proc.calcular_tramo(50.0, 200.0, 100.0, "Hierro galvanizado", suma_k=3.0), cumple=True)
+    d.grab()
+    d.mostrar(proc.calcular_tramo(50.0, 100.0, 100.0, "Hierro galvanizado"), cumple=False)
+    d.grab()
+
+
+def test_paginas_bajantes_y_presion_dibujan_el_esquema(qapp):
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.presion_page import PresionPage
+    b = BajantesPage()
+    b._calcular()
+    assert b.diagrama._res and b.tabs.tabText(0) == "Esquema"
+    pr = PresionPage()
+    pr._calcular()
+    assert pr.diagrama._res is not None
+
+
+def test_esquemas_se_limpian_si_el_calculo_falla(qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.presion_page import PresionPage
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    b = BajantesPage()
+    b._calcular()
+    assert b.diagrama._res
+    b.tabla.item(0, 1).setText("abc")
+    b._calcular()
+    assert b.diagrama._res is None
+    pr = PresionPage()
+    pr._calcular()
+    assert pr.diagrama._res is not None
+    pr.diametro.setCurrentText("xyz")
+    pr._calcular()
+    assert pr.diagrama._res is None
+
+
+def test_esquemas_van_a_la_memoria_con_el_estado_del_calculo(qapp, monkeypatch):
+    """Cada pestaña lleva sus esquemas a la memoria (PDF/Word) como figuras, con lo que se calculó aunque después
+    cambie la pantalla."""
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail(f"aviso inesperado: {a[2:]}"))
+
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.conductales_page import ConductalesPage
+    from ui.pages.presion_page import PresionPage
+    conductales = ConductalesPage()
+    conductales.tabla.setItem(0, 9, QTableWidgetItem("-0.20"))  # cota inicial del primer tramo
+    for pagina, n in ((CanalesPage(), 2), (BajantesPage(), 1), (conductales, 1), (PresionPage(), 1)):
+        assert pagina.memoria_actual() is None
+        pagina._calcular()
+        figuras = [b for b in pagina.memoria_actual().bloques if b.tipo == "figura"]
+        assert len(figuras) == n
+        assert all(b.imagen.ndim == 3 and b.imagen.shape[2] == 4 and b.imagen.std() > 0 for b in figuras)
+        assert pagina.memoria_actual().bloques[0].tipo == "titulo"
+        assert pagina.memoria_actual().bloques[1].tipo == "figura"  # el esquema, debajo del título
+    pr = PresionPage()
+    pr._calcular()
+    pr.diagrama.limpiar()  # la pantalla cambia después de calcular: la memoria conserva el esquema calculado
+    assert any(b.tipo == "figura" for b in pr.memoria_actual().bloques)
+
+
+def test_memoria_completa_trae_los_esquemas_de_cada_pestana(qapp, monkeypatch):
+
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail(f"aviso inesperado: {a[2:]}"))
+    from ui.main_window import MainWindow
+    v = MainWindow()
+    v.tabs.widget(2).tabla.setItem(0, 9, QTableWidgetItem("-0.20"))
+    for i in range(4):
+        v.tabs.widget(i)._calcular()
+    figuras = [b.texto for b in v.memoria_completa().bloques if b.tipo == "figura"]
+    assert len(figuras) == 5 and "Perfil longitudinal de la red" in figuras

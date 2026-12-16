@@ -231,7 +231,8 @@ class DesignPage(
             table.setRowCount(0)
             table.setVisible(False)
         for chart in (self.unifilar_chart, self.layout_chart, self.destination_chart, self.coverage_chart,
-                      self.daily_chart, self.heatmap_chart, self.capex_chart, self.cashflow_chart):
+                      self.daily_chart, self.heatmap_chart, self.capex_chart, self.cashflow_chart,
+                      self.production_chart):
             chart.set_svg(None)
         for title in (self.unifilar_title, self.layout_title, *self._sim_titles.values(), *self._eco_titles.values()):
             title.setVisible(False)

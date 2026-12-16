@@ -246,17 +246,37 @@ def generar_memoria_generica(
 
 def imagenes_sprfv(args: argparse.Namespace, r: ResultadoCalculo, gcpi_positivo: bool, techo_succion: bool,
                    renderizar: Renderizador) -> tuple[list[tuple[str, object]], list[str]]:
-    """Vistas 3D del SPRFV (nave y presiones de cada dirección) para el Word y el texto: (imágenes, destinos),
-    cada una en el paso de la memoria donde va en el PDF."""
+    """Figuras del SPRFV para la memoria común (PDF, Word y texto): la nave en 3D con su planta y gablete y, por
+    dirección, la planta de zonas y la vista 3D de presiones. Devuelve (imágenes, destinos): cada una va en el paso
+    de la memoria que corresponde."""
+    from matplotlib.figure import Figure
+
+    from ingro_brand.memoria import figura_a_array
+
     geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
     if geo is None:
         return [], []
-    imagenes = [("Geometría de la nave", renderizar(escena_3d.escena_nave(geo)))]
-    destinos = ["Datos de entrada"]
+
+    def plano(dibujar: Callable[[Figure], None], tamano: tuple[float, float]):
+        fig = Figure(figsize=tamano)
+        dibujar(fig)
+        return figura_a_array(fig, dpi=150)
+
+    rumbo = getattr(args, "rumbo_cumbrera", None)
+    imagenes = [("Geometría de la nave", renderizar(escena_3d.escena_nave(geo))),
+                ("Planta y gablete", plano(lambda f: visual_edificio.dibujar_planta_gablete(f, geo), (9, 4)))]
+    destinos = ["Datos de entrada", "Datos de entrada"]
     for direccion in DireccionViento:
         normal = direccion == DireccionViento.NORMAL_A_CUMBRERA
         nombre = "Viento normal a la cumbrera" if normal else "Viento paralelo a la cumbrera"
+        zonas = r.resultados[direccion]
+        imagenes.append((f"{nombre} — zonas en planta · "
+                         + visual_edificio.titulo_esquema_presiones(direccion, gcpi_positivo, techo_succion)
+                         .replace("--", "—"),
+                         plano(lambda f, z=zonas, d=direccion: visual_edificio.dibujar_esquema_presiones(
+                             f, geo, z, d, gcpi_positivo, techo_succion, con_3d=False, rumbo_cumbrera=rumbo),
+                             (11, 7))))
         imagenes.append((f"{nombre} — vista 3D", renderizar(escena_3d.escena_presiones(
-            geo, r.resultados[direccion], direccion, gcpi_positivo, techo_succion))))
-        destinos.append("viento normal" if normal else "viento paralelo")
+            geo, zonas, direccion, gcpi_positivo, techo_succion))))
+        destinos += ["viento normal" if normal else "viento paralelo"] * 2
     return imagenes, destinos

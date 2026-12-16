@@ -52,6 +52,7 @@ class CanalesPage(QWidget):
         self._identificacion = identificacion or (lambda: None)
         self._ultimo_resultado = None
         self._ultimo_segmentos = None
+        self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -385,7 +386,12 @@ class CanalesPage(QWidget):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
         if self._ultimo_segmentos is None:
             return None
-        return reporte_comun.memoria_de("Canal", self._ultimo_segmentos, self._identificacion())
+        return reporte_comun.memoria_de("Canal", self._ultimo_segmentos, self._identificacion(),
+                                        self.figuras_memoria())
+
+    def figuras_memoria(self) -> list[tuple[str, object]]:
+        """Esquemas del último cálculo como imágenes para la memoria (PDF/Word)."""
+        return [(leyenda, diagrama.imagen()) for leyenda, diagrama in self._figuras]
 
     def _calcular(self) -> None:
         try:
@@ -414,6 +420,8 @@ class CanalesPage(QWidget):
         render_memoria(self.memoria_browser, segmentos)
 
         self._pintar(resultado, aporte)
+        self._figuras = [("Sección del canal", self.diagrama_canal.copia()),
+                         ("Captación: techo → canaleta", self.diagrama_captacion.copia())]
         self.aviso_memoria.setVisible(False)
 
         self.panel_exportar.set_habilitado(True)

@@ -98,39 +98,21 @@ def _vista_3d_previa(fig: Figure) -> tuple[float, float]:
     return _VISTA_3D_DEFECTO
 
 
-def dibujar(fig: Figure, geo: GeometriaValida | None) -> None:
-    """Redibuja ``fig`` (in-place) con la planta, la vista de gablete
-    y la vista 3D de la nave. Si ``geo`` es ``None``, deja la figura
-    en blanco con un aviso en vez de dibujar geometría inválida."""
+def dibujar_planta_gablete(fig: Figure, geo: GeometriaValida | None) -> None:
+    """Redibuja ``fig`` con la planta y la vista de gablete de la nave, lado a lado (las mismas vistas planas que
+    la hoja «Geometría de la nave» del PDF). Sin ``geo`` válida deja un aviso."""
 
-    vista_3d = _vista_3d_previa(fig)
     fig.clear()
-
     if geo is None:
         eje = fig.add_subplot(111)
         eje.axis("off")
-        eje.text(
-            0.5,
-            0.5,
-            "Completá cumbrera, normal a cumbrera, altura y theta con valores\npositivos (y una altura media "
-            "compatible con la pendiente) para ver el esquema.",
-            ha="center",
-            va="center",
-            fontsize=10,
-            color="#666666",
-        )
+        eje.text(0.5, 0.5, "Completá cumbrera, normal a cumbrera, altura y theta con valores\npositivos (y una "
+                 "altura media compatible con la pendiente) para ver el esquema.",
+                 ha="center", va="center", fontsize=10, color="#666666")
         return
-
-    # El 3D es lo que se explora con el mouse: se le da más ancho que a las vistas planas.
-    grilla = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.8])
-    eje_planta = fig.add_subplot(grilla[0, 0])
-    eje_gablete = fig.add_subplot(grilla[0, 1])
-    eje_3d = fig.add_subplot(grilla[0, 2], projection="3d")
-
-    _dibujar_planta(eje_planta, geo)
-    _dibujar_gablete(eje_gablete, geo)
-    _dibujar_3d(eje_3d, geo, vista_3d)
-
+    grilla = fig.add_gridspec(1, 2)
+    _dibujar_planta(fig.add_subplot(grilla[0, 0]), geo)
+    _dibujar_gablete(fig.add_subplot(grilla[0, 1]), geo)
     fig.tight_layout()
 
 

@@ -8,6 +8,8 @@ import CalculationReport from './CalculationReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
 import { ShapSchemesCard } from './Schemes';
+import { Vista3DCard } from './Vista3D';
+import { escenaShap } from '../utils/escena3d';
 import { CatalogFiguresCard, shapFigureSet } from './CatalogFigures';
 import { SectionNav, Anchor } from './SectionNav';
 import { shapTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
@@ -131,6 +133,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
         { id: 'shap-graficos', label: 'Corte y flechas' },
         { id: 'shap-diagramas', label: 'Diagramas' },
         { id: 'shap-esquemas', label: 'Esquemas' },
+        { id: 'shap-3d', label: 'Vista 3D' },
         { id: 'shap-detalles', label: 'Detalles de la ficha' },
       ]} />
 
@@ -347,6 +350,12 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
       {inputs && (
         <Anchor id="shap-esquemas">
           <ShapSchemesCard inputs={inputs} slab={results.slabProperties} mesh={composite.suggestedMesh || undefined} shored={composite.shoredRequired} />
+        </Anchor>
+      )}
+
+      {inputs && (
+        <Anchor id="shap-3d">
+          <Vista3DCard escena={escenaShap(inputs, results.slabProperties, composite.shoredRequired)} />
         </Anchor>
       )}
 

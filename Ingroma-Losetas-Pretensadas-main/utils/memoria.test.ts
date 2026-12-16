@@ -35,7 +35,7 @@ describe("memoria neutra", () => {
     const m = memoriaShap(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS), EMPTY_PROJECT);
     controlar(m);
     expect(m!.bloques.some((b) => b.tipo === "seccion" && b.texto!.startsWith("1. Datos"))).toBe(true);
-    expect(m!.bloques.filter((b) => b.tipo === "figura" && b.svg).length).toBe(2);
+    expect(m!.bloques.filter((b) => b.tipo === "figura" && b.svg).length).toBe(3); // corte, esquema longitudinal y vista 3D
     expect(m!.bloques.filter((b) => b.tipo === "figura" && b.archivo).length).toBeGreaterThan(2);
   });
 

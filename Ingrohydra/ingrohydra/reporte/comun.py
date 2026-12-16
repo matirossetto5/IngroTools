@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 _SHARED = Path(__file__).resolve().parents[3] / "shared"
@@ -52,15 +52,20 @@ def _bloques(segmentos: Sequence[tuple[str, str]], titulo: str | None = None) ->
     return bloques
 
 
+Figuras = Sequence[tuple[str, object]]  # (leyenda, imagen RGBA) — los esquemas de la pestaña
+
+
 def memoria_de(nombre: str, segmentos: Sequence[tuple[str, str]],
-               identificacion: dict[str, str] | None = None) -> Memoria:
+               identificacion: dict[str, str] | None = None, figuras: Figuras = ()) -> Memoria:
     """Memoria de una sola pestaña (Canales, Bajantes, Conductales o Presión)."""
-    return memoria_completa([(nombre, segmentos)], identificacion, titulo=nombre)
+    return memoria_completa([(nombre, segmentos)], identificacion, titulo=nombre, figuras={nombre: figuras})
 
 
 def memoria_completa(memorias: Sequence[tuple[str, Sequence[tuple[str, str]]]],
-                     identificacion: dict[str, str] | None = None, titulo: str | None = None) -> Memoria:
-    """Varias pestañas en un solo documento (cada una abre hoja nueva y entra al índice)."""
+                     identificacion: dict[str, str] | None = None, titulo: str | None = None,
+                     figuras: Mapping[str, Figuras] | None = None) -> Memoria:
+    """Varias pestañas en un solo documento (cada una abre hoja nueva y entra al índice). `figuras` da, por nombre
+    de pestaña, los esquemas que van al principio de su parte, debajo del título (los mismos de la pantalla)."""
     ident = identificacion or {}
     proyecto = DatosProyecto(obra=ident.get("Obra", ""), comitente=ident.get("Comitente", ""),
                              ubicacion=ident.get("Ubicación", ""), calculista=ident.get("Profesional", ""),
@@ -70,6 +75,11 @@ def memoria_completa(memorias: Sequence[tuple[str, Sequence[tuple[str, str]]]],
         parte = _bloques(segmentos, nombre)
         if not any(b.tipo == "titulo" for b in parte):
             parte.insert(0, Bloque("titulo", nombre))
+        esquemas = [Bloque("figura", leyenda, imagen=imagen)
+                    for leyenda, imagen in (figuras or {}).get(nombre, ()) if imagen is not None]
+        if esquemas:
+            i = next(k for k, b in enumerate(parte) if b.tipo == "titulo") + 1
+            parte[i:i] = esquemas
         bloques += parte
     nombres = [n for n, _ in memorias]
     return Memoria(

@@ -270,7 +270,15 @@ class Proyecto:
 
 
 def carpeta_por_defecto() -> str:
-    """Carpeta donde se listan/guardan los proyectos por defecto."""
+    """Carpeta donde se listan/guardan los proyectos por defecto: la de Fundar dentro de la obra si se abrió desde
+    una obra del tablero de IngroTools; si no, Documentos/IngromaFundar/Proyectos."""
+    try:
+        from ingro_brand.obras import carpeta_activa
+        en_obra = carpeta_activa()
+    except ImportError:  # núcleo usado sin la carpeta shared/ (scripts, tests del núcleo)
+        en_obra = None
+    if en_obra is not None:
+        return str(en_obra)
     carpeta = os.path.join(os.path.expanduser("~"), "Documents", "IngromaFundar", "Proyectos")
     os.makedirs(carpeta, exist_ok=True)
     return carpeta

@@ -15,6 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ingro_brand.obras import VAR_HERRAMIENTA, VAR_OBRA, Obra, entorno_para
 from ingro_shell.modules import PYTHON_PLACEHOLDER, ModuleInfo
 
 
@@ -112,7 +113,9 @@ def _mensaje_faltantes(module: ModuleInfo, python_exe: str, faltan: list[tuple[s
     return "\n\n".join(lineas)
 
 
-def launch(module: ModuleInfo) -> subprocess.Popen:
+def launch(module: ModuleInfo, obra: Obra | None = None) -> subprocess.Popen:
+    """Abre el módulo. Con `obra`, la herramienta arranca dentro de esa obra (ver `ingro_brand.obras`):
+    datos de identificación precargados y Guardar/Exportar en la carpeta de la obra."""
     if not module.cwd.exists():
         raise FileNotFoundError(f"No se encontró la carpeta del módulo: {module.cwd}")
     command = list(module.command)
@@ -135,6 +138,7 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
         process = subprocess.Popen(
             command,
             cwd=str(module.cwd),
+            env=_entorno(module, obra),
             stdout=log_file if log_file else None,
             stderr=subprocess.STDOUT if log_file else None,
         )
@@ -148,6 +152,15 @@ def launch(module: ModuleInfo) -> subprocess.Popen:
             log_file.close()  # el hijo conserva su propia copia del descriptor
     process.log_path = log_path  # type: ignore[attr-defined]
     return process
+
+
+def _entorno(module: ModuleInfo, obra: Obra | None) -> dict[str, str]:
+    """Entorno del proceso hijo: el del tablero, más la obra si se abre desde una (sin obra se quitan las variables,
+    por si el tablero mismo se lanzó con ellas)."""
+    entorno = {k: v for k, v in os.environ.items() if k not in (VAR_OBRA, VAR_HERRAMIENTA)}
+    if obra is not None:
+        entorno.update(entorno_para(obra, module.name))
+    return entorno
 
 
 def _guardar_log_anterior(log_path: Path) -> None:

@@ -78,7 +78,10 @@ class MainWindow(QMainWindow):
         memorias = self._memorias_calculadas()
         if not memorias:
             return None
-        return reporte_comun.memoria_completa(memorias, self.identificacion.datos())
+        paginas = dict(zip(("Canal", "Bajantes", "Conductales", "Presión"),
+                           (self.tabs.widget(i) for i in range(4))))
+        figuras = {nombre: paginas[nombre].figuras_memoria() for nombre, _ in memorias}
+        return reporte_comun.memoria_completa(memorias, self.identificacion.datos(), figuras=figuras)
 
     def _exportar(self, formato: str) -> None:
         memoria = self.memoria_completa()

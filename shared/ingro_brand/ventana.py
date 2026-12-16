@@ -92,13 +92,25 @@ class IdentificacionBar(QWidget):
             fila.addWidget(edit, 0 if etiqueta == "Revisión" else 1)
             if recordar:
                 edit.editingFinished.connect(self._guardar)
-        if recordar:
+        # Abierta desde una obra del tablero: los datos son los de la obra (y lo que se edite vuelve a la obra).
+        from ingro_brand import obras
+        self._obra = obras.obra_activa() if recordar else None
+        if self._obra is not None:
+            self.establecer(self._obra.datos)
+        elif recordar:
             ajustes = QSettings("INGROMA", "proyecto")
             for etiqueta, edit in self._edits.items():
                 edit.setText(str(ajustes.value(etiqueta, "") or ""))
         _ACTIVA = weakref.ref(self)
 
     def _guardar(self) -> None:
+        if self._obra is not None:
+            self._obra.datos.update(self.datos())
+            try:
+                self._obra.guardar()
+            except OSError:
+                pass  # carpeta de la obra sin permiso o movida: los datos siguen en pantalla
+            return
         ajustes = QSettings("INGROMA", "proyecto")
         for etiqueta, edit in self._edits.items():
             ajustes.setValue(etiqueta, edit.text().strip())

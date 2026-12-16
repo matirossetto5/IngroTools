@@ -68,3 +68,19 @@ def memoria_docx_combinada(rc: ResultadoBaseCombinada, ruta: str, meta: dict | N
 def memoria_docx_proyecto(proyecto, resultados: dict[str, ResultadoZapata], ruta: str) -> str:
     from ingro_brand.memoria import exportar_docx
     return exportar_docx(comun.memoria_proyecto(proyecto, resultados), ruta)
+
+
+# Texto: el mismo contenido que el PDF y el Word, por el motor común (como el resto de las herramientas).
+def memoria_txt(rz: ResultadoZapata, ruta: str, meta: dict | None = None) -> str:
+    from ingro_brand.memoria import exportar_texto
+    return exportar_texto(comun.memoria_zapata(rz, meta), ruta)
+
+
+def memoria_txt_combinada(rc: ResultadoBaseCombinada, ruta: str, meta: dict | None = None) -> str:
+    from ingro_brand.memoria import exportar_texto
+    return exportar_texto(comun.memoria_combinada(rc, meta), ruta)
+
+
+def memoria_txt_proyecto(proyecto, resultados: dict[str, ResultadoZapata], ruta: str) -> str:
+    from ingro_brand.memoria import exportar_texto
+    return exportar_texto(comun.memoria_proyecto(proyecto, resultados), ruta)

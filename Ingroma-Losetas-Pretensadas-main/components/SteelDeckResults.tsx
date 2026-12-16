@@ -6,6 +6,8 @@ import SteelDeckReport from './SteelDeckReport';
 import { CantileverCard } from './CantileverViews';
 import { TakeoffCard } from './TakeoffViews';
 import { DeckSchemesCard } from './Schemes';
+import { Vista3DCard } from './Vista3D';
+import { escenaDeck } from '../utils/escena3d';
 import { CatalogFiguresCard, alcorFigureSet } from './CatalogFigures';
 import { SectionNav, Anchor } from './SectionNav';
 import { deckTakeoff, DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings, priceKeys } from '../utils/takeoff';
@@ -72,6 +74,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         { id: 'deck-computo', label: 'Cómputo y costo' },
         { id: 'deck-tabla', label: 'Tabla del fabricante' },
         { id: 'deck-esquemas', label: 'Esquemas' },
+        { id: 'deck-3d', label: 'Vista 3D' },
         { id: 'deck-detalles', label: 'Detalles Alcor 75' },
       ]} />
 
@@ -193,6 +196,10 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
 
       <Anchor id="deck-esquemas">
         <DeckSchemesCard inputs={inputs} r={r} />
+      </Anchor>
+
+      <Anchor id="deck-3d">
+        <Vista3DCard escena={escenaDeck(inputs, r)} />
       </Anchor>
 
       <Anchor id="deck-detalles">

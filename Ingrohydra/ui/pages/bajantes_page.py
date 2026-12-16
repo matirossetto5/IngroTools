@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -26,9 +27,11 @@ from ingrohydra.core import bajante as bajante_mod
 from ingrohydra.datos import bajantes as datos_bajantes
 from ingrohydra.procedimientos import bajantes as proc_bajantes
 from ingrohydra.reporte import memoria_bajantes as memoria_baj
+from ingrohydra.reporte.memoria import texto_eficiencia
 from ingro_brand.ventana import PanelExportar
 from ingrohydra.reporte import comun as reporte_comun
 
+from ..widgets.diagrama import DiagramaBajantes
 from ..widgets.fields import spin_float
 from ..widgets.memoria_view import render_memoria
 
@@ -42,6 +45,7 @@ class BajantesPage(QWidget):
         # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
         self._identificacion = identificacion or (lambda: None)
         self._ultimos_segmentos = None
+        self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -120,6 +124,10 @@ class BajantesPage(QWidget):
         self.tabla_resultado.setMaximumHeight(180)
 
         self.memoria_browser = QTextBrowser()
+        self.diagrama = DiagramaBajantes(height=300)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.diagrama, "Esquema")
+        self.tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_bajantes")
@@ -131,7 +139,7 @@ class BajantesPage(QWidget):
         botones.addStretch()
 
         layout.addWidget(self.tabla_resultado)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(self.tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -166,9 +174,15 @@ class BajantesPage(QWidget):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
         if self._ultimos_segmentos is None:
             return None
-        return reporte_comun.memoria_de("Bajantes", self._ultimos_segmentos, self._identificacion())
+        return reporte_comun.memoria_de("Bajantes", self._ultimos_segmentos, self._identificacion(),
+                                        self.figuras_memoria())
+
+    def figuras_memoria(self) -> list[tuple[str, object]]:
+        """Esquemas del último cálculo como imágenes para la memoria (PDF/Word)."""
+        return [(leyenda, diagrama.imagen()) for leyenda, diagrama in self._figuras]
 
     def _calcular(self) -> None:
+        self.diagrama.limpiar()  # si el cálculo falla no queda a la vista el esquema anterior
         aportes = []
         for fila in range(self.tabla.rowCount()):
             nombre_item = self.tabla.item(fila, 0)
@@ -202,7 +216,7 @@ class BajantesPage(QWidget):
         for fila, r in enumerate(resultados):
             valores = [
                 r.tramo, r.nominal, f"{r.diametro_mm:.1f}",
-                f"{r.detalle['capacidad_ls']:.2f}", f"{r.eficiencia:.2f}",
+                f"{r.detalle['capacidad_ls']:.2f}", texto_eficiencia(r.eficiencia),
                 "OK" if r.verifica else "NO",
             ]
             for col, valor in enumerate(valores):
@@ -215,6 +229,8 @@ class BajantesPage(QWidget):
             resultados, factor, rugosidad, self._identificacion())
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
+        self.diagrama.mostrar(resultados, factor)
+        self._figuras = [("Bajantes y sección crítica (flujo anular)", self.diagrama.copia())]
 
         self.panel_exportar.set_habilitado(True)
 

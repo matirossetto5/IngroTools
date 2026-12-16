@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ingrohydra.reporte.memoria import texto_eficiencia
 from ingrohydra.datos import intensidad_lluvia as datos_lluvia
 from ingrohydra.procedimientos import conductales as proc_conductales
 from ingrohydra.reporte import memoria_conductales as memoria_cond
@@ -56,6 +57,7 @@ class ConductalesPage(QWidget):
         self._identificacion = identificacion or (lambda: None)
         self._ultimos_resultados = None
         self._ultimos_segmentos = None
+        self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -214,7 +216,12 @@ class ConductalesPage(QWidget):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
         if self._ultimos_segmentos is None:
             return None
-        return reporte_comun.memoria_de("Conductales", self._ultimos_segmentos, self._identificacion())
+        return reporte_comun.memoria_de("Conductales", self._ultimos_segmentos, self._identificacion(),
+                                        self.figuras_memoria())
+
+    def figuras_memoria(self) -> list[tuple[str, object]]:
+        """Esquemas del último cálculo como imágenes para la memoria (PDF/Word)."""
+        return [(leyenda, diagrama.imagen()) for leyenda, diagrama in self._figuras]
 
     def _calcular(self) -> None:
         tramos = self._leer_tramos()
@@ -236,7 +243,7 @@ class ConductalesPage(QWidget):
             valores = [
                 r.nombre, f"{r.superficie_acumulada:.1f}", f"{r.diametro_mm:.0f}",
                 f"{r.velocidad:.2f}", f"{r.caudal_evacuar:.4f}", f"{r.capacidad:.4f}",
-                f"{r.eficiencia:.2f}", "OK" if r.verifica else "NO",
+                texto_eficiencia(r.eficiencia), "OK" if r.verifica else "NO",
                 f"{r.cota_final:.2f}", f"{r.tapada:.2f}",
             ]
             for col, valor in enumerate(valores):
@@ -270,6 +277,7 @@ class ConductalesPage(QWidget):
         self.diagrama_perfil.mostrar(resultados, {
             "I": intensidad, "S": t0.pendiente, "n": t0.n, "cantidad": t0.cantidad,
         })
+        self._figuras = [("Perfil longitudinal de la red", self.diagrama_perfil.copia())]
 
         self.panel_exportar.set_habilitado(True)
 

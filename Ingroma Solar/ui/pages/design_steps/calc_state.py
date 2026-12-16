@@ -72,7 +72,7 @@ class CalcStateMixin:
             for table in (self.economics_table, self.capex_table, self.schemes_table):
                 table.setRowCount(0)
                 table.setVisible(False)
-            for chart in (self.capex_chart, self.cashflow_chart):
+            for chart in (self.capex_chart, self.cashflow_chart, self.production_chart):
                 chart.set_svg(None)
             for title in self._eco_titles.values():
                 title.setVisible(False)

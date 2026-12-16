@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from ingro_brand import app_icon
 
 from ..core.proyecto import Fundacion, Proyecto, TipoFundacion, carpeta_por_defecto, guardar
-from ..reporte.memoria import memoria_docx_proyecto, memoria_pdf_proyecto
+from ..reporte.memoria import memoria_docx_proyecto, memoria_pdf_proyecto, memoria_txt_proyecto
 from .. import controlador as ctrl
 from .dialogos import exportar_docx_con_autoinstall
 from .marca import barra_marca
@@ -96,6 +96,7 @@ class VentanaProyecto(QMainWindow):
         accion("Datos del proyecto…", self._editar_datos)
         accion("Exportar informe del proyecto (PDF)", self._exportar_proyecto_pdf)
         accion("Exportar informe del proyecto (Word)", self._exportar_proyecto_docx)
+        accion("Exportar informe del proyecto (texto)", self._exportar_proyecto_txt)
         menu.addSeparator()
         accion("Volver a proyectos", self._volver)
         accion("Salir", self.close)
@@ -374,6 +375,22 @@ class VentanaProyecto(QMainWindow):
             QMessageBox.critical(self, "PDF", f"No se pudo generar el PDF:\n{exc}")
             return
         QMessageBox.information(self, "PDF", self._mensaje_exito(ruta, errores))
+
+    def _exportar_proyecto_txt(self) -> None:
+        resultados, errores = self._recolectar_resultados_proyecto()
+        if not resultados:
+            QMessageBox.critical(self, "Exportar",
+                                 "Ninguna fundación tiene datos válidos:\n" + "\n".join(errores))
+            return
+        ruta = self._pedir_ruta("txt", "Texto (*.txt)")
+        if not ruta:
+            return
+        try:
+            memoria_txt_proyecto(self.proyecto, resultados, ruta)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Texto", f"No se pudo guardar la memoria:\n{exc}")
+            return
+        QMessageBox.information(self, "Texto", self._mensaje_exito(ruta, errores))
 
     def _exportar_proyecto_docx(self) -> None:
         resultados, errores = self._recolectar_resultados_proyecto()

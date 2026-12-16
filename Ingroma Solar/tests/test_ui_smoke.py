@@ -604,6 +604,7 @@ def test_design_page_runs_every_installation_type(qapp, state, rosario_project, 
     page._run_economics()
     assert state.design.economic_result is not None
     assert page.cashflow_chart.svg().startswith("<svg")
+    assert page.production_chart.svg().startswith("<svg")  # la «Producción proyectada» de la memoria
     assert page.economics_table.rowCount() == 6
     expects_comparison = kind not in (InstallationType.UTILITY_SCALE,)
     assert (page.schemes_table.rowCount() == 3) == expects_comparison
@@ -909,6 +910,13 @@ def test_memoria_tecnica_del_motor_comun_con_graficos(qapp, state, rosario_proje
     destino = Path(os.environ.get("SOLAR_PDF_OUT") or tmp_path / "memoria.pdf")
     exportar_pdf(memoria, destino)
     assert destino.read_bytes().startswith(b"%PDF")
+    # el mismo contenido sale en texto, como en el resto de las herramientas (PDF · Word · texto)
+    from ingro_brand.memoria import exportar_texto
+
+    assert page.txt_button.text() == "Exportar texto"
+    texto = tmp_path / "memoria.txt"
+    exportar_texto(memoria, texto)
+    assert len(texto.read_text(encoding="utf-8")) > 500
 
 
 # --- mejoras: búsqueda interactiva, explorador de catálogo, clima y análisis de consumo ---

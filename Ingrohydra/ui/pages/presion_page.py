@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -32,6 +33,7 @@ from ingrohydra.reporte import comun as reporte_comun
 from ingrohydra.reporte import memoria_presion
 from ingro_brand.ventana import PanelExportar
 
+from ..widgets.diagrama import DiagramaPresion
 from ..widgets.memoria_view import render_memoria
 
 from ..widgets.fields import combo, spin_float
@@ -45,6 +47,7 @@ class PresionPage(QWidget):
         self._identificacion = identificacion or (lambda: None)
         self._ultimo_resultado = None
         self._ultimos_segmentos = None
+        self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -115,6 +118,10 @@ class PresionPage(QWidget):
         self.tabla.setMaximumHeight(300)
         self.memoria_browser = QTextBrowser()
         self.memoria_browser.setOpenExternalLinks(False)
+        self.diagrama = DiagramaPresion(height=280)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.diagrama, "Esquema")
+        self.tabs.addTab(self.memoria_browser, "Memoria de cálculo")
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_presion")
         self.panel_exportar.set_habilitado(False)
@@ -122,7 +129,7 @@ class PresionPage(QWidget):
         botones.addStretch()
         layout.addWidget(self.resumen)
         layout.addWidget(self.tabla)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(self.tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -140,9 +147,15 @@ class PresionPage(QWidget):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
         if self._ultimos_segmentos is None:
             return None
-        return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion())
+        return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion(),
+                                        self.figuras_memoria())
+
+    def figuras_memoria(self) -> list[tuple[str, object]]:
+        """Esquemas del último cálculo como imágenes para la memoria (PDF/Word)."""
+        return [(leyenda, diagrama.imagen()) for leyenda, diagrama in self._figuras]
 
     def _calcular(self) -> None:
+        self.diagrama.limpiar()  # si el cálculo falla no queda a la vista el esquema anterior
         fluido, material = self.fluido.currentText(), self.material.currentText()
         perdida_max = self.perdida_max.value() or None
         try:
@@ -165,6 +178,7 @@ class PresionPage(QWidget):
             return
         self._ultimo_resultado = res
         self._mostrar(res, perdida_max)
+        self._figuras = [("Líneas de energía y piezométrica", self.diagrama.copia())]
         automatico = not texto_d or texto_d == AUTOMATICO
         self._ultimos_segmentos = memoria_presion.memoria_presion_segmentos(
             res, fluido, material, proc.rugosidad_mm(material), datos_viscosidad.viscosidad(fluido),
@@ -176,6 +190,7 @@ class PresionPage(QWidget):
         cumple_v = res.velocidad <= self.velocidad_max.value()
         cumple_h = perdida_max is None or res.perdida_total <= perdida_max
         ok = cumple_v and cumple_h
+        self.diagrama.mostrar(res, ok)
         color = "#1B7A3D" if ok else "#B03030"
         etiqueta = "CUMPLE" if ok else "NO CUMPLE"
         self.resumen.setTextFormat(Qt.RichText)

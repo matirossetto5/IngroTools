@@ -44,6 +44,14 @@ def test_ventana_arranca_y_dibuja(pagina):
     assert pagina.valor("cumbrera") == "40"
 
 
+def test_planta_y_gablete_en_pantalla(pagina):
+    """La planta y el gablete de la hoja «Geometría de la nave» del PDF también se ven en pantalla."""
+    assert len(pagina.geometria.figura.axes) == 2
+    pagina.poner("altura", "abc")
+    pagina.actualizar_vistas()
+    assert len(pagina.geometria.figura.axes) == 1  # solo el aviso
+
+
 def test_calcular_llena_el_reporte(pagina):
     pagina.calcular()
     texto = pagina.reporte.toPlainText()
@@ -110,6 +118,22 @@ def test_exportar_pdf(pagina, monkeypatch, tmp_path):
     assert os.path.getsize(destino) > 1000
     texto = "".join(p.get_text() for p in pytest.importorskip("pymupdf").open(destino))
     assert "Obra X" in texto and "Índice" in texto and "Alcance y limitaciones" in texto
+    doc = pytest.importorskip("pymupdf").open(destino)
+    assert sum(len(p.get_images()) for p in doc) >= 6 + len(doc)  # 6 figuras (+ el logo de cada hoja)
+
+
+def test_exportar_pdf_con_la_edicion_2005(pagina, monkeypatch, tmp_path):
+    """Con la 2005 también hay PDF (antes solo texto): mismo motor, solo la memoria de texto."""
+    from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
+    destino = str(tmp_path / "m2005.pdf")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra 05"))
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.exportar_pdf()
+    assert os.path.getsize(destino) > 1000
 
 
 def test_exportar_pdf_cancelado_en_datos_de_obra_no_guarda(pagina, monkeypatch, tmp_path):
@@ -1019,14 +1043,22 @@ def test_sprfv_pestana_de_comparacion_muestra_las_dos_ediciones(pagina):
     assert "No se puede comparar" in pagina.comparacion.toPlainText()
 
 
-def test_sprfv_norma_2005_vistas_y_pdf(pagina):
+def test_sprfv_norma_2005_vistas_y_pdf(pagina, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
+    destino = str(tmp_path / "vistas2005.pdf")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra 05"))
     pagina.poner("norma", "CIRSOC 102-2005")
     for caso in ("Succión", "Presión"):                        # la 2005 no siempre tiene «caso presión» en la cubierta
         pagina.combo_techo.setCurrentText(caso)
         for direccion in ("Normal a la cumbrera", "Paralela a la cumbrera"):
             pagina.combo_direccion.setCurrentText(direccion)
             pagina.actualizar_vistas()
-    pagina.exportar_pdf()                                      # solo avisa: el PDF es de la 2025
+    pagina.exportar_pdf()                                      # la 2005 también sale en PDF (mismo motor)
+    assert os.path.getsize(destino) > 1000
 
 
 # --- C&R: selector de norma 2005 / 2025 y comparación --------------------------------------------------------------

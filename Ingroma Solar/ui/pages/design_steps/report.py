@@ -80,6 +80,9 @@ class ReportMixin:
         self.pdf_button.clicked.connect(self._export_pdf)
         self.word_button = QPushButton("Exportar Word")
         self.word_button.clicked.connect(self._export_word)
+        self.txt_button = QPushButton("Exportar texto")
+        self.txt_button.setToolTip("La misma memoria técnica en texto plano (como en el resto de las herramientas).")
+        self.txt_button.clicked.connect(self._export_txt)
         buttons_row.addWidget(self.report_button)
         buttons_row.addWidget(self.pdf_button)
         self.excel_button = QPushButton("Planilla a Excel")
@@ -88,6 +91,7 @@ class ReportMixin:
         )
         self.excel_button.clicked.connect(self._export_excel)
         buttons_row.addWidget(self.word_button)
+        buttons_row.addWidget(self.txt_button)
         buttons_row.addWidget(self.excel_button)
         layout.addLayout(buttons_row)
         layout.addWidget(self._build_scenarios_group())
@@ -455,6 +459,9 @@ class ReportMixin:
 
     def _export_word(self) -> None:
         self._export_memoria("docx")
+
+    def _export_txt(self) -> None:
+        self._export_memoria("txt")
 
     def export_budget_to(self, path: str | Path) -> Path | None:
         """Escribe la planilla de materiales y el presupuesto en `path` (.xlsx), en la moneda

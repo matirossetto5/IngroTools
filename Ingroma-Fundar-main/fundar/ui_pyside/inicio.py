@@ -86,7 +86,14 @@ class PantallaInicio(QMainWindow):
             self._lista.addItem("  (todavía no hay proyectos guardados)")
 
     def _nuevo(self) -> None:
-        dlg = DialogoProyecto(self, "Nuevo proyecto", pedir_nombre=True)
+        try:
+            from ingro_brand.obras import obra_activa
+            obra = obra_activa()  # abierta desde una obra del tablero: los datos vienen cargados
+        except ImportError:
+            obra = None
+        valores = ({"nombre": obra.datos["Obra"], "obra": obra.datos["Obra"], "cliente": obra.datos["Comitente"],
+                    "ingeniero": obra.datos["Profesional"]} if obra is not None else None)
+        dlg = DialogoProyecto(self, "Nuevo proyecto", valores, pedir_nombre=True)
         if dlg.exec() != DialogoProyecto.Accepted or not dlg.resultado:
             return
         d = dlg.resultado
