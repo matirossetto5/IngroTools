@@ -60,6 +60,12 @@ def num(x: float, dec: int = 3) -> str:
     return s or "0"
 
 
+def texto_eficiencia(ef: float) -> str:
+    """Eficiencia (capacidad / caudal) con 2 decimales; "N/D" si no hay caudal que evacuar (eficiencia infinita).
+    La usan las tablas, los esquemas y las memorias, para que las tres digan lo mismo."""
+    return "N/D" if ef == float("inf") else f"{ef:.2f}"
+
+
 # ----------------------------------------------------------------- API publica
 def memoria_canal(res: ResultadoCanal,
                   aporte: AportePluvial | None = None,

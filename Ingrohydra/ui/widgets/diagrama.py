@@ -19,11 +19,15 @@ from __future__ import annotations
 
 import math
 
+import copy
+
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from ingrohydra.procedimientos import canales
+from ingrohydra.reporte.memoria import texto_eficiencia
 
 # ---- Paleta (idéntica a gui/diagrama.py) -----------------------------------
 COLOR_FONDO = "#ffffff"
@@ -79,6 +83,42 @@ class _DiagramaBase(QWidget):
     def _dibujar(self, painter: QPainter, w: int, h: int) -> None:
         """Subclases: dibujar el contenido, ya con fondo/marco puestos."""
         raise NotImplementedError
+
+    # ---- para la memoria (PDF/Word) -------------------------------------
+    #: Atributos que definen lo dibujado; el primero es None/vacío cuando no hay nada que mostrar.
+    _ESTADO: tuple[str, ...] = ()
+    #: Tamaño (lógico, en px) con que el esquema va a la memoria.
+    TAMANO_MEMORIA = (900, 360)
+
+    def hay_datos(self) -> bool:
+        return bool(self._ESTADO) and bool(getattr(self, self._ESTADO[0]))
+
+    def copia(self) -> _DiagramaBase:
+        """Otro diagrama (sin mostrar) con lo mismo dibujado: se guarda al calcular, así la memoria trae el esquema
+        de ese cálculo aunque después se sigan editando los datos."""
+        otro = type(self)()
+        for nombre in self._ESTADO:
+            setattr(otro, nombre, copy.copy(getattr(self, nombre)))
+        return otro
+
+    def imagen(self, ancho: int | None = None, alto: int | None = None, escala: int = 2) -> np.ndarray | None:
+        """El esquema como arreglo RGBA (fondo blanco, sin marco) para el motor común de memorias; None si no hay
+        nada dibujado."""
+        if not self.hay_datos():
+            return None
+        ancho = ancho or self.TAMANO_MEMORIA[0]
+        alto = alto or self.TAMANO_MEMORIA[1]
+        img = QImage(ancho * escala, alto * escala, QImage.Format.Format_RGBA8888)
+        img.setDevicePixelRatio(escala)
+        img.fill(QColor(COLOR_FONDO))
+        p = QPainter(img)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        self._dibujar(p, ancho, alto)
+        p.end()
+        filas, ancho_px = img.height(), img.width()
+        arr = np.frombuffer(img.constBits(), dtype=np.uint8, count=img.sizeInBytes())
+        return arr.reshape(filas, img.bytesPerLine() // 4, 4)[:, :ancho_px, :].copy()
 
     # ---- primitivos -----------------------------------------------------
     @staticmethod
@@ -171,6 +211,9 @@ class _DiagramaBase(QWidget):
 # ======================================================================
 class DiagramaCanal(_DiagramaBase):
     """Sección del canal (rectangular/trapezoidal/circular) a escala."""
+
+    _ESTADO = ("_estado",)
+    TAMANO_MEMORIA = (820, 330)
 
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent, height)
@@ -338,6 +381,9 @@ class DiagramaCanal(_DiagramaBase):
 class DiagramaCaptacion(_DiagramaBase):
     """Esquema (no a escala) de dónde proviene el caudal a evacuar."""
 
+    _ESTADO = ("_estado",)
+    TAMANO_MEMORIA = (900, 300)
+
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent, height)
         self._estado = None
@@ -439,6 +485,9 @@ class DiagramaCaptacion(_DiagramaBase):
 class DiagramaConductales(_DiagramaBase):
     """Perfil longitudinal de la red pluvial enterrada."""
 
+    _ESTADO = ("_res", "_datos")
+    TAMANO_MEMORIA = (1000, 380)
+
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent, height)
         self._res = None
@@ -512,7 +561,7 @@ class DiagramaConductales(_DiagramaBase):
             zm = (ci + cf) / 2 + d + 0.02 * span
             self._texto(p, fx(xm), fz(zm) - 2, f"Ø{r.diametro_mm:.0f}", COLOR_TEXTO, size=8, bold=True)
             col_ef = COLOR_OK if r.verifica else COLOR_ALERTA
-            self._texto(p, fx(xm), fz(zm) + 12, f"Ef={r.eficiencia:.2f}", col_ef, size=8)
+            self._texto(p, fx(xm), fz(zm) + 12, f"Ef={texto_eficiencia(r.eficiencia)}", col_ef, size=8)
             self._texto(p, fx(xm), h - padB + 22, r.nombre, COLOR_AUX, size=8)
 
         for i, x in enumerate(xs):
@@ -560,6 +609,9 @@ class DiagramaBajantes(_DiagramaBase):
     área (Wyly-Eaton): radio libre interior r_i = r·sqrt(1 - f)."""
 
     MAX_BAJADAS = 8
+
+    _ESTADO = ("_res", "_f")
+    TAMANO_MEMORIA = (900, 340)
 
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent, height)
@@ -638,7 +690,7 @@ class DiagramaBajantes(_DiagramaBase):
             self._texto(p, xc + ancho / 2 + 4, y_top + 20, f"{aporte:.2f} l/s", COLOR_LLUVIA, size=8, anchor="w")
             self._texto(p, xc, y_bot + 12, r.tramo, COLOR_TEXTO, size=8, bold=True)
             self._texto(p, xc, y_bot + 26, f"Ø{r.nominal or '—'}", COLOR_TEXTO, size=8)
-            self._texto(p, xc, y_bot + 40, f"Ef={r.eficiencia:.2f}", COLOR_OK if r.verifica else COLOR_ALERTA,
+            self._texto(p, xc, y_bot + 40, f"Ef={texto_eficiencia(r.eficiencia)}", COLOR_OK if r.verifica else COLOR_ALERTA,
                         size=8)
         if len(res) > len(visibles):
             self._texto(p, x1, h - 10, f"(+{len(res) - len(visibles)} bajadas más en la tabla)", COLOR_AUX,
@@ -652,6 +704,9 @@ class DiagramaPresion(_DiagramaBase):
     """Esquema (no a escala) de un tramo a presión: caño de largo L con la
     línea de energía (cae hm en los accesorios y hf a lo largo, con pendiente J)
     y la piezométrica, V²/2g por debajo."""
+
+    _ESTADO = ("_res", "_cumple")
+    TAMANO_MEMORIA = (900, 320)
 
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent, height)

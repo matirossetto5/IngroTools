@@ -107,7 +107,8 @@ completa); sigue en el historial de git.
 canaleta) y perfil longitudinal de conductales, portados de Canvas de
 Tkinter a `QPainter` (API `mostrar()`/`limpiar()`). Las pestañas «Bajantes» (bajadas con la
 película anular de Wyly-Eaton y la sección crítica) y «Presión» (líneas de
-energía y piezométrica del tramo) también tienen su sub-pestaña «Esquema».
+energía y piezométrica del tramo) también tienen su sub-pestaña «Esquema». Los esquemas de cada pestaña también van
+al PDF y al Word de la memoria, debajo del título de su parte (con el estado del último cálculo).
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 

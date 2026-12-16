@@ -47,6 +47,7 @@ class PresionPage(QWidget):
         self._identificacion = identificacion or (lambda: None)
         self._ultimo_resultado = None
         self._ultimos_segmentos = None
+        self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self._build_form())
@@ -146,7 +147,12 @@ class PresionPage(QWidget):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
         if self._ultimos_segmentos is None:
             return None
-        return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion())
+        return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion(),
+                                        self.figuras_memoria())
+
+    def figuras_memoria(self) -> list[tuple[str, object]]:
+        """Esquemas del último cálculo como imágenes para la memoria (PDF/Word)."""
+        return [(leyenda, diagrama.imagen()) for leyenda, diagrama in self._figuras]
 
     def _calcular(self) -> None:
         self.diagrama.limpiar()  # si el cálculo falla no queda a la vista el esquema anterior
@@ -172,6 +178,7 @@ class PresionPage(QWidget):
             return
         self._ultimo_resultado = res
         self._mostrar(res, perdida_max)
+        self._figuras = [("Líneas de energía y piezométrica", self.diagrama.copia())]
         automatico = not texto_d or texto_d == AUTOMATICO
         self._ultimos_segmentos = memoria_presion.memoria_presion_segmentos(
             res, fluido, material, proc.rugosidad_mm(material), datos_viscosidad.viscosidad(fluido),

@@ -148,3 +148,41 @@ def test_esquemas_se_limpian_si_el_calculo_falla(qapp, monkeypatch):
     pr.diametro.setCurrentText("xyz")
     pr._calcular()
     assert pr.diagrama._res is None
+
+
+def test_esquemas_van_a_la_memoria_con_el_estado_del_calculo(qapp, monkeypatch):
+    """Cada pestaña lleva sus esquemas a la memoria (PDF/Word) como figuras, con lo que se calculó aunque después
+    cambie la pantalla."""
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail(f"aviso inesperado: {a[2:]}"))
+
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.conductales_page import ConductalesPage
+    from ui.pages.presion_page import PresionPage
+    conductales = ConductalesPage()
+    conductales.tabla.setItem(0, 9, QTableWidgetItem("-0.20"))  # cota inicial del primer tramo
+    for pagina, n in ((CanalesPage(), 2), (BajantesPage(), 1), (conductales, 1), (PresionPage(), 1)):
+        assert pagina.memoria_actual() is None
+        pagina._calcular()
+        figuras = [b for b in pagina.memoria_actual().bloques if b.tipo == "figura"]
+        assert len(figuras) == n
+        assert all(b.imagen.ndim == 3 and b.imagen.shape[2] == 4 and b.imagen.std() > 0 for b in figuras)
+        assert pagina.memoria_actual().bloques[0].tipo == "titulo"
+        assert pagina.memoria_actual().bloques[1].tipo == "figura"  # el esquema, debajo del título
+    pr = PresionPage()
+    pr._calcular()
+    pr.diagrama.limpiar()  # la pantalla cambia después de calcular: la memoria conserva el esquema calculado
+    assert any(b.tipo == "figura" for b in pr.memoria_actual().bloques)
+
+
+def test_memoria_completa_trae_los_esquemas_de_cada_pestana(qapp, monkeypatch):
+
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: pytest.fail(f"aviso inesperado: {a[2:]}"))
+    from ui.main_window import MainWindow
+    v = MainWindow()
+    v.tabs.widget(2).tabla.setItem(0, 9, QTableWidgetItem("-0.20"))
+    for i in range(4):
+        v.tabs.widget(i)._calcular()
+    figuras = [b.texto for b in v.memoria_completa().bloques if b.tipo == "figura"]
+    assert len(figuras) == 5 and "Perfil longitudinal de la red" in figuras

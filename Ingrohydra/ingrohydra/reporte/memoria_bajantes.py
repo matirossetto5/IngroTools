@@ -15,7 +15,7 @@ from __future__ import annotations
 from ..core import bajante as _bajante
 from ..procedimientos.bajantes import ResultadoBajante
 from . import mathmarkup as mk
-from .memoria import num, ANCHO, MATH_TAGS, U_LS, U_M3S
+from .memoria import num, texto_eficiencia, ANCHO, MATH_TAGS, U_LS, U_M3S
 
 
 def memoria_bajantes(resultados: list[ResultadoBajante],
@@ -128,7 +128,8 @@ def _bloque_tramo(add, seccion, r: ResultadoBajante, idx, f, k_b):
     ef = r.eficiencia
     add("dato", f"      Eficiencia = capacidad / aporte = "
                 f"{num(r.detalle['capacidad_ls'], 2)} / "
-                f"{num(r.detalle['aporte_ls'], 2)} = {num(ef, 2)}")
+                f"{num(r.detalle['aporte_ls'], 2)} = "
+                + ("N/D (sin aporte)" if ef == float("inf") else num(ef, 2)))
     if r.verifica:
         add("ok", f"      RESULTADO:  VERIFICA  (Ø{r.nominal} evacua el tramo)")
     else:
@@ -148,4 +149,4 @@ def _bloque_resumen(add, seccion, resultados):
         add("dato",
             f"      {nombre:<12}  {r.detalle['aporte_ls']:>9.2f}   "
             f"Ø{r.nominal:<6}  {r.detalle['capacidad_ls']:>8.2f}   "
-            f"{r.eficiencia:>4.2f}   {verif}")
+            f"{texto_eficiencia(r.eficiencia):>4}   {verif}")
