@@ -6,9 +6,11 @@ hipótesis y calcula al apretar «Calcular», igual que la Tkinter. Expone la mi
 interfaz que usa la gestión de proyectos: `obtener_datos`, `cargar_datos` y
 `set_meta_proyecto`.
 
-Tres sub-pestañas: Geometría y datos (base, N columnas, bloque por columna con su
+Sub-pestañas: Geometría y datos (base, N columnas, bloque por columna con su
 tronco, materiales y suelo), Cargas (una fila por hipótesis con las cargas de cada
-columna una al lado de la otra) y Resultado (verificaciones, armaduras y exportación)."""
+columna una al lado de la otra), Resultado (verificaciones, armaduras y exportación),
+Esquemas (planta, cortes, diagramas V/M y troncos: las figuras del PDF) y Vista 3D.
+Esquemas y Vista 3D se dibujan con el último cálculo."""
 
 from __future__ import annotations
 
@@ -35,9 +37,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada
 from ... import controlador as ctrl
+from ...calculo.combinada import limites_tributarios
+from ...reporte.dibujo3d import dibujar_base_combinada_3d
+from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada
 from ..dialogos import exportar_docx_con_autoinstall
+from ..esquemas import VISTAS_COMBINADA, VisorFiguras
+from .vista3d_page import Visor3D
 
 N_COLUMNAS_MIN = ctrl.MIN_COLUMNAS
 N_COLUMNAS_MAX = 8
@@ -116,6 +122,11 @@ class CombinadaPage(QWidget):
         self.tabs.addTab(self._build_datos(), "Geometría y datos")
         self.tabs.addTab(self._build_cargas(), "Cargas")
         self.tabs.addTab(self._build_resultado(), "Resultado")
+        self.esquemas = VisorFiguras(
+            VISTAS_COMBINADA, mensaje_vacio="Apretá «Calcular» para ver los esquemas.")
+        self.tabs.addTab(self._con_boton_calcular(self.esquemas), "Esquemas")
+        self.vista3d = Visor3D()
+        self.tabs.addTab(self._con_boton_calcular(self.vista3d), "Vista 3D")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
@@ -152,6 +163,7 @@ class CombinadaPage(QWidget):
         self._lbl_estado.setText("Sin calcular.")
         self._lbl_estado.setStyleSheet("")
         self._texto.clear()
+        self._actualizar_dibujos()
 
     # ==== Construcción de la UI =========================================
     def _campo(self, clave: str, ancho: int = 110) -> QLineEdit:
@@ -360,6 +372,42 @@ class CombinadaPage(QWidget):
             del self._hipotesis[fila]
             self._reconstruir_tabla_hip()
 
+    # ---- Esquemas y Vista 3D --------------------------------------------
+    def _con_boton_calcular(self, contenido: QWidget) -> QWidget:
+        pagina = QWidget()
+        lay = QVBoxLayout(pagina)
+        fila = QHBoxLayout()
+        boton = QPushButton("Calcular")
+        boton.clicked.connect(self._calcular)
+        fila.addWidget(boton)
+        fila.addWidget(QLabel("Los dibujos corresponden al último cálculo."))
+        fila.addStretch()
+        lay.addLayout(fila)
+        lay.addWidget(contenido, 1)
+        return pagina
+
+    def _actualizar_dibujos(self) -> None:
+        rc = self._resultado
+        self.esquemas.mostrar(rc)
+        azim, elev = self.vista3d.limpiar()
+        ax = self.vista3d.ax
+        if rc is None:
+            ax.set_axis_off()
+            ax.text2D(0.5, 0.5, "Apretá «Calcular» para ver el modelo 3D.",
+                      transform=ax.transAxes, ha="center", va="center", color="#6b7280")
+            self.vista3d.terminar(azim, elev)
+            return
+        ax.set_axis_on()
+        base, columnas = rc.entrada["base"], rc.entrada["columnas"]
+        dibujar_base_combinada_3d(
+            ax, base.L, base.B, base.h, base.Df, columnas,
+            limites_tributarios=limites_tributarios(base, columnas),
+            troncos=rc.entrada.get("troncos") or [None] * len(columnas),
+            arm=rc.armaduras, recub=base.recubrimiento, cotas=True)
+        self.vista3d.terminar(
+            azim, elev, f"$L$={base.L:g} × $B$={base.B:g} × $h$={base.h:g} m  —  "
+                        f"$D_f$={base.Df:g} m  —  {len(columnas)} columnas")
+
     # ---- Resultado -------------------------------------------------------
     def _build_resultado(self) -> QWidget:
         pagina = QWidget()
@@ -430,6 +478,7 @@ class CombinadaPage(QWidget):
             return
         self._resultado = rc
         self._mostrar_resultado(rc)
+        self._actualizar_dibujos()
 
     def _mostrar_resultado(self, rc) -> None:
         estado = "VERIFICA" if rc.verifica else "NO VERIFICA"

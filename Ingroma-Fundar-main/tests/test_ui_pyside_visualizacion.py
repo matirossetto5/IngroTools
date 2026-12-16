@@ -160,3 +160,27 @@ def test_computos_se_actualiza_con_el_estado(estado):
 def test_ventana_tiene_las_pestanas_migradas(qapp):
     w = MainWindow()
     assert isinstance(w.tabs.widget(2), Vista3DPage) and isinstance(w.tabs.widget(3), ComputosPage)
+
+
+# ---- Esquemas del tronco ---------------------------------------------------
+def test_esquemas_tronco_solo_si_esta_armado(qapp):
+    from fundar import controlador as ctrl
+    sin = EstadoFundacion()
+    sin.recalcular()
+    w = EsquemasWidget(sin)
+    assert w.vistas_disponibles() == ["planta", "corte_x", "corte_y"]
+
+    campos = ctrl.campos_por_defecto()
+    campos.update(tronco_n_esquina="4", tronco_de_esq="16")
+    con = EstadoFundacion(campos)
+    con.recalcular()
+    w = EsquemasWidget(con)
+    assert {"tronco_seccion", "tronco_x", "tronco_y"} <= set(w.vistas_disponibles())
+    for clave in ("tronco_seccion", "tronco_x", "tronco_y"):
+        w.set_vista(clave)
+        assert w.canvas is not None
+
+    # Si el tronco deja de estar armado, la vista elegida vuelve a la planta.
+    con.set_campos(tronco_n_esquina="", tronco_de_esq="")
+    con.recalcular()
+    assert w.vista == "planta" and "tronco_x" not in w.vistas_disponibles()

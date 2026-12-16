@@ -26,10 +26,12 @@ VISTAS_3D = [
 ]
 
 
-class Vista3DPage(QWidget):
-    def __init__(self, estado: EstadoFundacion, parent: QWidget | None = None) -> None:
+class Visor3D(QWidget):
+    """Lienzo 3D interactivo (rotar, zoom con rueda, vistas predefinidas). Lo usan la
+    zapata aislada (`Vista3DPage`) y la base combinada; cada una dibuja sobre `ax`."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._estado = estado
         layout = QVBoxLayout(self)
 
         ayuda = QLabel("Arrastrá con el mouse para rotar · rueda para acercar/alejar "
@@ -52,15 +54,11 @@ class Vista3DPage(QWidget):
         # El eje 3D se crea DESPUÉS del canvas Qt: así la rotación con el mouse queda
         # conectada a este canvas (con otro canvas no rota).
         self.ax = self.figura.add_subplot(111, projection="3d")
-        self._estilizar_ejes()
+        self.estilizar_ejes()
         self.ax.view_init(elev=30, azim=-60)
         self.canvas.mpl_connect("scroll_event", self._zoom)
         layout.addWidget(self.canvas, 1)
         layout.addWidget(NavigationToolbar2QT(self.canvas, self))
-
-        estado.resultado_cambiado.connect(self.redibujar)
-        estado.datos_reemplazados.connect(self.redibujar)
-        self.redibujar()
 
     # ------------------------------------------------------------------ vista
     def fijar_vista(self, azim: float, elev: float) -> None:
@@ -86,7 +84,7 @@ class Vista3DPage(QWidget):
         self.ax.set_box_aspect(rangos)
         self.canvas.draw_idle()
 
-    def _estilizar_ejes(self) -> None:
+    def estilizar_ejes(self) -> None:
         """Quita el aspecto "caja gris" de mplot3d: paneles transparentes, sin grilla."""
         ax = self.ax
         ax.set_facecolor(PANEL)
@@ -98,20 +96,42 @@ class Vista3DPage(QWidget):
             eje.label.set_color(MUTED)
         ax.tick_params(colors=MUTED, labelsize=8)
 
+    def limpiar(self) -> tuple[float, float]:
+        """Borra el dibujo conservando la cámara; devuelve (azim, elev) para restaurarla."""
+        azim, elev = self.ax.azim, self.ax.elev
+        self.ax.cla()
+        self.estilizar_ejes()
+        return azim, elev
+
+    def terminar(self, azim: float, elev: float, titulo: str = "") -> None:
+        ax = self.ax
+        if titulo:
+            ax.set_xlabel("x [m]")
+            ax.set_ylabel("y [m]")
+            ax.set_zlabel("z [m]")
+            ax.set_title(titulo, fontsize=9, color=TEXTO, pad=0)
+        ax.view_init(elev=elev, azim=azim)
+        self.canvas.draw_idle()
+
+
+class Vista3DPage(Visor3D):
+    def __init__(self, estado: EstadoFundacion, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._estado = estado
+        estado.resultado_cambiado.connect(self.redibujar)
+        estado.datos_reemplazados.connect(self.redibujar)
+        self.redibujar()
+
     # ---------------------------------------------------------------- dibujo
     def redibujar(self) -> None:
         campos, resultado = self._estado.campos, self._estado.resultado
-        ax = self.ax
-        azim, elev = ax.azim, ax.elev          # conservar la orientación
-        ax.cla()
-        self._estilizar_ejes()
+        azim, elev = self.limpiar()
 
         L, B = valor(campos, "L", 2.6), valor(campos, "B", 2.6)
         h, Df = valor(campos, "h", 0.55), valor(campos, "Df", 1.2)
         bx, by = valor(campos, "bx", 0.4), valor(campos, "by", 0.4)
         if min(L, B, h, Df, bx, by) <= 0:
-            ax.view_init(elev=elev, azim=azim)
-            self.canvas.draw_idle()
+            self.terminar(azim, elev)
             return
 
         pos_x, pos_y = excentricidad(campos, L, B, bx, by)
@@ -120,14 +140,9 @@ class Vista3DPage(QWidget):
         # desde el tope de la base, así que se suma el tramo enterrado (Df - h).
         tronco_h = valor(campos, "tronco_h", -0.15) + max(Df - h, 0.0)
         dibujar_zapata_3d(
-            ax, L, B, h, Df, bx, by, pos_x=pos_x, pos_y=pos_y,
+            self.ax, L, B, h, Df, bx, by, pos_x=pos_x, pos_y=pos_y,
             arm=resultado.armaduras if resultado else None,
             recub=valor(campos, "recub", 0.075), cotas=True,
             tronco_h=tronco_h, tronco=tronco)
-        ax.set_xlabel("x [m]")
-        ax.set_ylabel("y [m]")
-        ax.set_zlabel("z [m]")
-        ax.set_title(f"$L$={L:g} × $B$={B:g} × $h$={h:g} m  —  $D_f$={Df:g} m",
-                     fontsize=9, color=TEXTO, pad=0)
-        ax.view_init(elev=elev, azim=azim)
-        self.canvas.draw_idle()
+        self.terminar(azim, elev,
+                      f"$L$={L:g} × $B$={B:g} × $h$={h:g} m  —  $D_f$={Df:g} m")
