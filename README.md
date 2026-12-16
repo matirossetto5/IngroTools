@@ -78,6 +78,12 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
 Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word, interfaz PySide6), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente
 `reportes/memoria_comun.py`). **Entrepisos** (la web arma la memoria como datos neutros, `utils/memoria.ts`, y Python la saca en PDF, Word y texto; la interfaz web se mantiene; los esquemas del caso y los detalles de catálogo también van en el PDF y el Word). Ver `PLAN_MEJORAS.md`, Fase 9.
 
+**Mismos formatos en todas:** las seis herramientas exportan la memoria en **PDF, Word y texto** por este motor
+(mismo contenido en los tres). Ingrowind arma también el PDF de Edificio — SPRFV por acá (con la planta de zonas,
+la geometría y las vistas 3D; también con la edición 2005), Fundar suma el texto (zapata, base combinada y proyecto)
+y Solar el texto de la memoria técnica. Quedan propios solo los documentos que no son memoria de cálculo: el reporte
+HTML y la propuesta comercial de Solar.
+
 ## Estado de cada módulo
 
 | Módulo | UI | Estado |
