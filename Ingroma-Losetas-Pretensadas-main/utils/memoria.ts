@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CalculationResult, InputState } from "../types";
 import { DeckSchemes, DECK_SCHEMES_NOTE, ShapSchemes, SHAP_SCHEMES_NOTE } from "../components/Schemes";
 import { FigureSet, alcorFigureSet, shapFigureSet } from "../components/CatalogFigures";
+import { Vista3DSvg, VISTA_3D_NOTA } from "../components/Vista3D";
+import { escenaDeck, escenaShap } from "./escena3d";
 import { designation, ESTIMATED_CHECKS_NOTE } from "../constants";
 import { fmt } from "./format";
 import { DECK } from "../steelDeck/alcor75";
@@ -72,10 +74,14 @@ const svgsDe = (el: Parameters<typeof renderToStaticMarkup>[0]): string[] =>
     .filter((s) => s.startsWith("<svg"))
     .map((s) => s.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '));
 
-const esquemas = (b: Constructor, svgs: string[], nota: string) => {
+const esquemas = (b: Constructor, svgs: string[], nota: string, vista3d?: string) => {
   b.seccion("1 bis. Esquemas");
   svgs.forEach((svg, i) => b.figuraSvg(svg, i === 0 ? "Corte transversal" : "Esquema longitudinal"));
   b.nota(nota);
+  if (vista3d) {
+    b.figuraSvg(vista3d, "Vista 3D");
+    b.nota(VISTA_3D_NOTA);
+  }
 };
 
 // Detalles constructivos del fabricante marcados para la memoria. `src` es la URL de la imagen dentro de www/.
@@ -199,7 +205,8 @@ export const memoriaShap = (
     ["Hormigón de la capa", geometry.hasTopping ? `H${inputs.materials.concreteGrade}` : "-"],
   ]);
 
-  esquemas(b, svgsDe(createElement(ShapSchemes, { inputs, slab, mesh: results.composite.suggestedMesh || undefined, shored: results.composite.shoredRequired })), SHAP_SCHEMES_NOTE);
+  esquemas(b, svgsDe(createElement(ShapSchemes, { inputs, slab, mesh: results.composite.suggestedMesh || undefined, shored: results.composite.shoredRequired })), SHAP_SCHEMES_NOTE,
+    svgsDe(createElement(Vista3DSvg, { escena: escenaShap(inputs, slab, results.composite.shoredRequired) }))[0]);
 
   b.seccion("2. Análisis de Cargas (por metro de ancho)");
   const permanentes: string[][] = [["Cargas permanentes (D)", "Valor"], ["Peso propio loseta", `${fmt(details.loads.w_slab, 1)} kg/m`]];
@@ -361,7 +368,8 @@ export const memoriaSteelDeck = (
     "(Steel Deck Institute) para losa de un tramo simplemente apoyada. Se agregan verificaciones teóricas independientes según SDI C-2017 y " +
     "CIRSOC 201-05, con las combinaciones de CIRSOC 101/201 (1,2 D + 1,6 L). Unidades: kg, m, cm.");
 
-  esquemas(b, svgsDe(createElement(DeckSchemes, { inputs, r })), DECK_SCHEMES_NOTE);
+  esquemas(b, svgsDe(createElement(DeckSchemes, { inputs, r })), DECK_SCHEMES_NOTE,
+    svgsDe(createElement(Vista3DSvg, { escena: escenaDeck(inputs, r) }))[0]);
 
   b.seccion("2. Materiales y Propiedades de la Sección");
   b.tabla(undefined, [
