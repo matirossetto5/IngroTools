@@ -674,9 +674,14 @@ class DiagramaPresion(_DiagramaBase):
         g = 9.81
         cv = r.velocidad ** 2 / (2 * g)
         self._titulo(p, w, "Conducción a presión — líneas de energía")
-        self._banner(p, self._cumple, w)
+        if self._cumple is not None:  # misma palabra que el resumen de la página
+            # angosto: debajo del título, para no pisarlo
+            self._texto(p, w - 12, 14 if w >= 640 else 34, "CUMPLE" if self._cumple else "NO CUMPLE",
+                        COLOR_OK if self._cumple else COLOR_ALERTA, size=10, bold=True, anchor="e")
 
-        padL, padR = 70, 110
+        # A la derecha van los rótulos de las líneas y, aparte, la cota H: se reserva lugar para que
+        # no se pisen aunque la fuente del sistema sea más ancha (Segoe UI en Windows).
+        padL, padR = 70, 160
         xa, xb = padL, w - padR
         y_tubo = h - 74
         y_ref = 50                          # energía disponible al inicio
@@ -719,8 +724,12 @@ class DiagramaPresion(_DiagramaBase):
         xm = (x_acc + xb) / 2
         self._texto(p, xm, (e1 + e2) / 2 - 12, f"hf = {r.perdida_friccion:.2f} m  (J = {r.gradiente:.4f})",
                     COLOR_TEXTO, size=8)
-        self._cota_v(p, xb + 92, e0, e2, f"H = {r.perdida_total:.2f} m")
-        self._texto(p, w / 2, h - 14,
-                    f"Q = {r.caudal * 1000:.2f} l/s   V = {r.velocidad:.2f} m/s   V²/2g = {cv:.3f} m   "
-                    f"Re = {r.reynolds:,.0f}   f = {r.factor_friccion:.4f}",
-                    COLOR_TEXTO, size=9, family="Consolas")
+        self._cota_v(p, w - 22, e0, e2, f"H = {r.perdida_total:.2f} m", lado="izq")
+        datos = [f"Q = {r.caudal * 1000:.2f} l/s   V = {r.velocidad:.2f} m/s   V²/2g = {cv:.3f} m",
+                 f"Re = {r.reynolds:,.0f}   f = {r.factor_friccion:.4f}"]
+        p.setFont(self._font(9, family="Consolas"))
+        if p.fontMetrics().horizontalAdvance("   ".join(datos)) <= w - 24:
+            self._texto(p, w / 2, h - 14, "   ".join(datos), COLOR_TEXTO, size=9, family="Consolas")
+        else:  # no entra en una línea: se parte en dos
+            self._texto(p, w / 2, h - 24, datos[0], COLOR_TEXTO, size=9, family="Consolas")
+            self._texto(p, w / 2, h - 10, datos[1], COLOR_TEXTO, size=9, family="Consolas")

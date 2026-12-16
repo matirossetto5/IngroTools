@@ -149,6 +149,7 @@ class PresionPage(QWidget):
         return reporte_comun.memoria_de("Presión", self._ultimos_segmentos, self._identificacion())
 
     def _calcular(self) -> None:
+        self.diagrama.limpiar()  # si el cálculo falla no queda a la vista el esquema anterior
         fluido, material = self.fluido.currentText(), self.material.currentText()
         perdida_max = self.perdida_max.value() or None
         try:

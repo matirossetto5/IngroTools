@@ -129,3 +129,22 @@ def test_paginas_bajantes_y_presion_dibujan_el_esquema(qapp):
     pr = PresionPage()
     pr._calcular()
     assert pr.diagrama._res is not None
+
+
+def test_esquemas_se_limpian_si_el_calculo_falla(qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.presion_page import PresionPage
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    b = BajantesPage()
+    b._calcular()
+    assert b.diagrama._res
+    b.tabla.item(0, 1).setText("abc")
+    b._calcular()
+    assert b.diagrama._res is None
+    pr = PresionPage()
+    pr._calcular()
+    assert pr.diagrama._res is not None
+    pr.diametro.setCurrentText("xyz")
+    pr._calcular()
+    assert pr.diagrama._res is None

@@ -175,6 +175,7 @@ class BajantesPage(QWidget):
         return reporte_comun.memoria_de("Bajantes", self._ultimos_segmentos, self._identificacion())
 
     def _calcular(self) -> None:
+        self.diagrama.limpiar()  # si el cálculo falla no queda a la vista el esquema anterior
         aportes = []
         for fila in range(self.tabla.rowCount()):
             nombre_item = self.tabla.item(fila, 0)
