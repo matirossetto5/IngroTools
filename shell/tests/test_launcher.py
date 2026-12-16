@@ -89,3 +89,19 @@ def test_relanzar_conserva_el_log_de_la_corrida_anterior():
     previo = segundo.log_path.with_suffix(".prev.log")
     assert "primer_error_inexistente" in read_log_tail(previo)
     assert "segunda corrida" in read_log_tail(segundo.log_path)
+
+
+def test_launch_desde_una_obra_le_pasa_la_obra_a_la_herramienta(monkeypatch):
+    from ingro_brand import obras
+    obra = obras.crear({"Obra": "Nave Pérez", "Comitente": "Pérez SA"})
+    codigo = ("import os, sys; sys.stdout.write(os.environ.get('INGRO_OBRA', '-') + '|' "
+              "+ os.environ.get('INGRO_HERRAMIENTA', '-'))")
+    con = launch(_modulo(["python", "-c", codigo], id="prueba_obra"), obra)
+    con.wait(timeout=20)
+    assert read_log_tail(con.log_path) == f"{obra.carpeta}|Prueba"
+
+    # sin obra no se pasa ninguna (aunque el tablero mismo las tenga en su entorno)
+    monkeypatch.setenv("INGRO_OBRA", str(obra.carpeta))
+    sin = launch(_modulo(["python", "-c", codigo], id="prueba_sin_obra"))
+    sin.wait(timeout=20)
+    assert read_log_tail(sin.log_path) == "-|-"

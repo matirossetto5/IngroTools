@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import subprocess
 
-from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtCore import QEvent, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -19,6 +19,7 @@ from ingro_brand import app_icon, wordmark_pixmap
 from ingro_brand.flow_layout import FlowLayout
 from ingro_shell.launcher import launch, log_path_for, read_log_tail
 from ingro_shell.module_card import ModuleCard
+from ingro_shell.obras_panel import PanelObras
 from ingro_shell.modules import MODULES, ModuleInfo
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,9 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self._build_brand_bar())
-        layout.addWidget(self._build_board())
+        self.obras = PanelObras()
+        layout.addWidget(self.obras)
+        layout.addWidget(self._build_board(), 1)
         self.setCentralWidget(central)
 
         # Refresca el estado "En ejecución" de las tarjetas cuando un módulo se cierra.
@@ -63,7 +66,7 @@ class MainWindow(QMainWindow):
     def _build_board(self) -> QWidget:
         header = QLabel("Herramientas")
         header.setObjectName("pageHeader")
-        subheader = QLabel("Elegí una herramienta para abrirla.")
+        subheader = QLabel("Elegí una herramienta para abrirla (dentro de la obra elegida arriba, si hay una).")
         subheader.setObjectName("pageSubheader")
 
         board = QWidget()
@@ -99,7 +102,7 @@ class MainWindow(QMainWindow):
                 f"{module.name} ya está en ejecución. Buscá su ventana en la barra de tareas.")
             return
         try:
-            process = launch(module)
+            process = launch(module, self.obras.obra())
         except (FileNotFoundError, OSError) as exc:
             QMessageBox.critical(self, "No se pudo abrir", f"{module.name}: {exc}")
             return
@@ -121,6 +124,13 @@ class MainWindow(QMainWindow):
             if process.poll() is not None:
                 del self._processes[module_id]
                 self._cards[module_id].set_running(False)
+                self.obras.actualizar_archivos()  # lo que haya guardado la herramienta al cerrarse
+
+    def changeEvent(self, event) -> None:
+        # Al volver al tablero (desde una herramienta) se ven los archivos nuevos de la obra.
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self.obras.actualizar_archivos()
 
     def _open_log(self, module: ModuleInfo) -> None:
         path = log_path_for(module)

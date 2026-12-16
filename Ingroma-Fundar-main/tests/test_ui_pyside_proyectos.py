@@ -155,3 +155,31 @@ def test_pantalla_inicio_abre_proyecto_y_vuelve(qapp, sin_dialogos, tmp_path, mo
     w._volver()
     assert not inicio.isHidden()
     inicio.close()
+
+
+def test_abierta_desde_una_obra_propone_su_carpeta_y_sus_datos(qapp, sin_dialogos, tmp_path, monkeypatch):
+    from ingro_brand import obras
+
+    from fundar.core.proyecto import carpeta_por_defecto
+    from fundar.ui_pyside import inicio as ini
+    monkeypatch.setenv(obras.VAR_RAIZ, str(tmp_path))
+    obra = obras.crear({"Obra": "Nave Pérez", "Comitente": "Pérez SA", "Profesional": "Ing. X"})
+    for clave, valor in obras.entorno_para(obra, "Ingroma Fundar").items():
+        monkeypatch.setenv(clave, valor)
+    assert carpeta_por_defecto() == str(obra.carpeta / "Ingroma Fundar")
+
+    vistos = {}
+
+    class Dialogo:
+        Accepted = 1
+        def __init__(self, parent, titulo, valores=None, pedir_nombre=True):
+            vistos["valores"] = valores
+            self.resultado = None
+        def exec(self):
+            return 0
+    monkeypatch.setattr(ini, "DialogoProyecto", Dialogo)
+    inicio = ini.PantallaInicio()
+    inicio._nuevo()
+    inicio.close()
+    assert vistos["valores"] == {"nombre": "Nave Pérez", "obra": "Nave Pérez", "cliente": "Pérez SA",
+                                 "ingeniero": "Ing. X"}

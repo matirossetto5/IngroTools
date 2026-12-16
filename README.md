@@ -41,10 +41,29 @@ en `%TEMP%\ingroma_logs\<módulo>.log` (botón "Ver registro" en la tarjeta), y 
 el módulo se cierra con error al arrancar se muestra ese registro. Una tarjeta
 muestra "● En ejecución" y no permite abrir dos veces el mismo módulo.
 
+## Obras: los proyectos guardados dentro de IngroTools
+
+Arriba del tablero está el panel **Obra**. «Nueva obra…» pide Obra, Comitente, Ubicación, Profesional y Revisión
+y crea una carpeta en `Documentos/IngroTools/<obra>/` (con `obra.json`). Con una obra elegida (se recuerda entre
+sesiones), cada herramienta que se abre:
+
+- trae la barra de identificación cargada con los datos de la obra (y si se editan ahí, vuelven a la obra);
+- propone su propia subcarpeta (`<obra>/Ingrohydra/`, `<obra>/Ingrowind/`, …) en todos los diálogos de Guardar,
+  Abrir y Exportar (memorias PDF/Word/texto incluidas); Fundar además lista y crea ahí sus proyectos, con los datos
+  de la obra precargados en «Nuevo proyecto»;
+- muestra el nombre de la obra en el título de la ventana.
+
+El panel lista los archivos de la obra por herramienta (doble clic para abrir), y tiene «Datos de la obra…» y
+«Abrir carpeta». Cada herramienta conserva su formato de archivo; «Sin obra» deja todo como antes. Solar sigue
+guardando sus proyectos en su base interna (`~/.ingroma_solar`); a la obra van sus exportaciones. Implementación:
+`shared/ingro_brand/obras.py` (sin Qt), `obra_qt.py` (lo instala `apply_theme`) y `shell/ingro_shell/obras_panel.py`;
+el tablero pasa la obra a la herramienta con las variables de entorno `INGRO_OBRA` e `INGRO_HERRAMIENTA`
+(`INGRO_OBRAS_DIR` cambia la carpeta raíz).
+
 ## Tests
 
 ```bash
-python -m pytest -q shell/tests                       # shell
+python -m pytest -q shell/tests shared/tests          # shell y piezas comunes
 cd "Ingroma Solar" && python -m pytest -q             # cada módulo, desde su carpeta
 ```
 
@@ -72,7 +91,7 @@ Todas las herramientas deben verse y exportar igual. Para eso `shared/ingro_bran
   **PDF** (A4, carátula, índice con enlaces, membrete, pie «Página n de N», ecuaciones con fracciones reales),
   **Word**, **HTML** (visor en pantalla) y **texto**. Cada herramienta solo convierte su cálculo a bloques.
 - **`ingro_brand.ventana`**: barra de marca, barra de identificación (Obra · Comitente · Ubicación · Profesional ·
-  Revisión; se recuerda entre sesiones y entre herramientas), botones «Memoria PDF · Word · Texto» y las mismas
+  Revisión; se recuerda entre sesiones y entre herramientas, o viene de la obra elegida en el tablero), botones «Memoria PDF · Word · Texto» y las mismas
   acciones en Archivo > Exportar; Archivo > Guardar/Abrir datos (`archivo_datos`) ya era común.
 
 Adoptado por **Ingrohydra** (todo), **IngroCZ** (informe del proyecto en PDF y Word, interfaz PySide6), **Ingroma Solar** (PDF y Word de la memoria técnica; el HTML y la propuesta comercial siguen propios), **Ingroma Fundar** (PDF y Word de zapata, base combinada y proyecto; el visor de la pestaña Informe sigue siendo el propio) e **Ingrowind** (PDF con el documento común; Word y texto por el puente

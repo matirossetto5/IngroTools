@@ -108,3 +108,6 @@ def apply_theme(app: QApplication) -> None:
     app.setWindowIcon(app_icon())
     if _STYLE_PATH.exists():
         app.setStyleSheet(_STYLE_PATH.read_text(encoding="utf-8"))
+    # Abierta desde una obra del tablero: los diálogos de archivo proponen la carpeta de la obra.
+    from ingro_brand import obra_qt
+    obra_qt.instalar(app)
