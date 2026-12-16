@@ -1043,14 +1043,22 @@ def test_sprfv_pestana_de_comparacion_muestra_las_dos_ediciones(pagina):
     assert "No se puede comparar" in pagina.comparacion.toPlainText()
 
 
-def test_sprfv_norma_2005_vistas_y_pdf(pagina):
+def test_sprfv_norma_2005_vistas_y_pdf(pagina, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
+    destino = str(tmp_path / "vistas2005.pdf")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra 05"))
     pagina.poner("norma", "CIRSOC 102-2005")
     for caso in ("Succión", "Presión"):                        # la 2005 no siempre tiene «caso presión» en la cubierta
         pagina.combo_techo.setCurrentText(caso)
         for direccion in ("Normal a la cumbrera", "Paralela a la cumbrera"):
             pagina.combo_direccion.setCurrentText(direccion)
             pagina.actualizar_vistas()
-    pagina.exportar_pdf()                                      # solo avisa: el PDF es de la 2025
+    pagina.exportar_pdf()                                      # la 2005 también sale en PDF (mismo motor)
+    assert os.path.getsize(destino) > 1000
 
 
 # --- C&R: selector de norma 2005 / 2025 y comparación --------------------------------------------------------------
