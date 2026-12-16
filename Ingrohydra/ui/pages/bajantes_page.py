@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -29,6 +30,7 @@ from ingrohydra.reporte import memoria_bajantes as memoria_baj
 from ingro_brand.ventana import PanelExportar
 from ingrohydra.reporte import comun as reporte_comun
 
+from ..widgets.diagrama import DiagramaBajantes
 from ..widgets.fields import spin_float
 from ..widgets.memoria_view import render_memoria
 
@@ -120,6 +122,10 @@ class BajantesPage(QWidget):
         self.tabla_resultado.setMaximumHeight(180)
 
         self.memoria_browser = QTextBrowser()
+        self.diagrama = DiagramaBajantes(height=300)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.diagrama, "Esquema")
+        self.tabs.addTab(self.memoria_browser, "Memoria de cálculo")
 
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_bajantes")
@@ -131,7 +137,7 @@ class BajantesPage(QWidget):
         botones.addStretch()
 
         layout.addWidget(self.tabla_resultado)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(self.tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -215,6 +221,7 @@ class BajantesPage(QWidget):
             resultados, factor, rugosidad, self._identificacion())
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
+        self.diagrama.mostrar(resultados, factor)
 
         self.panel_exportar.set_habilitado(True)
 

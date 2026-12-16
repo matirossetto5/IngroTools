@@ -105,7 +105,9 @@ completa); sigue en el historial de git.
 **Esquemas en vivo migrados** (`ui/widgets/diagrama.py`): sección del canal
 (rectangular/trapezoidal/circular), esquema de captación (techo ->
 canaleta) y perfil longitudinal de conductales, portados de Canvas de
-Tkinter a `QPainter` (API `mostrar()`/`limpiar()`).
+Tkinter a `QPainter` (API `mostrar()`/`limpiar()`). Las pestañas «Bajantes» (bajadas con la
+película anular de Wyly-Eaton y la sección crítica) y «Presión» (líneas de
+energía y piezométrica del tramo) también tienen su sub-pestaña «Esquema».
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 

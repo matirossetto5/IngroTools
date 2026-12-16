@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -32,6 +33,7 @@ from ingrohydra.reporte import comun as reporte_comun
 from ingrohydra.reporte import memoria_presion
 from ingro_brand.ventana import PanelExportar
 
+from ..widgets.diagrama import DiagramaPresion
 from ..widgets.memoria_view import render_memoria
 
 from ..widgets.fields import combo, spin_float
@@ -115,6 +117,10 @@ class PresionPage(QWidget):
         self.tabla.setMaximumHeight(300)
         self.memoria_browser = QTextBrowser()
         self.memoria_browser.setOpenExternalLinks(False)
+        self.diagrama = DiagramaPresion(height=280)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.diagrama, "Esquema")
+        self.tabs.addTab(self.memoria_browser, "Memoria de cálculo")
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_presion")
         self.panel_exportar.set_habilitado(False)
@@ -122,7 +128,7 @@ class PresionPage(QWidget):
         botones.addStretch()
         layout.addWidget(self.resumen)
         layout.addWidget(self.tabla)
-        layout.addWidget(self.memoria_browser, 1)
+        layout.addWidget(self.tabs, 1)
         layout.addLayout(botones)
         return w
 
@@ -176,6 +182,7 @@ class PresionPage(QWidget):
         cumple_v = res.velocidad <= self.velocidad_max.value()
         cumple_h = perdida_max is None or res.perdida_total <= perdida_max
         ok = cumple_v and cumple_h
+        self.diagrama.mostrar(res, ok)
         color = "#1B7A3D" if ok else "#B03030"
         etiqueta = "CUMPLE" if ok else "NO CUMPLE"
         self.resumen.setTextFormat(Qt.RichText)

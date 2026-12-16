@@ -44,6 +44,14 @@ def test_ventana_arranca_y_dibuja(pagina):
     assert pagina.valor("cumbrera") == "40"
 
 
+def test_planta_y_gablete_en_pantalla(pagina):
+    """La planta y el gablete de la hoja «Geometría de la nave» del PDF también se ven en pantalla."""
+    assert len(pagina.geometria.figura.axes) == 2
+    pagina.poner("altura", "abc")
+    pagina.actualizar_vistas()
+    assert len(pagina.geometria.figura.axes) == 1  # solo el aviso
+
+
 def test_calcular_llena_el_reporte(pagina):
     pagina.calcular()
     texto = pagina.reporte.toPlainText()

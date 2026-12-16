@@ -394,6 +394,9 @@ class EdificioSprfvPage(FormularioBase):
         self.presiones = MplCanvas((9, 6))
         self.tabs.addTab(self.presiones, "Zonas en planta")
 
+        self.geometria = MplCanvas((9, 4.5))
+        self.tabs.addTab(self.geometria, "Planta y gablete")
+
         self.reporte = MemoriaGuiada(resaltador=ResaltadoReporte)
         self.tabs.addTab(self.reporte, "Memoria de cálculo")
         self.reporte.setPlainText(TEXTO_INICIAL)
@@ -578,6 +581,8 @@ class EdificioSprfvPage(FormularioBase):
             self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión", con_3d=False,
             rumbo_cumbrera=self.rumbo_cumbrera())
         self.presiones.redibujar()
+        visual_edificio.dibujar_planta_gablete(self.geometria.figura, geo)
+        self.geometria.redibujar()
         self._mostrar_3d()
         self._actualizar_figuras_memoria()
         self._actualizar_tarjetas()

@@ -11,6 +11,8 @@ coloreo por verificación (rojo cuando no verifica):
   - DiagramaCanal       : sección transversal del canal, a escala.
   - DiagramaCaptacion   : esquema techo -> canaleta (área de influencia).
   - DiagramaConductales : perfil longitudinal de la red enterrada.
+  - DiagramaBajantes    : bajadas verticales con su película anular (Wyly-Eaton).
+  - DiagramaPresion     : tramo a presión con líneas de energía y piezométrica.
 """
 
 from __future__ import annotations
@@ -547,3 +549,178 @@ class DiagramaConductales(_DiagramaBase):
         txt = "Toda la red VERIFICA" if not algun_nok else "Hay tramos que NO verifican"
         col = COLOR_OK if not algun_nok else COLOR_ALERTA
         self._texto(p, w - 12, 14, txt, col, size=10, bold=True, anchor="e")
+
+
+# ======================================================================
+#  Bajantes verticales (flujo anular)
+# ======================================================================
+class DiagramaBajantes(_DiagramaBase):
+    """Elevación esquemática de las bajadas (una por tramo) y sección de la
+    bajante crítica con la película de agua anular que ocupa la fracción f del
+    área (Wyly-Eaton): radio libre interior r_i = r·sqrt(1 - f)."""
+
+    MAX_BAJADAS = 8
+
+    def __init__(self, parent=None, height: int | None = None):
+        super().__init__(parent, height)
+        self._res = None
+        self._f = 0.33
+
+    def mostrar(self, resultados, factor_llenado: float) -> None:
+        self._res = list(resultados) if resultados else None
+        self._f = float(factor_llenado)
+        self.update()
+
+    def limpiar(self) -> None:
+        self._res = None
+        self.update()
+
+    def _dibujar(self, p: QPainter, w: int, h: int) -> None:
+        res = self._res
+        if not res or w < 160 or h < 140:
+            return
+        self._texto(p, w / 2, 16, "Bajantes pluviales (flujo anular)", COLOR_PARED, size=11, bold=True)
+        todas_ok = all(r.verifica for r in res)
+        self._texto(p, w - 12, 14, "Todas VERIFICAN" if todas_ok else "Hay bajadas que NO verifican",
+                    COLOR_OK if todas_ok else COLOR_ALERTA, size=10, bold=True, anchor="e")
+
+        # --- Sección de la bajante crítica (menor eficiencia), a la izquierda
+        critica = min(res, key=lambda r: r.eficiencia)
+        ancho_sec = min(220.0, w * 0.34)
+        cx, cy = ancho_sec / 2 + 10, h / 2 + 4
+        rp = max(min(ancho_sec / 2 - 26, (h - 110) / 2), 18)
+        pared, agua, borde = _colores(critica.verifica)
+        ri = rp * math.sqrt(max(0.0, 1.0 - min(self._f, 1.0)))
+        anillo = QPainterPath()
+        anillo.addEllipse(QPointF(cx, cy), rp, rp)
+        anillo.addEllipse(QPointF(cx, cy), ri, ri)
+        anillo.setFillRule(Qt.OddEvenFill)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(agua))
+        p.drawPath(anillo)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(borde), 1, Qt.DashLine))
+        p.drawEllipse(QPointF(cx, cy), ri, ri)
+        p.setPen(QPen(QColor(pared), _PARED))
+        p.drawEllipse(QPointF(cx, cy), rp, rp)
+        self._texto(p, cx, cy, "aire", COLOR_AUX, size=8, italic=True)
+        self._linea(p, cx - rp, cy + rp + 14, cx + rp, cy + rp + 14, COLOR_COTA, arrow="both")
+        self._texto(p, cx, cy + rp + 26, f"Ø int. {critica.diametro_mm:.1f} mm", COLOR_TEXTO, size=9, bold=True)
+        self._texto(p, cx, cy - rp - 28, f"Sección crítica: {critica.tramo}", COLOR_PARED, size=9, bold=True)
+        self._texto(p, cx, cy - rp - 14, f"película anular f = {self._f:.2f}", borde, size=8)
+
+        # --- Elevación: una bajada por tramo
+        visibles = res[: self.MAX_BAJADAS]
+        x0 = ancho_sec + 30
+        x1 = w - 20
+        y_top, y_bot = 58, h - 64
+        if x1 - x0 < 60 or y_bot - y_top < 40:
+            return
+        p.setBrush(QColor(COLOR_TECHO))
+        p.setPen(QPen(QColor(COLOR_PARED), 1))
+        p.drawRect(QRectF(x0, y_top - 14, x1 - x0, 10))
+        self._texto(p, x0 + 4, y_top - 24, "canaleta", COLOR_TEXTO, size=8, italic=True, anchor="w")
+        d_max = max(r.diametro_mm for r in visibles) or 1.0
+        paso = (x1 - x0) / len(visibles)
+        for i, r in enumerate(visibles):
+            pared, agua, borde = _colores(r.verifica)
+            xc = x0 + paso * (i + 0.5)
+            ancho = max(10.0, min(paso * 0.42, 44.0) * r.diametro_mm / d_max)
+            pel = max(2.0, ancho / 2 * (1 - math.sqrt(max(0.0, 1 - min(self._f, 1.0)))))
+            self._poligono(p, [xc - ancho / 2, y_top, xc - ancho / 2 + pel, y_top,
+                               xc - ancho / 2 + pel, y_bot, xc - ancho / 2, y_bot], agua)
+            self._poligono(p, [xc + ancho / 2 - pel, y_top, xc + ancho / 2, y_top,
+                               xc + ancho / 2, y_bot, xc + ancho / 2 - pel, y_bot], agua)
+            self._linea(p, xc - ancho / 2, y_top - 4, xc - ancho / 2, y_bot, pared, width=2)
+            self._linea(p, xc + ancho / 2, y_top - 4, xc + ancho / 2, y_bot, pared, width=2)
+            self._linea(p, xc, y_top + 6, xc, y_top + 30, COLOR_LLUVIA, arrow="last")
+            aporte = r.detalle.get("aporte_ls", r.aporte_m3s * 1000.0)
+            self._texto(p, xc + ancho / 2 + 4, y_top + 20, f"{aporte:.2f} l/s", COLOR_LLUVIA, size=8, anchor="w")
+            self._texto(p, xc, y_bot + 12, r.tramo, COLOR_TEXTO, size=8, bold=True)
+            self._texto(p, xc, y_bot + 26, f"Ø{r.nominal or '—'}", COLOR_TEXTO, size=8)
+            self._texto(p, xc, y_bot + 40, f"Ef={r.eficiencia:.2f}", COLOR_OK if r.verifica else COLOR_ALERTA,
+                        size=8)
+        if len(res) > len(visibles):
+            self._texto(p, x1, h - 10, f"(+{len(res) - len(visibles)} bajadas más en la tabla)", COLOR_AUX,
+                        size=8, anchor="e")
+
+
+# ======================================================================
+#  Conducción a presión: líneas de energía y piezométrica
+# ======================================================================
+class DiagramaPresion(_DiagramaBase):
+    """Esquema (no a escala) de un tramo a presión: caño de largo L con la
+    línea de energía (cae hm en los accesorios y hf a lo largo, con pendiente J)
+    y la piezométrica, V²/2g por debajo."""
+
+    def __init__(self, parent=None, height: int | None = None):
+        super().__init__(parent, height)
+        self._res = None
+        self._cumple = None
+
+    def mostrar(self, resultado, cumple=None) -> None:
+        self._res = resultado
+        self._cumple = cumple
+        self.update()
+
+    def limpiar(self) -> None:
+        self._res = None
+        self.update()
+
+    def _dibujar(self, p: QPainter, w: int, h: int) -> None:
+        r = self._res
+        if r is None or w < 220 or h < 160:
+            return
+        g = 9.81
+        cv = r.velocidad ** 2 / (2 * g)
+        self._titulo(p, w, "Conducción a presión — líneas de energía")
+        self._banner(p, self._cumple, w)
+
+        padL, padR = 70, 110
+        xa, xb = padL, w - padR
+        y_tubo = h - 74
+        y_ref = 50                          # energía disponible al inicio
+        total = max(r.perdida_total + cv, 1e-9)
+        escala = (y_tubo - 30 - y_ref) / total
+
+        def yz(caida: float) -> float:      # caída de energía medida desde el inicio
+            return y_ref + caida * escala
+
+        pared, agua, borde = _colores(self._cumple)
+        alto_tubo = 18
+        self._poligono(p, [xa, y_tubo - alto_tubo / 2, xb, y_tubo - alto_tubo / 2,
+                           xb, y_tubo + alto_tubo / 2, xa, y_tubo + alto_tubo / 2], agua)
+        self._linea(p, xa, y_tubo - alto_tubo / 2, xb, y_tubo - alto_tubo / 2, pared, width=2)
+        self._linea(p, xa, y_tubo + alto_tubo / 2, xb, y_tubo + alto_tubo / 2, pared, width=2)
+        for xf in (0.3, 0.55, 0.8):
+            x = xa + (xb - xa) * xf
+            self._linea(p, x - 14, y_tubo, x + 10, y_tubo, borde, width=2, arrow="last")
+        self._cota_h(p, xa, xb, y_tubo + alto_tubo / 2 + 14, f"L = {r.longitud:.1f} m")
+        self._texto(p, xa - 8, y_tubo, f"Ø {r.diametro * 1000:g}", COLOR_TEXTO, size=9, bold=True, anchor="e")
+
+        # Línea de energía: cae hm en la entrada (accesorios concentrados) y hf a lo largo.
+        x_acc = xa + min(24.0, (xb - xa) * 0.08)
+        e0, e1, e2 = yz(0.0), yz(r.perdida_localizada), yz(r.perdida_total)
+        self._linea(p, xa, e0, x_acc, e0, COLOR_COTA, width=2)
+        self._linea(p, x_acc, e0, x_acc, e1, COLOR_COTA, width=2, dash=(3, 2))
+        self._linea(p, x_acc, e1, xb, e2, COLOR_COTA, width=2)
+        self._texto(p, xb + 6, e2, "L. energía", COLOR_COTA, size=8, bold=True, anchor="w")
+        # Piezométrica: V²/2g por debajo.
+        dv = cv * escala
+        self._linea(p, xa, e0 + dv, x_acc, e0 + dv, COLOR_AGUA_BORDE, width=2, dash=(6, 3))
+        self._linea(p, x_acc, e1 + dv, xb, e2 + dv, COLOR_AGUA_BORDE, width=2, dash=(6, 3))
+        self._texto(p, xb + 6, e2 + dv, "L. piezométrica", COLOR_AGUA_BORDE, size=8, bold=True, anchor="w")
+        self._linea(p, xa, y_ref - 12, xb, y_ref - 12, COLOR_AUX, dash=(2, 4))
+        self._texto(p, xa, y_ref - 20, "energía en el origen", COLOR_AUX, size=8, italic=True, anchor="w")
+
+        if r.perdida_localizada > 0:
+            self._texto(p, x_acc + 6, (e0 + e1) / 2, f"hm = {r.perdida_localizada:.2f} m", COLOR_TEXTO, size=8,
+                        anchor="w")
+        xm = (x_acc + xb) / 2
+        self._texto(p, xm, (e1 + e2) / 2 - 12, f"hf = {r.perdida_friccion:.2f} m  (J = {r.gradiente:.4f})",
+                    COLOR_TEXTO, size=8)
+        self._cota_v(p, xb + 92, e0, e2, f"H = {r.perdida_total:.2f} m")
+        self._texto(p, w / 2, h - 14,
+                    f"Q = {r.caudal * 1000:.2f} l/s   V = {r.velocidad:.2f} m/s   V²/2g = {cv:.3f} m   "
+                    f"Re = {r.reynolds:,.0f}   f = {r.factor_friccion:.4f}",
+                    COLOR_TEXTO, size=9, family="Consolas")

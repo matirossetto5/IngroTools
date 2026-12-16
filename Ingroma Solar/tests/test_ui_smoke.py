@@ -604,6 +604,7 @@ def test_design_page_runs_every_installation_type(qapp, state, rosario_project, 
     page._run_economics()
     assert state.design.economic_result is not None
     assert page.cashflow_chart.svg().startswith("<svg")
+    assert page.production_chart.svg().startswith("<svg")  # la «Producción proyectada» de la memoria
     assert page.economics_table.rowCount() == 6
     expects_comparison = kind not in (InstallationType.UTILITY_SCALE,)
     assert (page.schemes_table.rowCount() == 3) == expects_comparison

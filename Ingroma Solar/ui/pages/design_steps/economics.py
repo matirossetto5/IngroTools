@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from engine.diagrams import (
     cashflow_chart_svg,
+    line_chart_svg,
     stacked_bar_svg,
 )
 from engine.financial import (
@@ -70,16 +71,18 @@ class EconomicsMixin:
         self.capex_chart = SvgChart()
         self.capex_table = ResultsTable()
         self.cashflow_chart = SvgChart()
+        self.production_chart = SvgChart()
         self.schemes_table = ResultsTable()
         self._eco_titles = {
             "indicators": _section_title("Indicadores de rentabilidad"),
             "capex": _section_title("Inversión (CAPEX)"),
             "cash": _section_title("Flujo de caja y recupero de la inversión"),
+            "production": _section_title("Producción proyectada (con la degradación de los módulos)"),
             "schemes": _section_title("Comparación de esquemas de excedentes"),
         }
         for key, widgets in (
             ("indicators", [self.economics_table]), ("capex", [self.capex_chart, self.capex_table]),
-            ("cash", [self.cashflow_chart]), ("schemes", [self.schemes_table]),
+            ("cash", [self.cashflow_chart]), ("production", [self.production_chart]), ("schemes", [self.schemes_table]),
         ):
             layout.addWidget(self._eco_titles[key])
             self._eco_titles[key].setVisible(False)
@@ -449,6 +452,11 @@ class EconomicsMixin:
             acc += v
             cumulative.append(acc)
         self.cashflow_chart.set_svg(cashflow_chart_svg(years, flows, cumulative, currency=cur))
+        # el mismo gráfico «Producción proyectada» de la memoria técnica
+        prod_years = [str(int(y)) for y in production.index]
+        self.production_chart.set_svg(line_chart_svg(
+            prod_years, [("Producción anual", [float(v) for v in production.to_list()])], unit="kWh",
+            label_every=max(1, len(prod_years) // 12)) if prod_years else None)
         if comparison:
             self.schemes_table.set_rows(
                 ["Esquema", "VAN", "TIR", "Payback simple", "LCOE"],
@@ -459,7 +467,7 @@ class EconomicsMixin:
         else:
             self.schemes_table.setVisible(False)
         self._eco_titles["schemes"].setVisible(bool(comparison))
-        for key in ("indicators", "capex", "cash"):
+        for key in ("indicators", "capex", "cash", "production"):
             self._eco_titles[key].setVisible(True)
 
         self._append_result(

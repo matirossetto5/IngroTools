@@ -93,3 +93,39 @@ def test_conductales_page_calcular_actualiza_diagrama(qapp):
     page.tabla.setItem(0, 9, QTableWidgetItem("-0.20"))  # cota inicial del primer tramo
     page._calcular()
     assert page.diagrama_perfil._res is not None
+
+
+def test_diagrama_bajantes_sin_excepcion(qapp):
+    from ingrohydra.procedimientos import bajantes as proc
+    from ui.widgets.diagrama import DiagramaBajantes
+    resultados = proc.dimensionar_tramos([("B1", 0.003), ("B2", 0.009), ("B3", 0.5)], 0.33)
+    d = DiagramaBajantes()
+    d.resize(700, 300)
+    d.mostrar(resultados, 0.33)
+    d.grab()
+    d.mostrar(resultados * 4, 0.2)   # más bajadas que las que entran: se avisa
+    d.grab()
+    d.limpiar()
+    d.grab()
+
+
+def test_diagrama_presion_sin_excepcion(qapp):
+    from ingrohydra.procedimientos import presion as proc
+    from ui.widgets.diagrama import DiagramaPresion
+    d = DiagramaPresion()
+    d.resize(700, 280)
+    d.mostrar(proc.calcular_tramo(50.0, 200.0, 100.0, "Hierro galvanizado", suma_k=3.0), cumple=True)
+    d.grab()
+    d.mostrar(proc.calcular_tramo(50.0, 100.0, 100.0, "Hierro galvanizado"), cumple=False)
+    d.grab()
+
+
+def test_paginas_bajantes_y_presion_dibujan_el_esquema(qapp):
+    from ui.pages.bajantes_page import BajantesPage
+    from ui.pages.presion_page import PresionPage
+    b = BajantesPage()
+    b._calcular()
+    assert b.diagrama._res and b.tabs.tabText(0) == "Esquema"
+    pr = PresionPage()
+    pr._calcular()
+    assert pr.diagrama._res is not None

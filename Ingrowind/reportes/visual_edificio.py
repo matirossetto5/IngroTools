@@ -134,6 +134,24 @@ def dibujar(fig: Figure, geo: GeometriaValida | None) -> None:
     fig.tight_layout()
 
 
+def dibujar_planta_gablete(fig: Figure, geo: GeometriaValida | None) -> None:
+    """Redibuja ``fig`` con la planta y la vista de gablete de la nave, lado a lado (las mismas vistas planas que
+    la hoja «Geometría de la nave» del PDF). Sin ``geo`` válida deja un aviso."""
+
+    fig.clear()
+    if geo is None:
+        eje = fig.add_subplot(111)
+        eje.axis("off")
+        eje.text(0.5, 0.5, "Completá cumbrera, normal a cumbrera, altura y theta con valores\npositivos (y una "
+                 "altura media compatible con la pendiente) para ver el esquema.",
+                 ha="center", va="center", fontsize=10, color="#666666")
+        return
+    grilla = fig.add_gridspec(1, 2)
+    _dibujar_planta(fig.add_subplot(grilla[0, 0]), geo)
+    _dibujar_gablete(fig.add_subplot(grilla[0, 1]), geo)
+    fig.tight_layout()
+
+
 def _dibujar_planta(eje, geo: GeometriaValida) -> None:
     L, W = geo.cumbrera, geo.normal_cumbrera
     eje.set_title("Planta", fontsize=9)
