@@ -114,7 +114,9 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
   (`fundar/reporte/esquemas.py::fig_planta/fig_corte`) con la barra de herramientas de
   matplotlib (zoom, desplazamiento, guardar): pantalla e informe usan el mismo dibujo.
   Diferencia con la Tkinter: se dibuja desde el ÚLTIMO RESULTADO válido, no desde los campos a
-  medio escribir; con datos incompletos muestra el motivo en vez de un dibujo.
+  medio escribir; con datos incompletos muestra el motivo en vez de un dibujo. Si el tronco tiene
+  armadura longitudinal aparecen además «Tronco: sección» y los cortes X-X / Y-Y del tronco
+  (las mismas figuras del PDF). El visor genérico es `VisorFiguras` (lista de `Vista`).
 - **Vista 3D** (`vista3d_page.py`): `dibujar_zapata_3d` (compartido con el PDF) sobre un eje 3D
   creado DESPUÉS del canvas Qt (si no, el mouse no rota). Sí dibuja desde los campos actuales
   (funciona aunque no verifique), conserva la cámara entre redibujos, 5 vistas predefinidas,
@@ -147,7 +149,10 @@ borde se vacía; sin «armadura superior» se deshabilitan `db_top` y la patilla
 `pages/combinada_page.py` (`CombinadaPage`) migra `ui/app_combinada.py`: sub-pestañas
 Geometría y datos (base, N columnas 2–8, bloque por columna con tronco), Cargas (grilla
 con las cargas de cada columna por fila) y Resultado (calcular, texto, exportar texto/PDF/Word).
-Es autocontenida (no usa `EstadoFundacion`, calcula con «Calcular», como la Tkinter) y expone
+Además tiene sub-pestañas **Esquemas** (planta, cortes X-X/Y-Y, diagramas V/M de la acción de
+viga y, si hay troncos armados, sus secciones y cortes; `VisorFiguras` con `VISTAS_COMBINADA`) y
+**Vista 3D** (`Visor3D`, el mismo lienzo interactivo de la zapata, con `dibujar_base_combinada_3d`),
+que se dibujan con el último cálculo. Es autocontenida (no usa `EstadoFundacion`, calcula con «Calcular», como la Tkinter) y expone
 `obtener_datos` / `cargar_datos` / `set_meta_proyecto`, la interfaz que usará la gestión de
 proyectos. Diferencias: conserva los campos sin widget (`superficie_junta`, etc.) al ir y venir
 de un proyecto, y al achicar N descarta de verdad los datos de las columnas que sobran. Test:

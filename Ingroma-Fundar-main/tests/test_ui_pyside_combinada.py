@@ -88,3 +88,32 @@ def test_calculo_con_cuatro_columnas(qapp):
     p._calcular()
     assert p._resultado is not None
     assert "4 columnas" in p._lbl_estado.text()
+
+
+def test_esquemas_y_vista3d_tras_calcular(qapp):
+    p = CombinadaPage()
+    assert p.esquemas.canvas is None            # sin calcular: aviso, no dibujo
+    p._calcular()
+    for clave in p.esquemas.vistas_disponibles():
+        p.esquemas.set_vista(clave)
+        assert p.esquemas.canvas is not None, clave
+    assert "diagramas" in p.esquemas.vistas_disponibles()
+    assert len(p.vista3d.ax.collections) > 0
+    assert "columnas" in p.vista3d.ax.get_title()
+
+
+def test_esquemas_troncos_combinada(qapp):
+    p = CombinadaPage()
+    datos = p.obtener_datos()
+    campos = datos["campos"]
+    for i in (1, 2):
+        campos[f"tronco_n_esquina_{i}"] = "4"
+        campos[f"tronco_de_esq_{i}"] = "0.016"
+    p.cargar_datos(campos, datos["hipotesis"])
+    p._calcular()
+    assert {"tronco_seccion", "tronco_x", "tronco_y"} <= set(p.esquemas.vistas_disponibles())
+    p.esquemas.set_vista("tronco_y")
+    assert p.esquemas.canvas is not None
+    # Cargar otros datos borra el resultado y los dibujos.
+    p.cargar_datos(campos, datos["hipotesis"])
+    assert p.esquemas.canvas is None
