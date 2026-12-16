@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 from ... import controlador as ctrl
 from ...calculo.combinada import limites_tributarios
 from ...reporte.dibujo3d import dibujar_base_combinada_3d
-from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada
+from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada, memoria_txt_combinada
 from ..dialogos import exportar_docx_con_autoinstall
 from ..esquemas import VISTAS_COMBINADA, VisorFiguras
 from .vista3d_page import Visor3D
@@ -416,9 +416,10 @@ class CombinadaPage(QWidget):
         self._boton_calcular = QPushButton("Calcular")
         self._boton_calcular.clicked.connect(self._calcular)
         botones.addWidget(self._boton_calcular)
-        for texto, slot in (("Exportar memoria (texto)…", self._exportar_texto),
-                            ("Exportar informe (PDF)…", self._exportar_pdf),
-                            ("Exportar informe (Word)…", self._exportar_docx)):
+        # mismo orden y mismo motor que en la zapata y el resto de las herramientas: PDF · Word · texto
+        for texto, slot in (("Exportar PDF…", self._exportar_pdf),
+                            ("Exportar Word…", self._exportar_docx),
+                            ("Exportar texto…", self._exportar_texto)):
             boton = QPushButton(texto)
             boton.clicked.connect(slot)
             botones.addWidget(boton)
@@ -535,13 +536,8 @@ class CombinadaPage(QWidget):
             self, "Exportar memoria", f"memoria_{self._nombre_archivo()}.txt", "Texto (*.txt)")
         if not ruta:
             return
-        rc = self._resultado
-        lineas = [f"=== {rc.titulo} — {'VERIFICA' if rc.verifica else 'NO VERIFICA'} ===", ""]
-        for v in rc.verificaciones:
-            lineas += [v.resumen(), ""]
         try:
-            with open(ruta, "w", encoding="utf-8") as f:
-                f.write("\n".join(lineas))
+            memoria_txt_combinada(self._resultado, ruta, self._meta())
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Memoria", f"No se pudo guardar:\n{exc}")
             return

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...reporte.memoria import memoria_pdf
+from ...reporte.memoria import memoria_pdf, memoria_txt
 from ...reporte.memoria_docx import memoria_docx
 from ..dialogos import exportar_docx_con_autoinstall
 from ..estado import EstadoFundacion
@@ -43,12 +43,15 @@ class InformePage(QWidget):
 
         self.boton_pdf = QPushButton("Exportar PDF…")
         self.boton_word = QPushButton("Exportar Word…")
+        self.boton_txt = QPushButton("Exportar texto…")
         self.boton_pdf.clicked.connect(self._exportar_pdf)
         self.boton_word.clicked.connect(self._exportar_word)
+        self.boton_txt.clicked.connect(self._exportar_txt)
         fila = QHBoxLayout()
         fila.addStretch()
         fila.addWidget(self.boton_pdf)
         fila.addWidget(self.boton_word)
+        fila.addWidget(self.boton_txt)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.browser, 1)
@@ -62,6 +65,7 @@ class InformePage(QWidget):
         hay = self._estado.resultado is not None
         self.boton_pdf.setEnabled(hay)
         self.boton_word.setEnabled(hay)
+        self.boton_txt.setEnabled(hay)
         self._sucio = True
         if self.isVisible():
             self.refrescar()
@@ -111,6 +115,21 @@ class InformePage(QWidget):
             QMessageBox.critical(self, "PDF", f"No se pudo generar el PDF:\n{exc}")
             return
         QMessageBox.information(self, "PDF", f"Memoria guardada en:\n{ruta}")
+
+    def _exportar_txt(self) -> None:
+        rz = self._estado.resultado
+        if rz is None:
+            return
+        ruta, _ = QFileDialog.getSaveFileName(
+            self, "Exportar memoria", f"memoria_{self._nombre_base()}.txt", "Texto (*.txt)")
+        if not ruta:
+            return
+        try:
+            memoria_txt(rz, ruta, self._meta())
+        except Exception as exc:  # noqa: BLE001 -- se informa al usuario
+            QMessageBox.critical(self, "Texto", f"No se pudo guardar la memoria:\n{exc}")
+            return
+        QMessageBox.information(self, "Texto", f"Memoria guardada en:\n{ruta}")
 
     def _exportar_word(self) -> None:
         rz = self._estado.resultado

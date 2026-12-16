@@ -122,7 +122,7 @@ def test_sin_resultado_explica_el_motivo_y_bloquea_la_exportacion(qapp):
     page = InformePage(e)
     page.refrescar()
     assert "L base" in page.browser.toPlainText()
-    assert not page.boton_pdf.isEnabled() and not page.boton_word.isEnabled()
+    assert not page.boton_pdf.isEnabled() and not page.boton_word.isEnabled() and not page.boton_txt.isEnabled()
 
 
 def test_exportar_pdf_genera_el_archivo(estado, tmp_path, monkeypatch):
@@ -239,3 +239,14 @@ def test_la_ventana_ya_no_tiene_pestanas_provisorias(qapp):
     assert [type(w.tabs.widget(i)).__name__ for i in range(w.tabs.count())] == [
         "CargasPage", "DatosPage", "Vista3DPage", "ComputosPage", "InformePage"]
     assert isinstance(w.tabs.widget(4), InformePage)
+
+
+def test_exportar_texto_usa_el_motor_comun(estado, tmp_path, monkeypatch):
+    """PDF, Word y texto: los tres formatos de todas las herramientas, con el mismo contenido."""
+    ruta = tmp_path / "memoria.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(ruta), "")))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    estado.nombre_fundacion = "Zapata Z1"
+    InformePage(estado)._exportar_txt()
+    texto = ruta.read_text(encoding="utf-8")
+    assert "MEMORIA DE CÁLCULO" in texto and len(texto) > 500
