@@ -118,6 +118,22 @@ def test_exportar_pdf(pagina, monkeypatch, tmp_path):
     assert os.path.getsize(destino) > 1000
     texto = "".join(p.get_text() for p in pytest.importorskip("pymupdf").open(destino))
     assert "Obra X" in texto and "Índice" in texto and "Alcance y limitaciones" in texto
+    doc = pytest.importorskip("pymupdf").open(destino)
+    assert sum(len(p.get_images()) for p in doc) >= 6 + len(doc)  # 6 figuras (+ el logo de cada hoja)
+
+
+def test_exportar_pdf_con_la_edicion_2005(pagina, monkeypatch, tmp_path):
+    """Con la 2005 también hay PDF (antes solo texto): mismo motor, solo la memoria de texto."""
+    from PySide6.QtWidgets import QFileDialog
+
+    from reportes.documento_pdf import DatosProyecto
+    from ui.pages import edificio_sprfv_page
+    destino = str(tmp_path / "m2005.pdf")
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (destino, "")))
+    monkeypatch.setattr(edificio_sprfv_page, "pedir_datos_proyecto", lambda *_: DatosProyecto(obra="Obra 05"))
+    pagina.poner("norma", "CIRSOC 102-2005")
+    pagina.exportar_pdf()
+    assert os.path.getsize(destino) > 1000
 
 
 def test_exportar_pdf_cancelado_en_datos_de_obra_no_guarda(pagina, monkeypatch, tmp_path):

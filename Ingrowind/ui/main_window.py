@@ -76,7 +76,7 @@ class MainWindow(QMainWindow):
         instalar_exportar_en_menu(self, menu, self.memoria_actual, "memoria_ingrowind", ("docx", "txt"))
 
     def _exportar_pdf(self) -> None:
-        """PDF de la pestaña abierta: cada tipología arma el suyo (con vistas 3D) con el documento común."""
+        """PDF de la pestaña abierta, por el motor común (pide los datos de obra, como el botón de la pestaña)."""
         pagina = self.tabs.currentWidget()
         if hasattr(pagina, "exportar_pdf"):
             pagina.exportar_pdf()
@@ -84,8 +84,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Exportar", "Esta pestaña todavía no tiene memoria en PDF.")
 
     def memoria_actual(self):
-        """Memoria de la pestaña abierta en el formato común (Word y texto; el PDF usa la memoria guiada con vistas
-        3D de la propia pestaña). None si la pestaña todavía no tiene un cálculo."""
+        """Memoria de la pestaña abierta en el formato común (PDF, Word y texto). None si todavía no hay cálculo."""
         pagina = self.tabs.currentWidget()
         if hasattr(pagina, "memoria_comun"):         # con las vistas 3D en su paso
             return pagina.memoria_comun(self.identificacion.proyecto())

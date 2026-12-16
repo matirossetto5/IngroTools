@@ -674,11 +674,15 @@ class EdificioSprfvPage(FormularioBase):
         self.tabs.setCurrentWidget(self.reporte)
 
     def memoria_comun(self, proyecto=None):
-        """Memoria en el formato común (Word y texto) con las vistas 3D de la nave y de las presiones. Con la
-        edición 2005 o sin datos válidos, solo el texto."""
+        """Memoria en el formato común (PDF, Word y texto) con la geometría, las zonas en planta y las vistas 3D de la
+        nave y de las presiones. Con la edición 2005 o sin datos válidos, solo el texto."""
         from reportes import memoria_comun
-        texto = self.reporte.toPlainText()
-        if not texto.strip():
+        try:  # el texto sale de los datos actuales, aunque no se haya vuelto a apretar «Calcular memoria»
+            args = self.armar_args()
+            texto = generar_reporte_2005(args) if self.norma() == "2005" else generar_reporte(args)
+        except ErrorEntrada:
+            texto = self.reporte.toPlainText()
+        if not texto.strip() or texto == TEXTO_INICIAL:
             return None
         resultados = [(html.unescape(t.leyenda.text()), html.unescape(t.valor.text())) for t in self.tarjetas.values()]
         imagenes, destinos = [], []
@@ -696,13 +700,11 @@ class EdificioSprfvPage(FormularioBase):
             "cara, la succión sale de ella).")
 
     def exportar_pdf(self) -> None:
-        if self.norma() == "2005":
-            QMessageBox.information(self, "Exportar PDF", "La memoria en PDF todavía está disponible solo para CIRSOC 102-25. "
-                                    "Con la edición 2005 usá la pestaña «Memoria de cálculo» (texto).")
-            return
+        """PDF por el motor común: el mismo contenido que el Word y el texto (y el mismo formato que el resto de las
+        herramientas), con la geometría, las zonas en planta y las vistas 3D en su paso. También con la edición 2005
+        (solo el texto de la memoria)."""
         try:
-            args = self.armar_args()
-            resultado = calcular_resultados(args)
+            self.armar_args()
         except ErrorEntrada as exc:
             QMessageBox.critical(self, "No se puede exportar", self.mensaje_error(exc))
             return
@@ -715,14 +717,13 @@ class EdificioSprfvPage(FormularioBase):
         if not ruta:
             return
         try:
-            memoria_pdf.generar_memoria_pdf(
-                ruta, args, resultado, DIRECCIONES_VISTA[self.combo_direccion.currentText()],
-                self.combo_gcpi.currentText() == "GCpi+", self.combo_techo.currentText() == "Succión",
-                renderizar=renderizar, proyecto=proyecto,
-                resultados=[(html.unescape(t.leyenda.text()), html.unescape(t.valor.text()))
-                            for t in self.tarjetas.values()])
+            self.generar_pdf(ruta, proyecto)
         except OSError as exc:
             QMessageBox.critical(self, "No se pudo guardar el PDF", str(exc))
             return
         QMessageBox.information(self, "Memoria exportada",
                                 f"Se guardó la memoria de cálculo en:\n{ruta}")
+
+    def generar_pdf(self, ruta: str, proyecto=None) -> None:
+        from ingro_brand.memoria import exportar_pdf
+        exportar_pdf(self.memoria_comun(proyecto), ruta)
