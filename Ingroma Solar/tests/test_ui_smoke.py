@@ -2481,3 +2481,17 @@ def test_asistente_rapido_se_apila_en_ventana_angosta(qapp, state):
     page.resize(1100, 800)
     qapp.processEvents()
     assert bill_box.x() > where_box.x()
+
+
+def test_consumption_tabs_size_to_the_visible_tab(qapp, state):
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    editor = ConsumptionEditor(state.catalog.appliances)
+    tabs = editor.mode_tabs
+    tabs.setCurrentIndex(0)
+    total_height = tabs.sizeHint().height()
+    tabs.setCurrentIndex(1)
+    bills_height = tabs.sizeHint().height()
+    # «Total anual» tiene un solo campo: no debe heredar el alto de «Facturas».
+    assert total_height < 150
+    assert bills_height > total_height * 3

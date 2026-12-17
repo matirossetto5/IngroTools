@@ -12,7 +12,7 @@ import calendar
 import datetime as dt
 from pathlib import Path
 
-from PySide6.QtCore import QDate, Signal
+from PySide6.QtCore import QDate, QSize, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QStyle,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -94,6 +95,34 @@ def _to_date(qdate: QDate) -> dt.date:
     return dt.date(qdate.year(), qdate.month(), qdate.day())
 
 
+
+class _CurrentTabSizedTabs(QTabWidget):
+    """QTabWidget que mide solo la pestaña visible.
+
+    El QTabWidget estándar toma el alto de su pestaña más grande (Facturas,
+    Electrodomésticos): en «Total anual» quedaba un recuadro vacío enorme.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _index: self.updateGeometry())
+
+    def _current_hint(self, base: QSize, page_hint: QSize) -> QSize:
+        page = self.currentWidget()
+        if page is None:
+            return base
+        bar = self.tabBar().sizeHint()
+        frame = 2 * self.style().pixelMetric(QStyle.PM_DefaultFrameWidth, None, self) + 4
+        return QSize(base.width(), bar.height() + page_hint.height() + frame)
+
+    def sizeHint(self) -> QSize:
+        page = self.currentWidget()
+        return self._current_hint(super().sizeHint(), page.sizeHint() if page else QSize())
+
+    def minimumSizeHint(self) -> QSize:
+        page = self.currentWidget()
+        return self._current_hint(super().minimumSizeHint(), page.minimumSizeHint() if page else QSize())
+
 class ConsumptionEditor(QWidget):
     bills_changed = Signal()
     """Se emite al agregar, quitar o importar facturas."""
@@ -122,7 +151,7 @@ class ConsumptionEditor(QWidget):
         self.total_spin.setSuffix(" kWh/año")
         self.total_spin.valueChanged.connect(self._on_total_edited)
 
-        self.mode_tabs = QTabWidget()
+        self.mode_tabs = _CurrentTabSizedTabs()
         self.mode_tabs.addTab(self._build_total_tab(), "Total anual")
         self.mode_tabs.addTab(self._build_bills_tab(), "Facturas")
         self.mode_tabs.addTab(self._build_appliance_tab(), "Electrodomésticos")
@@ -145,6 +174,7 @@ class ConsumptionEditor(QWidget):
         self._refresh_analysis()
 
     # --- análisis gráfico y tabular del consumo vigente -------------------
+
 
     def _build_analysis_section(self) -> QWidget:
         box = QGroupBox("Análisis del consumo")
