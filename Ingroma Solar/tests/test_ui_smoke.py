@@ -576,9 +576,11 @@ def test_design_page_runs_every_installation_type(qapp, state, rosario_project, 
     if kind == InstallationType.UTILITY_SCALE:
         page.target_kwp_spin.setValue(1000)
 
-    # los parámetros específicos del tipo son los únicos visibles
-    assert (not page.target_kwp_spin.isHidden()) == (
-        kind in (InstallationType.COMMERCIAL_INDUSTRIAL, InstallationType.UTILITY_SCALE)
+    # los parámetros específicos del tipo son los únicos visibles (la potencia
+    # objetivo, en todos menos el aislado, que va por el mes más desfavorable)
+    assert (not page.target_kwp_spin.isHidden()) == (kind != InstallationType.OFF_GRID)
+    assert (not page.sizing_criterion_combo.isHidden()) == (
+        kind in (InstallationType.COMMERCIAL_INDUSTRIAL, InstallationType.HYBRID)
     )
     assert (not page.battery_group.isHidden()) == (kind in (InstallationType.OFF_GRID, InstallationType.HYBRID))
     assert (not page.autonomy_days_spin.isHidden()) == (kind == InstallationType.OFF_GRID)
@@ -1839,6 +1841,28 @@ def test_3d_view_rotates_and_moves_the_sun(qapp, state, rosario_project, ui_test
     assert 75 < el < 82  # Rosario, solsticio de verano al mediodía: ~80°
 
 
+def test_design_page_sizes_residential_by_target_kwp_and_shows_steps(
+    qapp, state, rosario_project, ui_test_inverter, monkeypatch
+):
+    page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
+    assert not page.sizing_criterion_combo.isHidden()
+    page.target_kwp_spin.setValue(3.0)
+    assert page.sizing_criterion_combo.currentData() == "kwp"
+    assert not page.sizing_coverage_spin.isEnabled()
+    page.sky_model_combo.setCurrentIndex(page.sky_model_combo.findData("perez"))
+    page._recalculate_all()
+    QTest.qWait(200)
+    sizing = state.design.sizing_result
+    assert sizing.sizing_criterion == "kwp"
+    assert sizing.array_kwp == pytest.approx(3.0, abs=1.0)
+    assert page.calc_steps_table.rowCount() > 10
+    assert not page.calc_steps_table.isHidden()
+    methods = [page.methods_table.item(r, 1).text() for r in range(page.methods_table.rowCount())]
+    assert any("Perez" in m for m in methods)
+    html = page._build_report_html()
+    assert "Bases y procedimiento de cálculo" in html and "Perez" in html
+
+
 def test_multi_inverter_installation_is_drawn_whole(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
     project = rosario_project.model_copy(update={"installation_type": InstallationType.COMMERCIAL_INDUSTRIAL})
     page = _prepared_page(state, project, ui_test_inverter, monkeypatch, battery=False)
@@ -2457,3 +2481,17 @@ def test_asistente_rapido_se_apila_en_ventana_angosta(qapp, state):
     page.resize(1100, 800)
     qapp.processEvents()
     assert bill_box.x() > where_box.x()
+
+
+def test_consumption_tabs_size_to_the_visible_tab(qapp, state):
+    from ui.widgets.consumption_editor import ConsumptionEditor
+
+    editor = ConsumptionEditor(state.catalog.appliances)
+    tabs = editor.mode_tabs
+    tabs.setCurrentIndex(0)
+    total_height = tabs.sizeHint().height()
+    tabs.setCurrentIndex(1)
+    bills_height = tabs.sizeHint().height()
+    # «Total anual» tiene un solo campo: no debe heredar el alto de «Facturas».
+    assert total_height < 150
+    assert bills_height > total_height * 3

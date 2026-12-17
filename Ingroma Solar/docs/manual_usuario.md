@@ -117,8 +117,23 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    MPPT. Si conocés la mínima récord de la zona, cargala en «Temperatura
    mínima de diseño». La tabla muestra la Voc máxima del string frente al
    máximo del inversor.
+   El **criterio de dimensionamiento** se elige en residencial, híbrido y
+   C&I: *por cobertura del consumo* (la cobertura objetivo es la misma del
+   paso Consumo) o *por potencia objetivo* (los kWp que entran en el techo o
+   que pidió el cliente; cargar una potencia elige ese criterio). Los parques
+   van siempre por potencia objetivo y los aislados por el mes más
+   desfavorable. Debajo de los resultados, **«Cómo se calculó, paso a paso»**
+   muestra cada cuenta con su fórmula y los valores reemplazados: producción
+   específica, potencia necesaria, Voc y Vmp corregidas por temperatura,
+   largo mínimo y máximo del string, strings por MPPT, cantidad de
+   inversores, verificaciones y baterías. La misma tabla va a la memoria.
 5. **Simulación**: hora a hora (modelo de un diodo, temperatura de celda,
-   reflexión, inversor y pérdidas editables). Elegí el **montaje** de los
+   reflexión, inversor y pérdidas editables). El **modelo de cielo difuso**
+   (cómo pasa la irradiancia difusa al plano inclinado) se elige entre
+   isotrópico (el más conservador, por defecto), Hay-Davies y Perez (el de
+   PVsyst, unos % más en planos inclinados). Al final, **«Métodos de cálculo
+   usados»** lista el modelo y el criterio de cada parte del cálculo; también
+   va a la memoria, en «Bases y procedimiento de cálculo». Elegí el **montaje** de los
    paneles: sobre techo con cámara de aire (por defecto en residencial,
    híbrido y C&I), estructura abierta (parques y aislados) o integrado sin
    ventilación; cuanto menos se ventila el panel, más se calienta y menos
@@ -269,11 +284,11 @@ El tipo se elige al crear el proyecto y cambia qué pide el paso **Dimensionamie
 
 | Tipo | Qué dimensiona | Parámetros propios |
 |---|---|---|
-| Residencial | Paneles por cobertura del consumo; suma inversores si hace falta | Relación DC/AC máxima, orientación |
-| C&I | Igual, o una potencia objetivo (kWp), repartida en varios inversores | Potencia objetivo, orientación |
+| Residencial | Paneles por cobertura del consumo o por potencia objetivo; suma inversores si hace falta | Criterio, relación DC/AC máxima, orientación |
+| C&I | Igual, repartido en varios inversores | Criterio, potencia objetivo, orientación |
 | Utility-scale | Planta por potencia objetivo con mesas, filas, GCR y seguidores | Montaje, paneles por mesa, medidas, GCR |
 | Aislado | Arreglo por el mes más desfavorable y banco de baterías por autonomía | Batería, días de autonomía, orientación |
-| Híbrido | Como residencial más banco de baterías | Batería, horas de autonomía, orientación |
+| Híbrido | Como residencial (cobertura o potencia objetivo) más banco de baterías | Criterio, batería, horas de autonomía, orientación |
 
 En todos los tipos, los strings se arman con la configuración que menos
 paneles agrega por encima del objetivo (todos los strings del mismo largo)

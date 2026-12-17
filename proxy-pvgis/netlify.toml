@@ -1,0 +1,10 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Intermediario gratuito (plan Free de Netlify) entre las herramientas web de IngroTools y PVGIS: PVGIS no habilita
+# CORS, así que el navegador no puede consultarlo directo. Sin build: solo la función y una página de estado.
+[build]
+  publish = "public"
+  command = "echo sin build"
+
+[functions]
+  node_bundler = "esbuild"

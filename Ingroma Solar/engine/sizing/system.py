@@ -38,6 +38,13 @@ from engine.sizing.utility_scale import (
     size_utility_scale,
 )
 
+CRITERION_COVERAGE, CRITERION_KWP, CRITERION_WORST_MONTH = "coverage", "kwp", "worst_month"
+CRITERION_LABELS = {
+    CRITERION_COVERAGE: "Por cobertura del consumo anual",
+    CRITERION_KWP: "Por potencia objetivo (kWp)",
+    CRITERION_WORST_MONTH: "Por el mes más desfavorable (sistema aislado)",
+}
+
 MOUNTING_LABELS = {
     MountingType.TRACKER_1AXIS: "Seguidor de 1 eje (eje norte-sur, ±60°, con backtracking)",
     MountingType.TRACKER_2AXIS: "Seguidor de 2 ejes",
@@ -82,6 +89,18 @@ class SystemSizing:
     """Temperatura de celda mínima con la que se verificó la Voc de los strings."""
     max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C
     """Temperatura de celda máxima con la que se verificó el piso MPPT."""
+    sizing_criterion: str = ""
+    """Cómo se fijó la potencia: `CRITERION_COVERAGE`, `CRITERION_KWP` o
+    `CRITERION_WORST_MONTH` (para explicar el cálculo paso a paso)."""
+    target_kwp: float = 0.0
+    """Potencia buscada antes de redondear a paneles y strings [kWp]."""
+    worst_month_yield_kwh_per_kwp_day: float = 0.0
+    """Aislado: producción específica del mes más desfavorable."""
+    performance_ratio: float = DEFAULT_PERFORMANCE_RATIO
+    """PR supuesto para la estimación rápida del dimensionamiento."""
+    max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO
+    optimal_orientation: bool = True
+    """La orientación es la óptima del sitio (no la indicada por el usuario)."""
 
     @property
     def n_inverters(self) -> int:
@@ -174,8 +193,9 @@ def size_system(
 ) -> SystemSizing:
     """Dimensiona según `installation_type`:
 
-    - residencial / híbrido: potencia por cobertura del consumo anual (el
-      híbrido suma banco de baterías por `autonomy_hours`);
+    - residencial / híbrido: potencia por cobertura del consumo anual, o
+      `target_kwp` explícito (el híbrido suma banco de baterías por
+      `autonomy_hours`);
     - C&I: igual, o `target_kwp` explícito, repartido entre varios inversores;
     - utility-scale: `target_kwp` + layout de mesas/filas; con seguidor, la
       producción sale de su geometría real;
@@ -198,6 +218,20 @@ def size_system(
         azimuth_deg, t_min, t_max,
     )
     out.min_cell_temp_c, out.max_cell_temp_c = t_min, t_max
+    out.performance_ratio, out.max_dc_ac_ratio = performance_ratio, max_dc_ac_ratio
+    out.optimal_orientation = tilt_deg is None
+    if not out.sizing_criterion:
+        if installation_type == InstallationType.OFF_GRID:
+            out.sizing_criterion = CRITERION_WORST_MONTH
+        elif target_kwp:
+            out.sizing_criterion = CRITERION_KWP
+        else:
+            out.sizing_criterion = CRITERION_COVERAGE
+    if not out.target_kwp:
+        if out.sizing_criterion == CRITERION_KWP:
+            out.target_kwp = float(target_kwp)
+        elif out.sizing_criterion == CRITERION_COVERAGE and out.specific_yield_kwh_per_kwp > 0:
+            out.target_kwp = annual_consumption_kwh * target_coverage / out.specific_yield_kwh_per_kwp
     if min_cell_temp_c is not None:
         out.notes.append(f"Strings verificados con la temperatura mínima indicada: {t_min:.0f} °C")
     elif t_min < DEFAULT_MIN_CELL_TEMP_C:
@@ -231,7 +265,7 @@ def _size_system(
             tilt_deg=tilt_deg, azimuth_deg=azimuth_deg,
             performance_ratio=performance_ratio, max_dc_ac_ratio=max_dc_ac_ratio,
             battery=battery if use_battery else None, autonomy_hours=autonomy_hours if use_battery else None,
-            min_cell_temp_c=t_min, max_cell_temp_c=t_max,
+            min_cell_temp_c=t_min, max_cell_temp_c=t_max, target_kwp=target_kwp or None,
         )
         group = InverterGroup(res.string_configuration, res.string_configuration.n_panels * panel.stc_power_w / 1000, res.n_inverters)
         notes = []
@@ -321,6 +355,8 @@ def _size_system(
             "orientación indicada" if fixed_orientation
             else "inclinación elegida para maximizar la producción de ese mes"
         )
+        out.worst_month_yield_kwh_per_kwp_day = og.worst_month_specific_yield_kwh_per_kwp_day
+        out.target_kwp = og.required_kwp
         out.notes.append(
             f"Arreglo dimensionado por el mes más desfavorable ({og.worst_month_specific_yield_kwh_per_kwp_day:.2f} "
             f"kWh/kWp/día; {orientation})"

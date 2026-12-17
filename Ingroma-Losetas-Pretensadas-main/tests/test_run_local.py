@@ -1,11 +1,9 @@
-"""Seguridad del lanzador de escritorio: servidor local y manejo de la clave de Gemini (Fase 7, puntos 3 y 4)."""
+"""Seguridad del lanzador de escritorio: servidor local y bundle sin claves (Fase 7, puntos 3 y 4)."""
 
 from __future__ import annotations
 
 import http.client
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -97,7 +95,7 @@ def test_la_pagina_no_pide_recursos_externos_al_cargar():
     assert not re.search(r'(?:src|href)=["\']https?:', html)
 
 
-# ------------------------------------------------------------------ punto 3: clave de Gemini
+# ------------------------------------------------------------------ punto 3: sin claves en el bundle
 def test_el_bundle_no_contiene_ninguna_clave():
     for js in (RAIZ / "www").rglob("*"):
         if js.suffix in {".js", ".html", ".css"}:
@@ -105,44 +103,6 @@ def test_el_bundle_no_contiene_ninguna_clave():
             assert not re.search(r"AIza[0-9A-Za-z_\-]{30,}", texto), js.name
 
 
-def test_la_clave_del_env_local_real_no_esta_en_el_bundle():
-    env = run_local._leer_env_local()
-    clave = env.get("GEMINI_API_KEY")
-    if not clave:
-        pytest.skip("no hay .env.local con clave en esta máquina")
-    for js in (RAIZ / "www").rglob("*.js"):
-        assert clave not in js.read_text(encoding="utf-8", errors="ignore")
-
-
-def test_env_local_se_ignora_en_git():
-    if shutil.which("git") is None:
-        pytest.skip("sin git")
-    r = subprocess.run(["git", "check-ignore", "-q", ".env.local"], cwd=RAIZ)
-    assert r.returncode == 0
-
-
-def test_solo_se_entrega_a_la_pagina_la_clave_de_gemini(tmp_path, monkeypatch):
-    (tmp_path / ".env.local").write_text(
-        "# comentario\nGEMINI_API_KEY = \"abc=123\"\nOTRA_CLAVE=secreta\nDB_PASSWORD='x'\n\nvacia\n", encoding="utf-8")
-    monkeypatch.setattr(run_local, "HERE", tmp_path)
-    assert run_local._leer_env_local() == {"GEMINI_API_KEY": "abc=123"}
-
-
-def test_el_modelo_de_ia_tambien_se_puede_elegir_desde_env_local(tmp_path, monkeypatch):
-    (tmp_path / ".env.local").write_text("GEMINI_API_KEY=k\nGEMINI_MODEL=gemini-otro\nSECRETO=x\n", encoding="utf-8")
-    monkeypatch.setattr(run_local, "HERE", tmp_path)
-    assert run_local._leer_env_local() == {"GEMINI_API_KEY": "k", "GEMINI_MODEL": "gemini-otro"}
-
-
-def test_sin_env_local_no_hay_variables(tmp_path, monkeypatch):
-    monkeypatch.setattr(run_local, "HERE", tmp_path)
-    assert run_local._leer_env_local() == {}
-
-
-def test_el_servicio_de_ia_lee_la_clave_solo_del_entorno_inyectado():
-    codigo = "\n".join((RAIZ / "services" / n).read_text(encoding="utf-8")
-                       for n in ("geminiService.ts", "aiConfig.ts"))
-    assert "__INGRO_ENV__" in codigo
-    assert "process.env" not in codigo and "import.meta.env" not in codigo     # nunca se hornea en el bundle
+def test_la_configuracion_de_vite_no_hornea_variables():
     cfg = (RAIZ / "vite.config.ts").read_text(encoding="utf-8")
     assert not re.search(r"\bdefine\s*:", cfg) and "loadEnv" not in cfg      # sin `define:` que hornee variables

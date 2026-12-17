@@ -18,7 +18,11 @@ from pvlib import iam
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingType
-from engine.climate.plane_of_array import DEFAULT_TRACKER_GCR, plane_of_array_irradiance
+from engine.climate.plane_of_array import (
+    DEFAULT_SKY_MODEL,
+    DEFAULT_TRACKER_GCR,
+    plane_of_array_irradiance,
+)
 from engine.climate.weather import WeatherSeries
 from engine.simulation.bifacial import BifacialParameters, rear_irradiance_w_m2
 from engine.simulation.cell_temperature import (
@@ -73,8 +77,11 @@ def _effective_irradiance_w_m2(
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
     shading: NearShading | None = None,
+    sky_model: str = DEFAULT_SKY_MODEL,
 ) -> tuple[pd.Series, pd.Series]:
-    poa = plane_of_array_irradiance(weather, tilt_deg, azimuth_deg, mounting_type, gcr, albedo=albedo)
+    poa = plane_of_array_irradiance(
+        weather, tilt_deg, azimuth_deg, mounting_type, gcr, albedo=albedo, sky_model=sky_model
+    )
     iam_factor = iam.ashrae(poa["aoi"], b=iam_b).clip(lower=0.0, upper=1.0)
 
     # Pérdida de reflexión (IAM) sobre la componente directa; la difusa se
@@ -110,11 +117,12 @@ def module_operating_point(
     thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
     shading: NearShading | None = None,
     bifacial: BifacialParameters | None = None,
+    sky_model: str = DEFAULT_SKY_MODEL,
 ) -> ModuleOperatingPoint:
     """`bifacial`: geometría de las filas para sumar la cara trasera; solo se
     usa si el panel es bifacial (`PVModule.design_bifaciality` > 0)."""
     poa_global, effective_irradiance = _effective_irradiance_w_m2(
-        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr, shading
+        weather, tilt_deg, azimuth_deg, losses, albedo, iam_b, mounting_type, gcr, shading, sky_model
     )
     rear_effective = None
     if bifacial is not None and panel.design_bifaciality > 0:
@@ -197,6 +205,7 @@ def run_hourly_simulation(
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
     thermal_mounting: ThermalMounting = DEFAULT_THERMAL_MOUNTING,
+    sky_model: str = DEFAULT_SKY_MODEL,
 ) -> HourlySimulationResult:
     """Simula, hora a hora, la producción de un arreglo compuesto por
     `n_inverters` inversores, cada uno con la `string_configuration` dada
@@ -207,7 +216,8 @@ def run_hourly_simulation(
 
     losses = losses or LossParameters()
     point = module_operating_point(
-        weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr, thermal_mounting
+        weather, tilt_deg, azimuth_deg, panel, losses, albedo, iam_b, mounting_type, gcr, thermal_mounting,
+        sky_model=sky_model,
     )
     dc_power_w, ac_power_w = simulate_inverter_group(point, inverter, string_configuration, n_inverters, losses)
     standby_w = inverter_standby_power_w(dc_power_w, inverter, n_inverters)

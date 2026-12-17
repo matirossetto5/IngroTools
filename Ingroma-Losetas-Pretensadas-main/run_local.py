@@ -9,14 +9,13 @@ Para servir los módulos ES sin que Chromium los bloquee bajo `file://`, se
 atiende `www/` con un servidor HTTP mínimo en 127.0.0.1 (puerto efímero, solo
 loopback) que vive y muere con la ventana.
 
-El asistente IA (opcional) sí necesita internet y `GEMINI_API_KEY` en
-`.env.local`; el lanzador la inyecta en runtime, no queda en el bundle.
+La página recibe `window.__INGRO_ESCRITORIO__ = true`, que le indica que corre en
+esta ventana y no como web instalable (así no registra el service worker).
 """
 
 from __future__ import annotations
 
 import functools
-import json
 import sys
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -24,24 +23,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 WWW = HERE / "www"
-
-# Únicas variables de `.env.local` que se le entregan a la página: el resto no debe llegar al navegador.
-ENV_PERMITIDAS = frozenset({"GEMINI_API_KEY", "GEMINI_MODEL"})
-
-
-def _leer_env_local() -> dict[str, str]:
-    """Lee `.env.local` y devuelve SOLO las variables de `ENV_PERMITIDAS`."""
-    env: dict[str, str] = {}
-    f = HERE / ".env.local"
-    if f.is_file():
-        for linea in f.read_text(encoding="utf-8").splitlines():
-            linea = linea.strip()
-            if linea and not linea.startswith("#") and "=" in linea:
-                k, v = linea.split("=", 1)
-                if k.strip() in ENV_PERMITIDAS:
-                    env[k.strip()] = v.strip().strip("\"'")
-    return env
-
 
 class _Silencioso(SimpleHTTPRequestHandler):
     def log_message(self, *args):  # pythonw no tiene stderr
@@ -96,13 +77,13 @@ def main() -> int:
     if icon.is_file():
         ventana.setWindowIcon(QIcon(str(icon)))
 
-    # Clave del asistente IA, disponible antes de que cargue la página.
+    # Marca de escritorio, disponible antes de que cargue la página.
     script = QWebEngineScript()
-    script.setName("ingro-env")
+    script.setName("ingro-escritorio")
     script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
     script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
     script.setSourceCode(
-        "window.__INGRO_ENV__ = %s;" % json.dumps(_leer_env_local()))
+        "window.__INGRO_ESCRITORIO__ = true;")
     view.page().scripts().insert(script)
 
     # La rueda del mouse no debe cambiar valores de campos numéricos (el

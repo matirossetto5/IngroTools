@@ -33,7 +33,10 @@ _SUN_MOMENTS = (
 # Campos de Diseño que NO van en `Project.design_inputs`: el consumo ya se
 # guarda aparte (facturas, perfil, consumo adoptado) y los selectores de
 # panel/inversor se guardan por nombre de equipo.
-_NOT_PERSISTED_INPUTS = frozenset({"consumption_spin", "panel_combo", "inverter_combo", "results_text"})
+_NOT_PERSISTED_INPUTS = frozenset({
+    "consumption_spin", "panel_combo", "inverter_combo", "results_text",
+    "sizing_coverage_spin",  # espejo de `coverage_spin`, que es el que se guarda
+})
 
 
 _INPUTS_SAVE_DELAY_MS = 600

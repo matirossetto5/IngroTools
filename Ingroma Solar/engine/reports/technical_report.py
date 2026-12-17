@@ -34,6 +34,7 @@ from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import data_table, esc, html_document, key_value_table, section
 from engine.reports.summaries import CABLE_HEADERS, INSTALLATION_LABELS, PROTECTION_HEADERS
 from engine.simulation.performance import AnnualProductionSummary
+from engine.sizing.calc_steps import CalcMethod, CalcStep
 
 
 @dataclass
@@ -85,6 +86,26 @@ class TechnicalReportData:
     """Advertencia si el clima es una estimación de respaldo (sin conexión)."""
     report_date: date | None = None
     """Fecha de emisión de la memoria (por defecto, hoy)."""
+    calc_methods: list[CalcMethod] = field(default_factory=list)
+    """Métodos y criterios de cálculo usados (ver `engine.sizing.calc_steps`)."""
+    calc_steps: list[CalcStep] = field(default_factory=list)
+    """Dimensionamiento paso a paso: fórmula, valores y resultado."""
+
+
+CALC_STEP_HEADERS = ["Paso", "Fórmula", "Valores", "Resultado"]
+CALC_METHOD_HEADERS = ["Aspecto", "Método o criterio", "Detalle"]
+
+
+def calc_step_rows(steps: list[CalcStep]) -> list[list[str]]:
+    """Filas de la tabla del paso a paso (la nota, si hay, va debajo del título)."""
+    return [
+        [f"{i}. {s.title}" + (f" ({s.note})" if s.note else ""), s.formula, s.substitution, s.result]
+        for i, s in enumerate(steps, start=1)
+    ]
+
+
+def calc_method_rows(methods: list[CalcMethod]) -> list[list[str]]:
+    return [[m.aspect, m.method, m.detail] for m in methods]
 
 
 def _project_summary_section(data: TechnicalReportData) -> str:
@@ -113,6 +134,19 @@ def _system_section(data: TechnicalReportData) -> str:
     if not data.system_rows:
         return ""
     return section("Resumen del sistema", key_value_table(data.system_rows))
+
+
+def _calculation_section(data: TechnicalReportData) -> str:
+    blocks = []
+    if data.calc_methods:
+        blocks.append("<h3>Métodos y criterios de cálculo</h3>"
+                      + data_table(CALC_METHOD_HEADERS, calc_method_rows(data.calc_methods)))
+    if data.calc_steps:
+        blocks.append("<h3>Dimensionamiento paso a paso</h3>"
+                      + data_table(CALC_STEP_HEADERS, calc_step_rows(data.calc_steps)))
+    if not blocks:
+        return ""
+    return section("Bases y procedimiento de cálculo", "".join(blocks))
 
 
 def _datasheets_section(data: TechnicalReportData) -> str:
@@ -371,6 +405,7 @@ def generate_technical_report_html(data: TechnicalReportData) -> str:
         _header_html(data)
         + _project_summary_section(data)
         + _system_section(data)
+        + _calculation_section(data)
         + _diagrams_section(data)
         + _datasheets_section(data)
         + _production_section(data)

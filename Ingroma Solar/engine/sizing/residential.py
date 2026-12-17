@@ -59,6 +59,7 @@ def size_residential_on_grid(
     max_dc_ac_ratio: float = DEFAULT_MAX_DC_AC_RATIO,
     min_cell_temp_c: float = DEFAULT_MIN_CELL_TEMP_C,
     max_cell_temp_c: float = DEFAULT_MAX_CELL_TEMP_C,
+    target_kwp: float | None = None,
 ) -> ResidentialSizingResult:
     """Dimensiona un sistema residencial on-grid a partir del consumo anual
     y una fracción de cobertura objetivo (0-1). Si se pasan `battery` y
@@ -66,11 +67,18 @@ def size_residential_on_grid(
     esa autonomía a consumo medio diario (caso híbrido residencial).
 
     Si no se especifican `tilt_deg`/`azimuth_deg`, se usa la orientación
-    óptima del sitio (Etapa 1)."""
-    if annual_consumption_kwh <= 0:
-        raise ValueError("El consumo anual debe ser mayor a cero")
-    if target_coverage <= 0 or target_coverage > 1:
-        raise ValueError("target_coverage debe estar en el rango (0, 1]")
+    óptima del sitio (Etapa 1).
+
+    Con `target_kwp` la potencia la fija el usuario (p. ej. lo que entra en
+    el techo) y la cobertura objetivo no se usa: el consumo solo sirve para
+    informar la cobertura resultante (y, en el híbrido, para la batería)."""
+    if target_kwp is not None and target_kwp <= 0:
+        raise ValueError("La potencia objetivo debe ser mayor a cero")
+    if target_kwp is None:
+        if annual_consumption_kwh <= 0:
+            raise ValueError("El consumo anual debe ser mayor a cero")
+        if target_coverage <= 0 or target_coverage > 1:
+            raise ValueError("target_coverage debe estar en el rango (0, 1]")
 
     if tilt_deg is None or azimuth_deg is None:
         optimal = find_optimal_tilt_azimuth(weather)
@@ -83,7 +91,8 @@ def size_residential_on_grid(
     if specific_yield <= 0:
         raise ValueError("La producción específica estimada es cero o negativa para este sitio")
 
-    target_kwp = annual_consumption_kwh * target_coverage / specific_yield
+    if target_kwp is None:
+        target_kwp = annual_consumption_kwh * target_coverage / specific_yield
     n_panels_target = max(1, round(target_kwp * 1000 / panel.stc_power_w))
 
     limits = compute_string_limits(panel, inverter, min_cell_temp_c, max_cell_temp_c)
@@ -101,11 +110,15 @@ def size_residential_on_grid(
     array_kwp = n_panels * panel.stc_power_w / 1000
 
     estimated_annual_production_kwh = array_kwp * specific_yield
-    estimated_coverage_ratio = min(1.0, estimated_annual_production_kwh / annual_consumption_kwh)
+    estimated_coverage_ratio = (
+        min(1.0, estimated_annual_production_kwh / annual_consumption_kwh) if annual_consumption_kwh > 0 else 0.0
+    )
 
     n_batteries = 0
     battery_bank_usable_kwh = 0.0
     if battery is not None and autonomy_hours is not None:
+        if annual_consumption_kwh <= 0:
+            raise ValueError("La batería se dimensiona con el consumo: indicá el consumo anual")
         daily_consumption_kwh = annual_consumption_kwh / 365
         required_usable_kwh = daily_consumption_kwh * (autonomy_hours / 24)
         n_batteries = max(1, math.ceil(required_usable_kwh / battery.usable_capacity_kwh))

@@ -1,0 +1,39 @@
+# Baja de PVGIS el clima (TMY) de las ciudades de la cotización rápida de Solar web y lo commitea en la misma rama.
+# PVGIS no se puede consultar desde el navegador (CORS) ni desde todas las redes: GitHub sí llega.
+# Corre solo cuando cambia la lista de ciudades o el script, o a mano (Actions → «Clima PVGIS para Solar web»).
+name: Clima PVGIS para Solar web
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "Ingroma Solar/engine/quick/cities.py"
+      - "Ingroma Solar/web/scripts/bajar_clima.py"
+      - ".github/workflows/clima-solar.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clima-solar-${{ github.ref }}
+
+jobs:
+  bajar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy pandas scipy pvlib pydantic h5py requests
+      - name: Bajar lo que falta
+        working-directory: Ingroma Solar
+        run: python web/scripts/bajar_clima.py
+      - name: Commitear si hay archivos nuevos
+        run: |
+          git add "Ingroma Solar/web/public/clima"
+          if git diff --cached --quiet; then echo "Sin cambios"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Solar web: clima TMY de PVGIS por ciudad"
+          git pull --rebase origin "${GITHUB_REF_NAME}"   # por si alguien subió algo mientras bajaba
+          git push

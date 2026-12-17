@@ -1,0 +1,94 @@
+"""Puente web (`web_api.py`): mismos resultados que el motor de escritorio y formularios coherentes con él."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import web_api as w  # noqa: E402
+from ingrocz import entrada  # noqa: E402
+
+CAT = json.loads(w.catalogos())
+TIPOS = {t["id"]: t for t in CAT["tipologias"]}
+
+
+def _calc(tid: str, datos: dict | None = None, hip: list | None = None) -> dict:
+    t = TIPOS[tid]
+    return json.loads(w.calcular(tid, json.dumps({"datos": datos or t["defectos"], "hipotesis": t["hipotesis"] if hip is None else hip})))
+
+
+def test_hay_una_pestaña_por_tipo_de_correa():
+    assert list(TIPOS) == ["cubierta", "lateral", "frente_posterior", "entrepiso"]
+
+
+@pytest.mark.parametrize("tid", list(TIPOS))
+def test_todo_campo_tiene_valor_inicial_y_las_condiciones_apuntan_a_campos_reales(tid):
+    t = TIPOS[tid]
+    claves = {c["k"] for s in t["secciones"] for c in s["campos"] if "k" in c}
+    assert claves <= set(t["defectos"])
+    for s in t["secciones"]:
+        for c in s["campos"]:
+            assert set(c.get("si", {})) <= set(t["defectos"])
+
+
+@pytest.mark.parametrize("tid", list(TIPOS))
+def test_web_igual_al_motor_de_escritorio(tid):
+    web = _calc(tid)
+    esc = entrada.calcular_caso(entrada.caso_por_defecto_para_tipo(tid))
+    assert web["ok"] and len(web["tramos"]) == len(esc)
+    r = esc["extremo"]
+    assert web["tramos"][0]["ratio"] == pytest.approx(r.ratio_max_global, abs=1e-4)
+    assert web["verifica"] == r.verifica_global
+    assert [v["nombre"] for v in web["tramos"][0]["verificaciones"]] == [v.nombre for v in r.verificaciones_normativas]
+
+
+def test_entrepiso_tiene_limite_de_flecha_mas_exigente():
+    cub, ent = _calc("cubierta"), _calc("entrepiso")
+    flecha = lambda r: next(v for v in r["tramos"][0]["verificaciones"] if v["nombre"] == "Flecha admisible")  # noqa: E731
+    assert float(flecha(ent)["capacidad"]) < float(flecha(cub)["capacidad"])
+
+
+def test_correa_z_es_continua_con_dos_tramos():
+    d = dict(TIPOS["cubierta"]["defectos"], tipo="Z")
+    r = _calc("cubierta", d)
+    assert r["ok"] and [t["clave"] for t in r["tramos"]] == ["con_empalme", "sin_empalme"]
+
+
+def test_c_continua_con_empalme_y_vanos_intermedios():
+    d = dict(TIPOS["cubierta"]["defectos"], condicion_apoyo="continua", n_porticos="4", longitud_solape_m="1.2")
+    assert [t["clave"] for t in _calc("cubierta", d)["tramos"]] == ["con_empalme", "sin_empalme"]
+    d = dict(TIPOS["cubierta"]["defectos"], condicion_apoyo="continua", n_porticos="4", usar_t_intermedio="1", t_intermedio_mm="2")
+    assert [t["clave"] for t in _calc("cubierta", d)["tramos"]] == ["extremo", "intermedio"]
+
+
+def test_perfil_manual_y_acero_manual():
+    d = dict(TIPOS["cubierta"]["defectos"], modo="manual", acero_modo="manual", Fy="25", Fu="40")
+    assert _calc("cubierta", d)["ok"]
+
+
+def test_apoyo_agrega_verificaciones_de_aplastamiento():
+    base = len(_calc("cubierta")["tramos"][0]["verificaciones"])
+    d = dict(TIPOS["cubierta"]["defectos"], apoyo_incluir="1")
+    assert len(_calc("cubierta", d)["tramos"][0]["verificaciones"]) == base + 2
+
+
+def test_viento_ultimo_cambia_el_resultado():
+    a = _calc("cubierta")["tramos"][0]["ratio"]
+    b = _calc("cubierta", dict(TIPOS["cubierta"]["defectos"], factor_viento="1.0"))["tramos"][0]["ratio"]
+    assert a != b
+
+
+def test_datos_invalidos_dan_mensaje():
+    r = _calc("cubierta", dict(TIPOS["cubierta"]["defectos"], separacion_porticos_m="abc"))
+    assert not r["ok"] and "Luz entre pórticos" in r["error"]
+    assert not _calc("cubierta", hip=[])["ok"]
+
+
+def test_informe_html_y_texto():
+    r = _calc("cubierta")
+    assert "Análisis de cargas" in r["informe_html"] and "<script" not in r["informe_html"]
+    assert "Interacción flexión biaxial" in r["informe_txt"] and "<" not in r["informe_txt"]

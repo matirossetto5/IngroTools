@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from pvlib import irradiance, tracking
+from pvlib import atmosphere, irradiance, tracking
 
 from engine.catalog.structure import MountingType
 from engine.climate.weather import WeatherSeries
@@ -22,6 +22,24 @@ from engine.climate.weather import WeatherSeries
 DEFAULT_TRACKER_MAX_ANGLE_DEG = 60.0
 """Giro máximo típico de un seguidor de un eje (±60°)."""
 DEFAULT_TRACKER_GCR = 0.35
+
+SKY_ISOTROPIC, SKY_HAYDAVIES, SKY_PEREZ = "isotropic", "haydavies", "perez"
+DEFAULT_SKY_MODEL = SKY_ISOTROPIC
+SKY_MODEL_LABELS = {
+    SKY_ISOTROPIC: "Isotrópico (Liu-Jordan)",
+    SKY_HAYDAVIES: "Hay-Davies (circunsolar)",
+    SKY_PEREZ: "Perez 1990 (circunsolar y horizonte)",
+}
+"""Modelos de transposición del cielo difuso al plano inclinado. El isotrópico
+supone el cielo difuso uniforme (el más simple y conservador: subestima unos
+pocos % en planos inclinados); Hay-Davies suma el brillo alrededor del sol;
+Perez además el del horizonte (el de PVsyst por defecto)."""
+SKY_MODEL_DESCRIPTIONS = {
+    SKY_ISOTROPIC: "Cielo difuso uniforme: el plano ve la fracción (1 + cos β)/2 de la difusa horizontal.",
+    SKY_HAYDAVIES: "Parte de la difusa viene de la dirección del sol (índice de anisotropía DNI/DNI extraterrestre).",
+    SKY_PEREZ: "Difusa en tres partes (isotrópica, circunsolar y banda del horizonte) con coeficientes empíricos "
+               "según la claridad y el brillo del cielo.",
+}
 
 
 def surface_orientation(
@@ -74,21 +92,30 @@ def plane_of_array_irradiance(
     mounting_type: MountingType | None = None,
     gcr: float = DEFAULT_TRACKER_GCR,
     albedo: float = 0.25,
+    sky_model: str = DEFAULT_SKY_MODEL,
 ) -> pd.DataFrame:
-    """Componentes de la irradiancia sobre el plano [W/m2] (modelo isotrópico):
+    """Componentes de la irradiancia sobre el plano [W/m2] con el modelo de
+    cielo difuso `sky_model` (ver `SKY_MODEL_LABELS`; isotrópico por defecto):
     `poa_global`, `poa_direct`, `poa_diffuse` y `aoi` (ángulo de incidencia
     en grados). El DataFrame es compartido: no modificarlo."""
     tracker = mounting_type if mounting_type is not None and mounting_type.is_tracker else None
     key = (
         "poa", tracker.value if tracker else "fixed",
         None if tracker else round(float(tilt_deg), 6), None if tracker else round(float(azimuth_deg), 6),
-        round(gcr, 4) if tracker == MountingType.TRACKER_1AXIS else None, round(albedo, 4),
+        round(gcr, 4) if tracker == MountingType.TRACKER_1AXIS else None, round(albedo, 4), sky_model,
     )
+    if sky_model not in SKY_MODEL_LABELS:
+        raise ValueError(f"Modelo de cielo difuso desconocido: {sky_model}")
 
     def compute() -> pd.DataFrame:
         solar_pos = weather.solar_position()
         surface_tilt, surface_azimuth = surface_orientation(weather, tilt_deg, azimuth_deg, tracker, gcr)
         data = weather.data
+        extra = {}
+        if sky_model != SKY_ISOTROPIC:
+            extra["dni_extra"] = irradiance.get_extra_radiation(data.index)
+        if sky_model == SKY_PEREZ:
+            extra["airmass"] = atmosphere.get_relative_airmass(solar_pos["apparent_zenith"])
         poa = irradiance.get_total_irradiance(
             surface_tilt=surface_tilt,
             surface_azimuth=surface_azimuth,
@@ -98,10 +125,13 @@ def plane_of_array_irradiance(
             ghi=data["ghi"],
             dhi=data["dhi"],
             albedo=albedo,
-            model="isotropic",
+            model=sky_model,
+            **extra,
         )
         aoi = irradiance.aoi(surface_tilt, surface_azimuth, solar_pos["apparent_zenith"], solar_pos["azimuth"])
         out = poa[["poa_global", "poa_direct", "poa_diffuse"]].copy()
+        if sky_model != SKY_ISOTROPIC:  # los anisotrópicos pueden dar NaN con el sol en el horizonte
+            out = out.fillna(0.0).clip(lower=0.0)
         out["aoi"] = np.asarray(aoi, dtype=float)
         return out
 
