@@ -2,6 +2,7 @@ import './index.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { AuthGate } from './components/AuthGate';
 
 // La rueda del mouse no debe cambiar valores de campos numéricos.
 document.addEventListener('wheel', () => {
@@ -17,6 +18,15 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <AuthGate>
+      <App />
+    </AuthGate>
   </React.StrictMode>
 );
+
+// Versión web instalable (PWA). En la ventana Qt de escritorio el lanzador inyecta __INGRO_ESCRITORIO__ y no hace falta.
+if ('serviceWorker' in navigator && !(window as any).__INGRO_ESCRITORIO__) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker no registrado:', e));
+  });
+}

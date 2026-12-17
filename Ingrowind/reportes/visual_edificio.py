@@ -29,16 +29,31 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-
-import matplotlib.patches as mpatches
-from matplotlib.figure import Figure
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+from typing import TYPE_CHECKING
 
 from viento102.edificio_sprfv.ensamblado import ZonaPresion
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 from . import unidades as un
 from viento102.orientacion import eje_viento, vector_norte
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+
+
+# matplotlib se importa recién al dibujar: la escena 3D (``escena_3d``) usa la geometría y los colores de este módulo
+# sin necesitarlo, y así la versión web solo lo descarga cuando se pide un esquema.
+def _mpatches():
+    import matplotlib.patches as mpatches
+
+    return mpatches
+
+
+def _poly3d(*args, **kwargs):
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    return Poly3DCollection(*args, **kwargs)
+
 
 _COLOR_PARED = "#c9d6e3"
 _COLOR_TECHO = "#e3b98c"
@@ -180,14 +195,14 @@ def _dibujar_3d(eje, geo: GeometriaValida, vista_3d: tuple[float, float] = _VIST
     techo_izq = [e00, e10, c1, c0]  # y de 0 a W/2
     techo_der = [e01, e11, c1, c0]  # y de W/2 a W
 
-    paredes = Poly3DCollection(
+    paredes = _poly3d(
         [pared_frente, pared_fondo, pared_izq, pared_der],
         facecolor=_COLOR_PARED,
         edgecolor=_COLOR_BORDE,
         linewidths=0.8,
         alpha=0.85,
     )
-    techos = Poly3DCollection(
+    techos = _poly3d(
         [techo_izq, techo_der],
         facecolor=_COLOR_TECHO,
         edgecolor=_COLOR_BORDE,
@@ -456,7 +471,7 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion,
                 y0, alto = 0, W
                 x0, ancho = (0, L / 2) if i == 0 else (L / 2, L / 2)
             eje.add_patch(
-                mpatches.Rectangle(
+                _mpatches().Rectangle(
                     (x0, y0), ancho, alto, facecolor=_color_presion(z.p_neta, datos.p_max_abs), edgecolor=_COLOR_BORDE
                 )
             )
@@ -471,20 +486,20 @@ def _dibujar_presiones_planta(eje, geo: GeometriaValida, datos: _DatosPresion,
             else:
                 y0, alto, x0, ancho = 0, W, a, b - a
             eje.add_patch(
-                mpatches.Rectangle(
+                _mpatches().Rectangle(
                     (x0, y0), ancho, alto, facecolor=_color_presion(z.p_neta, datos.p_max_abs), edgecolor=_COLOR_BORDE
                 )
             )
             _etiqueta_zona(eje, x0, y0, ancho, alto, f"Techo\nzona {nombre_corto}", z)
 
-    eje.add_patch(mpatches.Rectangle((0, 0), L, W, fill=False, edgecolor=_COLOR_BORDE, linewidth=1.5))
+    eje.add_patch(_mpatches().Rectangle((0, 0), L, W, fill=False, edgecolor=_COLOR_BORDE, linewidth=1.5))
 
     # Paredes, como franjas pegadas por fuera del rectángulo de planta; su rótulo va fuera de la franja.
     def _pared(x0, y0, ancho, alto, nombre_corto, z, lado):
         if z is None:
             return
         eje.add_patch(
-            mpatches.Rectangle(
+            _mpatches().Rectangle(
                 (x0, y0), ancho, alto, facecolor=_color_presion(z.p_neta, datos.p_max_abs), edgecolor=_COLOR_BORDE
             )
         )
@@ -676,7 +691,7 @@ def _dibujar_presiones_3d(
         z = cara.zona
         color = _color_presion(z.p_neta, datos.p_max_abs) if z is not None else (_COLOR_TECHO if cara.es_techo else _COLOR_PARED)
         eje.add_collection3d(
-            Poly3DCollection([cara.poligono], facecolor=color, edgecolor=_COLOR_BORDE,
+            _poly3d([cara.poligono], facecolor=color, edgecolor=_COLOR_BORDE,
                              linewidths=0.6 if cara.es_techo else 0.8, alpha=0.95 if cara.es_techo else 0.9)
         )
         if z is not None:
@@ -717,15 +732,21 @@ def _cmap_frio_calido():
         "presion_frio_calido", [(x, tuple(v / 255 for v in c)) for x, c in puntos])
 
 
-_CMAP_FRIO_CALIDO = _cmap_frio_calido()
+_CMAP: list = []  # se arma al primer uso (matplotlib se carga solo al dibujar)
+
+
+def _cmap():
+    if not _CMAP:
+        _CMAP.append(_cmap_frio_calido())
+    return _CMAP[0]
 
 
 def color_presion_3d(p_neta: float, p_max_abs: float):
     """Color de una presión neta en la paleta fría/cálida, con la escala común ``p_max_abs``."""
 
     if p_max_abs <= 0:
-        return _CMAP_FRIO_CALIDO(0.5)
-    return _CMAP_FRIO_CALIDO(0.5 + 0.5 * max(-1.0, min(1.0, p_neta / p_max_abs)))
+        return _cmap()(0.5)
+    return _cmap()(0.5 + 0.5 * max(-1.0, min(1.0, p_neta / p_max_abs)))
 
 
 def _normal_exterior(poligono: list[tuple[float, float, float]], centro: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -802,7 +823,7 @@ def dibujar_presiones_3d(
         color_presion_3d(c.zona.p_neta, datos.p_max_abs) if c.zona is not None else (_COLOR_TECHO if c.es_techo else _COLOR_PARED)
         for c in caras
     ]
-    eje.add_collection3d(Poly3DCollection([c.poligono for c in caras], facecolor=colores, edgecolor=_COLOR_BORDE,
+    eje.add_collection3d(_poly3d([c.poligono for c in caras], facecolor=colores, edgecolor=_COLOR_BORDE,
                                           linewidths=0.7, alpha=0.88, zorder=1))
     puntos = [p for c in caras for p in c.poligono]
 
@@ -863,7 +884,7 @@ def dibujar_presiones_3d(
 
     p_kn = un.valor(datos.p_max_abs)
     barra = fig.add_axes((0.2, 0.1, 0.6, 0.025))
-    cb = fig.colorbar(ScalarMappable(Normalize(-p_kn, p_kn), _CMAP_FRIO_CALIDO), cax=barra, orientation="horizontal")
+    cb = fig.colorbar(ScalarMappable(Normalize(-p_kn, p_kn), _cmap()), cax=barra, orientation="horizontal")
     cb.set_label(f"p neta [{un.actual()}]   ·   azul: succión (la flecha sale de la cara)   ·   rojo: presión (la flecha empuja la cara)",
                  fontsize=7)
     cb.ax.tick_params(labelsize=7)

@@ -1,0 +1,7 @@
+{
+  "name": "ingrotools-proxy-pvgis",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "devDependencies": { "@netlify/functions": "^5.0.0", "typescript": "~5.8.2" }
+}

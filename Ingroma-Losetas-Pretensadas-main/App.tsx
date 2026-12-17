@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import InputForm from './components/InputForm';
 import ResultsDashboard from './components/ResultsDashboard';
-import AIAssistant from './components/AIAssistant';
 import SteelDeckForm from './components/SteelDeckForm';
 import SteelDeckResults from './components/SteelDeckResults';
 import SearchPanel, { SearchForm } from './components/SearchPanel';
@@ -14,7 +13,6 @@ import { DEFAULT_TAKEOFF_SETTINGS } from './utils/takeoff';
 import { loadStoredPrices, storePrices } from './utils/costs';
 import { EMPTY_PROJECT, System, caseFileName, parseCase, serializeCase } from './utils/projectFile';
 import { memoriaShap, memoriaSteelDeck } from './utils/memoria';
-import { analyzeStructureWithAI, analyzeSteelDeckWithAI } from './services/geminiService';
 import { Ruler, Info, FolderCog } from 'lucide-react';
 
 const SYSTEMS: { id: System; label: string }[] = [
@@ -162,13 +160,11 @@ const App: React.FC = () => {
           <div className="xl:col-span-9 space-y-6">
             {system === 'losetas' && (
               <>
-                <AIAssistant subject="esta loseta" ask={(q) => analyzeStructureWithAI(inputs, results, q)} />
                 <ResultsDashboard results={results} inputs={inputs} project={project} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />
               </>
             )}
             {system === 'steeldeck' && (
               <>
-                <AIAssistant subject="esta losa con steel deck" ask={(q) => analyzeSteelDeckWithAI(deckInputs, deckResults, q)} />
                 <SteelDeckResults inputs={deckInputs} results={deckResults} project={project} takeoffSettings={takeoff} onTakeoffSettings={setTakeoff} />
               </>
             )}

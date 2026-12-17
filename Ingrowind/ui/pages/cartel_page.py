@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 
 from gui.ejecutar_cartel import (
     ErrorEntrada,
-    ResultadoCartel,
     calcular_resultados_cartel,
     generar_reporte_cartel,
 )
@@ -32,6 +31,7 @@ from gui.ejecutar_cartel_2005 import (
     generar_reporte_comparacion_cartel,
 )
 from reportes.escenas_tipologias import casos_cartel, escena_cartel
+from reportes.esquemas import dibujar_cartel
 
 from reportes import unidades as un
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
@@ -49,49 +49,6 @@ DEFECTOS = {
     "tipo": TIPOS_2005["lleno"], "elementos": "Caras planas", "diametro": "", "diagonal": "",
     **{k: v for k, v in DEFECTOS_VIENTO.items() if k not in ("altura_abertura", "clasificacion")},
 }
-COLORES_FRANJA = ["#f4b6b6", "#f7cfa6", "#f6e3a1", "#cfe5b0", "#b4dcd0", "#b9d0ea", "#cdc3e6"]
-
-
-def dibujar_cartel(fig, r: ResultadoCartel | None) -> None:
-    """Esquema: elevación (B × s a la altura h) y planta con las franjas del Caso C."""
-    fig.clear()
-    if r is None:
-        fig.text(0.5, 0.5, "Datos incompletos o inválidos", ha="center", va="center", color="#6b7280")
-        return
-    B, s, h = r.args.ancho, r.args.alto, r.args.altura
-    ax = fig.add_subplot(2, 1, 1)
-    ax.set_title("Elevación", fontsize=10, loc="left")
-    ax.fill_between([-0.05 * B, 1.05 * B], [-0.04 * h] * 2, 0, color="#d9d9d9")
-    ax.plot([-0.05 * B, 1.05 * B], [0, 0], color="#555", lw=1)
-    ax.plot([B / 2, B / 2], [0, h - s], color="#555", lw=3)                 # poste simbólico
-    ax.fill([0, B, B, 0], [h - s, h - s, h, h], color="#9bb7d4", ec="#33475b")
-    ax.annotate("", (-0.03 * B, h), (-0.03 * B, 0), arrowprops=dict(arrowstyle="<->", color="#a15c00"))
-    ax.text(-0.04 * B, h / 2, f"h = {h:g} m", rotation=90, va="center", ha="right", color="#a15c00", fontsize=9)
-    ax.text(B / 2, h + 0.02 * h, f"B = {B:g} m   ·   s = {s:g} m", ha="center", va="bottom", fontsize=9)
-    ax.set_xlim(-0.12 * B, 1.08 * B)
-    ax.set_ylim(-0.06 * h, h * 1.15)
-    ax.set_aspect("equal", adjustable="datalim")
-    ax.axis("off")
-
-    ax2 = fig.add_subplot(2, 1, 2)
-    ax2.set_title("Caso C — franjas desde el borde de barlovento (viento →)", fontsize=10, loc="left")
-    if r.caso_c:
-        for i, f in enumerate(r.caso_c):
-            ax2.barh(0, f.x_hasta_m - f.x_desde_m, left=f.x_desde_m, height=0.6,
-                     color=COLORES_FRANJA[i % len(COLORES_FRANJA)], ec="#33475b")
-            ax2.text((f.x_desde_m + f.x_hasta_m) / 2, 0, f"{f.region}\nCf {f.cf:.2f}", ha="center",
-                     va="center", fontsize=7)
-        ax2.annotate("viento", (0, -0.55), (-0.1 * B, -0.55), arrowprops=dict(arrowstyle="->"),
-                     va="center", fontsize=8)
-        ax2.set_xlim(-0.12 * B, B * 1.02)
-        ax2.set_ylim(-0.9, 0.9)
-    else:
-        ax2.text(0.5, 0.5, r.caso_c_nota or "No aplica (B/s < 2)", ha="center", va="center", wrap=True,
-                 transform=ax2.transAxes, color="#6b7280", fontsize=9)
-    ax2.axis("off")
-    fig.tight_layout()
-
-
 class CartelPage(PaginaTipologia, FormularioBase):
     TITULO = "Cartel / pared libre — SPRFV (Art. 4.4.1)"
     SUBTITULO = "Carteles y paredes libres llenas: fuerza de los Casos A, B y C (Fig. 4.4-1). Se recalcula al editar."

@@ -4,7 +4,7 @@
 
 - **Losas huecas pretensadas SHAP** (SHAP 30, 60 y 120; ficha técnica LHP rev. 0.7) con capa de compresión opcional:
   servicio contra el momento admisible de la ficha, flexión, corte vertical, corte horizontal (rasante), etapa
-  constructiva, flecha activa, longitudes estándar de SHAP 30 y recomendaciones de la ficha. Asistente de IA opcional.
+  constructiva, flecha activa, longitudes estándar de SHAP 30 y recomendaciones de la ficha.
 - **Placa colaborante (steel deck) Alcor 75** (manual técnico 2025): sobrecarga admisible de las tablas del fabricante
   (con y sin conectores), longitud sin apuntalar y líneas de puntales, más la justificación teórica para la memoria
   (flexión de la sección compuesta, corte vertical y flecha según SDI C-2017 / CIRSOC 201), las reacciones sobre vigas y,
@@ -58,32 +58,9 @@ La integración continua lo verifica: falla si `www/` no coincide con lo que gen
 | `components/Schemes.tsx` | Esquemas del caso (SVG). `assets/ficha-shap/` y `assets/alcor75/`: dibujos recortados de los catálogos (`components/CatalogFigures.tsx`). |
 | `utils/steelDeck.ts` | Verificación del steel deck: tablas del fabricante + verificaciones teóricas complementarias. |
 | `types.ts` | Tipos de entrada y resultado. |
-| `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo, asistente de IA). |
-| `services/geminiService.ts` | Llamada al asistente de IA (Gemini). |
+| `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo) |
 | `run_local.py` | Lanzador de escritorio: servidor local + ventana Qt. |
 | `NOTAS_TECNICAS.md` | Supuestos y puntos a revisar del cálculo (**leer antes de usar los resultados en un proyecto**). |
-
-## Asistente de IA (opcional) y la clave de Gemini
-
-El asistente (en las pestañas de losas SHAP y steel deck) manda al servicio de Google los datos de la loseta, las cargas y los resultados del caso que estés mirando.
-**Esos datos salen de la computadora**: antes de la primera consulta la aplicación pide aceptar un aviso de privacidad (el consentimiento se
-recuerda en ese equipo). Necesita internet y una clave en `.env.local` (ese archivo no se versiona):
-
-```
-GEMINI_API_KEY=tu_clave
-# opcional: otro modelo, sin recompilar (por defecto gemini-3-flash-preview)
-GEMINI_MODEL=nombre-del-modelo
-```
-
-- La clave **no está en el bundle compilado**: `run_local.py` la inyecta en la página en el momento de abrirla, y solo esa
-  variable (las demás de `.env.local` no llegan al navegador). Los tests lo verifican.
-- Aun así, dentro de la ventana la clave es legible por el JavaScript de la página. **Está bien para uso interno en una
-  máquina de confianza. Si se distribuye a terceros, no incluir una clave propia**: cada usuario debe poner la suya, o hay que
-  mover la llamada a un servidor intermedio (proxy) que guarde la clave y limite el uso. Con una clave compartida, cualquiera
-  que tenga la aplicación puede extraerla.
-- El modelo por defecto (`gemini-3-flash-preview`) es una versión de vista previa: Google puede retirarlo. Si pasa, el asistente lo avisa
-  («el modelo … ya no está disponible») y alcanza con poner otro en `GEMINI_MODEL`, sin recompilar. Los demás fallos también se distinguen:
-  clave inválida o sin permiso, cuota agotada, servicio caído y sin conexión.
 
 ## Servidor local
 
@@ -98,4 +75,24 @@ Hoy funciona como web dentro de Qt. Decisión tomada (2026-10-09): **mantenerlo 
 PySide6 serviría para unificar el aspecto con el resto de la plataforma y sacar el paso de compilación con Node, pero
 implica portar `calculations.ts`, el formulario, los gráficos y el informe, con riesgo de que cambien los números. Si se
 decide hacerlo, los tests de `utils/calculations.test.ts` sirven como valores de referencia del portado. Conviene
-reevaluarlo si se quiere embeber el módulo en el shell o si se elimina el asistente de IA.
+reevaluarlo si se quiere embeber el módulo en el shell.
+
+## Versión web instalable (PWA)
+
+`npm run build` deja en `www/` una web instalable: `manifest.webmanifest`, `sw.js` (service worker) e `icons/`.
+Se publica `www/` en cualquier hosting estático con HTTPS (Vercel, Netlify…); en el celular se instala con
+«Agregar a pantalla de inicio» (Safari) o «Instalar app» (Chrome) y funciona sin conexión tras la primera visita.
+El service worker no se registra en la ventana Qt de escritorio. Al cambiar la app, subir `VERSION` en `public/sw.js`.
+
+### Publicar en Firebase
+
+Proyecto: `ingrotools` (config en `.env.firebase`, no secreta).
+
+1. En la consola de Firebase: **Authentication → Sign-in method**: activar **Correo electrónico/contraseña** (y Google, opcional); crear **Firestore**.
+   Crear el usuario en Authentication → Users → «Agregar usuario» (correo y contraseña) y, en Settings → User actions,
+   desactivar «Enable create (sign-up)». La pantalla de ingreso no permite crear cuentas.
+2. Mails autorizados: `VITE_ALLOWED_EMAILS` en `.env.firebase` y la lista de `firestore.rules` (deben coincidir).
+3. `npm run build:web` (genera `dist-web/` con login). **La web se publica desde `portal/`** (sitio unificado, en
+   `/entrepisos/`): ver `portal/README.md`. Desde esta carpeta `firebase deploy` solo sube las reglas de Firestore; ya no
+   tiene Hosting, así no puede pisar el sitio unificado.
+4. `npm run build` sigue generando el `www/` de escritorio, sin Firebase ni login.

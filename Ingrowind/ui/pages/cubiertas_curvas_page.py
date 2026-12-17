@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import math
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QTabWidget, QVBoxLayout, QWidget
@@ -13,12 +12,12 @@ from PySide6.QtWidgets import QFileDialog, QLabel, QMessageBox, QTabWidget, QVBo
 from gui.ejecutar_cubiertas_curvas import (
     MODOS,
     ErrorEntrada,
-    ResultadoCurvas,
     calcular_resultados_curvas,
     generar_reporte_curvas,
 )
 from reportes import unidades as un
 from reportes.escenas_tipologias import casos_curvas, escena_curvas
+from reportes.esquemas import dibujar_curvas
 
 from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase
 from ..widgets.mpl_canvas import MplCanvas
@@ -33,51 +32,6 @@ DEFECTOS = {
     "modo": "abovedada", "luz": "20", "flecha": "4", "altura_base": "6", "longitud": "", "g": "",
     **DEFECTOS_VIENTO,
 }
-
-
-def dibujar_curvas(fig, r: ResultadoCurvas | None) -> None:
-    """Perfil de la cubierta con sus puntos/zonas y el Cp de cada uno (esquemático, no es la figura del reglamento)."""
-    fig.clear()
-    if r is None:
-        fig.text(0.5, 0.5, "Datos incompletos o inválidos", ha="center", va="center", color="#6b7280")
-        return
-    a = r.args
-    ax = fig.add_subplot(1, 1, 1)
-    L, f, base = a.luz, a.flecha, a.altura_base
-    rad = (L * L / 4 + f * f) / (2 * f)
-    zc = base + f - rad
-    xs = [i / 80 * L for i in range(81)]
-    zs = [zc + math.sqrt(max(rad * rad - (x - L / 2) ** 2, 0.0)) for x in xs]
-    ax.fill_between([-0.05 * L, 1.05 * L], [-0.05 * L] * 2, 0, color="#d9d9d9")
-    ax.plot([0, 0, L, L], [0, base, base, 0], color="#555", lw=1.5) if base > 0 else None
-    ax.plot(xs, zs, color="#33475b", lw=2.5)
-    ax.annotate("viento", (-0.02 * L, base + f * 0.6), (-0.22 * L, base + f * 0.6),
-                arrowprops=dict(arrowstyle="->", color="#555"), va="center", fontsize=9)
-    if r.modo == "abovedada":
-        n = [f_ for f_ in r.filas if f_.grupo.startswith("Viento normal")]
-        for i, etiqueta in enumerate(("I", "II", "III")):
-            u = (i + 0.5) / 3
-            x = u * L
-            z = zc + math.sqrt(max(rad * rad - (x - L / 2) ** 2, 0.0))
-            ax.annotate(f"{etiqueta}\nCp {n[i].cp:+.2f}", (x, z), (x, z + 0.12 * (f + base) + 0.5),
-                        ha="center", fontsize=8, arrowprops=dict(arrowstyle="-", color="#999"))
-        ax.set_title(f"Corte — bóveda, r = f/B = {r.relacion:.3f} (viento normal a la cumbrera)", fontsize=10, loc="left")
-    else:
-        for x, z, etiqueta, cp in ((0, base, "A", None), (L / 2, base + f, "B", None), (L, base, "C", None)):
-            filas = {"A": ("Caso A — barlovento", "θ = 0°"), "B": ("Caso A — barlovento", "θ = 90°"),
-                     "C": ("Caso A — sotavento", "θ = 0°")}[etiqueta]
-            fila = next((fl for fl in r.filas if fl.grupo == filas[0] and fl.zona.startswith(filas[1])), None)
-            if fila is not None:
-                ax.plot([x], [z], "o", color="#a15c00")
-                ax.annotate(f"{etiqueta}\nCp {fila.cp:+.2f}", (x, z), (x, z + 0.15 * (f + base) + 0.5), ha="center",
-                            fontsize=8, arrowprops=dict(arrowstyle="-", color="#999"))
-        ax.set_title(f"Corte — cúpula, f/D = {r.relacion:.3f}, hD/D = {r.hd_d:.3f} (Caso A; Cp de los puntos A, B y C)",
-                     fontsize=10, loc="left")
-    ax.set_xlim(-0.25 * L, 1.1 * L)
-    ax.set_ylim(-0.06 * L, (base + f) * 1.6 + 1)
-    ax.set_aspect("equal", adjustable="datalim")
-    ax.axis("off")
-    fig.tight_layout()
 
 
 class CubiertasCurvasPage(PaginaTipologia, FormularioBase):
