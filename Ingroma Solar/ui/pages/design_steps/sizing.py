@@ -36,8 +36,11 @@ from engine.models.enums import InstallationType
 from engine.reports.summaries import (
     system_summary_rows,
 )
+from engine.reports.technical_report import CALC_STEP_HEADERS, calc_step_rows
+from engine.sizing.calc_steps import sizing_calculation_steps
 from engine.sizing.compatibility import advise_panel_inverter_mismatch
 from engine.sizing.string_config import PanelInverterMismatchError
+from engine.sizing.system import CRITERION_COVERAGE, CRITERION_KWP, CRITERION_LABELS
 from ui.dialogs.mismatch_dialog import PanelInverterMismatchDialog
 from ui.pages.design_steps.common import (
     _AUTO_MIN_TEMP,
@@ -77,13 +80,17 @@ class SizingMixin:
         self.sizing_warning_label = QLabel("")
         self.sizing_warning_label.setWordWrap(True)
         self.sizing_warning_label.setStyleSheet("color: #b45309;")
+        self.calc_steps_title = _section_title("Cómo se calculó, paso a paso")
+        self.calc_steps_table = ResultsTable()
+        self.calc_steps_title.setVisible(False)
         self.unifilar_title = _section_title("Esquema unifilar")
         self.unifilar_chart = SvgChart()
         self.layout_title = _section_title("La instalación")
         self.view3d_chart = SvgChart()
         self.layout_chart = SvgChart()
         self.drawing_controls = self._build_drawing_controls()
-        for widget in (self.sizing_table, self.sizing_warning_label, self.layout_title, self.drawing_controls,
+        for widget in (self.sizing_table, self.sizing_warning_label, self.calc_steps_title, self.calc_steps_table,
+                       self.layout_title, self.drawing_controls,
                        self.view3d_chart, self.layout_chart, self.unifilar_title, self.unifilar_chart):
             layout.addWidget(widget)
         self.unifilar_title.setVisible(False)
@@ -212,13 +219,42 @@ class SizingMixin:
         add("azimuth", "Azimut (0° = norte, 90° = este)", self.azimuth_spin, everyone)
         self.optimal_orientation_check.toggled.connect(self._sync_orientation_inputs)
 
+        with_choice = (InstallationType.RESIDENTIAL.value, InstallationType.HYBRID.value,
+                       InstallationType.COMMERCIAL_INDUSTRIAL.value)
+        self.sizing_criterion_combo = QComboBox()
+        for key in (CRITERION_COVERAGE, CRITERION_KWP):
+            self.sizing_criterion_combo.addItem(CRITERION_LABELS[key], key)
+        self.sizing_criterion_combo.setToolTip(
+            "Cobertura: la potencia sale del consumo anual y el porcentaje a cubrir. Potencia objetivo: la "
+            "fijás vos (p. ej. lo que entra en el techo o lo que pidió el cliente)."
+        )
+        add("criterion", "Criterio de dimensionamiento", self.sizing_criterion_combo, with_choice)
+        self.utility_criterion_label = QLabel(CRITERION_LABELS[CRITERION_KWP] + " (la planta inyecta todo)")
+        add("criterion_u", "Criterio de dimensionamiento", self.utility_criterion_label,
+            (InstallationType.UTILITY_SCALE.value,))
+        self.off_grid_criterion_label = QLabel(
+            "Por el mes más desfavorable: el arreglo cubre el consumo diario del mes con menos sol (+10 %)"
+        )
+        self.off_grid_criterion_label.setWordWrap(True)
+        add("criterion_o", "Criterio de dimensionamiento", self.off_grid_criterion_label,
+            (InstallationType.OFF_GRID.value,))
+
+        self.sizing_coverage_spin = NoScrollDoubleSpinBox()
+        self.sizing_coverage_spin.setRange(0.05, 1.0)
+        self.sizing_coverage_spin.setSingleStep(0.05)
+        self.sizing_coverage_spin.setDecimals(2)
+        self.sizing_coverage_spin.setValue(0.8)
+        self.sizing_coverage_spin.setToolTip("Fracción del consumo anual a cubrir (la misma del paso Consumo).")
+        add("coverage", "Cobertura objetivo (0-1)", self.sizing_coverage_spin, with_choice)
+
         self.target_kwp_spin = NoScrollDoubleSpinBox()
         self.target_kwp_spin.setRange(0, 1_000_000)
         self.target_kwp_spin.setDecimals(1)
         self.target_kwp_spin.setSuffix(" kWp")
-        self.target_kwp_spin.setSpecialValueText("(según cobertura del consumo)")
-        add("kwp", "Potencia objetivo", self.target_kwp_spin,
-            (InstallationType.COMMERCIAL_INDUSTRIAL.value, InstallationType.UTILITY_SCALE.value))
+        self.target_kwp_spin.setSpecialValueText("(indicá la potencia)")
+        add("kwp", "Potencia objetivo", self.target_kwp_spin, (*with_choice, InstallationType.UTILITY_SCALE.value))
+        self.sizing_criterion_combo.currentIndexChanged.connect(self._sync_criterion_inputs)
+        self.target_kwp_spin.valueChanged.connect(self._on_target_kwp_typed)
 
         self.autonomy_hours_spin = NoScrollDoubleSpinBox()
         self.autonomy_hours_spin.setRange(1, 96)
@@ -282,9 +318,36 @@ class SizingMixin:
             "Consumo y cobertura" if mode != InstallationType.UTILITY_SCALE.value
             else "Consumo local (opcional: la planta inyecta toda su producción)"
         )
-        self.coverage_spin.setEnabled(mode in (
-            InstallationType.RESIDENTIAL.value, InstallationType.HYBRID.value, InstallationType.COMMERCIAL_INDUSTRIAL.value))
         self._sync_orientation_inputs()
+        self._sync_criterion_inputs()
+
+    def _sizing_criterion(self) -> str:
+        """Criterio con que se fija la potencia según el tipo de proyecto y lo elegido."""
+        project = self._state.current_project
+        kind = project.installation_type if project is not None else InstallationType.RESIDENTIAL
+        if kind == InstallationType.UTILITY_SCALE:
+            return CRITERION_KWP
+        if kind == InstallationType.OFF_GRID:
+            return CRITERION_COVERAGE  # no se usa: el aislado va por el mes más desfavorable
+        return self.sizing_criterion_combo.currentData() or CRITERION_COVERAGE
+
+    def _on_target_kwp_typed(self, value: float) -> None:
+        """Cargar una potencia objetivo es elegir ese criterio (así funcionaba en C&I)."""
+        if value > 0 and not self._restoring_inputs:
+            self.sizing_criterion_combo.setCurrentIndex(self.sizing_criterion_combo.findData(CRITERION_KWP))
+
+    def _sync_criterion_inputs(self, *_args) -> None:
+        by_kwp = self._sizing_criterion() == CRITERION_KWP
+        self.sizing_coverage_spin.setEnabled(not by_kwp)
+        project = self._state.current_project
+        kind = project.installation_type if project is not None else InstallationType.RESIDENTIAL
+        self.coverage_spin.setEnabled(not by_kwp and kind in (
+            InstallationType.RESIDENTIAL, InstallationType.HYBRID, InstallationType.COMMERCIAL_INDUSTRIAL))
+
+    def _target_kwp_for_sizing(self) -> float | None:
+        if self._sizing_criterion() != CRITERION_KWP:
+            return None
+        return self.target_kwp_spin.value() or None
 
     def _offer_compatible_alternatives(self, error: PanelInverterMismatchError) -> None:
         """Panel e inversor incompatibles: en vez de solo avisar, explica por
@@ -317,12 +380,16 @@ class SizingMixin:
             QMessageBox.warning(self, "Falta la batería", "Este tipo de instalación necesita una batería: elegila en el paso Catálogo.")
             return
 
+        if self._sizing_criterion() == CRITERION_KWP and not self.target_kwp_spin.value():
+            QMessageBox.warning(self, "Falta la potencia objetivo",
+                                "Elegiste dimensionar por potencia objetivo: indicá los kWp en «Potencia objetivo».")
+            return
         try:
             result = size_system(
                 installation_type, weather, panel, inverter,
                 annual_consumption_kwh=self.consumption_spin.value(),
                 target_coverage=self.coverage_spin.value(),
-                target_kwp=self.target_kwp_spin.value() or None,
+                target_kwp=self._target_kwp_for_sizing(),
                 battery=battery,
                 autonomy_hours=self.autonomy_hours_spin.value(),
                 autonomy_days=self.autonomy_days_spin.value(),
@@ -363,6 +430,7 @@ class SizingMixin:
         self.sizing_table.set_pairs(list(rows.items()))
         self.sizing_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self._show_diagrams(result, panel, inverter)
+        self._show_calc_steps(result, panel, inverter, battery)
 
         self._append_result("\n--- Dimensionamiento ---\n" + "\n".join(f"{k}: {v}" for k, v in rows.items()))
         warnings = []
@@ -404,6 +472,23 @@ class SizingMixin:
             self._run_simulation()
             if self._state.design.simulation_summary is not None:
                 self._run_economics()
+
+    def _calc_steps(self, sizing, panel, inverter, battery):
+        return sizing_calculation_steps(
+            sizing, panel, inverter,
+            annual_consumption_kwh=self.consumption_spin.value(), target_coverage=self.coverage_spin.value(),
+            battery=battery, autonomy_hours=self.autonomy_hours_spin.value(),
+            autonomy_days=self.autonomy_days_spin.value(),
+        )
+
+    def _show_calc_steps(self, sizing, panel, inverter, battery) -> None:
+        steps = self._calc_steps(sizing, panel, inverter, battery)
+        # Todas las columnas al ancho de la página y el texto partido en renglones:
+        # al ancho del contenido, la tabla se salía por la derecha.
+        self.calc_steps_table.setWordWrap(True)
+        self.calc_steps_table.set_rows(CALC_STEP_HEADERS, calc_step_rows(steps), align_right_from=None,
+                                       stretch_first=False)
+        self.calc_steps_title.setVisible(True)
 
     def _orientation_override(self) -> dict[str, float]:
         if self.optimal_orientation_check.isChecked():

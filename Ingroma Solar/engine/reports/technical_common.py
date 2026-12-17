@@ -25,7 +25,13 @@ from engine.diagrams.charts import (
 from engine.formatting import num
 from engine.reports.bom import total_bom_cost
 from engine.reports.summaries import CABLE_HEADERS, INSTALLATION_LABELS, PROTECTION_HEADERS
-from engine.reports.technical_report import TechnicalReportData
+from engine.reports.technical_report import (
+    CALC_METHOD_HEADERS,
+    CALC_STEP_HEADERS,
+    TechnicalReportData,
+    calc_method_rows,
+    calc_step_rows,
+)
 
 if not getattr(sys, "frozen", False):
     _SHARED = Path(__file__).resolve().parents[3] / "shared"
@@ -129,6 +135,16 @@ def _sistema(a: _Armador, d: TechnicalReportData) -> None:
     if d.system_rows:
         a.seccion("Resumen del sistema")
         a.pares(d.system_rows)
+
+
+def _calculo(a: _Armador, d: TechnicalReportData) -> None:
+    if not (d.calc_methods or d.calc_steps):
+        return
+    a.seccion("Bases y procedimiento de cálculo")
+    if d.calc_methods:
+        a.tabla(CALC_METHOD_HEADERS, calc_method_rows(d.calc_methods), "Métodos y criterios de cálculo")
+    if d.calc_steps:
+        a.tabla(CALC_STEP_HEADERS, calc_step_rows(d.calc_steps), "Dimensionamiento paso a paso")
 
 
 def _diagramas(a: _Armador, d: TechnicalReportData) -> None:
@@ -298,7 +314,7 @@ def memoria_tecnica(data: TechnicalReportData, rasterizar: Rasterizador | None =
     """`TechnicalReportData` -> `Memoria` del motor común (lista para exportar_pdf / exportar_docx / a_html)."""
     a = _Armador(rasterizar)
     a.bloques.append(Bloque("titulo", f"Memoria técnica — {data.project.name}"))
-    for paso in (_datos_proyecto, _sistema, _diagramas, _fichas, _produccion, _consumo, _economico, _electrico,
+    for paso in (_datos_proyecto, _sistema, _calculo, _diagramas, _fichas, _produccion, _consumo, _economico, _electrico,
                  _cumplimiento, _computo):
         paso(a, data)
     p, c = data.project, data.company

@@ -15,6 +15,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from engine.climate.plane_of_array import (
+    DEFAULT_SKY_MODEL,
+    SKY_MODEL_DESCRIPTIONS,
+    SKY_MODEL_LABELS,
+)
 from engine.climate.weather import infer_step_hours
 from engine.consumption import (
     build_load_series,
@@ -34,6 +39,7 @@ from engine.reports.summaries import (
     loss_rows,
     monthly_hourly_matrix,
 )
+from engine.reports.technical_report import CALC_METHOD_HEADERS, calc_method_rows
 from engine.simulation import (
     LossParameters,
     ThermalMounting,
@@ -41,6 +47,7 @@ from engine.simulation import (
     simulate_system,
     summarize_annual_production,
 )
+from engine.sizing.calc_steps import calculation_methods
 from ui.pages.design_steps.common import (
     _percent_spin,
     _same_location,
@@ -62,7 +69,7 @@ class SimulationMixin:
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.addWidget(_step_intro("Simulá la producción energética horaria a lo largo de un año típico."))
-        thermal_group = QGroupBox("Montaje de los paneles")
+        thermal_group = QGroupBox("Montaje de los paneles y modelo de irradiancia")
         thermal_form = QFormLayout(thermal_group)
         self.thermal_mounting_combo = QComboBox()
         for mounting in ThermalMounting:
@@ -73,6 +80,21 @@ class SimulationMixin:
         )
         thermal_form.addRow("Ventilación", self.thermal_mounting_combo)
         self.thermal_group = thermal_group
+        self.sky_model_combo = QComboBox()
+        for key, label in SKY_MODEL_LABELS.items():
+            self.sky_model_combo.addItem(label, key)
+        self.sky_model_combo.setCurrentIndex(self.sky_model_combo.findData(DEFAULT_SKY_MODEL))
+        self.sky_model_combo.setToolTip("\n".join(
+            f"{SKY_MODEL_LABELS[k]}: {SKY_MODEL_DESCRIPTIONS[k]}" for k in SKY_MODEL_LABELS
+        ))
+        thermal_form.addRow("Modelo de cielo difuso (irradiancia sobre el plano)", self.sky_model_combo)
+        sky_hint = QLabel(
+            "Isotrópico es el más conservador; Hay-Davies y Perez suman el brillo alrededor del sol y del "
+            "horizonte (Perez es el de PVsyst) y suelen dar 1-4 % más en planos inclinados."
+        )
+        sky_hint.setObjectName("fieldHint")
+        sky_hint.setWordWrap(True)
+        thermal_form.addRow("", sky_hint)
         layout.addWidget(thermal_group)
         layout.addWidget(self._build_shading_group())
         layout.addWidget(self._build_losses_group())
@@ -92,6 +114,8 @@ class SimulationMixin:
         self.heatmap_chart = SvgChart()
         self.balance_table = ResultsTable()
         self.loss_table = ResultsTable()
+        self.methods_table = ResultsTable()
+        self.methods_title = _section_title("Métodos de cálculo usados")
         self._sim_titles = {
             "summary": _section_title("Resultados de la simulación"),
             "balance": _section_title("Consumo y producción por mes"),
@@ -100,6 +124,7 @@ class SimulationMixin:
             "heatmap": _section_title("Producción por mes y hora del día"),
             "table": _section_title("Balance mensual [kWh]"),
             "losses": _section_title("Pérdidas del sistema"),
+            "methods": self.methods_title,
         }
         for key, widgets in (
             ("summary", [self.simulation_table]),
@@ -109,6 +134,7 @@ class SimulationMixin:
             ("heatmap", [self.heatmap_chart]),
             ("table", [self.balance_table]),
             ("losses", [self.loss_table]),
+            ("methods", [self.methods_table]),
         ):
             layout.addWidget(self._sim_titles[key])
             self._sim_titles[key].setVisible(False)
@@ -197,6 +223,25 @@ class SimulationMixin:
             losses = replace(losses, dc_wiring=min(dc, 0.99), ac_wiring=min(ac, 0.99))
         return losses
 
+    def _calc_methods(self):
+        """Métodos de cálculo del diseño actual (para la pantalla y la memoria)."""
+        design = self._state.design
+        thermal = getattr(self, "_thermal_used", None)
+        return calculation_methods(
+            design.sizing_result,
+            sky_model=getattr(self, "_sky_used", None) or self.sky_model_combo.currentData() or DEFAULT_SKY_MODEL,
+            thermal_label=thermal.label if thermal is not None else None,
+            weather_label=design.weather.source_label if design.weather is not None else None,
+            losses_manual=self.losses_group.isChecked() if design.sizing_result is not None else None,
+        )
+
+    def _show_calc_methods(self) -> None:
+        self.methods_table.setWordWrap(True)
+        self.methods_table.set_rows(CALC_METHOD_HEADERS, calc_method_rows(self._calc_methods()),
+                                    align_right_from=None, stretch_last_only=True)
+        self.methods_table.setVisible(True)
+        self.methods_title.setVisible(True)
+
     def _run_simulation(self) -> None:
         design = self._state.design
         project = self._require_project()
@@ -220,16 +265,17 @@ class SimulationMixin:
         try:
             self._thermal_used = ThermalMounting(self.thermal_mounting_combo.currentData())
             obstacles = self.obstacle_editor.obstacles()
+            self._sky_used = self.sky_model_combo.currentData() or DEFAULT_SKY_MODEL
             simulation = simulate_system(
                 weather, design.sizing_result, panel, inverter, self._losses, thermal_mounting=self._thermal_used,
-                obstacles=obstacles,
+                obstacles=obstacles, sky_model=self._sky_used,
             )
             summary = summarize_annual_production(simulation)
             self._shading_loss = None
             if obstacles:
                 unshaded = simulate_system(
                     weather, design.sizing_result, panel, inverter, self._losses,
-                    thermal_mounting=self._thermal_used,
+                    thermal_mounting=self._thermal_used, sky_model=self._sky_used,
                 ).timeseries["ac_power_w"].sum()
                 shaded = simulation.timeseries["ac_power_w"].sum()
                 self._shading_loss = 1 - shaded / unshaded if unshaded > 0 else 0.0
@@ -267,6 +313,7 @@ class SimulationMixin:
         )
         for key in ("summary", "losses"):
             self._sim_titles[key].setVisible(True)
+        self._show_calc_methods()
 
         self._append_result(
             "\n--- Simulación energética (Etapa 6) ---\n"

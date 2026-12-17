@@ -10,6 +10,7 @@ from __future__ import annotations
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.horizon import Obstacle
+from engine.climate.plane_of_array import DEFAULT_SKY_MODEL
 from engine.climate.weather import WeatherSeries, infer_step_hours
 from engine.simulation.bifacial import (
     DEFAULT_COLLECTOR_WIDTH_M,
@@ -54,6 +55,7 @@ def simulate_system(
     thermal_mounting: ThermalMounting | None = None,
     obstacles: list[Obstacle] | None = None,
     bifacial_height_m: float | None = None,
+    sky_model: str = DEFAULT_SKY_MODEL,
 ) -> HourlySimulationResult:
     """`thermal_mounting` define cuánto se ventila el panel (temperatura de
     celda); si se omite, estructura abierta. `obstacles`: sombras cercanas
@@ -70,6 +72,7 @@ def simulate_system(
         mounting_type=sizing.mounting_type, gcr=sizing.gcr,
         thermal_mounting=thermal, shading=shading,
         bifacial=bifacial_parameters(sizing, panel, thermal, bifacial_height_m),
+        sky_model=sky_model,
     )
     dc_total = ac_total = standby_total = None
     n_panels = n_inverters = 0

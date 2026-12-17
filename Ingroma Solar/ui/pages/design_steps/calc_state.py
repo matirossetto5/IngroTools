@@ -117,6 +117,7 @@ class CalcStateMixin:
             watch(widget, "simulation")
         self.losses_group.toggled.connect(lambda *_: self._mark_inputs_changed("simulation"))
         watch(self.thermal_mounting_combo, "simulation")
+        watch(self.sky_model_combo, "simulation")
         for widget in self.economic_group.findChildren(QWidget):
             watch(widget, "economics")
 

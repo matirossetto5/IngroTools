@@ -27,6 +27,9 @@ class OffGridSizingResult:
     n_batteries: int
     battery_bank_usable_kwh: float
     worst_month_specific_yield_kwh_per_kwp_day: float
+    required_kwp: float = 0.0
+    """Potencia necesaria antes de redondear a paneles enteros."""
+    design_margin: float = DEFAULT_DESIGN_MARGIN
 
 
 def size_off_grid(
@@ -83,4 +86,6 @@ def size_off_grid(
         n_batteries=n_batteries,
         battery_bank_usable_kwh=battery_bank_usable_kwh,
         worst_month_specific_yield_kwh_per_kwp_day=worst_month_yield,
+        required_kwp=required_kwp,
+        design_margin=design_margin,
     )

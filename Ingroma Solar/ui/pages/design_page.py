@@ -97,6 +97,7 @@ class DesignPage(
         self._pdf_page = None
         self._wiring_from_cables = False
         self._thermal_used: ThermalMounting | None = None
+        self._sky_used: str | None = None
         self._evaluate_for_client = None
         self._production_by_year = None
 
@@ -170,6 +171,14 @@ class DesignPage(
         self.coverage_spin.valueChanged.connect(
             lambda *_: self._sync_coverage(self.coverage_spin, self.prelim_coverage_spin)
         )
+        # El paso Dimensionamiento muestra la misma cobertura junto al criterio.
+        self.coverage_spin.valueChanged.connect(
+            lambda *_: self._sync_coverage(self.coverage_spin, self.sizing_coverage_spin)
+        )
+        self.sizing_coverage_spin.valueChanged.connect(
+            lambda *_: self._sync_coverage(self.sizing_coverage_spin, self.coverage_spin)
+        )
+        self._sync_coverage(self.coverage_spin, self.sizing_coverage_spin)
 
     def load_project(self) -> None:
         # Lo pendiente de guardar es del proyecto que se estaba viendo.
@@ -197,6 +206,16 @@ class DesignPage(
         self._refresh_scenarios()
         if project is not None and "thermal_mounting_combo" not in (project.design_inputs or {}):
             self._set_default_thermal_mounting(project.installation_type)
+        saved = project.design_inputs or {} if project is not None else {}
+        if project is not None and "sizing_criterion_combo" not in saved and saved.get("target_kwp_spin"):
+            # Proyectos guardados antes de poder elegir el criterio: en C&I una
+            # potencia objetivo cargada mandaba sobre la cobertura.
+            self._restoring_inputs = True
+            try:
+                self.sizing_criterion_combo.setCurrentIndex(self.sizing_criterion_combo.findData("kwp"))
+            finally:
+                self._restoring_inputs = False
+        self._sync_criterion_inputs()
         if project is not None and "drawing_mount_combo" not in (project.design_inputs or {}):
             self._set_default_drawing_mount(project.installation_type)
         self.stepper.go_to(0)
@@ -226,7 +245,7 @@ class DesignPage(
         self.balance_chart.set_series([])
         self.balance_chart.setVisible(False)
         self.balance_label.setText("")
-        for table in (self.sizing_table, self.simulation_table, self.balance_table, self.loss_table,
+        for table in (self.sizing_table, self.calc_steps_table, self.methods_table, self.simulation_table, self.balance_table, self.loss_table,
                       self.economics_table, self.capex_table, self.schemes_table):
             table.setRowCount(0)
             table.setVisible(False)
@@ -234,7 +253,7 @@ class DesignPage(
                       self.daily_chart, self.heatmap_chart, self.capex_chart, self.cashflow_chart,
                       self.production_chart):
             chart.set_svg(None)
-        for title in (self.unifilar_title, self.layout_title, *self._sim_titles.values(), *self._eco_titles.values()):
+        for title in (self.unifilar_title, self.layout_title, self.calc_steps_title, *self._sim_titles.values(), *self._eco_titles.values()):
             title.setVisible(False)
         self.sizing_warning_label.setText("")
         for kpis in (self.sizing_kpis, self.simulation_kpis, self.economics_kpis):

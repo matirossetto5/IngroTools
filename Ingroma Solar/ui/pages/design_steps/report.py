@@ -262,6 +262,8 @@ class ReportMixin:
             ),
             weather_source=design.weather.source_label if design.weather is not None else "",
             weather_warning=_FALLBACK_WARNING if design.weather is not None and design.weather.is_fallback else "",
+            calc_methods=self._calc_methods(),
+            calc_steps=self._calc_steps(sizing, panel, inverter, battery),
         )
 
     # --- propuesta comercial ---------------------------------------------
