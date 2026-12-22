@@ -111,3 +111,14 @@ def test_ubicacion_propia_por_coordenadas():
     r = _calcular(dict(base, lat="-31,42", lon="-64.19", alt="400"), _tmy_pvgis())
     assert r["ok"] and r["ciudad"] == "-31.4200, -64.1900" and r["clima"]["fuente"] == "pvgis_tmy"
     assert "-31.4200, -64.1900" in r["ofertas"][1]["propuesta_html"]
+
+
+def test_graficos_del_escritorio_en_svg():
+    """Consumo vs. generación y flujo de fondos por oferta; clima y recorrido solar (mismos SVG que el escritorio)."""
+    r = _calcular(_defectos(), _tmy_pvgis())
+    assert r["ok"]
+    titulos = [g["titulo"] for g in r["graficos_clima"]]
+    assert {"Irradiación mensual", "Temperatura", "Recorrido solar", "GHI por mes y hora"} <= set(titulos)
+    for o in r["ofertas"]:
+        assert [g["titulo"] for g in o["graficos"]] == ["Consumo y generación por mes", "Flujo de fondos"]
+    assert all(g["svg"].startswith("<svg") for o in r["ofertas"] for g in o["graficos"])
