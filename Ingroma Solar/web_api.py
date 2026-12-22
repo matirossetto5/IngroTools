@@ -25,7 +25,13 @@ from pvlib.location import Location
 
 from engine.climate import MONTH_NAMES, hourly_matrix, monthly_climate
 from engine.climate.weather import WeatherSeries
-from engine.diagrams.charts import MONTH_LABELS, bar_chart_svg, cashflow_chart_svg, heatmap_svg, line_chart_svg
+from engine.diagrams.charts import (
+    MONTH_LABELS,
+    bar_chart_svg,
+    cashflow_chart_svg,
+    heatmap_svg,
+    line_chart_svg,
+)
 from engine.diagrams.sun_path import sun_path_svg
 from engine.models import CountryCode, Site
 from engine.quick import ARGENTINE_CITIES, QuickAssumptions, build_quick_quote, find_city
