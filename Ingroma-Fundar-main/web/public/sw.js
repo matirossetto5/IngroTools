@@ -1,10 +1,10 @@
 // Service worker de INGROMA Fundar: deja la app instalable y usable sin conexión, incluido el motor de Python
-// (Pyodide, unos 15 MB) y el código de cálculo.
+// (Pyodide, unos 15 MB) y el código de cálculo. matplotlib (esquemas) se guarda la primera vez que se pide.
 // - Páginas (navegación): red primero; si falla, la copia guardada.
 // - py/fundar.zip: red primero (así llega el cálculo corregido); si falla, la copia guardada.
 // - Resto de archivos propios (js, css, pyodide, íconos): copia guardada primero, se completa en la primera visita.
 // Subir VERSION fuerza a los dispositivos a descartar lo guardado.
-const VERSION = 'fundar-v1';
+const VERSION = 'fundar-v2';
 // Todas las herramientas comparten dominio (y almacenamiento): al actualizarse, cada una borra solo SUS copias viejas
 // (las que empiezan con «fundar-v»), nunca las de las otras herramientas, las del menú ni el clima guardado de Solar.
 const PREFIJO = 'fundar-v';

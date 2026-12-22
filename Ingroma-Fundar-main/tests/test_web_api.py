@@ -110,3 +110,32 @@ def test_el_informe_html_no_deja_etiquetas_sin_escapar():
     d = dict(TIPOS["aislada"]["defectos"])
     h = _calcular("aislada", d)["informe_html"]
     assert "<script" not in h and "<p " in h
+
+
+@pytest.mark.parametrize("tid", list(TIPOS))
+def test_esquemas_en_svg_iguales_al_escritorio(tid):
+    """Cada vista que ofrece el resultado se dibuja (las mismas figuras de matplotlib que el escritorio)."""
+    pytest.importorskip("matplotlib")
+    t = TIPOS[tid]
+    entrada = json.dumps({"datos": t["defectos"], "hipotesis": t["hipotesis"]})
+    web = json.loads(w.calcular(tid, entrada))
+    claves = [v["clave"] for v in web["vistas"]]
+    assert {"planta", "corte_x", "corte_y", "3d"} <= set(claves)
+    assert ("cargas" in claves) == (tid == "aislada") and ("diagramas" in claves) == (tid == "combinada")
+    for clave in claves:
+        e = json.loads(w.esquema(tid, entrada, clave, json.dumps({"elev": 10, "azim": 30})))
+        assert e["ok"], (clave, e.get("error"))
+        assert "<svg" in e["svg"]
+
+
+def test_esquemas_del_tronco_solo_con_tronco_armado():
+    pytest.importorskip("matplotlib")
+    t = TIPOS["aislada"]
+    d = {**t["defectos"], "tronco_h": "0.5", "tronco_n_esquina": "4", "tronco_de_esq": "16", "tronco_de": "8",
+         "tronco_se": "15"}
+    entrada = json.dumps({"datos": d, "hipotesis": t["hipotesis"]})
+    web = json.loads(w.calcular("aislada", entrada))
+    assert web["ok"], web.get("error")
+    claves = [v["clave"] for v in web["vistas"]]
+    assert {"tronco_seccion", "tronco_x", "tronco_y"} <= set(claves)
+    assert all(json.loads(w.esquema("aislada", entrada, k))["ok"] for k in ("tronco_seccion", "tronco_x"))

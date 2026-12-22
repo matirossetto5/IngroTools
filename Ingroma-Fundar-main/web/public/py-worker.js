@@ -4,8 +4,10 @@
 importScripts('pyodide/pyodide.js');
 
 let api = null;
+let pyodide = null;
+let graficos = null; // matplotlib se carga recién con el primer esquema (el cálculo no lo necesita)
 const arranque = (async () => {
-  const pyodide = await loadPyodide({ indexURL: 'pyodide/' });
+  pyodide = await loadPyodide({ indexURL: 'pyodide/' });
   await pyodide.loadPackage('numpy'); // rueda propia (public/pyodide), sin salir a internet
   const zip = await (await fetch('py/fundar.zip')).arrayBuffer();
   pyodide.unpackArchive(zip, 'zip', { extractDir: '/home/pyodide/lib' });
@@ -18,6 +20,7 @@ self.onmessage = async (ev) => {
   const { id, fn, args } = ev.data;
   try {
     await arranque;
+    if (fn === 'esquema') await (graficos ??= pyodide.loadPackage(['matplotlib']).catch((e) => { graficos = null; throw e; }));
     postMessage({ id, resultado: api[fn](...args) });
   } catch (e) {
     postMessage({ id, error: String((e && e.message) || e) });
