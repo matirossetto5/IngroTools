@@ -23,7 +23,16 @@ import unicodedata
 import pandas as pd
 from pvlib.location import Location
 
+from engine.climate import MONTH_NAMES, hourly_matrix, monthly_climate
 from engine.climate.weather import WeatherSeries
+from engine.diagrams.charts import (
+    MONTH_LABELS,
+    bar_chart_svg,
+    cashflow_chart_svg,
+    heatmap_svg,
+    line_chart_svg,
+)
+from engine.diagrams.sun_path import sun_path_svg
 from engine.models import CountryCode, Site
 from engine.quick import ARGENTINE_CITIES, QuickAssumptions, build_quick_quote, find_city
 from engine.reports.company import CompanyProfile
@@ -226,6 +235,64 @@ def _oferta(o) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------------------------- gráficos
+# Los mismos SVG que dibuja el escritorio (`engine.diagrams`): consumo y generación por mes (cotización rápida), flujo
+# de fondos de cada oferta y las vistas de la pantalla «Clima» (irradiación, temperatura, viento, día típico, mapas de
+# calor y recorrido solar).
+HORAS = [f"{h} h" for h in range(24)]
+MESES_DIA_TIPICO = (0, 3, 6, 9)  # enero, abril, julio, octubre: un mes por estación
+
+
+def _grafico(titulo: str, fabrica) -> dict | None:
+    try:
+        return {"titulo": titulo, "svg": fabrica()}
+    except Exception:  # noqa: BLE001 -- un gráfico que no se puede armar no tiene que tirar abajo la cotización
+        return None
+
+
+def _graficos_oferta(cot, o) -> list[dict]:
+    flujos = [float(v) for v in o.cash_flows]
+    acumulado, acc = [], 0.0
+    for v in flujos:
+        acc += v
+        acumulado.append(acc)
+    g = [
+        _grafico("Consumo y generación por mes", lambda: line_chart_svg(
+            MONTH_LABELS, [("Tu consumo", list(cot.monthly_consumption_kwh)),
+                           (f"Generación: {o.name}", list(o.monthly_production_kwh))],
+            title="Tu consumo y lo que generan los paneles, mes a mes", unit="kWh")) if o.monthly_production_kwh else None,
+        _grafico("Flujo de fondos", lambda: cashflow_chart_svg(
+            list(range(len(flujos))), flujos, acumulado, title="Flujo de fondos anual y acumulado (recupero)",
+            currency="$")) if flujos else None,
+    ]
+    return [x for x in g if x]
+
+
+def _graficos_clima(clima: WeatherSeries) -> list[dict]:
+    m = monthly_climate(clima)
+    ghi = hourly_matrix(clima, "ghi")
+    g = [
+        _grafico("Irradiación mensual", lambda: bar_chart_svg(
+            MONTH_LABELS, [("GHI", m.ghi_kwh_m2), ("DNI", m.dni_kwh_m2), ("DHI", m.dhi_kwh_m2)],
+            title="Irradiación mensual", unit="kWh/m²", height=280)),
+        _grafico("Temperatura", lambda: line_chart_svg(
+            MONTH_LABELS, [("Máxima", m.temp_max_c), ("Media", m.temp_avg_c), ("Mínima", m.temp_min_c)],
+            title="Temperatura del aire", unit="°C", height=260)),
+        _grafico("Viento", lambda: bar_chart_svg(
+            MONTH_LABELS, [("Viento medio", m.wind_avg_ms)], title="Viento medio mensual", unit="m/s", height=220)),
+        _grafico("Día típico", lambda: line_chart_svg(
+            HORAS, [(MONTH_NAMES[i], ghi[i]) for i in MESES_DIA_TIPICO], title="Día típico de GHI", unit="W/m²",
+            label_every=3, height=260)),
+        _grafico("GHI por mes y hora", lambda: heatmap_svg(
+            ghi, MONTH_LABELS, HORAS, title="GHI por mes y hora", unit="W/m²", height=300)),
+        _grafico("Temperatura por mes y hora", lambda: heatmap_svg(
+            hourly_matrix(clima, "temp_air"), MONTH_LABELS, HORAS, title="Temperatura por mes y hora", unit="°C",
+            height=300)),
+        _grafico("Recorrido solar", lambda: sun_path_svg(clima.site, [])),
+    ]
+    return [x for x in g if x]
+
+
 def calcular(tipo: str, entrada_json: str) -> str:
     """`entrada_json` = {datos: {...}, clima: <respuesta de PVGIS o null>}. Devuelve el resultado como JSON."""
     try:
@@ -274,6 +341,7 @@ def _calcular(entrada: dict) -> dict:
     ofertas = []
     for o in cot.offers:
         d = _oferta(o)
+        d["graficos"] = _graficos_oferta(cot, o)
         d["propuesta_html"] = generate_quick_proposal_html(QuickProposalData(
             company=empresa, quote=cot, offer=o, client_name=str(datos.get("cliente", "")).strip(),
             site_name=str(datos.get("lugar", "")).strip() or sitio.name, issue_date=dt.date.today()))
@@ -283,5 +351,6 @@ def _calcular(entrada: dict) -> dict:
         "inclinacion": cot.tilt_deg, "azimut": cot.azimuth_deg, "rendimiento": cot.specific_yield_kwh_per_kwp,
         "consumo_mensual": list(cot.monthly_consumption_kwh), "estacional": bool(cot.seasonal),
         "clima": {"fuente": clima.source, "etiqueta": clima.source_label, "respaldo": bool(clima.is_fallback)},
+        "graficos_clima": _graficos_clima(clima),
         "advertencias": avisos_clima + avisos, "avisos_internos": list(cot.internal_warnings), "ofertas": ofertas,
     }

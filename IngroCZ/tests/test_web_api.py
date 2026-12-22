@@ -92,3 +92,22 @@ def test_informe_html_y_texto():
     r = _calc("cubierta")
     assert "Análisis de cargas" in r["informe_html"] and "<script" not in r["informe_html"]
     assert "Interacción flexión biaxial" in r["informe_txt"] and "<" not in r["informe_txt"]
+
+
+@pytest.mark.parametrize("armado", ["simple", "espalda_espalda", "tubo"])
+def test_diagramas_conservan_los_extremos_del_motor(armado):
+    """Los diagramas de la web (curvas adelgazadas) no pierden el M, V y flecha extremos que resolvió el motor."""
+    t = TIPOS["cubierta"]
+    datos = {**t["defectos"], "tipo": "C", "armado_tipo": armado, "condicion_apoyo": "continua", "n_porticos": "4"}
+    web = _calc("cubierta", datos)
+    d = web["diagramas"]
+    rep = next(iter(entrada.calcular_caso(w._caso(datos, t["hipotesis"])).values()))
+    assert len(d["combinaciones"]) == len(rep.envolvente.resultados)
+    assert d["geo"]["n_apoyos"] == 4 and len(d["seccion"]["lineas"]) == (1 if armado == "simple" else 2)
+    for c, res in zip(d["combinaciones"], rep.envolvente.resultados):
+        f, rv = c["fuerte"], res.resultado
+        assert len(f["x"]) <= w.PUNTOS_CURVA * 2
+        assert max(f["M"]) == pytest.approx(max(rv.M), abs=1e-4) and min(f["M"]) == pytest.approx(min(rv.M), abs=1e-4)
+        assert max(map(abs, f["V"])) == pytest.approx(max(abs(v) for v in rv.V), abs=1e-4)
+        assert max(map(abs, f["d"])) == pytest.approx(max(abs(v) for v in rv.v_diag) * 1000, abs=1e-3)
+    assert set(d["marcas"]) == {tr["clave"] for tr in web["tramos"]}

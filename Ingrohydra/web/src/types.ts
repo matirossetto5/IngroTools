@@ -19,6 +19,8 @@ export type Catalogos = {
   anchoChapa: number;
 };
 
+export type Esquema = { titulo: string; svg: string };
+
 export type Resultado = {
   ok: boolean;
   error?: string;
@@ -30,6 +32,7 @@ export type Resultado = {
   segmentos?: [string, string][];
   memoria_html?: string;
   memoria_txt?: string;
+  esquemas?: Esquema[];
 };
 
 export type Identificacion = { Obra: string; Comitente: string; Ubicación: string; Profesional: string; Revisión: string };

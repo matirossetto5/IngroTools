@@ -1,19 +1,20 @@
 import React from 'react';
 import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
+import { descargarTexto, imprimirMemoriaDiferida } from '../memoriaArchivo';
+import { Esquemas, svgsParaImprimir } from './Esquemas';
 import type { EstadoCalculo } from '../hook';
-import type { Resultado } from '../types';
+import type { Hipotesis, Resultado } from '../types';
 
 const Insignia: React.FC<{ ok: boolean }> = ({ ok }) => (
   <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded text-white ${ok ? 'bg-green-700' : 'bg-red-700'}`}>{ok ? 'VERIFICA' : 'NO VERIFICA'}</span>
 );
 
-const Informe: React.FC<{ r: Resultado; titulo: string; archivo: string; encabezado: string }> = ({ r, titulo, archivo, encabezado }) => (
+const Informe: React.FC<{ r: Resultado; titulo: string; archivo: string; encabezado: string; figuras: () => Promise<string> }> = ({ r, titulo, archivo, encabezado, figuras }) => (
   <section className="bg-white rounded-xl border border-slate-200 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <h2 className="text-sm font-semibold text-slate-700">Informe de cálculo</h2>
       <div className="flex gap-2">
-        <Boton onClick={() => imprimirMemoria(titulo, encabezado + (r.informe_html ?? ''))}>Imprimir / guardar PDF</Boton>
+        <Boton onClick={() => imprimirMemoriaDiferida(titulo, figuras().then((f) => encabezado + (r.informe_html ?? '') + f))}>Imprimir / guardar PDF</Boton>
         <Boton onClick={() => descargarTexto(`${archivo}.txt`, r.informe_txt ?? '')}>Descargar texto</Boton>
       </div>
     </div>
@@ -21,8 +22,8 @@ const Informe: React.FC<{ r: Resultado; titulo: string; archivo: string; encabez
   </section>
 );
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string }> =
-  ({ calculo, titulo, archivo, encabezado }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[] }> =
+  ({ calculo, titulo, archivo, encabezado, tipo, datos, hipotesis }) => {
     const r = calculo.resultado;
     if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
     if (!r.ok) {
@@ -47,6 +48,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
             ))}
           </ul>
         </section>
+
+        {!!r.vistas?.length && <Esquemas tipo={tipo} datos={datos} hipotesis={hipotesis} vistas={r.vistas} activo={calculo.estado === 'listo'} />}
 
         {!!r.armaduras?.length && (
           <section className="bg-white rounded-xl border border-slate-200 p-4">
@@ -98,7 +101,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
           </details>
         )}
 
-        <Informe r={r} titulo={`Informe — ${titulo}`} archivo={archivo} encabezado={encabezado} />
+        <Informe r={r} titulo={`Informe — ${titulo}`} archivo={archivo} encabezado={encabezado}
+          figuras={() => svgsParaImprimir(tipo, datos, hipotesis, r.vistas ?? [])} />
       </div>
     );
   };

@@ -114,7 +114,8 @@ export default function App() {
                 <Formulario tipo={tipo} valores={valores} onChange={cambiar} />
                 <TablaHipotesis tipo={tipo} tiposAccion={cat.tipos_accion} filas={hipotesis} nColumnas={nColumnas} onChange={ponerHipotesis} />
               </div>
-              <PanelResultado calculo={calculo} titulo={tipo.titulo} archivo={`informe_fundar_${tipo.id}`} encabezado={encabezado} />
+              <PanelResultado calculo={calculo} titulo={tipo.titulo} archivo={`informe_fundar_${tipo.id}`} encabezado={encabezado}
+                tipo={tipo.id} datos={valores} hipotesis={hipotesis} />
             </div>
           </>
         )}

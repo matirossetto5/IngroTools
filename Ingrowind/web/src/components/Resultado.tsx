@@ -1,16 +1,35 @@
 import React from 'react';
 import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
+import { descargarTexto, imprimirMemoria, imprimirMemoriaDiferida } from '../memoriaArchivo';
+import { pedirEsquema } from '../python';
+import type { Vistas } from '../types';
 import type { EstadoCalculo } from '../hook';
-import { PanelVistas } from './Vistas';
+import { PanelVistas, limpiarSvg } from './Vistas';
 
-export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; encabezado: string }> =
-  ({ titulo, archivo, html, txt, encabezado }) => (
+// Todos los esquemas 2D de la tipología (con las opciones por defecto), para que vayan al final de la memoria impresa
+// como en el escritorio. Uno que no se pueda dibujar se omite.
+const esquemasParaImprimir = async (tipo: string, datos: Record<string, string>, vistas: Vistas): Promise<string> => {
+  const ops = Object.fromEntries(vistas.opciones.map((o) => [o.k, o.valores[0]]));
+  const partes: string[] = [];
+  for (const caso of vistas.esquemas) {
+    try {
+      const svg = limpiarSvg(await pedirEsquema(tipo, datos, caso, ops));
+      partes.push(`<figure style="break-inside:avoid;margin:12px 0"><div style="max-width:100%">${svg.replace('<svg', '<svg style="width:100%;height:auto"')}</div>`
+        + `<figcaption style="font-size:11px;color:#555;text-align:center">${caso.replace(/[<&]/g, '')}</figcaption></figure>`);
+    } catch { /* sin este esquema */ }
+  }
+  return partes.length ? `<h2 style="break-before:page">Esquemas</h2>${partes.join('')}` : '';
+};
+
+export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; encabezado: string; figuras?: () => Promise<string> }> =
+  ({ titulo, archivo, html, txt, encabezado, figuras }) => (
     <section className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="text-sm font-semibold text-slate-700">{titulo}</h2>
         <div className="flex gap-2">
-          <Boton onClick={() => imprimirMemoria(titulo, encabezado + html)}>Imprimir / guardar PDF</Boton>
+          <Boton onClick={() => (figuras
+            ? imprimirMemoriaDiferida(titulo, figuras().then((f) => encabezado + html + f))
+            : imprimirMemoria(titulo, encabezado + html))}>Imprimir / guardar PDF</Boton>
           <Boton onClick={() => descargarTexto(`${archivo}.txt`, txt)}>Descargar texto</Boton>
         </div>
       </div>
@@ -51,7 +70,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; tipo: string; da
           </details>
         )}
         {r.ok && r.memoria_html && r.memoria_txt && (
-          <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado} />
+          <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado}
+            figuras={r.vistas?.esquemas.length ? () => esquemasParaImprimir(tipo, datos, r.vistas!) : undefined} />
         )}
       </div>
     );

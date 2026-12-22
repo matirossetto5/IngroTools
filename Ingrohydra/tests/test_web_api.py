@@ -117,3 +117,30 @@ def test_memoria_completa_junta_varias_pestanas():
     txt = r["memoria_txt"].upper()
     assert r["ok"] and "CANAL" in txt and "BAJANTES" in txt
     assert not json.loads(web_api.memoria(json.dumps({"memorias": []})))["ok"]
+
+
+def test_cada_pestana_trae_sus_esquemas_del_escritorio():
+    """Los mismos dibujos de `ui/widgets/diagrama.py`, como SVG (`reporte/esquemas_svg.py`)."""
+    casos = {
+        "canales": (CANAL_RECT, ["Sección del canal", "Captación: techo → canaleta"]),
+        "bajantes": ({"factor": 0.33, "rugosidad": 0.25, "tramos": [{"nombre": "B1", "aporteLs": 5},
+                                                                   {"nombre": "B2", "aporteLs": 40}]},
+                     ["Bajantes y sección crítica (flujo anular)"]),
+        "conductales": ({"intensidad": 200, "tramos": [
+            {"nombre": "T1", "longitud": 10, "ancho": 5, "largo": 4, "diametro": "", "pendiente": 0.01, "n": 0.009,
+             "cantidad": 1, "cotaProyecto": 0.0, "cotaInicial": -0.8},
+            {"nombre": "T2", "longitud": 12, "ancho": 6, "largo": 5, "diametro": 200, "pendiente": 0.01, "n": 0.009,
+             "cantidad": 2, "cotaProyecto": 0.0, "cotaInicial": ""}]}, ["Perfil longitudinal de la red"]),
+        "presion": ({"fluido": "Agua", "material": "PVC", "caudalLs": 50, "longitud": 100, "sumaK": 3,
+                     "velocidadMax": 2, "diametro": "auto"}, ["Líneas de energía y piezométrica"]),
+    }
+    for pestana, (datos, titulos) in casos.items():
+        r = _calc(pestana, datos)
+        assert r["ok"], (pestana, r)
+        assert [e["titulo"] for e in r["esquemas"]] == titulos
+        assert all(e["svg"].startswith("<svg") and e["svg"].endswith("</svg>") for e in r["esquemas"])
+    for tipo, extra in (("trapezoidal", {"trapezoidal": {"base": 0.4, "anchoSuperior": 0.6, "altura": 0.15,
+                                                          "factorPct": 50}}),
+                        ("circular", {"circular": {"diametro": 0.2, "llenado": 0.7, "factorPct": 100}})):
+        r = _calc("canales", dict(CANAL_RECT, tipo=tipo, **extra))
+        assert f"Sección {tipo}" in r["esquemas"][0]["svg"]

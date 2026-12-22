@@ -46,3 +46,11 @@ export const calcular = async (tipo: string, datos: Record<string, string>, hipo
 // Al cambiar la cantidad de columnas de la base combinada, completa las columnas nuevas (como el escritorio).
 export const ajustar = async (tipo: string, datos: Record<string, string>, nAnterior: string): Promise<Record<string, string>> =>
   JSON.parse(await python.llamar('ajustar', [tipo, JSON.stringify(datos), nAnterior]));
+
+// SVG de una vista de esquemas (la primera vez el worker carga matplotlib). En la vista 3D se puede girar el modelo.
+export const pedirEsquema = async (tipo: string, datos: Record<string, string>, hipotesis: Hipotesis[], vista: string,
+  giro?: { elev: number; azim: number }): Promise<string> => {
+  const r = JSON.parse(await python.llamar('esquema', [tipo, JSON.stringify({ datos, hipotesis }), vista, JSON.stringify(giro ?? {})]));
+  if (!r.ok) throw new Error(r.error);
+  return r.svg as string;
+};

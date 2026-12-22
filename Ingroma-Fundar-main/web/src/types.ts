@@ -44,6 +44,7 @@ export type Resultado = {
   computo?: RubroComputo[];
   informe_html?: string;
   informe_txt?: string;
+  vistas?: { clave: string; etiqueta: string }[];
 };
 
 export const CAMPOS_IDENT = ['Obra', 'Comitente', 'Ubicación', 'Profesional', 'Revisión'] as const;

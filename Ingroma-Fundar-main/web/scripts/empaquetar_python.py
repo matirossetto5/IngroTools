@@ -1,7 +1,8 @@
 """Empaqueta el código de cálculo de Fundar en public/py/fundar.zip, que el navegador descomprime dentro de Pyodide.
 Es el MISMO código de escritorio (`fundar/core`, `fundar/calculo`, `fundar/controlador.py` y el informe
-`fundar/reporte/informe.py`) más el puente `web_api.py`: no hay una segunda copia de las fórmulas. Quedan afuera los
-tests, la interfaz Qt y todo lo que usa matplotlib (figuras, grilla, plano)."""
+`fundar/reporte/informe.py`) más el puente `web_api.py`: no hay una segunda copia de las fórmulas. También van los
+esquemas (`fundar/reporte/esquemas.py` y `dibujo3d.py`), que el navegador dibuja con matplotlib recién cuando se piden.
+Quedan afuera los tests, la interfaz Qt, la grilla y el plano."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ WEB = Path(__file__).resolve().parents[1]
 FUNDAR = WEB.parent
 SALIDA = WEB / "public" / "py" / "fundar.zip"
 SUELTOS = ["web_api.py", "fundar/__init__.py", "fundar/controlador.py", "fundar/reporte/__init__.py",
-           "fundar/reporte/informe.py"]
+           "fundar/reporte/informe.py", "fundar/reporte/esquemas.py", "fundar/reporte/dibujo3d.py"]
 
 
 def archivos():

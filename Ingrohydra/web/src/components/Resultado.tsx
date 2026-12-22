@@ -1,16 +1,33 @@
 import React from 'react';
 import { Boton } from '../ui';
 import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
-import type { Resultado } from '../types';
+import type { Esquema, Resultado } from '../types';
 
 export type EstadoCalculo = { estado: 'calculando' | 'listo'; resultado: Resultado | null };
 
-export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string }> = ({ titulo, archivo, html, txt }) => (
+// Los esquemas en la memoria impresa (cada uno sin cortarse entre páginas).
+export const esquemasHtml = (esquemas: Esquema[] = []): string => esquemas.map((e) =>
+  `<figure style="break-inside:avoid;margin:10px 0"><div style="max-width:100%">${e.svg}</div><figcaption style="font-size:11px;color:#555;text-align:center">${e.titulo}</figcaption></figure>`).join('');
+
+// Los mismos esquemas del escritorio (sección, captación, perfil, bajantes, líneas de energía), en SVG.
+const Esquemas: React.FC<{ esquemas: Esquema[] }> = ({ esquemas }) => (
+  <details open className="bg-white rounded-xl border border-slate-200 p-4">
+    <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Esquema{esquemas.length > 1 ? 's' : ''}</summary>
+    <div className={`grid gap-4 mt-3 ${esquemas.length > 1 ? '2xl:grid-cols-2' : ''}`}>
+      {esquemas.map((e) => (
+        <figure key={e.titulo} className="min-w-0 rounded-lg border border-slate-200 overflow-hidden [&_svg]:w-full [&_svg]:h-auto"
+          aria-label={e.titulo} dangerouslySetInnerHTML={{ __html: e.svg }} />
+      ))}
+    </div>
+  </details>
+);
+
+export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; figuras?: string }> = ({ titulo, archivo, html, txt, figuras = '' }) => (
   <section className="bg-white rounded-xl border border-slate-200 p-4">
     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <h2 className="text-sm font-semibold text-slate-700">{titulo}</h2>
       <div className="flex gap-2">
-        <Boton onClick={() => imprimirMemoria(titulo, html)}>Imprimir / guardar PDF</Boton>
+        <Boton onClick={() => imprimirMemoria(titulo, html + figuras)}>Imprimir / guardar PDF</Boton>
         <Boton onClick={() => descargarTexto(`${archivo}.txt`, txt)}>Descargar texto</Boton>
       </div>
     </div>
@@ -38,6 +55,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
           {r.avisos.map((a, i) => <li key={i}>⚠ {a}</li>)}
         </ul>
       )}
+      {r.ok && !!r.esquemas?.length && <Esquemas esquemas={r.esquemas} />}
       {r.ok && r.filas && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
           <table className="w-full text-sm">
@@ -60,7 +78,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
           </table>
         </div>
       )}
-      {r.ok && r.memoria_html && r.memoria_txt && <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} />}
+      {r.ok && r.memoria_html && r.memoria_txt && <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} figuras={esquemasHtml(r.esquemas)} />}
     </div>
   );
 };

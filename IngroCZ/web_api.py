@@ -20,6 +20,7 @@ from ingrocz import entrada
 from ingrocz.cargas import carga_correa_local
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
 from ingrocz.dominio import TipoAccion
+from ingrocz.geometria_seccion import tramos_espalda_espalda, tramos_perfil, tramos_tubo
 from ingrocz.materiales import CATALOGO_ACEROS
 from ingrocz.proyecto import NOMBRES_TIPO_CORREA, TIPOS_CORREA
 
@@ -338,6 +339,112 @@ def _a_texto(html: str) -> str:
     from html import unescape
     return re.sub(r"\n{3,}", "\n\n", unescape(t)).strip() + "\n"
 
+# ---------------------------------------------------------------------------------------------- diagramas
+# Lo que en el escritorio dibuja matplotlib (`ui_dibujos.py`): acá solo se mandan los datos ya resueltos por el motor y
+# la web los dibuja en SVG. Las curvas se adelgazan (sin perder extremos ni los saltos del corte en los apoyos).
+PUNTOS_CURVA = 240
+
+
+def _r(v: float, nd: int = 5) -> float:
+    return round(float(v), nd)
+
+
+def _indices_curva(x, *curvas) -> list[int]:
+    n = len(x)
+    if n <= PUNTOS_CURVA:
+        return list(range(n))
+    paso = max(1, n // PUNTOS_CURVA)
+    idx = set(range(0, n, paso)) | {n - 1}
+    for c in curvas:
+        if len(c) == n:
+            idx |= {max(range(n), key=lambda i: c[i]), min(range(n), key=lambda i: c[i])}
+    idx |= {j for i in range(n - 1) if abs(x[i + 1] - x[i]) < 1e-9 for j in (i, i + 1)}
+    return sorted(idx)
+
+
+def _plano(res, plano: str, n_luces: int) -> dict:
+    rv = res.resultado
+    x, M, V, v = list(rv.x), list(rv.M), list(rv.V), list(rv.v_diag)
+    idx = _indices_curva(x, M, V, v)
+    q_por_luz = res.combinacion.q_por_luz(plano, n_luces)
+    return {
+        "q": _r(res.combinacion.q_fuerte if plano == "fuerte" else res.combinacion.q_debil, 4),
+        "q_por_luz": None if q_por_luz is None else [_r(q, 4) for q in q_por_luz],
+        "x": [_r(x[i], 4) for i in idx], "M": [_r(M[i]) for i in idx], "V": [_r(V[i]) for i in idx],
+        # flecha en mm, en el sentido de la carga (`v_diag` sale con signo opuesto a q)
+        "d": [_r(-v[i] * 1000.0, 4) for i in idx],
+        "reacciones": [_r(r, 4) for r in rv.reacciones],
+    }
+
+
+def _polilinea(tramos: dict) -> list[list[float]]:
+    nodos: list = []
+    for pts in tramos.values():
+        if nodos and tuple(nodos[-1]) == tuple(pts[0]):
+            nodos.extend(pts[1:])
+        else:
+            nodos.extend(pts)
+    return [[_r(a * 10, 3), _r(b * 10, 3)] for a, b in nodos]  # cm -> mm
+
+
+def _seccion_dibujo(perfil, armado: str, separacion_mm: float) -> dict:
+    try:
+        if armado == "tubo":
+            tr = tramos_tubo(perfil)
+        elif armado == "espalda_espalda":
+            tr = tramos_espalda_espalda(perfil, separacion_mm / 10.0)
+        else:
+            tr = None
+        if tr is None:
+            lineas = [_polilinea(tramos_perfil(perfil))]
+        else:
+            lineas = [_polilinea({k: v for k, v in tr.items() if k.startswith(c)}) for c in ("A_", "B_")]
+    except ValueError:
+        lineas = []
+    return {"tipo": perfil.tipo, "armado": armado, "lineas": lineas, "H": _r(perfil.H * 10, 2),
+            "B": _r(perfil.B * 10, 2), "B2": _r(perfil.B2 * 10, 2), "D": _r(perfil.D * 10, 2),
+            "t": _r(perfil.t * 10, 3), "R": _r(perfil.R * 10, 3), "separacion": separacion_mm}
+
+
+def _indice(resultados, comb) -> int | None:
+    return next((i for i, res in enumerate(resultados) if res.combinacion is comb), None)
+
+
+def _diagramas(reportes: dict, caso: dict) -> dict:
+    r = next(iter(reportes.values()))
+    geo = r.geo
+    L = geo.separacion_porticos
+    fuertes, debiles = r.envolvente.resultados, r.envolvente_debil.resultados
+    gob = r.envolvente.gobernante_momento or r.envolvente.gobernante_flecha
+    combinaciones = [{
+        "nombre": res.combinacion.nombre, "ultima": bool(res.combinacion.es_ultima),
+        "fuerte": _plano(res, "fuerte", geo.n_luces),
+        "debil": _plano(debiles[i], "debil", geo.n_luces) if i < len(debiles) else None,
+    } for i, res in enumerate(fuertes)]
+    marcas = {}
+    for k, rep in reportes.items():
+        marcas[k] = {
+            "rangos": None if rep.rangos_x is None else [[_r(a, 4), _r(b, 4)] for a, b in rep.rangos_x],
+            "M_pos": {"comb": _indice(fuertes, rep.c_M_pos), "x": rep.x_M_pos},
+            "M_neg": {"comb": _indice(fuertes, rep.c_M_neg), "x": rep.x_M_neg},
+            "V": {"comb": _indice(fuertes, rep.c_V), "x": rep.x_V},
+        }
+    p = caso["perfil"]
+    return {
+        "geo": {"luz": L, "n_apoyos": geo.n_apoyos, "n_luces": geo.n_luces, "n_tillas": geo.n_tillas,
+                "lu": _r(geo.longitud_no_arriostrada, 4), "condicion": geo.condicion_apoyo,
+                "pendiente": geo.pendiente_grados, "lateral": bool(geo.correa_lateral),
+                "x_tillas": [_r(luz * L + k * L / (geo.n_tillas + 1), 4)
+                             for luz in range(geo.n_luces) for k in range(1, geo.n_tillas + 1)],
+                "solapes": [[_r(s.apoyo_id * L, 4), _r(s.longitud, 4)] for s in geo.solapes
+                            if 0 <= s.apoyo_id < geo.n_apoyos]},
+        "seccion": _seccion_dibujo(r.perfil, p["armado_tipo"], p["armado_separacion_almas_mm"]),
+        "combinaciones": combinaciones,
+        "gobernante": _indice(fuertes, gob.combinacion) if gob is not None else 0,
+        "flecha_adm_mm": {"fuerte": _r(r.v_flecha.capacidad * 1000, 3), "debil": _r(r.v_flecha_debil.capacidad * 1000, 3)},
+        "marcas": marcas,
+    }
+
 
 def calcular(tipo: str, datos_json: str) -> str:
     """Calcula una correa. Entrada: {datos, hipotesis}. Salida: por tramo, el estado, las verificaciones, las
@@ -355,6 +462,7 @@ def calcular(tipo: str, datos_json: str) -> str:
             "ok": True, "verifica": all(t["verifica"] for t in tramos),
             "tramos": [{k: v for k, v in t.items() if k != "html"} for t in tramos],
             "informe_html": informe, "informe_txt": _a_texto(informe),
+            "diagramas": _diagramas(reportes, caso),
         }, ensure_ascii=False)
     except (ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError, IndexError) as exc:
         return json.dumps({"ok": False, "error": f"{exc}" if isinstance(exc, ValueError) else f"Error de cálculo: {exc}"},

@@ -6,7 +6,10 @@ vive lo que en la aplicación de escritorio hace la interfaz Qt:
 * la **especificación de los formularios** (secciones, campos, unidades, ayudas y cuándo se ve cada campo) para dos
   tipos de fundación: zapata aislada y base combinada de N columnas;
 * el paso de los datos de la web (textos) a los `campos` que lee el controlador (casillas, diámetros en mm);
-* el **informe** (los mismos segmentos que alimentan el PDF) convertido a HTML, sin dibujos de matplotlib.
+* el **informe** (los mismos segmentos que alimentan el PDF) convertido a HTML;
+* los **esquemas** (planta, cortes, tronco, cargas, 3D y diagramas de la base combinada): las mismas figuras de
+  matplotlib del escritorio (`fundar/reporte/esquemas.py`), entregadas como SVG. matplotlib se carga en el navegador
+  recién cuando se pide el primer esquema.
 
 Todo entra y sale como JSON (texto), así el puente con JavaScript no depende de conversiones de objetos.
 """
@@ -396,19 +399,105 @@ def _armaduras(rz) -> list[str]:
     return salida
 
 
-def calcular(tipo: str, datos_json: str) -> str:
-    """Calcula una fundación. Entrada: {datos, hipotesis}. Salida: estado, resumen de verificaciones, combinaciones,
-    armaduras, cómputo (zapata aislada) e informe (HTML y texto)."""
+# ---------------------------------------------------------------------------------------------- esquemas
+# (clave, etiqueta, ¿necesita tronco armado?) — las mismas vistas que la pestaña «Esquemas» del escritorio
+# (`fundar/ui_pyside/esquemas.py`), más las cargas pésimas y el 3D, que allá están en sus propias pestañas.
+VISTAS = {
+    "aislada": [("planta", "Planta", False), ("corte_x", "Corte X-X", False), ("corte_y", "Corte Y-Y", False),
+                ("cargas", "Cargas pésimas", False), ("3d", "Vista 3D", False),
+                ("tronco_seccion", "Tronco: sección", True), ("tronco_x", "Tronco: corte X-X", True),
+                ("tronco_y", "Tronco: corte Y-Y", True)],
+    "combinada": [("planta", "Planta", False), ("corte_x", "Corte X-X", False), ("corte_y", "Corte Y-Y", False),
+                  ("diagramas", "Diagramas V / M", False), ("3d", "Vista 3D", False),
+                  ("tronco_seccion", "Troncos: sección", True), ("tronco_x", "Troncos: corte X-X", True),
+                  ("tronco_y", "Troncos: corte Y-Y", True)],
+}
+_ultimo: dict = {}  # el último cálculo: los esquemas se piden después, con los mismos datos
+
+
+def _tronco_armado(tipo: str, rz) -> bool:
+    if tipo == "combinada":
+        return any(t is not None and t.n_barras_long > 0 for t in (rz.entrada.get("troncos") or []))
+    t = rz.entrada.get("tronco")
+    return t is not None and t.n_barras_long > 0
+
+
+def _vistas(tipo: str, rz) -> list[dict]:
+    armado = _tronco_armado(tipo, rz)
+    return [{"clave": k, "etiqueta": e} for k, e, tronco in VISTAS[tipo] if armado or not tronco]
+
+
+def _resolver(tipo: str, datos_json: str):
+    if _ultimo.get("clave") == (tipo, datos_json):
+        return _ultimo["rz"], _ultimo["combos"]
     entrada = json.loads(datos_json)
     campos = _campos(entrada.get("datos", {}))
     hipotesis = entrada.get("hipotesis", [])
+    calc = ctrl.calcular_desde_hipotesis_combinada if tipo == "combinada" else ctrl.calcular_desde_hipotesis
+    rz, combos = calc(campos, hipotesis)
+    _ultimo.update(clave=(tipo, datos_json), rz=rz, combos=combos)
+    return rz, combos
+
+
+def _figura(tipo: str, rz, vista: str, elev: float, azim: float):
+    from fundar.reporte import esquemas as esq  # matplotlib: solo al pedir un esquema
+
+    comb = tipo == "combinada"
+    fabricas = {
+        "planta": lambda: (esq.fig_planta_combinada if comb else esq.fig_planta)(rz),
+        "corte_x": lambda: (esq.fig_corte_combinada if comb else esq.fig_corte)(rz, "x"),
+        "corte_y": lambda: (esq.fig_corte_combinada if comb else esq.fig_corte)(rz, "y"),
+        "cargas": lambda: esq.fig_cargas(rz),
+        "diagramas": lambda: esq.fig_diagramas_combinada(rz),
+        "3d": lambda: (esq.fig_3d_combinada if comb else esq.fig_3d)(rz),
+        "tronco_seccion": lambda: (esq.fig_tronco_seccion_combinada if comb else esq.fig_tronco_seccion)(rz),
+        "tronco_x": lambda: (esq.fig_tronco_elevacion_combinada if comb else esq.fig_tronco_elevacion)(rz, "x"),
+        "tronco_y": lambda: (esq.fig_tronco_elevacion_combinada if comb else esq.fig_tronco_elevacion)(rz, "y"),
+    }
+    if vista not in fabricas:
+        raise KeyError(f"Vista desconocida: {vista}")
+    fig = fabricas[vista]()
+    if fig is not None and vista == "3d":
+        fig.axes[0].view_init(elev=elev, azim=azim)
+    return fig
+
+
+def esquema(tipo: str, datos_json: str, vista: str, opciones_json: str = "{}") -> str:
+    """SVG de una vista (planta, cortes, tronco, cargas, 3D, diagramas) para los datos del formulario. En la vista 3D,
+    `opciones_json` puede traer {elev, azim} (grados) para girar el modelo. Devuelve {ok, svg} o {ok: False, error}."""
+    import io
+    import warnings
+
+    import matplotlib
+
+    matplotlib.rcParams["svg.fonttype"] = "none"  # texto como texto: más liviano y nítido
+    matplotlib.rcParams["svg.hashsalt"] = "fundar"  # mismo SVG para los mismos datos
+    op = json.loads(opciones_json or "{}")
     try:
+        rz, _ = _resolver(tipo, datos_json)
+        fig = _figura(tipo, rz, vista, float(op.get("elev", 30)), float(op.get("azim", -60)))
+        if fig is None:
+            return json.dumps({"ok": False, "error": "No hay nada que dibujar en esta vista."}, ensure_ascii=False)
+        salida = io.StringIO()
+        with warnings.catch_warnings():  # las figuras 3D/gridspec avisan; ya vienen ajustadas
+            warnings.simplefilter("ignore", UserWarning)
+            fig.savefig(salida, format="svg", bbox_inches="tight", facecolor="white", metadata={"Date": None})
+        return json.dumps({"ok": True, "svg": salida.getvalue()}, ensure_ascii=False)
+    except ctrl.EntradaInvalida as exc:
+        return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+    except (ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError, IndexError, AttributeError) as exc:
+        return json.dumps({"ok": False, "error": f"No se pudo dibujar esta vista: {exc}"}, ensure_ascii=False)
+
+
+def calcular(tipo: str, datos_json: str) -> str:
+    """Calcula una fundación. Entrada: {datos, hipotesis}. Salida: estado, resumen de verificaciones, combinaciones,
+    armaduras, cómputo (zapata aislada), las vistas de esquemas disponibles e informe (HTML y texto)."""
+    try:
+        rz, combos = _resolver(tipo, datos_json)
         if tipo == "combinada":
-            rz, combos = ctrl.calcular_desde_hipotesis_combinada(campos, hipotesis)
             fn = inf.segmentos_combinada
             combos_web = []
         else:
-            rz, combos = ctrl.calcular_desde_hipotesis(campos, hipotesis)
             fn = inf.segmentos
             combos_web = _combos(combos)
         informe = inf.construir_informe(rz)
@@ -416,7 +505,7 @@ def calcular(tipo: str, datos_json: str) -> str:
         return json.dumps({
             "ok": True, "verifica": bool(rz.verifica), "titulo": rz.titulo,
             "resumen": _resumen(rz), "combos": combos_web, "armaduras": _armaduras(rz),
-            "computo": _computo(rz) if tipo != "combinada" else [],
+            "computo": _computo(rz) if tipo != "combinada" else [], "vistas": _vistas(tipo, rz),
             "informe_html": informe_html(segs), "informe_txt": inf.texto_plano(informe, fn),
         }, ensure_ascii=False)
     except ctrl.EntradaInvalida as exc:

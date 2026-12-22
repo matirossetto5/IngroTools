@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Boton } from '../ui';
 import { descargar } from '../memoriaArchivo';
 import type { EstadoCalculo } from '../hook';
-import type { Oferta, Resultado } from '../types';
+import type { Grafico, Oferta, Resultado } from '../types';
 
 const miles = (v: number) => Math.round(v).toLocaleString('es-AR');
 const un = (v: number, d = 1) => v.toLocaleString('es-AR', { maximumFractionDigits: d });
@@ -28,6 +28,28 @@ const TarjetaOferta: React.FC<{ o: Oferta; activa: boolean; onElegir: () => void
   </button>
 );
 
+// SVG que arma el motor (`engine.diagrams`, los mismos del escritorio).
+const Figura: React.FC<{ g: Grafico }> = ({ g }) => (
+  <figure className="min-w-0 [&_svg]:w-full [&_svg]:h-auto" aria-label={g.titulo} dangerouslySetInnerHTML={{ __html: g.svg }} />
+);
+
+const GraficosClima: React.FC<{ graficos: Grafico[]; etiqueta: string }> = ({ graficos, etiqueta }) => {
+  const [vista, setVista] = useState(0);
+  const g = graficos[Math.min(vista, graficos.length - 1)];
+  return (
+    <details className="bg-white rounded-xl border border-slate-200 p-4">
+      <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Clima del lugar y recorrido solar <span className="font-normal text-slate-500">— {etiqueta}</span></summary>
+      <div className="flex flex-wrap gap-1 mt-3 mb-2" role="tablist">
+        {graficos.map((x, i) => (
+          <button key={x.titulo} type="button" role="tab" aria-selected={i === vista} onClick={() => setVista(i)}
+            className={`px-2.5 py-1 rounded-lg text-xs border ${i === vista ? 'bg-[#4b5532] text-white border-[#4b5532]' : 'bg-white text-slate-600 border-slate-300'}`}>{x.titulo}</button>
+        ))}
+      </div>
+      {g && <Figura g={g} />}
+    </details>
+  );
+};
+
 export const PanelResultado: React.FC<{ calculo: EstadoCalculo; archivo: string; climaTexto: string }> = ({ calculo, archivo, climaTexto }) => {
   const r: Resultado | null = calculo.resultado;
   const [elegida, setElegida] = useState<string | null>(null);
@@ -47,6 +69,13 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; archivo: string;
       <div className="grid sm:grid-cols-3 gap-3">
         {ofertas.map((o) => <TarjetaOferta key={o.nombre} o={o} activa={o.nombre === oferta?.nombre} onElegir={() => setElegida(o.nombre)} />)}
       </div>
+      {oferta && (oferta.graficos ?? []).length > 0 && (
+        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+          <h2 className="text-sm font-semibold text-slate-700">Gráficos — {oferta.nombre}</h2>
+          <div className="grid xl:grid-cols-2 gap-4">{(oferta.graficos ?? []).map((g) => <Figura key={g.titulo} g={g} />)}</div>
+        </section>
+      )}
+      {(r.graficos_clima ?? []).length > 0 && <GraficosClima graficos={r.graficos_clima ?? []} etiqueta={r.clima?.etiqueta ?? ''} />}
       {oferta && (
         <section className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">

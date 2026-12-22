@@ -4,7 +4,7 @@ import { Canales } from './tabs/Canales';
 import { Bajantes } from './tabs/Bajantes';
 import { Conductales } from './tabs/Conductales';
 import { Presion } from './tabs/Presion';
-import { Memoria, PanelResultado } from './components/Resultado';
+import { esquemasHtml, Memoria, PanelResultado } from './components/Resultado';
 import { useCalculo } from './hook';
 import { cargarCatalogos, memoriaCompleta, python } from './python';
 import { descargar } from './memoriaArchivo';
@@ -18,7 +18,7 @@ export default function App() {
   const [cat, setCat] = useState<Catalogos | null>(null);
   const [errorPython, setErrorPython] = useState('');
   const [activa, setActiva] = useState<Pestana>('canales');
-  const [completa, setCompleta] = useState<{ html: string; txt: string } | null>(null);
+  const [completa, setCompleta] = useState<{ html: string; txt: string; figuras: string } | null>(null);
   const [errorCompleta, setErrorCompleta] = useState('');
   const archivo = useRef<HTMLInputElement>(null);
 
@@ -42,7 +42,8 @@ export default function App() {
     setErrorCompleta('');
     const memorias = PESTANAS.filter((p) => cs[p.id].resultado?.ok && cs[p.id].resultado?.segmentos).map((p) => [p.memoria, cs[p.id].resultado!.segmentos]);
     const r = await memoriaCompleta({ identificacion: estado.ident, memorias });
-    if (r.ok) setCompleta({ html: r.memoria_html!, txt: r.memoria_txt! }); else setErrorCompleta(r.error ?? 'No se pudo armar la memoria.');
+    const figuras = PESTANAS.filter((p) => cs[p.id].resultado?.ok).map((p) => esquemasHtml(cs[p.id].resultado!.esquemas)).join('');
+    if (r.ok) setCompleta({ html: r.memoria_html!, txt: r.memoria_txt!, figuras }); else setErrorCompleta(r.error ?? 'No se pudo armar la memoria.');
   };
 
   const guardarDatos = () => descargar('ingrohydra.datos.json', new Blob([JSON.stringify({ app: 'ingrohydra', version: 1, ...estado }, null, 2)], { type: 'application/json' }));
@@ -108,7 +109,7 @@ export default function App() {
               <Boton variante="primario" onClick={armarCompleta}>Memoria completa (todas las pestañas calculadas)</Boton>
               {errorCompleta && <span className="text-sm text-red-700">{errorCompleta}</span>}
             </div>
-            {completa && <Memoria titulo="Memoria de cálculo — completa" archivo="memoria_ingrohydra" html={completa.html} txt={completa.txt} />}
+            {completa && <Memoria titulo="Memoria de cálculo — completa" archivo="memoria_ingrohydra" html={completa.html} txt={completa.txt} figuras={completa.figuras} />}
           </section>
         )}
       </main>
