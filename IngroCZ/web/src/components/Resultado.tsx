@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { Esquemas, GraficosCombinacion, SelectorDiagrama, useSeleccionDiagrama } from './Diagramas';
 import { Boton } from '../ui';
 import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
 import type { EstadoCalculo } from '../hook';
@@ -52,16 +53,41 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
 export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string }> =
   ({ calculo, titulo, archivo, encabezado }) => {
     const r: Resultado | null = calculo.resultado;
+    const { sel, setSel } = useSeleccionDiagrama(r?.diagramas);
+    const figuras = useRef<HTMLDivElement>(null);
+    // La memoria impresa lleva los esquemas y los diagramas tal como se ven (combinación y plano elegidos).
+    const figurasHtml = () => {
+      const svgs = [...(figuras.current?.querySelectorAll('svg') ?? [])].map((s) => `<div style="break-inside:avoid;margin:6px 0">${s.outerHTML}</div>`);
+      return svgs.length ? `<h3>Esquemas y diagramas</h3>${svgs.join('')}` : '';
+    };
     if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
     if (!r.ok) return <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{r.error}</div>;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
         {r.tramos?.map((t) => <TarjetaTramo key={t.clave} t={t} />)}
+        {r.diagramas && (
+          <div ref={figuras} className="space-y-4">
+            <details open className="bg-white rounded-xl border border-slate-200 p-4">
+              <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Esquemas: sección, pendiente y elevación</summary>
+              <div className="mt-3"><Esquemas d={r.diagramas} /></div>
+            </details>
+            <details open className="bg-white rounded-xl border border-slate-200 p-4">
+              <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Diagramas: carga, momento, corte y deformada</summary>
+              <div className="mt-3 space-y-3">
+                <SelectorDiagrama d={r.diagramas} sel={sel} onChange={setSel}
+                  titulos={Object.fromEntries((r.tramos ?? []).map((t) => [t.clave, t.titulo]))} />
+                <GraficosCombinacion d={r.diagramas} sel={sel} />
+                <p className="text-[11px] text-slate-500">★ punto donde el motor toma el momento / corte de cálculo del tramo elegido
+                  (solo en la combinación que lo genera). Achurado: parte de la correa fuera del tramo verificado.</p>
+              </div>
+            </details>
+          </div>
+        )}
         <section className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-slate-700">Memoria de cálculo</h2>
             <div className="flex gap-2">
-              <Boton onClick={() => imprimirMemoria(`Memoria — ${titulo}`, encabezado + (r.informe_html ?? ''))}>Imprimir / guardar PDF</Boton>
+              <Boton onClick={() => imprimirMemoria(`Memoria — ${titulo}`, encabezado + (r.informe_html ?? '') + figurasHtml())}>Imprimir / guardar PDF</Boton>
               <Boton onClick={() => descargarTexto(`${archivo}.txt`, r.informe_txt ?? '')}>Descargar texto</Boton>
             </div>
           </div>
