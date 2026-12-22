@@ -4,7 +4,7 @@
 // - py/ingrowind.zip: red primero (así llega el cálculo corregido); si falla, la copia guardada.
 // - Resto de archivos propios (js, css, pyodide, íconos): copia guardada primero, se completa en la primera visita.
 // Subir VERSION fuerza a los dispositivos a descartar lo guardado.
-const VERSION = 'ingrowind-v2';
+const VERSION = 'ingrowind-v3';
 // Todas las herramientas comparten dominio (y almacenamiento): al actualizarse, cada una borra solo SUS copias viejas
 // (las que empiezan con «ingrowind-v»), nunca las de las otras herramientas, las del menú ni el clima guardado de Solar.
 const PREFIJO = 'ingrowind-v';

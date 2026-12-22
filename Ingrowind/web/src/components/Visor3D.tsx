@@ -3,6 +3,7 @@ import {
   CAMARA_INICIAL, VISTAS, dentro, encuadre, limitar, pasoGrilla, ve,
   type Camara, type Cota, type Escena, type Flecha, type P3, type Proyector, type RGB,
 } from '../visor3d';
+import { FlujoViento } from '../flujoViento';
 
 // Visor del modelo 3D: pinta en un canvas la misma escena que el escritorio (ui/widgets/visor_3d.py), con el mismo
 // orden del pintor, sombreado, flechas, cotas, leyenda y ejes. Arrastrar gira; con dos dedos, Shift o botón derecho
@@ -19,7 +20,7 @@ const sombrear = (c: RGB, k: number): RGB => c.map((x) => Math.max(0, Math.min(2
 type Rect = { x: number; y: number; w: number; h: number };
 const cruzan = (a: Rect, b: Rect) => a.x - 2 < b.x + b.w && b.x < a.x + a.w + 2 && a.y - 1 < b.y + b.h && b.y < a.y + a.h + 1;
 
-type Pintado = { poligonos: [number, [number, number][]][] };
+type Pintado = { poligonos: [number, [number, number][]][]; proyectar?: (p: P3) => [number, number]; hacia?: P3 };
 
 function pintar(ctx: CanvasRenderingContext2D, esc: Escena, cam: Camara, ancho: number, alto: number, sobre: number | null, chico: boolean): Pintado {
   const fondo = ctx.createLinearGradient(0, 0, 0, alto);
@@ -126,7 +127,7 @@ function pintar(ctx: CanvasRenderingContext2D, esc: Escena, cam: Camara, ancho: 
 
   if (esc.leyenda) dibujarLeyenda(ctx, esc, ancho, alto, chico);
   dibujarEjes(ctx, proy, alto);
-  return { poligonos };
+  return { poligonos, proyectar, hacia };
 }
 
 function envolver(ctx: CanvasRenderingContext2D, texto: string, x: number, y: number, max: number, alto: number) {
@@ -323,11 +324,49 @@ function dibujarEjes(ctx: CanvasRenderingContext2D, proy: Proyector, alto: numbe
   }
 }
 
+// Estelas del viento sobre el modelo ya pintado (como `_pintar_flujo` del escritorio): las partículas tapadas por
+// una cara de la estructura se atenúan y las visibles llevan la cabeza brillante.
+function pintarFlujo(ctx: CanvasRenderingContext2D, esc: Escena, pintado: Pintado, flujo: FlujoViento) {
+  const { proyectar, hacia } = pintado;
+  if (!proyectar || !hacia) return;
+  ctx.lineCap = 'round';
+  const vidas = flujo.intensidades();
+  flujo.estelas().forEach((estela, n) => {
+    const vida = vidas[n];
+    if (estela.length < 2 || vida <= 0.01) return;
+    const cabeza = estela[estela.length - 1];
+    const [sx, sy] = proyectar(cabeza);
+    const tapada = pintado.poligonos.some(([i, pol]) => {
+      if (!dentro(sx, sy, pol)) return false;
+      const { normal: nn, poligono } = esc.caras[i];
+      const q = poligono[0];
+      const den = nn[0] * hacia[0] + nn[1] * hacia[1] + nn[2] * hacia[2];
+      return den > 1e-6 && (nn[0] * (q[0] - cabeza[0]) + nn[1] * (q[1] - cabeza[1]) + nn[2] * (q[2] - cabeza[2])) / den > 0;
+    });
+    const pts = estela.map(proyectar);
+    for (let k = 1; k < pts.length; k++) {
+      const alfa = (k / pts.length) ** 1.6 * (tapada ? 60 : 215) * vida / 255;
+      ctx.strokeStyle = `rgba(24,96,168,${alfa})`;
+      ctx.lineWidth = 0.6 + (1.5 * k) / pts.length;
+      linea(ctx, pts[k - 1], pts[k]);
+    }
+    if (!tapada) {
+      const [hx, hy] = pts[pts.length - 1];
+      ctx.fillStyle = `rgba(120,190,255,${0.9 * vida})`;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 1.8, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  });
+}
+
 const vistaInicial = (e: Escena): Camara => (e.vista ? { ...CAMARA_INICIAL, giro: e.vista[0], inclinacion: e.vista[1] } : CAMARA_INICIAL);
 
 export const Visor3D: React.FC<{ escena: Escena | null; cargando?: boolean }> = ({ escena, cargando }) => {
   const caja = useRef<HTMLDivElement>(null);
   const lienzo = useRef<HTMLCanvasElement>(null);
+  const capaViento = useRef<HTMLCanvasElement>(null);
+  const [animando, setAnimando] = useState(false);
   const [tam, setTam] = useState({ w: 0, h: 0 });
   const [cam, setCam] = useState<Camara>(CAMARA_INICIAL);
   const [sobre, setSobre] = useState<number | null>(null);
@@ -368,6 +407,31 @@ export const Visor3D: React.FC<{ escena: Escena | null; cargando?: boolean }> = 
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     pintado.current = pintar(ctx, escena, cam, tam.w, tam.h, sobre, tam.w < 520);
   }, [escena, cam, sobre, tam]);
+
+  // Animación del viento: se rearma con cada escena; la capa de arriba se pinta en cada cuadro sin repintar el modelo.
+  const flujo = React.useMemo(() => (escena ? new FlujoViento(escena) : null), [escena]);
+  const hayViento = !!flujo?.valido;
+  useEffect(() => {
+    const c = capaViento.current;
+    if (!c || !animando || !flujo?.valido || !escena || !tam.w || !tam.h) return;
+    const ratio = window.devicePixelRatio || 1;
+    c.width = Math.round(tam.w * ratio);
+    c.height = Math.round(tam.h * ratio);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    let previo = performance.now();
+    let id = 0;
+    const cuadro = (ahora: number) => {
+      flujo.avanzar((ahora - previo) / 1000);
+      previo = ahora;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, tam.w, tam.h);
+      pintarFlujo(ctx, escena, pintado.current, flujo);
+      id = requestAnimationFrame(cuadro);
+    };
+    id = requestAnimationFrame(cuadro);
+    return () => { cancelAnimationFrame(id); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); };
+  }, [animando, flujo, escena, tam]);
 
   const restablecer = useCallback(() => { if (escena) setCam(vistaInicial(escena)); }, [escena]);
 
@@ -441,6 +505,13 @@ export const Visor3D: React.FC<{ escena: Escena | null; cargando?: boolean }> = 
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap justify-end gap-1">
+        {hayViento && (
+          <button type="button" aria-pressed={animando} title="Líneas de corriente esquemáticas (no es un cálculo CFD)"
+            onClick={() => setAnimando((a) => !a)}
+            className={`mr-auto rounded-md border px-2 py-0.5 text-xs ${animando ? 'border-[#1a3b5d] bg-[#1a3b5d] text-white' : 'border-slate-300 bg-white/90 text-slate-700 hover:bg-white'}`}>
+            {animando ? '■ Viento' : '▶ Viento'}
+          </button>
+        )}
         {VISTAS.map(([t, g, i]) => (
           <button key={t} type="button" title={`Vista ${t.toLowerCase()}`}
             onClick={() => (t === '3D' ? restablecer() : setCam({ ...CAMARA_INICIAL, giro: g, inclinacion: i }))}
@@ -454,6 +525,7 @@ export const Visor3D: React.FC<{ escena: Escena | null; cargando?: boolean }> = 
           role="img" onPointerDown={alBajar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar}
           onPointerLeave={(e) => { if (e.pointerType === 'mouse' && !gesto.current) { setSobre(null); setInfo(null); } }}
           onDoubleClick={restablecer} onContextMenu={(e) => e.preventDefault()} />
+        {animando && hayViento && <canvas ref={capaViento} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true" />}
         {info && (
           <div className="absolute z-10 pointer-events-none rounded-lg bg-slate-900/90 text-white text-xs px-2.5 py-1.5 shadow max-w-[16rem] whitespace-pre-line"
             style={{ left: Math.min(info.x + 12, Math.max(0, tam.w - 260)), top: Math.max(4, info.y - 12) }}>
