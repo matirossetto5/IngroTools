@@ -8,7 +8,8 @@ JavaScript y Python:
     calcular(pestana, datos_json)  -> resultados, memoria (HTML y texto) y segmentos
     memoria(datos_json)            -> varias memorias juntas (memoria completa) en HTML y texto
 
-Pestañas: "canales", "bajantes", "conductales", "presion".
+Pestañas: "canales", "bajantes", "conductales", "presion". Cada resultado trae sus `esquemas` (los mismos dibujos
+del escritorio, como SVG: `reporte/esquemas_svg.py`).
 Sin dependencias externas: el motor de memorias común necesita matplotlib solo para PDF, que acá no se usa;
 si no está instalado se reemplaza por un sustituto vacío (`_sin_matplotlib`).
 """
@@ -65,6 +66,7 @@ def _sin_matplotlib() -> None:
 _sin_matplotlib()
 
 from .reporte import comun as _comun  # noqa: E402
+from .reporte import esquemas_svg as _esq  # noqa: E402
 from .reporte import memoria as _m_canal  # noqa: E402
 from .reporte import memoria_bajantes as _m_bajantes  # noqa: E402
 from .reporte import memoria_conductales as _m_conductales  # noqa: E402
@@ -192,6 +194,38 @@ def _derivados(d: dict) -> str:
     return ""
 
 
+def _esquema(titulo: str, dibujar) -> dict[str, str] | None:
+    """Un esquema como SVG; si la geometría no se puede dibujar (datos a medio cargar), se omite sin tirar abajo el
+    cálculo."""
+    try:
+        return {"titulo": titulo, "svg": dibujar()}
+    except (ValueError, ZeroDivisionError, KeyError, TypeError, OverflowError):
+        return None
+
+
+def _geometria_dibujo(d: dict) -> tuple[str, dict]:
+    """(tipo, parámetros en m) para `svg_canal`, con las mismas claves que `canales_page._geometria_dibujo`."""
+    tipo = d.get("tipo", "rectangular")
+    if tipo == "rectangular":
+        r = d.get("rectangular", {})
+        if r.get("mismaAltura", True):
+            altura_izq = altura_der = _num(r, "altura")
+        else:
+            altura_izq, altura_der = _num(r, "alturaIzq"), _num(r, "alturaDer")
+        factor = _num(r, "factorPct", 50) / 100.0
+        return "Canal rectangular", {
+            "base": _num(r, "base"), "tirante": factor * min(altura_izq, altura_der), "altura_izq": altura_izq,
+            "altura_der": altura_der, "pestana_izq": _num(r, "pestanaIzq", 0), "pestana_der": _num(r, "pestanaDer", 0)}
+    if tipo == "trapezoidal":
+        t = d.get("trapezoidal", {})
+        base, altura, ancho_sup = _num(t, "base"), _num(t, "altura"), _num(t, "anchoSuperior")
+        factor = _num(t, "factorPct", 50) / 100.0
+        return "Canal trapezoidal", {"base": base, "altura": altura, "tirante": factor * altura,
+                                     "talud": ((ancho_sup - base) / 2) / altura if altura else 0.0}
+    c = d.get("circular", {})
+    return "Canal circular", {"diametro": _num(c, "diametro"), "grado": _num(c, "llenado")}
+
+
 def _calcular_canales(d: dict) -> dict[str, Any]:
     ident = _ident(d)
     res = _resolver_canal(d)
@@ -227,7 +261,14 @@ def _calcular_canales(d: dict) -> dict[str, Any]:
             filas.append(_fila("Aviso de chapa", f"No modula con la chapa de 1,22 m; ideal {ideal:.3f} m "
                                f"({piezas} piezas por chapa)"))
     segmentos = _m_canal.memoria_segmentos(res, aporte, n_tramos, faldon, ident, localidad)
+    esquemas = [
+        _esquema("Sección del canal", lambda: _esq.svg_canal(*_geometria_dibujo(d), verifica=verifica)),
+        _esquema("Captación: techo → canaleta", lambda: _esq.svg_captacion(
+            aporte.area_m2, aporte.intensidad_mmh, n_tramos, aporte.caudal_lmin / 60.0, q_evacuar * 1000.0,
+            verifica=verifica, subtitulo=f"{n_tramos} tramo(s)" if n_tramos > 1 else None)),
+    ]
     return {
+        "esquemas": [e for e in esquemas if e],
         "resumen": {"verifica": verifica,
                     "texto": f"Q canal = {res.caudal:.4f} m³/s · Q a evacuar = {q_evacuar:.4f} m³/s"},
         "derivados": _derivados(d), "filas": filas, "avisos": [],
@@ -252,6 +293,8 @@ def _calcular_bajantes(d: dict) -> dict[str, Any]:
     segmentos = _m_bajantes.memoria_bajantes_segmentos(resultados, factor, rugosidad, ident)
     todos = all(r.verifica for r in resultados)
     return {
+        "esquemas": [e for e in [_esquema("Bajantes y sección crítica (flujo anular)",
+                                          lambda: _esq.svg_bajantes(resultados, factor))] if e],
         "resumen": {"verifica": todos,
                     "texto": f"{sum(r.verifica for r in resultados)} de {len(resultados)} tramos verifican"},
         "tabla": {"columnas": ["Tramo", "Nominal", "Ø interno [mm]", "Capacidad [l/s]", "Eficiencia", "Verifica"],
@@ -291,7 +334,11 @@ def _calcular_conductales(d: dict) -> dict[str, Any]:
         texto_costos = f"Longitud total: {costos['longitud_total']:.1f} m"
     segmentos = _m_conductales.memoria_conductales_segmentos(resultados, intensidad, ident)
     todos = all(r.verifica for r in resultados)
+    t0 = tramos[0]
+    perfil = _esquema("Perfil longitudinal de la red", lambda: _esq.svg_conductales(
+        resultados, {"I": intensidad, "S": t0.pendiente, "n": t0.n, "cantidad": t0.cantidad}))
     return {
+        "esquemas": [perfil] if perfil else [],
         "resumen": {"verifica": todos, "texto": texto_costos},
         "tabla": {"columnas": ["Tramo", "Sta [m²]", "Ø [mm]", "V [m/s]", "Q evacuar [m³/s]", "Q cap. [m³/s]",
                                "Ef", "Verifica", "Cota final [m]", "Tapada [m]"],
@@ -338,7 +385,9 @@ def _calcular_presion(d: dict) -> dict[str, Any]:
     segmentos = _m_presion.memoria_presion_segmentos(
         res, fluido, material, _p_presion.rugosidad_mm(material), _d_viscosidad.viscosidad(fluido),
         suma_k, v_max, p_max, automatico, ident)
+    energia = _esquema("Líneas de energía y piezométrica", lambda: _esq.svg_presion(res, cumple_v and cumple_h))
     return {
+        "esquemas": [energia] if energia else [],
         "resumen": {"verifica": cumple_v and cumple_h,
                     "texto": f"Ø {res.diametro * 1000:g} mm · V = {res.velocidad:.2f} m/s · "
                              f"pérdida total = {res.perdida_total:.2f} m"},
