@@ -18,8 +18,10 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from engine.consumption.bills import ElectricBill
-from engine.consumption.csv_import import parse_date, parse_number
+from engine.consumption.bills import FIELD_LABELS, ElectricBill
+from engine.consumption.csv_import import parse_date
+from engine.errors import describe_error
+from engine.formatting import parse_number
 
 _DATE = r"\d{1,2}[/\-.]\d{1,2}[/\-.](?:\d{4}|\d{2})"
 _NUMBER = r"-?\d[\d.,]*"
@@ -128,7 +130,7 @@ class DetectedBill:
                 injected_kwh=self.injected_kwh,
             )
         except ValidationError as exc:
-            raise ValueError(exc.errors()[0]["msg"]) from exc
+            raise ValueError(describe_error(exc, FIELD_LABELS)) from exc
 
 
 def _fold(text: str) -> str:
@@ -217,10 +219,6 @@ def extract_text_and_source(path: str | Path) -> tuple[str, bool]:
         return text, False
     ocr = _ocr_pdf_pages(path)
     return (ocr, True) if ocr else (text, False)
-
-
-def extract_text(path: str | Path) -> str:
-    return extract_text_and_source(path)[0]
 
 
 def _ocr_pdf_pages(path: Path) -> str:
@@ -454,7 +452,3 @@ def detect_bill_in_file(path: str | Path) -> DetectedBill:
         detected.confidence = dict.fromkeys(detected.confidence, "baja")
         detected.warnings.insert(0, "Factura leída desde una foto: revisá todos los datos contra el papel.")
     return detected
-
-
-def detect_bill_in_pdf(path: str | Path) -> DetectedBill:
-    return detect_bill_in_file(path)

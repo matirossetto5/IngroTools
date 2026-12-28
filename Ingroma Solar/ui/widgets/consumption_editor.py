@@ -12,6 +12,7 @@ import calendar
 import datetime as dt
 from pathlib import Path
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtCore import QDate, QSize, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -60,24 +61,22 @@ from engine.consumption.analysis import (
     typical_day_kw,
 )
 from engine.consumption.bill_extract import DetectedBill, detect_bill_in_file
+from engine.consumption.bills import FIELD_LABELS
 from engine.diagrams.charts import (
-    MONTH_LABELS,
     bar_chart_svg,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
 )
-from engine.formatting import num
+from engine.errors import describe_error
+from engine.formatting import num, num_trim
+from engine.months import MONTH_LABELS, MONTH_NAMES
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
 
 _PERIOD_MONTHS = {"Mensual": 1, "Bimestral": 2, "Trimestral": 3}
-_MONTHS = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio",
-    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-]
+_MONTHS = [name.lower() for name in MONTH_NAMES]
 _BILL_HEADERS = ["Desde", "Hasta", "Días", "kWh", "Importe", "$/kWh", "Inyectada kWh"]
 
 
@@ -93,7 +92,6 @@ def _to_qdate(day: dt.date) -> QDate:
 
 def _to_date(qdate: QDate) -> dt.date:
     return dt.date(qdate.year(), qdate.month(), qdate.day())
-
 
 
 class _CurrentTabSizedTabs(QTabWidget):
@@ -123,6 +121,7 @@ class _CurrentTabSizedTabs(QTabWidget):
         page = self.currentWidget()
         return self._current_hint(super().minimumSizeHint(), page.minimumSizeHint() if page else QSize())
 
+
 class ConsumptionEditor(QWidget):
     bills_changed = Signal()
     """Se emite al agregar, quitar o importar facturas."""
@@ -142,7 +141,7 @@ class ConsumptionEditor(QWidget):
         self._setting_total = False
         self._appliance_annual_kwh: list[float] = []
 
-        self.total_spin = NoScrollDoubleSpinBox()
+        self.total_spin = CampoDecimal()
         # Hasta 10 TWh/año: grandes consumidores C&I superan holgadamente 1 GWh/año.
         self.total_spin.setRange(100, 10_000_000_000)
         self.total_spin.setDecimals(0)
@@ -174,7 +173,6 @@ class ConsumptionEditor(QWidget):
         self._refresh_analysis()
 
     # --- análisis gráfico y tabular del consumo vigente -------------------
-
 
     def _build_analysis_section(self) -> QWidget:
         box = QGroupBox("Análisis del consumo")
@@ -377,16 +375,16 @@ class ConsumptionEditor(QWidget):
         self.bill_start_edit.dateChanged.connect(self._sync_bill_end)
         self._sync_bill_end()
 
-        self.bill_kwh_spin = NoScrollDoubleSpinBox()
+        self.bill_kwh_spin = CampoDecimal()
         self.bill_kwh_spin.setRange(0, 1_000_000)
         self.bill_kwh_spin.setDecimals(1)
         self.bill_kwh_spin.setSuffix(" kWh")
-        self.bill_amount_spin = NoScrollDoubleSpinBox()
+        self.bill_amount_spin = CampoDecimal()
         self.bill_amount_spin.setRange(0, 1_000_000_000)
         self.bill_amount_spin.setDecimals(2)
         self.bill_amount_spin.setPrefix("$ ")
         self.bill_amount_spin.setSpecialValueText("(sin importe)")
-        self.bill_injected_spin = NoScrollDoubleSpinBox()
+        self.bill_injected_spin = CampoDecimal()
         self.bill_injected_spin.setRange(0, 1_000_000)
         self.bill_injected_spin.setDecimals(1)
         self.bill_injected_spin.setSuffix(" kWh")
@@ -473,7 +471,7 @@ class ConsumptionEditor(QWidget):
                 injected_kwh=self.bill_injected_spin.value(),
             )
         except ValueError as exc:
-            QMessageBox.warning(self, "Factura inválida", _first_error(exc))
+            QMessageBox.warning(self, "Factura inválida", describe_error(exc, FIELD_LABELS))
             return
         if bill.kwh <= 0:
             QMessageBox.information(self, "Falta el consumo", "Ingresá los kWh facturados.")
@@ -609,6 +607,9 @@ class ConsumptionEditor(QWidget):
                 f"Mes de mayor consumo: {_MONTHS[peak]} "
                 f"({num(analysis.monthly_kwh[peak])} kWh, {num(analysis.seasonality_ratio, 2)}× el promedio)"
             )
+            if analysis.annual_injected_kwh > 0:
+                self.monthly_total_label.setText(
+                    f"{self.monthly_total_label.text()}\nYa inyecta a la red: {num(analysis.annual_injected_kwh)} kWh/año")
             self.bills_warning_label.setText("\n".join(analysis.warnings))
             self.use_bills_button.setEnabled(True)
         self._refresh_analysis()
@@ -738,17 +739,17 @@ class ConsumptionEditor(QWidget):
         self.appliance_combo.addItems(self._appliances.list_names())
         self.appliance_combo.currentTextChanged.connect(self._on_appliance_selected)
 
-        self.appliance_power_spin = NoScrollDoubleSpinBox()
+        self.appliance_power_spin = CampoDecimal()
         self.appliance_power_spin.setRange(1, 20_000)
         self.appliance_power_spin.setValue(100)
         self.appliance_power_spin.setSuffix(" W")
 
-        self.appliance_hours_spin = NoScrollDoubleSpinBox()
+        self.appliance_hours_spin = CampoDecimal()
         self.appliance_hours_spin.setRange(0, 24)
         self.appliance_hours_spin.setValue(1)
         self.appliance_hours_spin.setSuffix(" h/día")
 
-        self.appliance_qty_spin = NoScrollDoubleSpinBox()
+        self.appliance_qty_spin = CampoDecimal()
         self.appliance_qty_spin.setDecimals(0)
         self.appliance_qty_spin.setRange(1, 100)
         self.appliance_qty_spin.setValue(1)
@@ -823,8 +824,8 @@ class ConsumptionEditor(QWidget):
         row = self.appliance_table.rowCount()
         self.appliance_table.insertRow(row)
         self.appliance_table.setItem(row, 0, QTableWidgetItem(name))
-        self.appliance_table.setItem(row, 1, QTableWidgetItem(f"{quantity:g}"))
-        self.appliance_table.setItem(row, 2, QTableWidgetItem(f"{hours:g} h/día"))
+        self.appliance_table.setItem(row, 1, QTableWidgetItem(num(quantity)))
+        self.appliance_table.setItem(row, 2, QTableWidgetItem(f"{num_trim(hours, 2)} h/día"))
         self.appliance_table.setItem(row, 3, QTableWidgetItem(f"{num(annual_kwh)}"))
         self._update_appliance_total()
 
@@ -848,13 +849,6 @@ class ConsumptionEditor(QWidget):
             return
         self._set_total(max(total, self.total_spin.minimum()), None, "Suma de electrodomésticos")
         self.consumption_applied.emit()
-
-
-def _first_error(exc: Exception) -> str:
-    errors = getattr(exc, "errors", None)
-    if callable(errors):
-        return "; ".join(str(e.get("ctx", {}).get("error") or e["msg"]).removeprefix("Value error, ") for e in errors())
-    return str(exc)
 
 
 def _read_text(path: Path) -> str:

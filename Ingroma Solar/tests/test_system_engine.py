@@ -84,6 +84,12 @@ def test_battery_dispatch_conserves_energy_and_raises_self_consumption(represent
     assert balance.self_consumed_kwh > no_battery
     assert balance.self_consumed_kwh <= balance.consumption_kwh + 1e-6
     assert balance.self_consumed_kwh + balance.imported_kwh == pytest.approx(balance.consumption_kwh)
+    # lo que se pierde al cargar y descargar no se aprovecha ni se inyecta: va aparte
+    assert balance.battery_losses_kwh > 0
+    assert balance.self_consumed_kwh + balance.exported_kwh + balance.battery_losses_kwh == pytest.approx(
+        balance.production_kwh)
+    assert balance.battery_losses_kwh == pytest.approx(
+        balance.battery_discharged_kwh * (1 / battery.round_trip_efficiency - 1), rel=0.01)
     with pytest.raises(ValueError):
         simulate_battery_dispatch(production, load, battery, 0, TZ)
 
@@ -96,7 +102,7 @@ def test_tariff_structure_tiers_fixed_and_taxes():
                         tax_rate=0.21)
     assert t.monthly_bill(100) == pytest.approx((10_000 + 1000) * 1.21)
     assert t.monthly_bill(300) == pytest.approx((20_000 + 15_000 + 1000) * 1.21)
-    assert t.marginal_price(250) == pytest.approx(150 * 1.21)
+    assert t.monthly_bill(250) - t.monthly_bill(249) == pytest.approx(150 * 1.21)
     with pytest.raises(ValueError):
         TariffStructure(100, tier1_limit_kwh_per_month=200)
 
@@ -121,12 +127,20 @@ def test_net_metering_carries_credit_between_months_and_net_billing_pays_export_
 
 
 def test_monthly_value_fn_degrades_with_production_and_escalates_prices():
-    monthly = pd.DataFrame({"production": [100.0] * 12, "consumption": [200.0] * 12, "self_consumed": [100.0] * 12})
+    monthly = pd.DataFrame({"production": [100.0] * 12, "consumption": [200.0] * 12, "self_consumed": [100.0] * 12,
+                            "exported": [0.0] * 12})
     fn = make_monthly_value_fn(monthly, TariffStructure(100), CompensationScheme.SELF_CONSUMPTION_ONLY,
                                annual_escalation=0.1)
     assert fn(1, 1200.0) == pytest.approx(120_000)
     assert fn(2, 1200.0) == pytest.approx(132_000)
     assert fn(1, 600.0) == pytest.approx(60_000)
+
+
+def test_monthly_value_fn_does_not_sell_battery_losses():
+    monthly = pd.DataFrame({"production": [100.0] * 12, "consumption": [60.0] * 12, "self_consumed": [60.0] * 12,
+                            "exported": [30.0] * 12})  # 10 kWh por mes se pierden en la batería
+    fn = make_monthly_value_fn(monthly, TariffStructure(100), CompensationScheme.NET_BILLING, export_price_per_kwh=50)
+    assert fn(1, 1200.0) == pytest.approx(12 * (60 * 100 + 30 * 50))
 
 
 def test_estimate_tariff_separates_fixed_and_variable():
@@ -184,6 +198,13 @@ def test_curve_errors_and_missing_columns():
     assert parse_load_curve_csv("a;b\n1;2\n")[1]
     series, errors = parse_load_curve_csv("fecha_hora;kwh\nmal;1\n01/01/2025 00:00;2\n")
     assert len(series) == 1 and len(errors) == 1
+
+
+def test_load_curve_reads_three_decimals_as_decimals():
+    """Un medidor con tres decimales escribe «1,234 kW»; en una factura eso serían miles."""
+    for value, expected in (("1,234", 1.234), ("1.234", 1.234), ("0,042", 0.042), ("1.234,5", 1234.5), ("12", 12.0)):
+        series, errors = parse_load_curve_csv(f"fecha_hora;kwh\n01/01/2025 00:00;{value}\n01/01/2025 01:00;{value}\n")
+        assert not errors and series.tolist() == [expected, expected]
 
 
 def test_load_series_uses_measured_profile(representative_year_weather):

@@ -1,11 +1,8 @@
-"""Memoria técnica: junta el proyecto, el diseño, los diagramas (Etapa 9),
-la producción energética (Etapa 6), el análisis económico (Etapa 7), el
-cumplimiento normativo (Etapa 8) y el cómputo y presupuesto en un único
-reporte HTML autocontenido (una sola página, sin dependencias externas).
-
-El HTML se puede abrir en cualquier navegador y exportar a PDF con
-"Imprimir → Guardar como PDF"; en la UI de escritorio (etapa posterior)
-esto se puede automatizar con el motor de impresión de Qt."""
+"""Memoria técnica: junta el proyecto, el diseño, los diagramas, la producción
+energética, el análisis económico, el cumplimiento normativo y el cómputo y
+presupuesto en un único reporte HTML autocontenido (una sola página, sin
+dependencias externas). El PDF, el Word y el texto salen de los mismos datos
+por el motor común de memorias (ver `technical_common`)."""
 
 from __future__ import annotations
 
@@ -17,7 +14,6 @@ import pandas as pd
 
 from engine.consumption.load_profile import EnergyBalance
 from engine.diagrams.charts import (
-    MONTH_LABELS,
     bar_chart_svg,
     cashflow_chart_svg,
     heatmap_svg,
@@ -26,13 +22,30 @@ from engine.diagrams.charts import (
 )
 from engine.financial.cash_flow import EconomicResult
 from engine.financial.costs import CapexBreakdown
-from engine.formatting import num
+from engine.formatting import num, num_trim
+from engine.models.enums import InstallationType
 from engine.models.project import Project
+from engine.months import MONTH_LABELS
 from engine.regulations.base import ComplianceIssue
 from engine.reports.bom import BOMItem, total_bom_cost
 from engine.reports.company import CompanyProfile
-from engine.reports.html_builder import data_table, esc, html_document, key_value_table, section
-from engine.reports.summaries import CABLE_HEADERS, INSTALLATION_LABELS, PROTECTION_HEADERS
+from engine.reports.html_builder import (
+    data_table,
+    esc,
+    html_document,
+    key_value_table,
+    section,
+)
+from engine.reports.summaries import (
+    BALANCE_NOTE,
+    CABLE_HEADERS,
+    INSTALLATION_LABELS,
+    PROTECTION_HEADERS,
+    balance_destination,
+    balance_monthly_table,
+    balance_rows,
+    balance_supply,
+)
 from engine.simulation.performance import AnnualProductionSummary
 from engine.sizing.calc_steps import CalcMethod, CalcStep
 
@@ -91,6 +104,10 @@ class TechnicalReportData:
     calc_steps: list[CalcStep] = field(default_factory=list)
     """Dimensionamiento paso a paso: fórmula, valores y resultado."""
 
+    @property
+    def off_grid(self) -> bool:
+        return self.project.installation_type == InstallationType.OFF_GRID
+
 
 CALC_STEP_HEADERS = ["Paso", "Fórmula", "Valores", "Resultado"]
 CALC_METHOD_HEADERS = ["Aspecto", "Método o criterio", "Detalle"]
@@ -116,7 +133,7 @@ def _project_summary_section(data: TechnicalReportData) -> str:
         "Tipo de instalación": INSTALLATION_LABELS.get(project.installation_type, project.installation_type.value),
         "Sitio": project.site.name,
         "Ubicación": f"{project.site.latitude:.4f}, {project.site.longitude:.4f}",
-        "País": project.site.country.value,
+        "País": project.site.country.label,
         "Fecha de emisión": (data.report_date or date.today()).strftime("%d/%m/%Y"),  # noqa: DTZ011
         "Proyecto creado el": project.created_at.strftime("%d/%m/%Y"),
         "Potencia instalada": f"{num(data.array_kwp, 2)} kWp",
@@ -218,34 +235,14 @@ def _production_section(data: TechnicalReportData) -> str:
     return section("Producción energética", body)
 
 
-_MONTHS_ES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-
-
 def _consumption_section(data: TechnicalReportData) -> str:
     balance = data.energy_balance
     if balance is None:
         return ""
-    pairs = {
-        "Consumo anual": f"{num(balance.consumption_kwh)} kWh",
-        "Producción solar anual": f"{num(balance.production_kwh)} kWh",
-        "Autoconsumo": f"{num(balance.self_consumed_kwh)} kWh ({num(balance.self_consumption_ratio * 100)} % de lo producido)",
-        "Autosuficiencia": f"{num(balance.self_sufficiency_ratio * 100)} % del consumo cubierto por el sistema",
-        "Excedente exportado": f"{num(balance.exported_kwh)} kWh",
-        "Energía comprada a la red": f"{num(balance.imported_kwh)} kWh",
-    }
+    off_grid = data.off_grid
+    pairs = balance_rows(balance, off_grid)
     if data.consumption_source:
         pairs = {"Origen del consumo": data.consumption_source, **pairs}
-    rows = [
-        [
-            _MONTHS_ES[month - 1],
-            f"{num(row.consumption)}",
-            f"{num(row.production)}",
-            f"{num(row.self_consumed)}",
-            f"{num(row.exported)}",
-            f"{num(row.imported)}",
-        ]
-        for month, row in balance.monthly.iterrows()
-    ]
     body = key_value_table(pairs)
     body += "<h3>Consumo y producción por mes</h3>" + _chart(
         bar_chart_svg(
@@ -256,10 +253,8 @@ def _consumption_section(data: TechnicalReportData) -> str:
         )
     )
     body += "<h3>Destino de la energía solar y origen del consumo</h3>" + _chart(
-        stacked_bar_svg([("Autoconsumo", balance.self_consumed_kwh), ("Excedente", balance.exported_kwh)], unit="kWh"),
-    ) + _chart(
-        stacked_bar_svg([("Cubierto por solar", balance.self_consumed_kwh), ("Comprado a la red", balance.imported_kwh)], unit="kWh"),
-    )
+        stacked_bar_svg(balance_destination(balance, off_grid), unit="kWh"),
+    ) + _chart(stacked_bar_svg(balance_supply(balance, off_grid), unit="kWh"))
     if data.daily_profile_kw:
         body += "<h3>Día típico</h3>" + _chart(
             line_chart_svg(
@@ -267,14 +262,8 @@ def _consumption_section(data: TechnicalReportData) -> str:
             ),
             "Promedio anual por hora del día (hora local).",
         )
-    body += "<h3>Balance mensual (kWh)</h3>" + data_table(
-        ["Mes", "Consumo", "Producción", "Autoconsumo", "Exportado", "Comprado"], rows
-    )
-    body += (
-        "<p><em>El autoconsumo se estima cruzando la producción horaria simulada con una curva de "
-        "carga típica construida a partir del consumo mensual; con una curva medida el resultado puede "
-        "variar.</em></p>"
-    )
+    body += "<h3>Balance mensual (kWh)</h3>" + data_table(*balance_monthly_table(balance, off_grid))
+    body += f'<p class="note">{esc(BALANCE_NOTE)}</p>'
     return section("Consumo y balance energético", body)
 
 
@@ -296,13 +285,7 @@ def _economic_section(data: TechnicalReportData) -> str:
     if data.tariff_rows:
         body += "<h3>Tarifa</h3>" + key_value_table(data.tariff_rows)
     if data.capex is not None and data.capex.total > 0:
-        from dataclasses import fields
-
-        labels = {
-            "modules": "Módulos", "inverters": "Inversores", "batteries": "Baterías", "structure": "Estructura", "electrical_bos": "BOS eléctrico",
-            "installation_labor": "Mano de obra", "engineering": "Ingeniería", "other": "Otros",
-        }
-        parts = [(labels.get(f.name, f.name), getattr(data.capex, f.name)) for f in fields(data.capex) if getattr(data.capex, f.name) > 0]
+        parts = data.capex.parts()
         body += "<h3>Inversión (CAPEX)</h3>" + _chart(stacked_bar_svg(parts, unit=cur)) + data_table(
             ["Rubro", "Monto", "%"],
             [[n, f"{cur} {num(v)}", f"{num(v / data.capex.total * 100)} %"] for n, v in parts]
@@ -346,20 +329,12 @@ def _compliance_section(data: TechnicalReportData) -> str:
             "Cumplimiento normativo",
             "<p>No se detectaron incumplimientos en las reglas evaluadas con los datos de diseño disponibles.</p>",
         )
-    rows = [
-        [
-            issue.code,
-            f'<span class="severity-{issue.severity}">{esc(issue.severity.upper())}</span>',
-            issue.message,
-        ]
+    rows = "".join(
+        f'<tr><td><span class="severity-{issue.severity}">{esc(issue.severity_label)}</span></td>'
+        f"<td>{esc(issue.message)}</td></tr>"
         for issue in data.compliance_issues
-    ]
-    body = "<table class=\"data\"><thead><tr><th>Código</th><th>Severidad</th><th>Detalle</th></tr></thead><tbody>"
-    body += "".join(
-        f"<tr><td>{esc(code)}</td><td>{severity_html}</td><td>{esc(message)}</td></tr>"
-        for code, severity_html, message in rows
     )
-    body += "</tbody></table>"
+    body = f'<table class="data"><thead><tr><th>Resultado</th><th>Detalle</th></tr></thead><tbody>{rows}</tbody></table>'
     return section("Cumplimiento normativo", body)
 
 
@@ -371,7 +346,7 @@ def _bom_section(data: TechnicalReportData) -> str:
         [
             item.category,
             item.description,
-            f"{item.quantity:g}",
+            f"{num_trim(item.quantity)}",
             item.unit,
             f"{cur} {num(item.unit_cost, 2)}",
             f"{cur} {num(item.total_cost, 2)}",

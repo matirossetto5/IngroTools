@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,7 +32,7 @@ from engine.diagrams.array_geometry import DrawingMount, build_system_layout
 from engine.diagrams.array_plan import array_plan_svg
 from engine.diagrams.installation_3d import installation_3d_svg
 from engine.diagrams.single_line_diagram import InverterLane
-from engine.formatting import num
+from engine.formatting import num, num_trim
 from engine.models.enums import InstallationType
 from engine.reports.summaries import (
     system_summary_rows,
@@ -53,7 +54,6 @@ from ui.pages.design_steps.common import (
     _wrap_scroll,
 )
 from ui.widgets.data_table import ResultsTable
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
 
 
@@ -177,14 +177,14 @@ class SizingMixin:
             self._mode_rows.setdefault("_all_rows", []).extend([label_widget, widget])
 
         everyone = tuple(t.value for t in InstallationType)
-        self.max_dcac_spin = NoScrollDoubleSpinBox()
+        self.max_dcac_spin = CampoDecimal()
         self.max_dcac_spin.setRange(1.0, 2.0)
         self.max_dcac_spin.setSingleStep(0.05)
         self.max_dcac_spin.setValue(1.3)
         self.max_dcac_spin.setToolTip("Relación máxima potencia DC / potencia AC por inversor; si el arreglo la supera se suman inversores.")
         add("dcac", "Relación DC/AC máxima por inversor", self.max_dcac_spin, everyone)
 
-        self.design_min_temp_spin = NoScrollDoubleSpinBox()
+        self.design_min_temp_spin = CampoDecimal()
         self.design_min_temp_spin.setRange(_AUTO_MIN_TEMP, 15)
         self.design_min_temp_spin.setDecimals(0)
         self.design_min_temp_spin.setSuffix(" °C")
@@ -204,13 +204,13 @@ class SizingMixin:
             "la óptima es la que maximiza el mes de menor sol; con seguidores no aplica."
         )
         add("orient", "Orientación", self.optimal_orientation_check, everyone)
-        self.tilt_spin = NoScrollDoubleSpinBox()
+        self.tilt_spin = CampoDecimal()
         self.tilt_spin.setRange(0, 90)
         self.tilt_spin.setDecimals(0)
         self.tilt_spin.setValue(30)
         self.tilt_spin.setSuffix(" °")
         add("tilt", "Inclinación de los paneles", self.tilt_spin, everyone)
-        self.azimuth_spin = NoScrollDoubleSpinBox()
+        self.azimuth_spin = CampoDecimal()
         self.azimuth_spin.setRange(0, 359)
         self.azimuth_spin.setDecimals(0)
         self.azimuth_spin.setValue(0)
@@ -232,14 +232,12 @@ class SizingMixin:
         self.utility_criterion_label = QLabel(CRITERION_LABELS[CRITERION_KWP] + " (la planta inyecta todo)")
         add("criterion_u", "Criterio de dimensionamiento", self.utility_criterion_label,
             (InstallationType.UTILITY_SCALE.value,))
-        self.off_grid_criterion_label = QLabel(
-            "Por el mes más desfavorable: el arreglo cubre el consumo diario del mes con menos sol (+10 %)"
-        )
-        self.off_grid_criterion_label.setWordWrap(True)
+        self.off_grid_criterion_label = QLabel("Por el mes más desfavorable (con 10 % de margen)")
+        self.off_grid_criterion_label.setToolTip("El arreglo cubre el consumo diario del mes con menos sol, más 10 %.")
         add("criterion_o", "Criterio de dimensionamiento", self.off_grid_criterion_label,
             (InstallationType.OFF_GRID.value,))
 
-        self.sizing_coverage_spin = NoScrollDoubleSpinBox()
+        self.sizing_coverage_spin = CampoDecimal()
         self.sizing_coverage_spin.setRange(0.05, 1.0)
         self.sizing_coverage_spin.setSingleStep(0.05)
         self.sizing_coverage_spin.setDecimals(2)
@@ -247,7 +245,7 @@ class SizingMixin:
         self.sizing_coverage_spin.setToolTip("Fracción del consumo anual a cubrir (la misma del paso Consumo).")
         add("coverage", "Cobertura objetivo (0-1)", self.sizing_coverage_spin, with_choice)
 
-        self.target_kwp_spin = NoScrollDoubleSpinBox()
+        self.target_kwp_spin = CampoDecimal()
         self.target_kwp_spin.setRange(0, 1_000_000)
         self.target_kwp_spin.setDecimals(1)
         self.target_kwp_spin.setSuffix(" kWp")
@@ -256,13 +254,13 @@ class SizingMixin:
         self.sizing_criterion_combo.currentIndexChanged.connect(self._sync_criterion_inputs)
         self.target_kwp_spin.valueChanged.connect(self._on_target_kwp_typed)
 
-        self.autonomy_hours_spin = NoScrollDoubleSpinBox()
+        self.autonomy_hours_spin = CampoDecimal()
         self.autonomy_hours_spin.setRange(1, 96)
         self.autonomy_hours_spin.setValue(12)
         self.autonomy_hours_spin.setSuffix(" h")
         add("hours", "Autonomía de la batería", self.autonomy_hours_spin, (InstallationType.HYBRID.value,))
 
-        self.autonomy_days_spin = NoScrollDoubleSpinBox()
+        self.autonomy_days_spin = CampoDecimal()
         self.autonomy_days_spin.setRange(0.5, 10)
         self.autonomy_days_spin.setSingleStep(0.5)
         self.autonomy_days_spin.setValue(1.0)
@@ -283,7 +281,7 @@ class SizingMixin:
         add("tw", "Ancho (cuerda) de la mesa", self.table_width_spin, utility)
         self.tables_per_row_spin = _int_spin(20, 1, 500)
         add("tpr", "Mesas por fila", self.tables_per_row_spin, utility)
-        self.gcr_spin = NoScrollDoubleSpinBox()
+        self.gcr_spin = CampoDecimal()
         self.gcr_spin.setRange(0.1, 0.9)
         self.gcr_spin.setSingleStep(0.05)
         self.gcr_spin.setValue(0.35)
@@ -314,6 +312,8 @@ class SizingMixin:
         uses_battery = mode in (InstallationType.OFF_GRID.value, InstallationType.HYBRID.value)
         self.battery_group.setVisible(uses_battery)
         self.cost_battery_widgets_visible(uses_battery)
+        self._sync_tariff_rows(InstallationType(mode))
+        self._sync_default_terms(InstallationType(mode))
         self.consumption_group.setTitle(
             "Consumo y cobertura" if mode != InstallationType.UTILITY_SCALE.value
             else "Consumo local (opcional: la planta inyecta toda su producción)"
@@ -444,18 +444,20 @@ class SizingMixin:
                 "eficiencia de la ficha, o la producción quedará subestimada."
             )
         dc_ac = result.array_kwp * 1000 / (result.n_inverters * inverter.pac_max_w) if inverter.pac_max_w else 0.0
+        # En un aislado el inversor se elige por la demanda, no por los paneles.
+        off_grid = result.installation_type == InstallationType.OFF_GRID
         if dc_ac > 1.4:
             warnings.append(
                 f"Relación DC/AC de {num(dc_ac, 2)}: habrá recorte de potencia en las horas pico. "
                 "Elegí un inversor mayor o bajá el máximo DC/AC para sumar inversores."
             )
-        elif 0 < dc_ac < 0.8:
+        elif 0 < dc_ac < 0.8 and not off_grid:
             warnings.append(f"Relación DC/AC de {num(dc_ac, 2)}: el inversor trabaja subutilizado.")
         self.sizing_warning_label.setText("\n".join(warnings))
         for warning in warnings:
             self._append_result("ATENCIÓN: " + warning)
 
-        dcac_tone = "good" if 0.8 <= dc_ac <= 1.4 else "warn"
+        dcac_tone = "good" if dc_ac <= 1.4 and (dc_ac >= 0.8 or off_grid) else "warn"
         cards = [
             ("Potencia del arreglo", f"{num(result.array_kwp, 2)} kWp", None),
             ("Paneles", f"{num(result.n_panels)} × {num(panel.stc_power_w)} W", None),
@@ -547,13 +549,18 @@ class SizingMixin:
         cfg = sizing.inverter_groups[0].string_configuration
         electrical = self._state.design.electrical
         phases = 3 if inverter.vac_nominal_v >= 300 else 1
+        grid = sizing.installation_type != InstallationType.OFF_GRID
         data = SingleLineDiagramData(
             array_kwp=sizing.array_kwp, n_strings=cfg.strings_per_inverter, panels_per_string=cfg.panels_per_string,
             mppt_inputs=cfg.mppt_inputs,
-            panel_name=panel.name, panel_voc_v=panel.v_oc_ref, panel_isc_a=panel.i_sc_ref,
+            panel_name=panel.name,
             inverter_name=inverter.name, n_inverters=sizing.n_inverters,
             panel_power_w=panel.stc_power_w, inverter_power_kw=inverter.pac_max_w / 1000,
-            grid_text=f"Red {'trifásica' if phases == 3 else 'monofásica'} {num(inverter.vac_nominal_v)} V",
+            grid_text=(f"{'Red trifásica' if phases == 3 else 'Red monofásica'} {num(inverter.vac_nominal_v)} V"
+                       if grid else f"{'Trifásico' if phases == 3 else 'Monofásico'} {num(inverter.vac_nominal_v)} V"),
+            has_grid=grid,
+            battery_text=(f"{sizing.n_batteries} × {self._state.design.battery_name} "
+                          f"({num(sizing.battery_bank_usable_kwh, 1)} kWh útiles)" if sizing.n_batteries else None),
         )
         data.n_strings = sizing.n_strings_total
         data.lanes = [
@@ -585,10 +592,9 @@ class SizingMixin:
         data.rcd_text = rcd.name.removeprefix("Interruptor diferencial ") if rcd is not None else None
         data.spd_dc_text = spd_dc.name.split(", ", 1)[-1] if spd_dc is not None else None
         data.spd_ac_text = spd_ac.name.split(", ", 1)[-1] if spd_ac is not None else None
-        section = lambda value: num(value, 1).removesuffix(",0")
-        data.dc_cable_text = f"Cable solar {section(dc.section_mm2)} mm² · {num(dc.length_m)} m"
-        data.ac_cable_text = f"{4 if ac.phases == 3 else 2} × {section(ac.section_mm2)} mm² · {num(ac.length_m)} m"
-        data.pe_text = f"{section(electrical.pe_section_mm2)} mm²"
+        data.dc_cable_text = f"Cable solar {num_trim(dc.section_mm2)} mm² · {num(dc.length_m)} m"
+        data.ac_cable_text = f"{4 if ac.phases == 3 else 2} × {num_trim(ac.section_mm2)} mm² · {num(ac.length_m)} m"
+        data.pe_text = f"{num_trim(electrical.pe_section_mm2)} mm²"
         data.lanes = []
         for sizing_group, elec in zip(sizing.inverter_groups, electrical.groups, strict=False):
             gcfg = sizing_group.string_configuration
@@ -606,8 +612,8 @@ class SizingMixin:
                                 if lane_switch is not None else None),
                 ac_breaker_rating_a=lane_breaker.rated_current_a if lane_breaker is not None else None,
                 rcd_text=lane_rcd.name.removeprefix("Interruptor diferencial ") if lane_rcd is not None else None,
-                dc_cable_text=f"Cable solar {section(elec.dc_cable.section_mm2)} mm² · {num(elec.dc_cable.length_m)} m",
-                ac_cable_text=(f"{4 if elec.ac_cable.phases == 3 else 2} × {section(elec.ac_cable.section_mm2)} mm² · "
+                dc_cable_text=f"Cable solar {num_trim(elec.dc_cable.section_mm2)} mm² · {num(elec.dc_cable.length_m)} m",
+                ac_cable_text=(f"{4 if elec.ac_cable.phases == 3 else 2} × {num_trim(elec.ac_cable.section_mm2)} mm² · "
                                f"{num(elec.ac_cable.length_m)} m"),
             ))
         return data

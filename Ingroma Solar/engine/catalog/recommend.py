@@ -24,7 +24,10 @@ import numpy as np
 import pandas as pd
 
 from engine.catalog.browse import ORIGIN_CUSTOM
-from engine.catalog.panel import DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V, vmp_temperature_coefficient
+from engine.catalog.panel import (
+    DEFAULT_MODULE_MAX_SYSTEM_VOLTAGE_V,
+    vmp_temperature_coefficient,
+)
 from engine.formatting import num
 from engine.models.enums import InstallationType
 from engine.sizing.string_config import (
@@ -92,11 +95,11 @@ class RecommendationCriteria:
 def panel_criteria_text(criteria: RecommendationCriteria, inverter: dict | None) -> list[str]:
     """Criterios de panel en palabras, para mostrarlos al usuario."""
     low, high = criteria.panel_power_range_w
-    power = f"entre {low:.0f} y {high:.0f} W" if high else f"de {low:.0f} W o más"
+    power = f"entre {num(low)} y {num(high)} W" if high else f"de {num(low)} W o más"
     lines = [f"Potencia {power}", f"Eficiencia de {num(MIN_PANEL_EFFICIENCY_PCT)} % o más (las más altas primero)"]
     if criteria.hot_site:
         lines.append(
-            f"Sitio caluroso (máx. {criteria.max_air_temp_c:.0f} °C): coef. de temperatura "
+            f"Sitio caluroso (máx. {num(criteria.max_air_temp_c)} °C): coef. de temperatura "
             f"≥ {num(HOT_SITE_MIN_GAMMA, 2)} %/°C"
         )
     if inverter:
@@ -159,7 +162,7 @@ def recommend_panels(
         return panels.iloc[0:0].assign(reason=pd.Series(dtype=str))
     chosen = panels[ok].copy()
     chosen["reason"] = (
-        numeric.loc[ok, "stc_power_w"].map(lambda w: f"{w:.0f} W")
+        numeric.loc[ok, "stc_power_w"].map(lambda w: f"{num(w)} W")
         + " · eficiencia " + numeric.loc[ok, "efficiency_pct"].map(lambda e: f"{num(e, 1)} %")
         + " · coef. temp. " + numeric.loc[ok, "gamma_pmp"].map(lambda g: f"{num(g, 2)} %/°C")
         + strings[ok]

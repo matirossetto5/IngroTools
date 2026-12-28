@@ -46,7 +46,7 @@ def test_panel_table_covers_cec(catalog):
 
 def test_inverter_table_includes_custom_items():
     catalog = ComponentCatalog()
-    catalog.inverters.add_custom(Inverter(
+    catalog.inverters.custom.add(Inverter(
         name="Propio 5k", manufacturer="Acme", inverter_type=InverterType.HYBRID, pac_max_w=5000, pdc0_w=5200,
         vdc0_v=360, pso_w=5, c0=0, c1=0, c2=0, c3=0, pnt_w=1, vdc_max_v=550, idc_max_a=20,
         mppt_low_v=200, mppt_high_v=500, vac_nominal_v=230,
@@ -113,7 +113,7 @@ def test_consumption_analysis_is_consistent():
     monthly = [400.0, 380, 350, 320, 330, 360, 475, 470, 340, 330, 350, 400]
     day = typical_day_kw(monthly)
     assert len(day) == 12 and all(len(r) == 24 for r in day)
-    from engine.consumption.bills import DAYS_IN_MONTH
+    from engine.months import DAYS_IN_MONTH
     # Cada día típico reparte exactamente el consumo diario del mes.
     for m in range(12):
         assert sum(day[m]) == pytest.approx(monthly[m] / DAYS_IN_MONTH[m])
@@ -122,7 +122,7 @@ def test_consumption_analysis_is_consistent():
     assert ov.peak_month == 6 and ov.low_month == 3
     assert len(mean_day_kw(day)) == 24
     assert len(monthly_rows(monthly)) == 12 and len(hourly_rows(day)) == 24
-    assert monthly_rows([0.0] * 12)[0][3] == "0.0 %"  # sin dividir por cero
+    assert monthly_rows([0.0] * 12)[0][3] == "0,0 %"  # sin dividir por cero
 
 
 def test_typical_day_uses_measured_profile():

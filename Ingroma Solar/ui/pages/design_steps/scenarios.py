@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from engine.formatting import num_trim, read_number
 from engine.reports.scenarios import scenario_comparison_table
 from ui.pages.design_steps.common import (
     _CALC_ORDER,
@@ -29,6 +31,18 @@ from ui.pages.design_steps.common import (
 )
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.status_banner import STALE
+
+
+def _mark_best(table: ResultsTable, best) -> None:
+    """Resalta en verde el mejor valor de cada fila."""
+    bold = QFont(table.font())
+    bold.setBold(True)
+    for r, columns in enumerate(best):
+        for c in columns:
+            item = table.item(r, c)
+            item.setFont(bold)
+            item.setForeground(QColor("#1f7a45"))
+            item.setBackground(QColor("#e3f3e8"))
 
 
 class ScenariosMixin:
@@ -94,7 +108,6 @@ class ScenariosMixin:
             "estaban cargados al agregarla. Al terminar, el diseño vuelve a su estado."
         ))
         self._alternatives: list[dict[str, Any]] = []
-        self._alternative_snapshots: list[dict[str, Any] | None] = []
         self._in_batch = False
         row = QHBoxLayout()
         self.add_alternative_button = QPushButton("Agregar la selección actual")
@@ -114,7 +127,10 @@ class ScenariosMixin:
             ["Alternativa", "Panel", "Inversor", "Costo por panel", "Costo por inversor"]
         )
         self.alternatives_table.setMaximumHeight(170)
-        self.alternatives_table.horizontalHeader().setStretchLastSection(True)
+        header = self.alternatives_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        for column in (1, 2):  # los nombres del panel y del inversor se llevan lo que sobra
+            header.setSectionResizeMode(column, QHeaderView.Stretch)
         outer.addWidget(self.alternatives_table)
         self.alternatives_result_table = ResultsTable()
         self.alternatives_result_table.setVisible(False)
@@ -159,11 +175,14 @@ class ScenariosMixin:
             self._refresh_alternatives_table()
 
     def _refresh_alternatives_table(self) -> None:
+        # Al cambiar la lista, la comparación anterior ya no corresponde a estas alternativas.
+        self.alternatives_result_table.setVisible(False)
+        self.alternative_pick_row.setVisible(False)
         table = self.alternatives_table
         table.setRowCount(len(self._alternatives))
         for r, alt in enumerate(self._alternatives):
             for c, text in enumerate((self._alternative_label(r), alt["panel"], alt["inverter"],
-                                      f"{alt['panel_cost']:g}", f"{alt['inverter_cost']:g}")):
+                                      num_trim(alt["panel_cost"], 2), num_trim(alt["inverter_cost"], 2))):
                 item = QTableWidgetItem(text)
                 if c < 3:
                     item.setFlags(item.flags() & ~Qt.ItemIsEditable)
@@ -176,11 +195,8 @@ class ScenariosMixin:
         for r, alt in enumerate(self._alternatives):
             for column, key in ((3, "panel_cost"), (4, "inverter_cost")):
                 item = self.alternatives_table.item(r, column)
-                try:
-                    value = float(item.text().replace(",", ".")) if item is not None else alt[key]
-                except ValueError:
-                    value = -1.0
-                if value < 0:
+                value = read_number(item.text()) if item is not None else alt[key]
+                if value is None or value < 0:
                     QMessageBox.warning(
                         self, "Costo inválido",
                         f"{self._alternative_label(r)}: el costo «{item.text() if item else ''}» no es un número válido.",
@@ -283,7 +299,6 @@ class ScenariosMixin:
                         self._run_economics()
         finally:
             self.compare_alternatives_button.setEnabled(True)
-        self._alternative_snapshots = snapshots
         self._show_alternatives_result(snapshots, errors)
         self._append_result(f"\nComparación de {len(snapshots)} alternativas lista (paso Informe).")
 
@@ -303,14 +318,7 @@ class ScenariosMixin:
         if len(shown) >= 1:
             table = scenario_comparison_table(shown)
             self.alternatives_result_table.set_rows(table.headers, table.rows, align_right_from=None)
-            bold = QFont(self.alternatives_result_table.font())
-            bold.setBold(True)
-            for r, marks in enumerate(table.best):
-                for c in marks:
-                    item = self.alternatives_result_table.item(r, c)
-                    item.setFont(bold)
-                    item.setForeground(QColor("#1f7a45"))
-                    item.setBackground(QColor("#e3f3e8"))
+            _mark_best(self.alternatives_result_table, table.best)
             if failed:
                 row = self.alternatives_result_table.rowCount()
                 self.alternatives_result_table.insertRow(row)
@@ -400,14 +408,7 @@ class ScenariosMixin:
             [(v.label or f"Versión {v.version_number}", v.design_snapshot) for v in versions]
         )
         self.scenarios_table.set_rows(table.headers, table.rows, align_right_from=None)
-        bold = QFont(self.scenarios_table.font())
-        bold.setBold(True)
-        for r, marks in enumerate(table.best):
-            for c in marks:
-                item = self.scenarios_table.item(r, c)
-                item.setFont(bold)
-                item.setForeground(QColor("#1f7a45"))
-                item.setBackground(QColor("#e3f3e8"))
+        _mark_best(self.scenarios_table, table.best)
 
     def _selected_scenario(self):
         project = self._require_project()

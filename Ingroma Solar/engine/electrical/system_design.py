@@ -40,9 +40,12 @@ from engine.electrical.protections import (
     string_fuse_conflict_message,
     string_fuse_exceeds_module_rating,
 )
-from engine.electrical.standard_sizes import STANDARD_CROSS_SECTIONS_MM2, round_up_protection_rating
+from engine.electrical.standard_sizes import (
+    STANDARD_CROSS_SECTIONS_MM2,
+    round_up_protection_rating,
+)
 from engine.electrical.voltage_drop import compute_voltage_drop_percent
-from engine.formatting import num
+from engine.formatting import num, num_trim
 from engine.sizing.string_config import DEFAULT_MIN_CELL_TEMP_C, StringConfiguration
 
 MIN_DC_SECTION_MM2 = 4.0
@@ -153,7 +156,7 @@ class ElectricalDesign:
     @property
     def grounding_cable(self) -> CableSpec:
         return CableSpec(
-            name=f"Conductor de protección (PE) {self.pe_section_mm2:g} mm²",
+            name=f"Conductor de protección (PE) {num_trim(self.pe_section_mm2)} mm²",
             cross_section_mm2=self.pe_section_mm2, max_current_a=1.0, max_voltage_v=1000.0,
         )
 
@@ -173,7 +176,7 @@ def _section_by_ampacity(current_a: float, table: dict[float, float], derating: 
         if section >= minimum and section in table and table[section] * derating >= current_a:
             return section
     raise ValueError(
-        f"Ninguna sección normalizada alcanza para {num(current_a)} A con factor {derating:g}: "
+        f"Ninguna sección normalizada alcanza para {num(current_a)} A con factor {num_trim(derating, 2)}: "
         "hacen falta conductores en paralelo o una canalización con mejor ventilación"
     )
 
@@ -206,7 +209,7 @@ def _size_cable(
     ampacity = table[section] * derating
     drop = compute_voltage_drop_percent(operating_current_a, length_m, section, voltage_v, phases=phases)
     spec = CableSpec(
-        name=f"{cable_name} {section:g} mm²", cross_section_mm2=section, max_current_a=ampacity,
+        name=f"{cable_name} {num_trim(section)} mm²", cross_section_mm2=section, max_current_a=ampacity,
         max_voltage_v=max_voltage_v,
     )
     return CableSizing(
@@ -260,7 +263,7 @@ def design_electrical_system(
             warnings.append(string_fuse_conflict_message(panel.i_sc_ref, fuse_a, panel.max_series_fuse_a))
         elif fuse_a is not None and panel.max_series_fuse_a is None:
             warnings.append(
-                f"Fusible de string {fuse_a:g} A: verificá que no supere el fusible serie máximo de la ficha del "
+                f"Fusible de string {num_trim(fuse_a)} A: verificá que no supere el fusible serie máximo de la ficha del "
                 "panel (el catálogo no tiene ese dato)"
             )
         if string_voc > panel.design_max_system_voltage_v:
@@ -279,7 +282,7 @@ def design_electrical_system(
         if fuse_a is not None:
             protections.append(ProtectionSizing(
                 "Lado DC, por polo de cada string",
-                ProtectionDevice(name=f"Fusible gPV {fuse_a:g} A", protection_type=ProtectionType.FUSE,
+                ProtectionDevice(name=f"Fusible gPV {num_trim(fuse_a)} A", protection_type=ProtectionType.FUSE,
                                  rated_current_a=fuse_a, rated_voltage_v=_round_voltage(string_voc)),
                 n_strings * 2,
                 f"{parallel} strings en paralelo por MPPT: 1,5 × Isc ≤ In ≤ 2,4 × Isc y no más "
@@ -289,7 +292,7 @@ def design_electrical_system(
         inputs_text = f" por entrada ({cfg.mppt_inputs} entradas MPPT)" if cfg.mppt_inputs > 1 else ""
         protections.append(ProtectionSizing(
             "Lado DC, antes del inversor",
-            ProtectionDevice(name=f"Seccionador DC bajo carga {dc_switch_a:g} A{inputs_text}",
+            ProtectionDevice(name=f"Seccionador DC bajo carga {num_trim(dc_switch_a)} A{inputs_text}",
                              protection_type=ProtectionType.DISCONNECT_SWITCH, rated_current_a=dc_switch_a,
                              rated_voltage_v=_round_voltage(string_voc)),
             n_inverters,
@@ -305,17 +308,17 @@ def design_electrical_system(
         ))
         protections.append(ProtectionSizing(
             "Lado AC, salida de cada inversor",
-            ProtectionDevice(name=f"Interruptor termomagnético {breaker_a:g} A curva C, {4 if ac_phases == 3 else 2} polos",
+            ProtectionDevice(name=f"Interruptor termomagnético {num_trim(breaker_a)} A curva C, {4 if ac_phases == 3 else 2} polos",
                              protection_type=ProtectionType.CIRCUIT_BREAKER, rated_current_a=breaker_a,
                              rated_voltage_v=inverter.vac_nominal_v, breaking_capacity_ka=AC_BREAKER_BREAKING_KA),
             n_inverters,
-            f"Ib = {num(i_ac, 1)} A ≤ In ≤ Iz = {num(ac.ampacity_a)} A; poder de corte ≥ {AC_BREAKER_BREAKING_KA:g} kA "
+            f"Ib = {num(i_ac, 1)} A ≤ In ≤ Iz = {num(ac.ampacity_a)} A; poder de corte ≥ {num_trim(AC_BREAKER_BREAKING_KA)} kA "
             "(verificar con la Icc del punto de conexión)",
         ))
         rcd_a = round_up_protection_rating(max(breaker_a, 25))
         protections.append(ProtectionSizing(
             "Lado AC, salida de cada inversor",
-            ProtectionDevice(name=f"Interruptor diferencial {rcd_a:g} A {RCD_SENSITIVITY_MA} mA tipo A",
+            ProtectionDevice(name=f"Interruptor diferencial {num_trim(rcd_a)} A {RCD_SENSITIVITY_MA} mA tipo A",
                              protection_type=ProtectionType.CIRCUIT_BREAKER, rated_current_a=rcd_a,
                              rated_voltage_v=inverter.vac_nominal_v),
             n_inverters,

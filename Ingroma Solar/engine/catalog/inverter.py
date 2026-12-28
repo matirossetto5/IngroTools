@@ -15,6 +15,18 @@ class InverterType(StrEnum):
     MICRO = "micro"
     HYBRID = "hybrid"
 
+    @property
+    def label(self) -> str:
+        return INVERTER_TYPE_LABELS[self]
+
+
+INVERTER_TYPE_LABELS = {
+    InverterType.STRING: "String",
+    InverterType.CENTRAL: "Central",
+    InverterType.MICRO: "Microinversor",
+    InverterType.HYBRID: "Híbrido",
+}
+
 
 class Inverter(BaseModel):
     """Inversor con los parámetros del modelo Sandia, suficientes para

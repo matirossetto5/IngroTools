@@ -23,22 +23,30 @@ import unicodedata
 import pandas as pd
 from pvlib.location import Location
 
-from engine.climate import MONTH_NAMES, hourly_matrix, monthly_climate
+from engine.climate import hourly_matrix, monthly_climate
 from engine.climate.weather import WeatherSeries
 from engine.diagrams.charts import (
-    MONTH_LABELS,
     bar_chart_svg,
     cashflow_chart_svg,
     heatmap_svg,
     line_chart_svg,
 )
 from engine.diagrams.sun_path import sun_path_svg
+from engine.formatting import num_trim, read_number
 from engine.models import CountryCode, Site
-from engine.quick import ARGENTINE_CITIES, QuickAssumptions, build_quick_quote, find_city
+from engine.months import MONTH_LABELS, MONTH_NAMES
+from engine.quick import (
+    ARGENTINE_CITIES,
+    QuickAssumptions,
+    build_quick_quote,
+    find_city,
+)
 from engine.reports.company import CompanyProfile
-from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
+from engine.reports.quick_proposal import (
+    QuickProposalData,
+    generate_quick_proposal_html,
+)
 
-MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 ANIO_TMY = 2023  # año sin bisiestos al que se llevan los doce meses del TMY (cada mes viene de un año distinto)
 
 SUPUESTOS = QuickAssumptions()
@@ -50,7 +58,7 @@ def _f(valor: float) -> str:
 
 
 def _spec() -> list[dict]:
-    meses = [{"tipo": "num", "k": f"mes_{i + 1}", "etiqueta": MESES[i], "unidad": "kWh"} for i in range(12)]
+    meses = [{"tipo": "num", "k": f"mes_{i + 1}", "etiqueta": MONTH_LABELS[i], "unidad": "kWh"} for i in range(12)]
     return [
         {
             "titulo": "Ubicación y consumo", "abierta": True, "campos": [
@@ -178,14 +186,32 @@ def clima_despejado(sitio) -> WeatherSeries:
 
 # -------------------------------------------------------------------------------------------------------- calcular
 
+_MILES = {"consumo_anual", "precio_kwh", "area_techo", "dolar", *(f"mes_{i + 1}" for i in range(12))}
+"""Campos con valores grandes: «4.800» son cuatro mil ochocientos. En el resto, un punto solo es decimal (-31.420)."""
+
+
+_RANGOS: dict[str, tuple[str, float, float]] = {
+    "area_techo": ("Techo disponible", 0, 100_000), "alt": ("Altitud", -500, 7000),
+    "costo_wp": ("Costo llave en mano", 0.1, 10), "dolar": ("Dólar", 1, 1_000_000),
+    "autoconsumo": ("Consumo durante el día", 10, 100), "precio_inyeccion": ("Precio de la energía inyectada", 0, 100),
+    "aumento_tarifa": ("Aumento anual de tarifa", -10, 50), "degradacion": ("Degradación de los paneles", 0, 5),
+    "anios": ("Vida útil considerada", 1, 40), "mantenimiento": ("Mantenimiento anual", 0, 20),
+    "panel_wp": ("Potencia de cada panel", 50, 1000), "panel_m2": ("Superficie de cada panel", 0.2, 5),
+}
+"""Límites de cada dato (los del asistente rápido del escritorio): fuera de ellos el resultado no tiene sentido."""
+
+
 def _num(datos: dict, k: str, defecto: float | None = None) -> float | None:
-    t = str(datos.get(k, "")).strip().replace(",", ".")
+    t = str(datos.get(k, "")).strip()
     if not t:
         return defecto
-    try:
-        return float(t)
-    except ValueError:
-        raise ValueError(f"«{datos[k]}» no es un número") from None
+    valor = read_number(t, lone_separator_is_decimal=k not in _MILES)
+    if valor is None:
+        raise ValueError(f"«{t}» no es un número")
+    nombre, minimo, maximo = _RANGOS.get(k, ("", valor, valor))
+    if not minimo <= valor <= maximo:
+        raise ValueError(f"{nombre}: tiene que estar entre {num_trim(minimo, 2)} y {num_trim(maximo, 2)}")
+    return valor
 
 
 def _sitio(datos: dict) -> Site:
@@ -304,6 +330,7 @@ def calcular(tipo: str, entrada_json: str) -> str:
 def _calcular(entrada: dict) -> dict:
     datos = entrada.get("datos", {})
     sitio = _sitio(datos)
+    avisos_carga: list[str] = []
 
     mensual = [_num(datos, f"mes_{i + 1}") for i in range(12)]
     if all(m is not None for m in mensual):
@@ -312,6 +339,10 @@ def _calcular(entrada: dict) -> dict:
         consumo_mensual, anual = [float(m) for m in mensual], float(sum(mensual))
     else:
         consumo_mensual, anual = None, _num(datos, "consumo_anual")
+        cargados = sum(m is not None for m in mensual)
+        if cargados:
+            avisos_carga.append(f"Cargaste {cargados} de los 12 meses de consumo: para usar el consumo mes a mes hacen "
+                                "falta los 12. Se calculó con el consumo anual.")
     if not anual or anual <= 0:
         raise ValueError("Ingresá el consumo anual en kWh")
     precio = _num(datos, "precio_kwh")
@@ -321,20 +352,18 @@ def _calcular(entrada: dict) -> dict:
     if techo is not None and techo <= 0:
         techo = None
 
-    avisos_clima = []
     tmy = entrada.get("clima")
     clima = None
     if tmy:
         try:
             clima = clima_pvgis(sitio, tmy)
         except Exception as e:
-            avisos_clima.append(f"No se pudo leer el clima de PVGIS ({e}).")
+            avisos_carga.append(f"No se pudo leer el clima de PVGIS ({e}).")
     if clima is None:
         clima = clima_despejado(sitio)
 
     cot = build_quick_quote(clima, anual, precio, roof_area_m2=techo, assumptions=_supuestos(datos),
                             monthly_consumption_kwh=consumo_mensual)
-    avisos = list(cot.warnings)
     empresa = CompanyProfile(name=str(datos.get("empresa", "")).strip() or "Ingroma Solar",
                              phone=str(datos.get("telefono", "")).strip(), email=str(datos.get("mail", "")).strip(),
                              professional=str(datos.get("profesional", "")).strip())
@@ -352,5 +381,6 @@ def _calcular(entrada: dict) -> dict:
         "consumo_mensual": list(cot.monthly_consumption_kwh), "estacional": bool(cot.seasonal),
         "clima": {"fuente": clima.source, "etiqueta": clima.source_label, "respaldo": bool(clima.is_fallback)},
         "graficos_clima": _graficos_clima(clima),
-        "advertencias": avisos_clima + avisos, "avisos_internos": list(cot.internal_warnings), "ofertas": ofertas,
+        "advertencias": avisos_carga + list(cot.warnings) + list(cot.internal_warnings),  # los internos no van en la propuesta
+        "ofertas": ofertas,
     }

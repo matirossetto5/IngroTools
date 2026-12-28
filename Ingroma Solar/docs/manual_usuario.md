@@ -1,27 +1,85 @@
 # Manual de usuario — Ingroma Solar
 
-## 1. Instalación
+## Instalación
 
 1. Ejecutá `IngromaSolar-Setup-<versión>.exe`.
 2. Seguí el asistente (podés elegir crear un acceso directo en el Escritorio).
 3. Al finalizar, la app queda disponible en el menú Inicio como **Ingroma Solar**.
 
-La primera vez que se abre, crea automáticamente una base de datos local en:
+La primera vez que se abre crea la carpeta `%USERPROFILE%\.ingroma_solar`, donde
+guarda los proyectos, el catálogo propio y el clima descargado (ver
+[Respaldo](#respaldo)).
 
-```
-%USERPROFILE%\.ingroma_solar\ingroma_solar.db
-```
+## Las pestañas
 
-Ahí se guardan todos los proyectos, clientes y versiones de diseño. Para
-hacer una copia de seguridad, alcanza con copiar ese archivo.
+La app tiene cinco pestañas: **Asistente rápido** (una propuesta en minutos),
+**Proyectos**, **Diseño** (el cálculo completo, en 8 pasos), **Clima** y
+**Catálogo**.
 
-## 2. Flujo de trabajo
+En los campos numéricos la coma es decimal; el punto sirve de decimal o de
+separador de miles: «6.200» kWh son seis mil doscientos.
 
-La app tiene cuatro pestañas: **Proyectos**, **Diseño**, **Clima** y **Catálogo**.
+## Asistente rápido
 
-### 2.1 Crear un proyecto
+Arma una propuesta en menos de dos minutos, sin pasar por el diseño detallado:
 
-En la pestaña **Proyectos**:
+1. Elegí la **ciudad** de la instalación.
+2. Agregá tus **facturas en PDF** con «Agregar facturas PDF…» (o arrastralas a la ventana; podés sumar varias, cuantas más mejor: con un año completo la estimación es más precisa), o cargá a mano los datos de una sola. La tabla muestra qué se leyó de cada una; las marcadas «⚠ Revisar» conviene controlarlas contra el papel.
+3. Indicá los **m² de techo** libres (o dejá «No sé»).
+4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
+
+Con facturas que cubran al menos 9 meses (un año completo es lo ideal) el asistente aprovecha **cómo varía tu consumo durante el año**: calcula el ahorro mes por mes y muestra un gráfico de consumo y generación. Si consumís más cuando los paneles generan menos (por ejemplo, calefacción eléctrica en invierno), el ahorro baja respecto de un consumo parejo; con menos meses se reparte el total en forma pareja y se avisa. La propuesta en PDF incluye el mismo gráfico.
+
+Arriba, una barra de pasos (Dónde, Consumo, Techo, Propuesta) marca con ✓ lo que ya está completo, resalta el paso en curso y dice qué falta; tocá un paso para ir a él. Si cambiás un dato después de calcular, el paso «Propuesta» queda en ⚠ hasta que vuelvas a tocar «Ver mi propuesta». Cada campo tiene un botón «?» que explica en lenguaje común qué es, y debajo de la propuesta, «¿Qué significan estos números?» define kWp, repago y el resto.
+
+Elegí una opción con «Elegir esta opción» y, si querés, escribí el nombre del cliente:
+
+- **Propuesta en PDF…** genera la propuesta para el cliente con tu logo y datos (cargalos en «Datos de mi empresa…»).
+- **Guardar como proyecto** crea el proyecto con esa opción, a nombre del cliente que escribiste (si ya existe, usa ese mismo); «Abrir en Diseño» sigue con el cálculo detallado. Si cerrás la app con una propuesta sin guardar, te lo recuerda.
+
+Es una estimación con un panel genérico y costos de referencia: en «Supuestos (avanzado)» ajustá el costo por Wp y el dólar antes de mostrarla.
+
+### Botón «Siguiente»
+
+Debajo de la barra de pasos, el botón «Siguiente» te lleva al próximo dato que falta (ciudad, factura o precio del kWh), lo deja listo para escribir y, cuando está todo completo, calcula la propuesta. Si cambiás datos después de calcular, pasa a «Actualizar propuesta».
+
+### Facturas en foto o PDF escaneado
+
+El asistente y el editor de consumo también leen facturas sacadas con el celular o escaneadas (PNG/JPG o PDF sin texto) mediante reconocimiento de texto (OCR). La lectura es menos exacta que en un PDF digital: los datos que queden dudosos aparecen marcados «para revisar», así que verificá período, kWh e importe antes de seguir. Probado con los modelos de factura de las distribuidoras publicados en argentina.gob.ar/subsidios/facturas.
+
+### Corregir lo que se leyó de cada factura
+
+En la lista de facturas cargadas podés corregir el período, los kWh o el importe con doble clic sobre la celda; la fila pasa a «✓ Corregida» y los números se recalculan. Si escribís algo que no se entiende, se vuelve al valor anterior y se avisa. Al pasar el mouse sobre una fila se ve con cuánta seguridad se leyó cada dato y qué avisos hubo.
+
+Al guardar la propuesta como proyecto, las facturas cargadas (con tus correcciones) quedan en el proyecto: al abrirlo en Diseño, el paso de consumo ya las muestra y usa el consumo mes a mes real.
+
+### Avisos de datos poco creíbles
+
+Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual.
+
+Los avisos sobre datos dudosos (consumo o precio raros, facturas leídas con poca seguridad) son solo para vos: se ven en la pantalla del asistente pero no se imprimen en la propuesta en PDF del cliente. Sí se imprimen los que le importan a él, como que el techo limita la instalación o que el clima fue estimado.
+
+### Tus precios quedan guardados
+
+Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.
+
+Si pasan más de 30 días sin que toques el dólar guardado, arriba de «Supuestos (avanzado)» aparece un aviso: «Revisar dólar» te lleva al campo para actualizarlo y «Sigue igual» confirma que el valor sigue vigente (el aviso se va por otros 30 días).
+
+### Copiar el resumen y enviarlo por WhatsApp
+
+El botón «Copiar resumen» deja en el portapapeles un texto corto con la opción elegida (paneles, cobertura, ahorro por mes, inversión y años de recupero) para pegarlo directo en WhatsApp o en un mail.
+
+Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o WhatsApp Web) con el texto ya escrito; lo revisás y lo mandás vos. Si escribís el teléfono del cliente (con código de área y sin el 15, por ejemplo `341 5551234`), abre directo ese chat; si lo dejás vacío, elegís el chat en WhatsApp. La aplicación no manda nada por su cuenta y el teléfono no se guarda.
+
+### Retomar una propuesta
+
+En la pestaña Proyectos, el botón «Ajustar en el asistente» vuelve a cargar en el asistente rápido un proyecto creado con él: ciudad, facturas, techo, supuestos y la opción que habías elegido. Cambiá lo que haga falta, tocá «Actualizar propuesta» y guardá: se actualiza el mismo proyecto (no se crea uno nuevo). Los proyectos armados directamente en Diseño no se pueden retomar ahí.
+
+Además, al abrir el asistente aparece «Propuestas anteriores»: elegí una de las últimas ocho y tocá «Retomar» para ajustarla sin pasar por la pestaña Proyectos.
+
+## Proyectos
+
+Para crear uno, en la pestaña **Proyectos**:
 
 1. Click en **+ Nuevo proyecto**.
 2. Completá el nombre del proyecto, el cliente (opcional) y el tipo de
@@ -37,7 +95,7 @@ tipo y ubicación; el consumo cargado en Diseño se conserva), **Eliminar** o
 **Actualizar** la vista. Si eliminás el proyecto que está abierto, se cierra
 también en Diseño y Clima.
 
-### 2.2 Diseñar
+## Diseño
 
 Al abrir un proyecto se pasa a la pestaña **Diseño**, un asistente de 8 pasos:
 
@@ -152,7 +210,8 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
 
    Muestra producción, Performance
    Ratio, balance mensual consumo/producción, autoconsumo, día típico y mapa
-   de calor; con batería, la despacha hora a hora.
+   de calor. Con batería la despacha hora a hora y descuenta lo que se pierde
+   al cargarla y descargarla.
 6. **Economía**: costos, tarifa, financiamiento y, opcionalmente, el año de
    **reemplazo de los inversores** (duran 10 a 15 años, menos que los
    paneles; se cobra al costo por inversor, escalado como el O&M). Da VAN,
@@ -198,6 +257,11 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    lo mismo con los datos actuales. Si hay pasos con cambios sin recalcular,
    no deja guardar (las cifras no corresponderían a los datos).
 
+   **Comparar alternativas de equipos**: sumá de dos a cuatro combinaciones de panel
+   e inversor con su costo, y la app dimensiona, simula y calcula la economía
+   de cada una con el resto del diseño igual. «Usar en el diseño» pasa la
+   elegida al proyecto.
+
    **Propuesta comercial** para el cliente (HTML o PDF): precio final en
    US$ con su equivalente en pesos, ahorro en la factura y años de recupero,
    equipos y garantías, impacto ambiental (CO₂ evitado) y condiciones
@@ -211,74 +275,7 @@ tarifa en pesos; con el tipo de cambio se pasa todo a pesos.
    correo, web, CUIT, profesional y matrícula, y el logo propio. Valen para
    todos los proyectos y aparecen en la propuesta y en la memoria técnica.
 
-## 3. Actualizaciones
-
-Por ahora no hay actualización automática: para pasar a una versión nueva,
-hay que descargar el instalador correspondiente y volver a instalar (pisa
-la versión anterior, no toca la base de datos de proyectos). Un mecanismo
-de actualización automática queda pendiente para cuando haya un canal de
-distribución (fase de comercialización, etapa 13 del roadmap).
-
-## 4. Problemas frecuentes
-
-- **"No se pudo descargar clima de PVGIS"**: no hay conexión a internet o
-  PVGIS no está disponible en ese momento. La app sigue funcionando con una
-  estimación de cielo despejado: sirve para una idea preliminar, pero
-  sobrestima la producción (no hay nubes) y queda advertida en la memoria.
-  Cuando vuelva la conexión, usá «Actualizar datos» en la pestaña Clima y
-  volvé a dimensionar.
-- **La ventana no abre / se cierra sola**: revisá que Windows no esté
-  bloqueando el ejecutable (SmartScreen). Click derecho → Propiedades →
-  Desbloquear, si aparece esa opción.
-
-
-## Asistente rápido
-
-La primera pestaña arma una propuesta en menos de dos minutos, sin pasar por el diseño detallado:
-
-1. Elegí la **ciudad** de la instalación.
-2. Agregá tus **facturas en PDF** con «Agregar facturas PDF…» (o arrastralas a la ventana; podés sumar varias, cuantas más mejor: con un año completo la estimación es más precisa), o cargá a mano los datos de una sola. La tabla muestra qué se leyó de cada una; las marcadas «⚠ Revisar» conviene controlarlas contra el papel.
-3. Indicá los **m² de techo** libres (o dejá «No sé»).
-4. Tocá **Ver mi propuesta**: aparecen tres opciones (ahorro básico, recomendada y máxima producción) con paneles, ahorro por mes, inversión y repago.
-
-Con facturas que cubran al menos 9 meses (un año completo es lo ideal) el asistente aprovecha **cómo varía tu consumo durante el año**: calcula el ahorro mes por mes y muestra un gráfico de consumo y generación. Si consumís más cuando los paneles generan menos (por ejemplo, calefacción eléctrica en invierno), el ahorro baja respecto de un consumo parejo; con menos meses se reparte el total en forma pareja y se avisa. La propuesta en PDF incluye el mismo gráfico.
-
-Arriba, una barra de pasos (Dónde, Consumo, Techo, Propuesta) marca con ✓ lo que ya está completo, resalta el paso en curso y dice qué falta; tocá un paso para ir a él. Si cambiás un dato después de calcular, el paso «Propuesta» queda en ⚠ hasta que vuelvas a tocar «Ver mi propuesta». Cada campo tiene un botón «?» que explica en lenguaje común qué es, y debajo de la propuesta, «¿Qué significan estos números?» define kWp, repago y el resto.
-
-Elegí una opción con «Elegir esta opción» y, si querés, escribí el nombre del cliente:
-
-- **Propuesta en PDF…** genera la propuesta para el cliente con tu logo y datos (cargalos en «Datos de mi empresa…»).
-- **Guardar como proyecto** crea el proyecto (y el cliente) con esa opción; «Abrir en Diseño» sigue con el cálculo detallado.
-
-Es una estimación con un panel genérico y costos de referencia: en «Supuestos (avanzado)» ajustá el costo por Wp y el dólar antes de mostrarla.
-
-## Pestaña Clima
-
-Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,
-DHI), las horas sol pico, la temperatura y el viento: resumen anual,
-gráficos mensuales, día típico por estación, mapas por mes y hora, y una
-tabla mensual exportable a CSV. Los datos se descargan de PVGIS al abrir la
-pestaña (hace falta conexión) salvo que ya los haya bajado el diálogo del
-proyecto o Diseño; "Actualizar datos" los vuelve a bajar y Diseño usa los
-nuevos en el próximo dimensionamiento.
-
-## Pestaña Catálogo
-
-Explorá todos los paneles e inversores (base CEC + propios) con buscador,
-filtros por marca, tecnología y rangos de potencia, tensiones, corrientes,
-eficiencia y dimensiones; tocá el título de una columna para ordenar y
-elegí una fila para ver su ficha completa. Baterías, estructuras y
-electrodomésticos tienen los mismos filtros. Los componentes propios se
-cargan en las pestañas "Mis paneles" / "Mis inversores". La base CEC que
-trae pvlib no incluye paneles de más de ~510 W: para los modelos actuales
-cargá el panel propio con los datos de su ficha técnica.
-
-Al cargar un **inversor propio** se pide la **eficiencia** de la ficha
-(europea o ponderada, p. ej. 97 %), no la "potencia FV máxima de entrada":
-el modelo necesita la potencia DC con la que el inversor entrega su
-potencia AC nominal, y se calcula como potencia AC / eficiencia.
-
-## Tipos de instalación
+### Tipos de instalación
 
 El tipo se elige al crear el proyecto y cambia qué pide el paso **Dimensionamiento**:
 
@@ -308,7 +305,13 @@ y la relación DC/AC se mide contra la potencia AC nominal del inversor.
 La simulación despacha la batería hora a hora (híbrido y aislado) y el
 balance muestra autoconsumo, excedente y consumo sin abastecer.
 
-## Economía con tarifa real
+### Curva de carga de un medidor
+
+En Consumo → "Curva de medidor" se importa un CSV de fecha y hora con kW o
+kWh (cualquier resolución de 1 hora o menos; hay plantilla). Se calcula un
+perfil típico 12 meses × 24 horas que reemplaza al perfil genérico.
+
+### Economía con tarifa real
 
 - **Tarifa**: precio del kWh, cargo fijo mensual, un segundo tramo de precio
   por consumo mensual e impuestos. "Estimar de las facturas" separa el cargo
@@ -323,16 +326,14 @@ balance muestra autoconsumo, excedente y consumo sin abastecer.
 - **Financiamiento**: pago inicial, tasa y plazo del crédito; también el
   crecimiento anual del consumo, la vida útil y las pérdidas (tildar
   "Pérdidas del sistema" en Simulación).
+- **Sistemas aislados**: no hay red, así que no se pide esquema de excedentes
+  ni precio de inyección. El precio del kWh es lo que cuesta hoy esa energía
+  por otro medio (grupo electrógeno, por ejemplo) y el ahorro es el de los kWh
+  que el sistema llega a abastecer.
 - Con balance horario, el cuadro "Comparación de esquemas de excedentes"
   muestra VAN, TIR, payback y LCOE de los tres esquemas.
 
-## Curva de carga de un medidor
-
-En Consumo → "Curva de medidor" se importa un CSV de fecha y hora con kW o
-kWh (cualquier resolución de 1 hora o menos; hay plantilla). Se calcula un
-perfil típico 12 meses × 24 horas que reemplaza al perfil genérico.
-
-## Gráficos, tablas y reportes
+### Gráficos, tablas y reportes
 
 Cada paso muestra sus resultados en tablas y gráficos (unifilar, layout,
 consumo vs. producción, día típico, mapa de calor mes × hora, destino de la
@@ -340,53 +341,59 @@ energía, CAPEX, flujo de caja acumulado). La memoria técnica los incluye,
 indica la fuente de los datos climáticos y la fecha de emisión, y se exporta
 a **HTML** o **PDF** directamente desde el paso Reporte.
 
-## Respaldo de la base de datos
+## Clima
 
-En Proyectos: **Exportar base…** guarda clientes, proyectos (con sus
-facturas y curvas), versiones de diseño y catálogo propio en un `.zip`.
-**Importar base…** agrega lo que no existe y, si lo elegís, reemplaza lo que
-ya existe con la versión del respaldo.
+Muestra, para la ubicación del proyecto abierto, la irradiación (GHI, DNI,
+DHI), las horas sol pico, la temperatura y el viento: resumen anual,
+gráficos mensuales, día típico por estación, mapas por mes y hora, y una
+tabla mensual exportable a CSV. Los datos se descargan de PVGIS al abrir la
+pestaña (hace falta conexión) salvo que ya los haya bajado el diálogo del
+proyecto o Diseño; "Actualizar datos" los vuelve a bajar y Diseño usa los
+nuevos en el próximo dimensionamiento.
 
-### Facturas en foto o PDF escaneado
+## Catálogo
 
-El asistente y el editor de consumo también leen facturas sacadas con el celular o escaneadas (PNG/JPG o PDF sin texto) mediante reconocimiento de texto (OCR). La lectura es menos exacta que en un PDF digital: los datos que queden dudosos aparecen marcados «para revisar», así que verificá período, kWh e importe antes de seguir. Probado con los modelos de factura de las distribuidoras publicados en argentina.gob.ar/subsidios/facturas.
+Explorá todos los paneles e inversores (base CEC + propios) con buscador,
+filtros por marca, tecnología y rangos de potencia, tensiones, corrientes,
+eficiencia y dimensiones; tocá el título de una columna para ordenar y
+elegí una fila para ver su ficha completa. Baterías, estructuras y
+electrodomésticos tienen los mismos filtros. Los componentes propios se
+cargan en las pestañas "Mis paneles" / "Mis inversores". La base CEC que
+trae pvlib no incluye paneles de más de ~510 W: para los modelos actuales
+cargá el panel propio con los datos de su ficha técnica.
 
-### Botón «Siguiente»
+Al cargar un **inversor propio** se pide la **eficiencia** de la ficha
+(europea o ponderada, p. ej. 97 %), no la "potencia FV máxima de entrada":
+el modelo necesita la potencia DC con la que el inversor entrega su
+potencia AC nominal, y se calcula como potencia AC / eficiencia.
 
-Debajo de la barra de pasos, el botón «Siguiente» te lleva al próximo dato que falta (ciudad, factura o precio del kWh), lo deja listo para escribir y, cuando está todo completo, calcula la propuesta. Si cambiás datos después de calcular, pasa a «Actualizar propuesta».
+## Respaldo
 
-### Ventana angosta y tema del sistema
+En **Proyectos → Exportar base…** se guarda todo el trabajo en un solo `.zip`:
+clientes, proyectos (con sus facturas y curvas), versiones de diseño y catálogo
+propio. Es la forma de hacer una copia de seguridad o de pasar a otra
+computadora. **Importar base…** agrega lo que no existe y, si lo elegís,
+reemplaza lo que ya existe con la versión del respaldo; lo que no está en el
+respaldo no se toca.
 
-El asistente rápido se adapta a ventanas angostas (por ejemplo en una notebook chica o con la ventana a media pantalla): las secciones se apilan en una sola columna, las tres opciones pasan una debajo de la otra y los botones de la propuesta se acomodan en varias líneas, sin barra de desplazamiento horizontal. La aplicación siempre se muestra con su tema claro, aunque el sistema operativo esté en modo oscuro.
+Los datos de la empresa y los supuestos del asistente no van en ese archivo.
+Todo está en la carpeta `%USERPROFILE%\.ingroma_solar`: copiarla entera, con la
+app cerrada, también sirve de respaldo.
 
-### Corregir lo que se leyó de cada factura
+## Actualizaciones
 
-En la lista de facturas cargadas podés corregir el período, los kWh o el importe con doble clic sobre la celda; la fila pasa a «✓ Corregida» y los números se recalculan. Si escribís algo que no se entiende, se vuelve al valor anterior y se avisa. Al pasar el mouse sobre una fila se ve con cuánta seguridad se leyó cada dato y qué avisos hubo.
+Por ahora no hay actualización automática: para pasar a una versión nueva,
+hay que descargar el instalador correspondiente y volver a instalar (pisa
+la versión anterior, no toca la base de datos de proyectos).
 
-Al guardar la propuesta como proyecto, las facturas cargadas (con tus correcciones) quedan en el proyecto: al abrirlo en Diseño, el paso de consumo ya las muestra y usa el consumo mes a mes real.
+## Problemas frecuentes
 
-### Retomar una propuesta en el asistente
-
-En la pestaña Proyectos, el botón «Ajustar en el asistente» vuelve a cargar en el asistente rápido un proyecto creado con él: ciudad, facturas, techo, supuestos y la opción que habías elegido. Cambiá lo que haga falta, tocá «Actualizar propuesta» y guardá: se actualiza el mismo proyecto (no se crea uno nuevo). Los proyectos armados directamente en Diseño no se pueden retomar ahí.
-
-Además, al abrir el asistente aparece «Propuestas anteriores»: elegí una de las últimas ocho y tocá «Retomar» para ajustarla sin pasar por la pestaña Proyectos.
-
-### Copiar el resumen
-
-El botón «Copiar resumen» deja en el portapapeles un texto corto con la opción elegida (paneles, cobertura, ahorro por mes, inversión y años de recupero) para pegarlo directo en WhatsApp o en un mail.
-
-### Enviar por WhatsApp
-
-Con el resumen listo, «Enviar por WhatsApp» abre WhatsApp (la aplicación o WhatsApp Web) con el texto ya escrito; lo revisás y lo mandás vos. Si escribís el teléfono del cliente (con código de área y sin el 15, por ejemplo `341 5551234`), abre directo ese chat; si lo dejás vacío, elegís el chat en WhatsApp. La aplicación no manda nada por su cuenta y el teléfono no se guarda.
-
-### Avisos de datos poco creíbles
-
-Si el consumo (menos de 60 o más de 2.000 kWh por mes) o el precio del kWh (fuera de unos US$ 0,01 a 0,50) se ven raros, la propuesta muestra un aviso con qué revisar, por ejemplo cuando una factura bimestral se cargó como mensual. Estos avisos se ven en el asistente pero no en el PDF del cliente.
-
-### Tus precios quedan guardados
-
-Los supuestos avanzados (costo llave en mano por Wp, dólar, consumo en horas de sol y pago por energía inyectada) se recuerdan: lo que cambies queda como tu valor de partida para las próximas propuestas, sin tener que volver a cargarlo. Con «Volver a los valores de fábrica» (dentro de «Supuestos (avanzado)») recuperás los que trae la aplicación. Las propuestas ya guardadas como proyecto conservan los valores con que se hicieron.
-
-Si pasan más de 30 días sin que toques el dólar guardado, arriba de «Supuestos (avanzado)» aparece un aviso: «Revisar dólar» te lleva al campo para actualizarlo y «Sigue igual» confirma que el valor sigue vigente (el aviso se va por otros 30 días).
-
-Los avisos sobre datos dudosos (consumo o precio raros, facturas leídas con poca seguridad) son solo para vos: se ven en la pantalla del asistente pero no se imprimen en la propuesta en PDF del cliente. Sí se imprimen los que le importan a él, como que el techo limita la instalación o que el clima fue estimado.
+- **"No se pudo descargar clima de PVGIS"**: no hay conexión a internet o
+  PVGIS no está disponible en ese momento. La app sigue funcionando con una
+  estimación de cielo despejado: sirve para una idea preliminar, pero
+  sobrestima la producción (no hay nubes) y queda advertida en la memoria.
+  Cuando vuelva la conexión, usá «Actualizar datos» en la pestaña Clima y
+  volvé a dimensionar.
+- **La ventana no abre / se cierra sola**: revisá que Windows no esté
+  bloqueando el ejecutable (SmartScreen). Click derecho → Propiedades →
+  Desbloquear, si aparece esa opción.

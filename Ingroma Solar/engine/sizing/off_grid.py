@@ -8,7 +8,10 @@ from dataclasses import dataclass
 
 from engine.catalog.battery import Battery
 from engine.catalog.panel import PVModule
-from engine.climate.optimal_angle import OBJECTIVE_WORST_MONTH, find_optimal_tilt_azimuth
+from engine.climate.optimal_angle import (
+    OBJECTIVE_WORST_MONTH,
+    find_optimal_tilt_azimuth,
+)
 from engine.climate.weather import WeatherSeries
 from engine.sizing.energy_yield import (
     DEFAULT_PERFORMANCE_RATIO,
@@ -50,7 +53,8 @@ def size_off_grid(
     peor producción específica (worst-month design), orientado por defecto
     para maximizar la producción de ese mes, con un margen de
     diseño (`design_margin`) sobre ese requerimiento. El banco de baterías
-    se dimensiona para cubrir `autonomy_days` de consumo a capacidad útil."""
+    se dimensiona para entregar `autonomy_days` de consumo (capacidad útil
+    menos la pérdida al descargar)."""
     if daily_consumption_kwh <= 0:
         raise ValueError("daily_consumption_kwh debe ser positivo")
     if autonomy_days <= 0:
@@ -74,8 +78,7 @@ def size_off_grid(
     n_panels = max(1, math.ceil(required_kwp * 1000 / panel.stc_power_w))
     array_kwp = n_panels * panel.stc_power_w / 1000
 
-    required_usable_kwh = daily_consumption_kwh * autonomy_days
-    n_batteries = max(1, math.ceil(required_usable_kwh / battery.usable_capacity_kwh))
+    n_batteries = battery.units_for(daily_consumption_kwh * autonomy_days)
     battery_bank_usable_kwh = n_batteries * battery.usable_capacity_kwh
 
     return OffGridSizingResult(

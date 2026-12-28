@@ -20,45 +20,60 @@ def simulate_battery_dispatch(
     battery: Battery,
     n_batteries: int,
     timezone: str,
-    initial_soc_fraction: float = 0.5,
+    initial_soc_fraction: float | None = None,
 ) -> EnergyBalance:
     """Simula `n_batteries` baterías iguales. La eficiencia de ida y vuelta
     se reparte en partes iguales entre carga y descarga. Devuelve el
     `EnergyBalance` (autoconsumo = consumo servido por FV directa o batería;
-    `imported_kwh` = consumo no cubierto por FV+batería)."""
+    `imported_kwh` = consumo no cubierto por FV+batería; `exported_kwh` = lo
+    que de verdad sale a la red; `battery_losses_kwh` = lo que se pierde en la
+    batería). Sin `initial_soc_fraction` el año empieza con la carga con la que
+    termina (como si se repitiera), así no aparece ni desaparece energía."""
     if n_batteries <= 0:
         raise ValueError("n_batteries debe ser positivo")
     if not production_kwh.index.equals(load_kwh.index):
         raise ValueError("production_kwh y load_kwh deben tener el mismo índice")
-    if not 0 <= initial_soc_fraction <= 1:
+    if initial_soc_fraction is not None and not 0 <= initial_soc_fraction <= 1:
         raise ValueError("initial_soc_fraction debe estar en [0, 1]")
 
     index = production_kwh.index
     dt_hours = (index[1] - index[0]).total_seconds() / 3600.0 if len(index) > 1 else 1.0
     capacity = n_batteries * battery.usable_capacity_kwh
-    eta = math.sqrt(battery.round_trip_efficiency)
+    eta = battery.one_way_efficiency
     max_charge = n_batteries * battery.max_charge_power_kw * dt_hours
     max_discharge = n_batteries * battery.max_discharge_power_kw * dt_hours
 
-    soc = capacity * initial_soc_fraction
-    served = []
-    discharged = 0.0
-    for prod, load in zip(production_kwh.to_numpy(), load_kwh.to_numpy(), strict=True):
-        direct = min(prod, load)
-        surplus = prod - direct
-        deficit = load - direct
-        if surplus > 0 and soc < capacity:
-            charge = min(surplus, max_charge, (capacity - soc) / eta)
-            soc += charge * eta
-        delivered = 0.0
-        if deficit > 0 and soc > 0:
-            delivered = min(deficit, max_discharge, soc * eta)
-            soc -= delivered / eta
-            discharged += delivered
-        served.append(direct + delivered)
+    hours = list(zip(production_kwh.to_list(), load_kwh.to_list(), strict=True))
 
-    balance = balance_from_flows(production_kwh, load_kwh, pd.Series(served, index=index), timezone)
-    return dataclasses.replace(balance, battery_discharged_kwh=discharged)
+    def run(soc: float) -> tuple[list[float], list[float], float, float, float]:
+        served, exported = [], []
+        charged = discharged = 0.0
+        for prod, load in hours:
+            direct = min(prod, load)
+            surplus, deficit = prod - direct, load - direct
+            charge = delivered = 0.0
+            if surplus > 0 and soc < capacity:
+                charge = min(surplus, max_charge, (capacity - soc) / eta)
+                soc += charge * eta
+            elif deficit > 0 and soc > 0:
+                delivered = min(deficit, max_discharge, soc * eta)
+                soc -= delivered / eta
+            charged += charge
+            discharged += delivered
+            served.append(direct + delivered)
+            exported.append(surplus - charge)
+        return served, exported, charged, discharged, soc
+
+    start = capacity * (0.5 if initial_soc_fraction is None else initial_soc_fraction)
+    if initial_soc_fraction is None:
+        start = run(start)[-1]
+    served, exported, charged, discharged, end = run(start)
+    balance = balance_from_flows(
+        production_kwh, load_kwh, pd.Series(served, index=index), timezone, pd.Series(exported, index=index)
+    )
+    return dataclasses.replace(
+        balance, battery_discharged_kwh=discharged, battery_losses_kwh=max(0.0, charged - discharged - (end - start))
+    )
 
 
 DEFAULT_CYCLE_LIFE = {

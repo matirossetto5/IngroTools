@@ -7,22 +7,10 @@ recalcula. Hace falta `openpyxl` (viene con la instalación de la interfaz)."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import fields
 from pathlib import Path
 
 from engine.financial.costs import CapexBreakdown
 from engine.reports.bom import BOMItem
-
-CAPEX_LABELS = {
-    "modules": "Módulos",
-    "inverters": "Inversores",
-    "batteries": "Baterías",
-    "structure": "Estructura",
-    "electrical_bos": "BOS eléctrico",
-    "installation_labor": "Mano de obra",
-    "engineering": "Ingeniería",
-    "other": "Otros",
-}
 
 
 def _money_format(symbol: str) -> str:
@@ -89,8 +77,7 @@ def export_budget_xlsx(
             cell = wc.cell(row=3, column=col, value=text)
             cell.font, cell.fill = bold, header_fill
             cell.alignment = Alignment(horizontal="center")
-        lines = [(CAPEX_LABELS.get(f.name, f.name), getattr(capex, f.name)) for f in fields(capex)
-                 if getattr(capex, f.name) > 0]
+        lines = capex.parts()
         start = 4
         end = start + len(lines) - 1
         sum_row = end + 1

@@ -2,6 +2,7 @@ import pytest
 
 from engine.catalog.catalog import ComponentCatalog
 from engine.catalog.structure import MountingType
+from engine.models.enums import InstallationType
 from engine.sizing import (
     PanelInverterMismatchError,
     StringLimits,
@@ -12,9 +13,9 @@ from engine.sizing import (
     estimate_specific_yield_kwh_per_kwp,
     pick_string_configuration,
     quick_preliminary_sizing,
-    size_commercial_industrial,
     size_off_grid,
     size_residential_on_grid,
+    size_system,
     size_utility_scale,
 )
 
@@ -213,30 +214,14 @@ def test_residential_sizing_rejects_invalid_consumption(
 # --- comercial/industrial -------------------------------------------------
 
 
-def test_commercial_industrial_splits_across_multiple_inverters(
-    representative_year_weather, sample_panel, sample_inverter
+@pytest.mark.parametrize("target_kwp,several", [(40, True), (2, False)])
+def test_commercial_industrial_splits_across_inverters(
+    representative_year_weather, sample_panel, sample_inverter, target_kwp, several
 ):
-    result = size_commercial_industrial(
-        target_kwp=40,
-        weather=representative_year_weather,
-        panel=sample_panel,
-        inverter=sample_inverter,
-    )
-    assert result.n_inverters > 1
-    total_group_kwp = sum(group.array_kwp for group in result.inverter_groups)
-    assert total_group_kwp == pytest.approx(result.array_kwp, rel=0.02)
-
-
-def test_commercial_industrial_single_inverter_for_small_target(
-    representative_year_weather, sample_panel, sample_inverter
-):
-    result = size_commercial_industrial(
-        target_kwp=2,
-        weather=representative_year_weather,
-        panel=sample_panel,
-        inverter=sample_inverter,
-    )
-    assert result.n_inverters == 1
+    result = size_system(InstallationType.COMMERCIAL_INDUSTRIAL, representative_year_weather, sample_panel,
+                         sample_inverter, annual_consumption_kwh=0, target_kwp=target_kwp)
+    assert (result.n_inverters > 1) == several
+    assert sum(g.count * g.array_kwp for g in result.inverter_groups) == pytest.approx(result.array_kwp)
 
 
 # --- utility-scale ----------------------------------------------------------

@@ -1,5 +1,5 @@
 """Pestaña de gestión de proyectos: tablero visual con tarjetas, búsqueda y
-filtros, más creación y apertura de proyectos (CRM básico de la Etapa 11)."""
+filtros, más creación y apertura de proyectos."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 )
 
 from engine.storage import BackupError, BackupSummary, export_backup, import_backup
-from engine.storage.client import Client
 from ui.dialogs.new_project_dialog import INSTALLATION_TYPE_LABELS, NewProjectDialog
 from ui.pages.quick_page import QUICK_INPUTS_KEY
 from ui.state import AppState
@@ -247,8 +246,7 @@ class ProjectsPage(QWidget):
 
         client_id = None
         if dialog.client_name:
-            client = self._state.repository.add_client(Client(name=dialog.client_name))
-            client_id = client.id
+            client_id = self._state.repository.client_named(dialog.client_name).id
 
         self._state.repository.save_project(dialog.project, client_id=client_id)
         self.refresh()
@@ -286,8 +284,7 @@ class ProjectsPage(QWidget):
                 client.name = new_client_name
                 self._state.repository.update_client(client)
             else:
-                client = self._state.repository.add_client(Client(name=new_client_name))
-                client_id = client.id
+                client_id = self._state.repository.client_named(new_client_name).id
         else:
             client_id = None
 

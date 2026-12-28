@@ -2,7 +2,10 @@ import datetime as dt
 
 from engine.quick import build_quick_quote
 from engine.reports import CompanyProfile
-from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
+from engine.reports.quick_proposal import (
+    QuickProposalData,
+    generate_quick_proposal_html,
+)
 
 
 def _html(weather, **kw):
@@ -49,7 +52,10 @@ def test_la_propuesta_incluye_el_grafico_mes_a_mes(representative_year_weather):
 def test_el_pdf_del_cliente_no_muestra_los_avisos_internos(representative_year_weather):
     from engine.quick import build_quick_quote
     from engine.reports.company import CompanyProfile
-    from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
+    from engine.reports.quick_proposal import (
+        QuickProposalData,
+        generate_quick_proposal_html,
+    )
 
     quote = build_quick_quote(representative_year_weather, annual_consumption_kwh=300, price_per_kwh=100)
     assert quote.internal_warnings

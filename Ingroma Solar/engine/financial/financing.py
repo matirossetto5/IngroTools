@@ -45,24 +45,3 @@ def build_debt_service_schedule(
     payment = compute_loan_annual_payment(principal, annual_interest_rate, term_years)
     schedule.loc[1:term_years] = payment
     return schedule
-
-
-def build_lease_payment_schedule(
-    annual_payment: float,
-    lifetime_years: int,
-    lease_term_years: int | None = None,
-    annual_escalation: float = 0.0,
-) -> pd.Series:
-    """Pago de leasing anual [moneda] para cada año 1..`lifetime_years`
-    (por defecto, durante toda la vida útil del sistema si no se especifica
-    `lease_term_years`), con escalación anual opcional."""
-    if annual_payment < 0:
-        raise ValueError("annual_payment no puede ser negativo")
-    term = lease_term_years if lease_term_years is not None else lifetime_years
-    if term > lifetime_years:
-        raise ValueError("lease_term_years no puede ser mayor que lifetime_years")
-
-    schedule = pd.Series(0.0, index=range(1, lifetime_years + 1))
-    for year in range(1, term + 1):
-        schedule.loc[year] = annual_payment * (1 + annual_escalation) ** (year - 1)
-    return schedule

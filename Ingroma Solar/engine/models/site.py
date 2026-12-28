@@ -4,7 +4,7 @@ from engine.models.enums import CountryCode
 
 
 class Site(BaseModel):
-    """Ubicación geográfica de un proyecto. Base para el módulo climático (Etapa 1)."""
+    """Ubicación geográfica de un proyecto."""
 
     name: str
     latitude: float = Field(ge=-90, le=90)

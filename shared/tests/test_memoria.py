@@ -107,3 +107,44 @@ def test_docx_html_y_texto(tmp_path):
 def test_mathtext_une_los_numeros_y_escapa_los_especiales():
     expr = mk.to_mathtext(r"p = 50% · 1,5 #")
     assert r"\%" in expr and r"\#" in expr and expr.count(r"\mathrm") == 1
+
+
+def test_solo_las_columnas_de_numeros_van_a_la_derecha():
+    from ingro_brand.memoria.modelo import columnas_numericas
+    filas = (("Mes", "Consumo", "Flujo", "Nota", "%"), ("Ene", "1.255,5", "$ -10.469", "12 A y más", "20 %"),
+             ("Rubro", "", "", "", ""), ("Feb", "—", "$ 225", "3", "6 mm²"))
+    assert columnas_numericas(Bloque("tabla", filas=filas, estilos=("", "", "rubro", ""))) == [
+        False, True, True, False, True]
+    assert columnas_numericas(Bloque("tabla", filas=(("Concepto", "Valor"), ("Paneles", "8")))) == [False, False]
+
+
+def test_las_tablas_del_pdf_no_pisan_ni_cortan_palabras():
+    from ingro_brand.memoria.pdf import _AIRE_CELDA_MM, _anchos_columnas, _ancho_texto, _partir
+    filas = (("Circuito", "Cant.", "Sección", "Manda"),
+             ("Conductor de protección (PE) y equipotencialización de los marcos de los paneles", "1", "6 mm²",
+              "IEC 60364-5-54 / IEC 62548 y lo que pida la distribuidora para el punto de conexión, con un texto largo"),
+             ("Vmp(Tmáx) = Vmp_STC + β_Vmp·(Tmáx − 25 °C)", "10.469.000", "WWWWWWWWWW", "—"))
+    b = Bloque("tabla", filas=filas)
+    anchos = _anchos_columnas(b, 170.0)
+    assert sum(anchos) == pytest.approx(170.0)
+    for i, fila in enumerate(filas):
+        for celda, ancho in zip(fila, anchos, strict=True):
+            renglones = _partir(celda, ancho - _AIRE_CELDA_MM, i == 0)
+            assert " ".join(renglones) == celda, "ninguna palabra se corta si hay lugar"
+            assert all(_ancho_texto(r, i == 0) <= ancho - _AIRE_CELDA_MM + 1e-6 for r in renglones)
+    larga = _partir("X" * 80, 30.0, False)
+    assert "".join(larga) == "X" * 80 and len(larga) > 1
+    assert _partir("", 30.0, False) == [""]
+
+
+def test_el_encabezado_de_la_tabla_se_repite_al_pasar_de_hoja(tmp_path):
+    m = Memoria("Larga")
+    filas = (("Tramo", "Caudal", "Signos"), *((f"T{n}", f"{n},50", "⌈ x ⌋ 漢") for n in range(1, 120)))
+    m.bloques.append(Bloque("titulo", "LARGA"))
+    m.bloques.append(Bloque("tabla", "Resultados", filas=filas))
+    ruta = tmp_path / "larga.pdf"
+    exportar_pdf(m, str(ruta))
+    with pymupdf.open(ruta) as d:
+        hojas = [p.get_text() for p in d if "Caudal" in p.get_text() or ",50" in p.get_text()]
+    assert len(hojas) >= 3 and all(h.count("Caudal") == 1 for h in hojas)
+    assert all(f"T{n}\n" in "".join(hojas) for n in range(1, 120))

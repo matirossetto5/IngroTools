@@ -18,7 +18,7 @@ export type Resultado = {
   ok: boolean; error?: string; ciudad?: string; consumo_anual?: number; precio_kwh?: number; inclinacion?: number; azimut?: number;
   rendimiento?: number; consumo_mensual?: number[]; estacional?: boolean;
   clima?: { fuente: string; etiqueta: string; respaldo: boolean };
-  advertencias?: string[]; avisos_internos?: string[]; ofertas?: Oferta[]; graficos_clima?: Grafico[];
+  advertencias?: string[]; ofertas?: Oferta[]; graficos_clima?: Grafico[];
 };
 
 // Solar no usa los datos de obra ni hipótesis: el nombre del cliente es un campo más del formulario.

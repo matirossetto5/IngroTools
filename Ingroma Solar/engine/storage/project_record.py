@@ -1,5 +1,5 @@
-"""Registros que envuelven un `Project` (Etapa 0) con los metadatos que
-agrega la Etapa 11: cliente asociado, estado y versiones de diseño."""
+"""Registros que envuelven un `Project` con los metadatos de la base de
+proyectos: cliente asociado, estado y versiones de diseño."""
 
 from __future__ import annotations
 

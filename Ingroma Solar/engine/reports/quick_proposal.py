@@ -11,8 +11,9 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from engine.diagrams.charts import MONTH_LABELS, cashflow_chart_svg, line_chart_svg
+from engine.diagrams.charts import cashflow_chart_svg, line_chart_svg
 from engine.formatting import num
+from engine.months import MONTH_LABELS
 from engine.quick.quote import QuickOffer, QuickQuote
 from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import esc
@@ -22,8 +23,6 @@ from engine.reports.proposal import (
     CO2_PER_TREE_KG_YEAR,
     GRID_EMISSION_FACTOR_KG_PER_KWH,
     ProposalTerms,
-    _dec,
-    _money,
     _years,
 )
 
@@ -75,11 +74,11 @@ def _title(d: QuickProposalData) -> str:
 def _tiles(d: QuickProposalData) -> str:
     o = d.offer
     tiles = [
-        (f"{_dec(o.array_kwp, 2)} kWp", f"{o.n_panels} paneles solares"),
-        (f"{_money(o.annual_production_kwh)} kWh", "energía generada por año"),
+        (f"{num(o.array_kwp, 2)} kWp", f"{o.n_panels} paneles solares"),
+        (f"{num(o.annual_production_kwh)} kWh", "energía generada por año"),
         (f"{num(o.coverage * 100)} %", "de tu consumo anual, generado por el sol"),
         (
-            f"{_dec(o.payback_years, 1)} años" if o.payback_years is not None else "—",
+            f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "—",
             "para recuperar la inversión" if o.payback_years is not None else "no se recupera en 25 años",
         ),
     ]
@@ -91,9 +90,9 @@ def _price(d: QuickProposalData) -> str:
     o, a = d.offer, d.quote.assumptions
     return (
         "<section><h2>Inversión estimada</h2>"
-        f'<div class="price"><span class="usd">US$ {_money(o.capex_usd)}</span>'
-        f'<span class="ars">≈ $ {_money(o.capex_ars)}</span>'
-        f'<span class="note">Instalación llave en mano, estimada al dólar de $ {_money(a.usd_rate)} del '
+        f'<div class="price"><span class="usd">US$ {num(o.capex_usd)}</span>'
+        f'<span class="ars">≈ $ {num(o.capex_ars)}</span>'
+        f'<span class="note">Instalación llave en mano, estimada al dólar de $ {num(a.usd_rate)} del '
         f"{d.issue_date:%d/%m/%Y}. El precio final se confirma tras la visita técnica.</span></div></section>"
     )
 
@@ -107,10 +106,10 @@ def _savings(d: QuickProposalData) -> str:
         acc += v
         cumulative.append(acc)
     rows = [
-        ("Ahorro el primer año", f"$ {_money(o.annual_saving_ars)}"),
-        ("Por mes, en promedio", f"$ {_money(o.monthly_saving_ars)}"),
-        (f"Ahorro neto en {_years(d.lifetime_years)}", f"$ {_money(o.saving_over_life_ars)}"),
-        ("Recupero de la inversión", f"{_dec(o.payback_years, 1)} años" if o.payback_years is not None else "no se recupera"),
+        ("Ahorro el primer año", f"$ {num(o.annual_saving_ars)}"),
+        ("Por mes, en promedio", f"$ {num(o.monthly_saving_ars)}"),
+        (f"Ahorro neto en {_years(d.lifetime_years)}", f"$ {num(o.saving_over_life_ars)}"),
+        ("Recupero de la inversión", f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "no se recupera"),
     ]
     kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span class="good">{esc(b)}</span></div>' for a, b in rows)
     chart = (
@@ -147,13 +146,13 @@ def _options(d: QuickProposalData) -> str:
     rows = []
     for o in d.quote.offers:
         chosen = o.name == d.offer.name
-        payback = f"{_dec(o.payback_years, 1)} años" if o.payback_years is not None else "—"
+        payback = f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "—"
         mark = " ✔ elegida" if chosen else ""
         style = ' style="background:#f4f6f8;font-weight:600"' if chosen else ""
         rows.append(
-            f"<tr{style}><td>{esc(o.name + mark)}</td><td class='n'>{o.n_panels} ({_dec(o.array_kwp, 1)} kWp)</td>"
-            f"<td class='n'>{num(o.coverage * 100)} %</td><td class='n'>US$ {_money(o.capex_usd)}</td>"
-            f"<td class='n'>$ {_money(o.monthly_saving_ars)}</td><td class='n'>{payback}</td></tr>"
+            f"<tr{style}><td>{esc(o.name + mark)}</td><td class='n'>{o.n_panels} ({num(o.array_kwp, 1)} kWp)</td>"
+            f"<td class='n'>{num(o.coverage * 100)} %</td><td class='n'>US$ {num(o.capex_usd)}</td>"
+            f"<td class='n'>$ {num(o.monthly_saving_ars)}</td><td class='n'>{payback}</td></tr>"
         )
     return (
         "<section><h2>Comparación de opciones</h2><table><thead><tr><th>Opción</th><th>Paneles</th>"
@@ -165,9 +164,9 @@ def _options(d: QuickProposalData) -> str:
 def _environment(d: QuickProposalData) -> str:
     kg = d.offer.annual_production_kwh * GRID_EMISSION_FACTOR_KG_PER_KWH
     rows = [
-        ("CO₂ evitado por año", f"{_dec(kg / 1000, 1)} t"),
-        ("Equivale a plantar", f"{_money(kg / CO2_PER_TREE_KG_YEAR)} árboles"),
-        ("O a dejar de recorrer en auto", f"{_money(kg / CO2_PER_CAR_KM_KG)} km por año"),
+        ("CO₂ evitado por año", f"{num(kg / 1000, 1)} t"),
+        ("Equivale a plantar", f"{num(kg / CO2_PER_TREE_KG_YEAR)} árboles"),
+        ("O a dejar de recorrer en auto", f"{num(kg / CO2_PER_CAR_KM_KG)} km por año"),
     ]
     kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span>{esc(b)}</span></div>' for a, b in rows)
     return f'<section><h2>Impacto ambiental</h2><div class="two">{kv}</div></section>'

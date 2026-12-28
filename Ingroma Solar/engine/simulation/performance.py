@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import pandas as pd
+
 from engine.climate.weather import infer_step_hours
 from engine.simulation.hourly_simulation import HourlySimulationResult
 
@@ -24,6 +26,14 @@ class AnnualProductionSummary:
     bifacial_gain: float = 0.0
     """Irradiancia efectiva extra que aporta la cara trasera, como fracción de
     la delantera (0 si el panel no es bifacial o va sobre techo)."""
+
+
+def net_hourly_production_kwh(result: HourlySimulationResult) -> pd.Series:
+    """Energía por hora que se cruza con el consumo. Suma lo mismo que `total_ac_energy_kwh`: el consumo en espera de los
+    inversores se descuenta a prorrata de la producción, para que el balance y el resumen den el mismo total."""
+    gross = result.timeseries["ac_power_w"] * infer_step_hours(result.timeseries.index) / 1000.0
+    total = float(gross.sum())
+    return gross * (summarize_annual_production(result).total_ac_energy_kwh / total) if total > 0 else gross
 
 
 def summarize_annual_production(result: HourlySimulationResult) -> AnnualProductionSummary:

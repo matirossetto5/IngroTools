@@ -10,9 +10,11 @@ from engine.catalog.battery import Battery
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.climate.weather import infer_step_hours
+from engine.consumption.load_profile import EnergyBalance
 from engine.electrical.system_design import ElectricalDesign
-from engine.formatting import num
+from engine.formatting import num, num_trim
 from engine.models.enums import InstallationType
+from engine.months import MONTH_LABELS
 from engine.simulation.cell_temperature import ThermalMounting
 from engine.simulation.losses import LossParameters
 from engine.simulation.performance import AnnualProductionSummary
@@ -75,6 +77,61 @@ def _longest_string(sizing: SystemSizing) -> int:
     return max(g.string_configuration.panels_per_string for g in sizing.inverter_groups)
 
 
+def balance_labels(off_grid: bool) -> tuple[str, str]:
+    """Nombre de lo producido que no se consume y de lo consumido que el sistema no cubre:
+    un sistema aislado no tiene red a la que exportar ni a la que comprarle."""
+    return ("Producción no aprovechada", "Consumo sin abastecer") if off_grid else ("Excedente exportado", "Comprado a la red")
+
+
+def balance_rows(balance: EnergyBalance, off_grid: bool) -> dict[str, str]:
+    """Totales del año del balance entre producción y consumo."""
+    exported, imported = balance_labels(off_grid)
+    rows = {
+        "Consumo anual": f"{num(balance.consumption_kwh)} kWh",
+        "Producción solar anual": f"{num(balance.production_kwh)} kWh",
+        "Autoconsumo": f"{num(balance.self_consumed_kwh)} kWh ({num(balance.self_consumption_ratio * 100)} % de lo producido)",
+        "Autosuficiencia": f"{num(balance.self_sufficiency_ratio * 100)} % del consumo cubierto por el sistema",
+        exported: f"{num(balance.exported_kwh)} kWh",
+        imported: f"{num(balance.imported_kwh)} kWh",
+    }
+    if balance.battery_losses_kwh > 0:
+        rows["Entregado por las baterías"] = f"{num(balance.battery_discharged_kwh)} kWh (incluido en el autoconsumo)"
+        rows["Pérdidas en las baterías"] = f"{num(balance.battery_losses_kwh)} kWh"
+    return rows
+
+
+def balance_destination(balance: EnergyBalance, off_grid: bool) -> list[tuple[str, float]]:
+    """Adónde va lo producido, para el gráfico de barra."""
+    parts = [("Autoconsumo", balance.self_consumed_kwh), (balance_labels(off_grid)[0], balance.exported_kwh)]
+    if balance.battery_losses_kwh > 0:
+        parts.append(("Pérdidas en las baterías", balance.battery_losses_kwh))
+    return parts
+
+
+def balance_supply(balance: EnergyBalance, off_grid: bool) -> list[tuple[str, float]]:
+    """De dónde sale lo consumido, para el gráfico de barra."""
+    return [("Cubierto por solar", balance.self_consumed_kwh), (balance_labels(off_grid)[1], balance.imported_kwh)]
+
+
+def balance_monthly_table(balance: EnergyBalance, off_grid: bool) -> tuple[list[str], list[list[str]]]:
+    """Encabezado y filas (doce meses y el año) del balance mensual [kWh]."""
+    headers = ["Mes", "Consumo", "Producción", "Autoconsumo", *balance_labels(off_grid)]
+    rows = [
+        [MONTH_LABELS[month - 1], num(row.consumption), num(row.production), num(row.self_consumed), num(row.exported),
+         num(row.imported)]
+        for month, row in balance.monthly.iterrows()
+    ]
+    rows.append(["Año", num(balance.consumption_kwh), num(balance.production_kwh), num(balance.self_consumed_kwh),
+                 num(balance.exported_kwh), num(balance.imported_kwh)])
+    return headers, rows
+
+
+BALANCE_NOTE = (
+    "El autoconsumo sale de cruzar hora a hora la producción simulada con el consumo. Sin una curva medida, el consumo de "
+    "cada mes se reparte en el día con un perfil típico y el resultado puede variar."
+)
+
+
 def _local_index(index: pd.DatetimeIndex, timezone: str) -> pd.DatetimeIndex:
     local = index.tz_localize("UTC") if index.tz is None else index
     return local.tz_convert(timezone)
@@ -135,7 +192,7 @@ def loss_rows(
     if summary.inverter_standby_kwh > 0:
         rows.append([
             "Consumo nocturno de los inversores", f"{num(summary.inverter_standby_kwh, 1)} kWh/año",
-            "Lo que toman de la red en espera; descontado de la producción",
+            "Lo que consumen en espera; descontado de la producción",
         ])
     rows.append(["Degradación anual (desde el año 2)", f"{num(losses.annual_degradation * 100, 2)} %", "Reduce la producción cada año"])
     rows.append(["Performance Ratio resultante", f"{num(summary.performance_ratio * 100, 1)} %", "Incluye además temperatura, reflexión e inversor"])
@@ -154,12 +211,12 @@ def cable_rows(design: ElectricalDesign) -> list[list[str]]:
         for cable in (group.dc_cable, group.ac_cable):
             rows.append([
                 prefix + cable.circuit + f" ({num(cable.length_m)} m)", str(cable.count),
-                f"{num(cable.design_current_a, 1)} A", f"{num(cable.section_mm2, 1).removesuffix(',0')} mm²",
+                f"{num(cable.design_current_a, 1)} A", f"{num_trim(cable.section_mm2)} mm²",
                 cable.governed_by, f"{num(cable.ampacity_a, 1)} A", f"{num(cable.voltage_drop_pct, 2)} %",
             ])
     rows.append([
         "Conductor de protección (PE) y equipotencialización de marcos", "—", "—",
-        f"{num(design.pe_section_mm2, 1).removesuffix(',0')} mm²", "IEC 60364-5-54 / IEC 62548", "—", "—",
+        f"{num_trim(design.pe_section_mm2)} mm²", "IEC 60364-5-54 / IEC 62548", "—", "—",
     ])
     return rows
 

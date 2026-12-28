@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import filter_table
-from engine.formatting import num
+from engine.formatting import num, read_number
 
 _ALL_BRANDS = "Todas las marcas"
 MAX_ITEMS = 300
@@ -62,7 +62,7 @@ class ComponentPicker(QWidget):
         self._recommended_stale = True
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(f"Escribí para filtrar la lista de {noun}s (modelo o marca)…")
+        self.search_edit.setPlaceholderText(f"Escribí la marca o el modelo del {noun} para filtrar la lista…")
         self.search_edit.setClearButtonEnabled(True)
         self.brand_combo = QComboBox()
         self.brand_combo.setMinimumWidth(150)
@@ -119,9 +119,6 @@ class ComponentPicker(QWidget):
         self.combo.currentTextChanged.connect(self._on_selected)
 
     # --- API ------------------------------------------------------------
-
-    def current_name(self) -> str:
-        return self.combo.currentText()
 
     def set_recommender(self, recommender: Callable[[pd.DataFrame], pd.DataFrame] | None) -> None:
         """`recommender(tabla)` devuelve las filas recomendadas, ordenadas y
@@ -209,18 +206,11 @@ class ComponentPicker(QWidget):
     def _schedule(self, *_args) -> None:
         self._timer.start()
 
-    @staticmethod
-    def _number(text: str) -> float | None:
-        try:
-            return float(text.strip().replace(",", ".")) if text.strip() else None
-        except ValueError:
-            return None
-
     def apply_filters(self) -> None:
         self._timer.stop()
         if not self._loaded:
             self._load()
-        low, high = self._number(self.min_edit.text()), self._number(self.max_edit.text())
+        low, high = read_number(self.min_edit.text()), read_number(self.max_edit.text())
         ranges = {self._power_key: (low, high)} if low is not None or high is not None else {}
         if self._recommended_stale:
             self._recommended = self._recommender(self._table) if self._recommender is not None else pd.DataFrame()

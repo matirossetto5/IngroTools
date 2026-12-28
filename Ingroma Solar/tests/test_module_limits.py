@@ -1,4 +1,4 @@
-"""Fase S1 (PLAN_MEJORAS_SOLAR.md): límites de la ficha del panel —
+"""Límites de la ficha del panel —
 tensión máxima del sistema (1000/1500 V) y fusible serie máximo."""
 
 import pytest
@@ -12,7 +12,10 @@ from engine.electrical.system_design import design_electrical_system
 from engine.models import CountryCode, InstallationType, Project, Site
 from engine.regulations import get_regulation_package
 from engine.regulations.design_context import DesignContext
-from engine.sizing.compatibility import advise_panel_inverter_mismatch, compatible_inverters
+from engine.sizing.compatibility import (
+    advise_panel_inverter_mismatch,
+    compatible_inverters,
+)
 from engine.sizing.string_config import (
     PanelInverterMismatchError,
     StringConfiguration,

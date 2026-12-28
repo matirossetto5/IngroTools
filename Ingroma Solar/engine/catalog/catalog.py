@@ -1,13 +1,13 @@
 """Catálogos de componentes: acceso a las bases estándar CEC/SAM (offline,
 incluidas en pvlib) para paneles e inversores, y catálogos en memoria para
-componentes propios o sin base estándar (baterías, estructuras, cableado,
-protecciones), con import/export a CSV."""
+componentes propios o sin base estándar (baterías, estructuras,
+electrodomésticos), con import/export a CSV."""
 
 from __future__ import annotations
 
-import math
+import io
 from pathlib import Path
-from typing import ClassVar, Generic, TypeVar
+from typing import ClassVar, Generic, TypeVar, get_args
 
 import pandas as pd
 from pvlib.pvsystem import retrieve_sam
@@ -15,7 +15,6 @@ from pydantic import BaseModel
 
 from engine.catalog.appliance import GENERIC_APPLIANCES, Appliance
 from engine.catalog.battery import Battery
-from engine.catalog.cabling import CableSpec, ProtectionDevice
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
 from engine.catalog.structure import MountingStructure
@@ -25,7 +24,7 @@ T = TypeVar("T", bound=BaseModel)
 
 class InMemoryCatalog(Generic[T]):
     """Catálogo simple en memoria para un tipo de componente sin base
-    estándar (baterías, estructuras, cableado, protecciones) o para
+    estándar (baterías, estructuras, electrodomésticos) o para
     componentes propios agregados a mano."""
 
     def __init__(self, model: type[T]):
@@ -57,10 +56,17 @@ class InMemoryCatalog(Generic[T]):
     def load_csv(self, path: str | Path) -> list[T]:
         """Importa componentes desde un CSV cuyas columnas coincidan con
         los campos del modelo. Devuelve los componentes cargados. Las
-        celdas vacías (NaN) se omiten para que el modelo use su valor por
-        defecto, en vez de fallar la validación."""
-        df = pd.read_csv(path)
-        items = [self._model.model_validate(_drop_nan(row)) for row in df.to_dict(orient="records")]
+        celdas vacías se omiten para que el modelo use su valor por defecto.
+
+        Todo se lee como texto y lo convierte el modelo: un componente llamado
+        «5000», «NA» o «1e3» conserva su nombre en vez de volverse un número o
+        una celda vacía. Acepta también los CSV que guarda Excel en español
+        (separados por punto y coma y con coma decimal)."""
+        text = _read_text(path)
+        header = text.partition("\n")[0]
+        delimiter = ";" if header.count(";") > header.count(",") else ","
+        df = pd.read_csv(io.StringIO(text), sep=delimiter, dtype=str, keep_default_na=False)
+        items = [self._model.model_validate(_clean_row(row, self._model)) for row in df.to_dict(orient="records")]
         for item in items:
             self.add(item)
         return items
@@ -105,9 +111,6 @@ class PanelCatalog:
             raise KeyError(f"No se encontró el panel '{name}' en la base CEC ni en el catálogo custom")
         return PVModule.from_cec_series(name, df[name])
 
-    def add_custom(self, module: PVModule) -> None:
-        self.custom.add(module)
-
 
 class InverterCatalog:
     """Acceso a la base CEC de inversores de pvlib (offline) más un
@@ -140,9 +143,6 @@ class InverterCatalog:
             )
         return Inverter.from_cec_series(name, df[name])
 
-    def add_custom(self, inverter: Inverter) -> None:
-        self.custom.add(inverter)
-
 
 class ComponentCatalog:
     """Punto de acceso único a todos los catálogos de componentes."""
@@ -152,8 +152,6 @@ class ComponentCatalog:
         self.inverters = InverterCatalog()
         self.batteries: InMemoryCatalog[Battery] = InMemoryCatalog(Battery)
         self.structures: InMemoryCatalog[MountingStructure] = InMemoryCatalog(MountingStructure)
-        self.cables: InMemoryCatalog[CableSpec] = InMemoryCatalog(CableSpec)
-        self.protections: InMemoryCatalog[ProtectionDevice] = InMemoryCatalog(ProtectionDevice)
         self.appliances: InMemoryCatalog[Appliance] = InMemoryCatalog(Appliance)
 
     # --- persistencia de los catálogos propios/custom en disco ---------
@@ -165,8 +163,6 @@ class ComponentCatalog:
         "inverters": "inverters_custom.csv",
         "batteries": "batteries.csv",
         "structures": "structures.csv",
-        "cables": "cables.csv",
-        "protections": "protections.csv",
         "appliances": "appliances.csv",
     }
 
@@ -200,5 +196,22 @@ class ComponentCatalog:
             catalog.export_csv(path)
 
 
-def _drop_nan(row: dict) -> dict:
-    return {k: v for k, v in row.items() if not (isinstance(v, float) and math.isnan(v))}
+def _read_text(path: str | Path) -> str:
+    raw = Path(path).read_bytes()
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252")  # así guarda los CSV Excel en Windows
+
+
+def _clean_row(row: dict[str, str], model: type[BaseModel]) -> dict[str, str]:
+    """Saca las celdas vacías y pasa la coma decimal a punto en los campos que no son texto."""
+    out: dict[str, str] = {}
+    for key, value in row.items():
+        text = value.strip()
+        if not text:
+            continue
+        info = model.model_fields.get(key)
+        is_number = info is not None and any(t in (int, float) for t in (get_args(info.annotation) or (info.annotation,)))
+        out[key] = text.replace(",", ".") if is_number and text.count(",") == 1 and "." not in text else text
+    return out

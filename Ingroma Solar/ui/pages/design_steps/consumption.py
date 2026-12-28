@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
@@ -19,7 +20,6 @@ from ui.pages.design_steps.common import (
     _wrap_scroll,
 )
 from ui.widgets.consumption_editor import ConsumptionEditor
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
 class ConsumptionMixin:
@@ -49,7 +49,7 @@ class ConsumptionMixin:
         self.consumption_spin.editingFinished.connect(self._persist_consumption)
         layout.addWidget(self.consumption_editor)
 
-        self.coverage_spin = NoScrollDoubleSpinBox()
+        self.coverage_spin = CampoDecimal()
         self.coverage_spin.setRange(0.05, 1.0)
         self.coverage_spin.setSingleStep(0.05)
         self.coverage_spin.setValue(0.8)

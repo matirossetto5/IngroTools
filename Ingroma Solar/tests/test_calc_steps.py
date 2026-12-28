@@ -7,10 +7,17 @@ from engine.climate.plane_of_array import SKY_MODEL_LABELS, plane_of_array_irrad
 from engine.models import InstallationType, Project
 from engine.reports.company import CompanyProfile
 from engine.reports.technical_common import memoria_tecnica
-from engine.reports.technical_report import TechnicalReportData, generate_technical_report_html
+from engine.reports.technical_report import (
+    TechnicalReportData,
+    generate_technical_report_html,
+)
 from engine.sizing import size_system
 from engine.sizing.calc_steps import calculation_methods, sizing_calculation_steps
-from engine.sizing.system import CRITERION_COVERAGE, CRITERION_KWP, CRITERION_WORST_MONTH
+from engine.sizing.system import (
+    CRITERION_COVERAGE,
+    CRITERION_KWP,
+    CRITERION_WORST_MONTH,
+)
 
 
 def test_residential_accepts_target_kwp(representative_year_weather, sample_panel, sample_inverter):

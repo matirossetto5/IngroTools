@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtWidgets import (
     QComboBox,
     QGridLayout,
@@ -49,7 +50,6 @@ from ui.pages.design_steps.common import (
     _years_suffix,
 )
 from ui.widgets.data_table import ResultsTable
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
 
 
@@ -98,6 +98,7 @@ class EconomicsMixin:
         cost_box, cost_form = _sub_form("Costos de la instalación")
         tariff_box, tariff_form = _sub_form("Tarifa eléctrica (en pesos)")
         analysis_box, analysis_form = _sub_form("Análisis y financiamiento")
+        self._tariff_form = tariff_form
         columns.addWidget(cost_box, 0, 0)
         columns.addWidget(analysis_box, 1, 0)
         columns.addWidget(tariff_box, 0, 1, 2, 1)
@@ -116,7 +117,7 @@ class EconomicsMixin:
             "siempre va en pesos; si los costos están en dólares se convierten con el tipo de cambio."
         )
         cost_form.addRow("Moneda de los costos", self.cost_currency_combo)
-        self.exchange_rate_spin = NoScrollDoubleSpinBox()
+        self.exchange_rate_spin = CampoDecimal()
         self.exchange_rate_spin.setRange(1, 1_000_000)
         self.exchange_rate_spin.setDecimals(2)
         self.exchange_rate_spin.setValue(DEFAULT_EXCHANGE_RATE)
@@ -140,7 +141,7 @@ class EconomicsMixin:
         cost_form.addRow("Mano de obra e ingeniería", self.cost_labor_spin)
 
         self.opex_spin = _money_spin(80)
-        cost_form.addRow("O&M anual", self.opex_spin)
+        cost_form.addRow("O&&M anual", self.opex_spin)
         self._cost_spins = (
             self.cost_per_panel_spin, self.cost_inverter_spin, self.cost_structure_per_panel_spin,
             self.cost_bos_spin, self.cost_labor_spin, self.cost_battery_spin, self.opex_spin,
@@ -177,11 +178,18 @@ class EconomicsMixin:
         tariff_row.setContentsMargins(0, 0, 0, 0)
         tariff_row.addWidget(self.tariff_spin)
         tariff_row.addWidget(self.use_bill_price_button)
+        self.off_grid_tariff_hint = QLabel(
+            "Sin red no hay factura: cargá lo que te cuesta hoy el kWh (por ejemplo, el de un grupo electrógeno). "
+            "La energía que el sistema no llega a aprovechar no vale nada."
+        )
+        self.off_grid_tariff_hint.setObjectName("mutedLabel")
+        self.off_grid_tariff_hint.setWordWrap(True)
+        tariff_form.addRow(self.off_grid_tariff_hint)
         tariff_form.addRow("Precio del kWh (tramo 1) [$/kWh]", tariff_row_widget)
 
         self.fixed_charge_spin = _money_spin(0)
         tariff_form.addRow("Cargo fijo mensual [$]", self.fixed_charge_spin)
-        self.tier1_limit_spin = NoScrollDoubleSpinBox()
+        self.tier1_limit_spin = CampoDecimal()
         self.tier1_limit_spin.setRange(0, 100_000)
         self.tier1_limit_spin.setDecimals(0)
         self.tier1_limit_spin.setSuffix(" kWh/mes")
@@ -206,7 +214,7 @@ class EconomicsMixin:
             self.compensation_combo.addItem(label, scheme)
         tariff_form.addRow("Esquema de excedentes", self.compensation_combo)
 
-        self.lifetime_spin = NoScrollDoubleSpinBox()
+        self.lifetime_spin = CampoDecimal()
         self.lifetime_spin.setDecimals(0)
         self.lifetime_spin.setRange(5, 40)
         self.lifetime_spin.setValue(25)
@@ -255,6 +263,16 @@ class EconomicsMixin:
         self.cost_battery_spin.setVisible(visible)
         self.battery_life_label.setVisible(visible)
         self.battery_life_spin.setVisible(visible)
+
+    def _sync_tariff_rows(self, installation_type: InstallationType) -> None:
+        """Los campos de excedentes sólo valen donde hay red: un aislado no inyecta y una
+        planta vende toda su producción."""
+        off_grid = installation_type == InstallationType.OFF_GRID
+        self._tariff_form.setRowVisible(self.off_grid_tariff_hint, off_grid)
+        self._tariff_form.setRowVisible(self.export_price_spin, not off_grid)
+        self._tariff_form.setRowVisible(
+            self.compensation_combo, installation_type not in (InstallationType.OFF_GRID, InstallationType.UTILITY_SCALE)
+        )
 
     def _battery_replacement_plan(self, sizing, fx: float) -> tuple[tuple[int, ...], float, float | None, bool]:
         """(años de reemplazo, costo de cada uno, vida usada en años, automática).
@@ -342,8 +360,11 @@ class EconomicsMixin:
             local_currency_drift=self.devaluation_spin.value() / 100 if self.cost_currency_combo.currentData() == "USD" else 0.0,
         )
         currency = self._currency_model()
-        utility = sizing.installation_type == InstallationType.UTILITY_SCALE
-        scheme = CompensationScheme.NET_BILLING if utility else self.compensation_combo.currentData()
+        fixed_schemes = {
+            InstallationType.UTILITY_SCALE: CompensationScheme.NET_BILLING,  # vende todo lo que produce
+            InstallationType.OFF_GRID: CompensationScheme.SELF_CONSUMPTION_ONLY,  # no tiene a quién venderle
+        }
+        scheme = fixed_schemes.get(sizing.installation_type) or self.compensation_combo.currentData()
         escalation = self.escalation_spin.value() / 100
         growth = self.consumption_growth_spin.value() / 100
         tariff = ElectricityTariff(
@@ -392,7 +413,8 @@ class EconomicsMixin:
         try:
             result = evaluate(scheme)
             comparison = (
-                [(label, evaluate(sch)) for sch, label in _COMPENSATION_LABELS.items()] if balance is not None and not utility else []
+                [(label, evaluate(sch)) for sch, label in _COMPENSATION_LABELS.items()]
+                if balance is not None and sizing.installation_type not in fixed_schemes else []
             )
         except Exception as exc:
             QMessageBox.critical(self, "No se pudo calcular la economía del proyecto", str(exc))
@@ -436,13 +458,10 @@ class EconomicsMixin:
             ("Payback simple", payback_text), ("Payback descontado", disc_text),
             ("LCOE", f"{cur} {num(result.lcoe_per_kwh, 2)} / kWh"),
         ], headers=("Indicador", "Valor"))
-        parts = [(label, value) for label, value in (
-            ("Módulos", capex.modules), ("Inversores", capex.inverters), ("Baterías", capex.batteries),
-            ("Estructura", capex.structure), ("BOS eléctrico", capex.electrical_bos),
-            ("Mano de obra", capex.installation_labor)) if value > 0]
-        self.capex_chart.set_svg(stacked_bar_svg([(n, v * view) for n, v in parts], unit=cur) if parts else None)
-        total = capex.total or 1.0
-        self.capex_table.set_rows(["Rubro", "Monto", "%"], [[n, f"{cur} {num(v * view)}", f"{num(v / total * 100)} %"] for n, v in parts]
+        parts = capex.scaled(view).parts()
+        self.capex_chart.set_svg(stacked_bar_svg(parts, unit=cur) if parts else None)
+        self.capex_table.set_rows(["Rubro", "Monto", "%"],
+                                  [[n, f"{cur} {num(v)}", f"{num(v / capex_total_view * 100)} %"] for n, v in parts]
                                   + [["Total", f"{cur} {num(capex_total_view)}", "100 %"]])
         years = [int(y) for y in result.cash_flows.index]
         flows = [float(v) for v in result.cash_flows.to_list()]
@@ -471,14 +490,14 @@ class EconomicsMixin:
             self._eco_titles[key].setVisible(True)
 
         self._append_result(
-            "\n--- Análisis económico (Etapa 7) ---\n"
+            "\n--- Análisis económico ---\n"
             f"CAPEX total: {cur} {num(capex_total_view)}\n"
             f"VAN: {cur} {num(result.npv)}\n"
             f"TIR: {irr_text}\n"
             f"Payback simple: {payback_text}\n"
             f"LCOE: {cur} {num(result.lcoe_per_kwh, 2)} / kWh"
         )
-        if balance is None and not utility:
+        if balance is None and sizing.installation_type != InstallationType.UTILITY_SCALE:
             self._append_result("Aviso: sin balance horario, no se pudo valorizar con la tarifa mensual.")
 
     def _tariff_structure(self) -> TariffStructure:

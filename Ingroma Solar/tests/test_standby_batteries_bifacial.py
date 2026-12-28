@@ -1,4 +1,4 @@
-"""Fase S3: consumo en espera del inversor, cableado desde los cables
+"""Consumo en espera del inversor, cableado desde los cables
 calculados, vida/reemplazo de baterías y ganancia bifacial."""
 
 import pandas as pd
@@ -162,7 +162,7 @@ def test_custom_bifacial_panel_survives_save_and_table(sample_panel, tmp_path):
 
     panel = sample_panel.model_copy(update={"name": "Bifacial X", "bifacial": True, "bifaciality": 0.8})
     catalog = ComponentCatalog()
-    catalog.panels.add_custom(panel)
+    catalog.panels.custom.add(panel)
     catalog.save_custom_to(tmp_path)
     reloaded = ComponentCatalog()
     reloaded.load_custom_from(tmp_path)

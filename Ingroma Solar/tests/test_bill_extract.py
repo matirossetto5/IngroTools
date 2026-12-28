@@ -68,14 +68,14 @@ def test_periodo_de_duracion_rara_genera_advertencia():
 
 def test_lee_un_pdf_digital(tmp_path):
     pymupdf = pytest.importorskip("pymupdf")
-    from engine.consumption.bill_extract import detect_bill_in_pdf
+    from engine.consumption.bill_extract import detect_bill_in_file
 
     path = tmp_path / "factura.pdf"
     doc = pymupdf.open()
     page = doc.new_page()
     page.insert_text((50, 80), EDENOR.replace("\n\n", "\n"), fontsize=10)
     doc.save(str(path))
-    d = detect_bill_in_pdf(path)
+    d = detect_bill_in_file(path)
     assert d.kwh == 620 and d.period_end == date(2025, 10, 31) and d.distributor == "Edenor"
 
 

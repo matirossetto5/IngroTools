@@ -4,7 +4,6 @@ import pytest
 from engine.diagrams import (
     SingleLineDiagramData,
     build_pv_module_datasheet,
-    generate_panel_layout_svg,
     generate_single_line_diagram_svg,
 )
 from engine.financial import (
@@ -81,16 +80,13 @@ def test_minimal_report_renders_without_optional_sections(minimal_report_data):
 
 def test_report_includes_diagrams_when_provided(minimal_report_data):
     diagram_data = SingleLineDiagramData(
-        array_kwp=5.0, n_strings=2, panels_per_string=8, panel_name="Panel X",
-        panel_voc_v=45, panel_isc_a=8.7, inverter_name="Inversor X",
+        array_kwp=5.0, n_strings=2, panels_per_string=8, panel_name="Panel X", inverter_name="Inversor X",
     )
     minimal_report_data.single_line_diagram_svg = generate_single_line_diagram_svg(diagram_data)
-    minimal_report_data.panel_layout_svg = generate_panel_layout_svg(
-        n_strings=2, panels_per_string=8, panel_length_m=1.96, panel_width_m=1.0
-    )
+    minimal_report_data.panel_layout_svg = "<svg><title>plano</title></svg>"
     html = generate_technical_report_html(minimal_report_data)
     assert "Diagrama unifilar" in html
-    assert "Layout de paneles" in html
+    assert "Plano del arreglo" in html and "<title>plano</title>" in html
     assert "<svg" in html
 
 
@@ -145,8 +141,8 @@ def test_report_compliance_section_lists_issues(minimal_report_data):
         ComplianceIssue(code="ar_missing_surge_protection", message="Se recomienda DPS", severity="warning"),
     ]
     html = generate_technical_report_html(minimal_report_data)
-    assert "ar_missing_disconnect_switch" in html
-    assert "Falta seccionador" in html
+    assert "ar_missing_disconnect_switch" not in html  # el código es interno
+    assert "Falta seccionador" in html and "No cumple" in html and "Advertencia" in html
     assert 'severity-error' in html
     assert 'severity-warning' in html
 

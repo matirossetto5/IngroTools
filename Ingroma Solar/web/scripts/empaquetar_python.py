@@ -11,14 +11,11 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parents[1]
 SOLAR = WEB.parent
 SALIDA = WEB / "public" / "py" / "solar.zip"
-EXCLUIDOS: set[str] = set()
 
 
 def archivos():
     yield SOLAR / "web_api.py"
-    for ruta in sorted((SOLAR / "engine").rglob("*.py")):
-        if ruta.name not in EXCLUIDOS:
-            yield ruta
+    yield from sorted((SOLAR / "engine").rglob("*.py"))
 
 
 def main() -> int:

@@ -10,21 +10,29 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import fields
 from datetime import date
 from pathlib import Path
 
 from engine.diagrams.charts import (
-    MONTH_LABELS,
     bar_chart_svg,
     cashflow_chart_svg,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
 )
-from engine.formatting import num
+from engine.formatting import num, num_trim
+from engine.months import MONTH_LABELS
 from engine.reports.bom import total_bom_cost
-from engine.reports.summaries import CABLE_HEADERS, INSTALLATION_LABELS, PROTECTION_HEADERS
+from engine.reports.summaries import (
+    BALANCE_NOTE,
+    CABLE_HEADERS,
+    INSTALLATION_LABELS,
+    PROTECTION_HEADERS,
+    balance_destination,
+    balance_monthly_table,
+    balance_rows,
+    balance_supply,
+)
 from engine.reports.technical_report import (
     CALC_METHOD_HEADERS,
     CALC_STEP_HEADERS,
@@ -42,25 +50,24 @@ from ingro_brand.memoria import Bloque, DatosProyecto, Memoria  # noqa: E402
 
 PRODUCTO = "Ingroma Solar"
 SUBTITULO = "Memoria técnica de instalación fotovoltaica"
-ALCANCE = (
-    ("Alcance", (
-        "Predimensionado y estimación de producción con datos climáticos y de catálogo; no reemplaza el "
-        "proyecto ejecutivo ni la verificación en obra.",
-    )),
-    ("Responsabilidad", (
-        "El plano eléctrico definitivo, las protecciones y la conexión a la red los firma un profesional "
-        "matriculado, con los recorridos reales y la aprobación de la distribuidora.",
-    )),
-)
+
+
+def _alcance(off_grid: bool) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    firma = ("El plano eléctrico definitivo y las protecciones los firma un profesional matriculado, con los "
+             "recorridos reales." if off_grid else
+             "El plano eléctrico definitivo, las protecciones y la conexión a la red los firma un profesional "
+             "matriculado, con los recorridos reales y la aprobación de la distribuidora.")
+    return (
+        ("Alcance", (
+            "Predimensionado y estimación de producción con datos climáticos y de catálogo; no reemplaza el "
+            "proyecto ejecutivo ni la verificación en obra.",
+        )),
+        ("Responsabilidad", (firma,)),
+    )
 
 Rasterizador = Callable[[str], object]
 """Recibe un SVG y devuelve un arreglo RGBA (alto x ancho x 4) o None si no pudo."""
 
-_MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
-_CAPEX = {
-    "modules": "Módulos", "inverters": "Inversores", "batteries": "Baterías", "structure": "Estructura",
-    "electrical_bos": "BOS eléctrico", "installation_labor": "Mano de obra", "engineering": "Ingeniería", "other": "Otros",
-}
 
 
 class _Armador:
@@ -123,7 +130,7 @@ def _datos_proyecto(a: _Armador, d: TechnicalReportData) -> None:
         "Tipo de instalación": INSTALLATION_LABELS.get(p.installation_type, p.installation_type.value),
         "Sitio": p.site.name,
         "Ubicación": f"{p.site.latitude:.4f}, {p.site.longitude:.4f}",
-        "País": p.site.country.value,
+        "País": p.site.country.label,
         "Fecha de emisión": (d.report_date or date.today()).strftime("%d/%m/%Y"),  # noqa: DTZ011
         "Proyecto creado el": p.created_at.strftime("%d/%m/%Y"),
         "Potencia instalada": f"{num(d.array_kwp, 2)} kWp",
@@ -206,32 +213,20 @@ def _consumo(a: _Armador, d: TechnicalReportData) -> None:
     if b is None:
         return
     a.seccion("Consumo y balance energético")
-    pares = {
-        "Consumo anual": f"{num(b.consumption_kwh)} kWh",
-        "Producción solar anual": f"{num(b.production_kwh)} kWh",
-        "Autoconsumo": f"{num(b.self_consumed_kwh)} kWh ({num(b.self_consumption_ratio * 100)} % de lo producido)",
-        "Autosuficiencia": f"{num(b.self_sufficiency_ratio * 100)} % del consumo cubierto por el sistema",
-        "Excedente exportado": f"{num(b.exported_kwh)} kWh",
-        "Energía comprada a la red": f"{num(b.imported_kwh)} kWh",
-    }
+    pares = balance_rows(b, d.off_grid)
     if d.consumption_source:
         pares = {"Origen del consumo": d.consumption_source, **pares}
     a.pares(pares)
     a.figura(bar_chart_svg(MONTH_LABELS, [("Consumo", b.monthly["consumption"].round(0).tolist()),
                                           ("Producción solar", b.monthly["production"].round(0).tolist())], unit="kWh"),
              "Consumo y producción por mes")
-    a.figura(stacked_bar_svg([("Autoconsumo", b.self_consumed_kwh), ("Excedente", b.exported_kwh)], unit="kWh"),
-             "Destino de la energía solar")
-    a.figura(stacked_bar_svg([("Cubierto por solar", b.self_consumed_kwh), ("Comprado a la red", b.imported_kwh)],
-                             unit="kWh"), "Origen del consumo")
+    a.figura(stacked_bar_svg(balance_destination(b, d.off_grid), unit="kWh"), "Destino de la energía solar")
+    a.figura(stacked_bar_svg(balance_supply(b, d.off_grid), unit="kWh"), "Origen del consumo")
     if d.daily_profile_kw:
         a.figura(line_chart_svg([f"{h} h" for h in range(24)], list(d.daily_profile_kw.items()), unit="kW",
                                 label_every=3), "Día típico: promedio anual por hora del día (hora local)")
-    a.tabla(["Mes", "Consumo", "Producción", "Autoconsumo", "Exportado", "Comprado"],
-            [[_MESES[m - 1], num(r.consumption), num(r.production), num(r.self_consumed), num(r.exported),
-              num(r.imported)] for m, r in b.monthly.iterrows()], "Balance mensual (kWh)")
-    a.nota("El autoconsumo se estima cruzando la producción horaria simulada con una curva de carga típica "
-           "construida a partir del consumo mensual; con una curva medida el resultado puede variar.")
+    a.tabla(*balance_monthly_table(b, d.off_grid), "Balance mensual (kWh)", destacar_ultima=True)
+    a.nota(BALANCE_NOTE)
 
 
 def _economico(a: _Armador, d: TechnicalReportData) -> None:
@@ -245,8 +240,7 @@ def _economico(a: _Armador, d: TechnicalReportData) -> None:
     if d.tariff_rows:
         a.pares(d.tariff_rows, "Tarifa")
     if d.capex is not None and d.capex.total > 0:
-        partes = [(_CAPEX.get(f.name, f.name), getattr(d.capex, f.name)) for f in fields(d.capex)
-                  if getattr(d.capex, f.name) > 0]
+        partes = d.capex.parts()
         a.figura(stacked_bar_svg(partes, unit=cur), "Inversión (CAPEX)")
         a.tabla(["Rubro", "Monto", "%"],
                 [[n, f"{cur} {num(v)}", f"{num(v / d.capex.total * 100)} %"] for n, v in partes]
@@ -293,8 +287,7 @@ def _cumplimiento(a: _Armador, d: TechnicalReportData) -> None:
     if not d.compliance_issues:
         a.texto("No se detectaron incumplimientos en las reglas evaluadas con los datos de diseño disponibles.")
         return
-    a.tabla(["Código", "Severidad", "Detalle"],
-            [[i.code, i.severity.upper(), i.message] for i in d.compliance_issues])
+    a.tabla(["Resultado", "Detalle"], [[i.severity_label, i.message] for i in d.compliance_issues])
 
 
 def _computo(a: _Armador, d: TechnicalReportData) -> None:
@@ -302,7 +295,7 @@ def _computo(a: _Armador, d: TechnicalReportData) -> None:
         return
     cur = d.currency_symbol
     a.seccion("Cómputo y presupuesto")
-    filas = [[i.category, i.description, f"{i.quantity:g}", i.unit, f"{cur} {num(i.unit_cost, 2)}",
+    filas = [[i.category, i.description, f"{num_trim(i.quantity)}", i.unit, f"{cur} {num(i.unit_cost, 2)}",
               f"{cur} {num(i.total_cost, 2)}"] for i in d.bom_items]
     filas.append(["Total", "", "", "", "", f"{cur} {num(total_bom_cost(d.bom_items), 2)}"])
     a.tabla(["Categoría", "Descripción", "Cantidad", "Unidad", "Costo unitario", "Costo total"], filas,
@@ -332,5 +325,5 @@ def memoria_tecnica(data: TechnicalReportData, rasterizar: Rasterizador | None =
         datos=datos, resultados=resultados,
         proyecto=DatosProyecto(obra=p.name, comitente=p.client_name or "", calculista=c.professional or c.name,
                                ubicacion=p.site.name, revision="0"),
-        alcance=ALCANCE, palabras_clave=("energía solar", "fotovoltaica", p.name),
+        alcance=_alcance(data.off_grid), palabras_clave=("energía solar", "fotovoltaica", p.name),
         nota_caratula=" — ".join(x for x in (c.name, contacto) if x))

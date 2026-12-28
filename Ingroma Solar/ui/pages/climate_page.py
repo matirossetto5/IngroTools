@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
 )
 
 from engine.climate import (
-    MONTH_NAMES,
     MONTHLY_HEADERS,
     WeatherFileError,
     WeatherSeries,
@@ -37,9 +36,10 @@ from engine.climate import (
     monthly_climate,
     summarize_climate,
 )
-from engine.diagrams.charts import MONTH_LABELS, bar_chart_svg, heatmap_svg, line_chart_svg
+from engine.diagrams.charts import bar_chart_svg, heatmap_svg, line_chart_svg
 from engine.formatting import num
 from engine.models.site import Site
+from engine.months import MONTH_LABELS, MONTH_NAMES
 from ui.state import AppState, climate_key
 from ui.widgets import background
 from ui.widgets.data_table import ResultsTable
@@ -465,7 +465,7 @@ class ClimatePage(QWidget):
         comparison = compare_climate_sources(pvgis, nasa)
 
         def row(label: str, ref: float, oth: float, diff: float | None, unit: str, decimals: int = 0):
-            shown_diff = f"{diff:+.1f} %" if diff is not None else f"{oth - ref:+.1f} °C"
+            shown_diff = f"{num(diff, 1, plus=True)} %" if diff is not None else f"{num(oth - ref, 1, plus=True)} °C"
             return [label, f"{num(ref, decimals)} {unit}", f"{num(oth, decimals)} {unit}", shown_diff]
 
         ref, oth = comparison.reference, comparison.other
@@ -488,7 +488,7 @@ class ClimatePage(QWidget):
         ))
         gap = abs(comparison.ghi_diff_pct)
         self.comparison_note.setText(
-            f"La irradiación global anual de NASA POWER difiere {comparison.ghi_diff_pct:+.1f} % de PVGIS. "
+            f"La irradiación global anual de NASA POWER difiere {num(comparison.ghi_diff_pct, 1, plus=True)} % de PVGIS. "
             + ("Es una diferencia normal entre bases satelitales." if gap <= 5 else
                "Es una diferencia grande: conviene contrastar con una medición local antes de dimensionar.")
         )

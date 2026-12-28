@@ -6,14 +6,20 @@ import sqlite3
 import numpy as np
 import pytest
 
-from engine.catalog.cabling import ProtectionDevice, ProtectionType
 from engine.catalog.panel import vmp_temperature_coefficient
-from engine.electrical import recommend_reference_protections, select_protection_device
-from engine.financial.metrics import compute_discounted_payback_years, compute_simple_payback_years
+from engine.electrical import recommend_reference_protections
+from engine.financial.metrics import (
+    compute_discounted_payback_years,
+    compute_simple_payback_years,
+)
 from engine.models import CountryCode, InstallationType, Project, Site
 from engine.regulations import DesignContext, get_regulation_package
 from engine.sizing.string_config import StringConfiguration, compute_string_limits
-from engine.storage.repository import SCHEMA_VERSION, ProjectRepository, SchemaTooNewError
+from engine.storage.repository import (
+    SCHEMA_VERSION,
+    ProjectRepository,
+    SchemaTooNewError,
+)
 
 
 # --- payback con anticipo 0 % ---------------------------------------------------
@@ -63,25 +69,6 @@ def test_string_minimo_usa_vmp_en_caliente_real(sample_panel, sample_inverter):
     assert 8 * vmp_hot_real < inv.mppt_low_v
 
 
-# --- selección de protecciones con datos faltantes ---------------------------------
-def test_dispositivo_sin_tension_no_se_elige_si_se_pide_tension():
-    sin_dato = ProtectionDevice(name="Fusible sin tensión", protection_type=ProtectionType.FUSE, rated_current_a=16)
-    con_dato = ProtectionDevice(name="Fusible 1000 V", protection_type=ProtectionType.FUSE,
-                                rated_current_a=20, rated_voltage_v=1000)
-    elegido = select_protection_device([sin_dato, con_dato], ProtectionType.FUSE, 15, required_voltage_v=1000)
-    assert elegido.name == "Fusible 1000 V"
-    with pytest.raises(ValueError):
-        select_protection_device([sin_dato], ProtectionType.FUSE, 15, required_voltage_v=1000)
-    # sin requisito de tensión, el dispositivo sin dato sigue siendo válido
-    assert select_protection_device([sin_dato], ProtectionType.FUSE, 15).name == "Fusible sin tensión"
-
-
-def test_dispositivo_sin_poder_de_corte_no_se_elige_si_se_pide():
-    d = ProtectionDevice(name="Térmica", protection_type=ProtectionType.CIRCUIT_BREAKER, rated_current_a=25, rated_voltage_v=400)
-    with pytest.raises(ValueError):
-        select_protection_device([d], ProtectionType.CIRCUIT_BREAKER, 20, required_breaking_capacity_ka=6)
-
-
 # --- cumplimiento sin lista de protecciones ----------------------------------------
 def _ctx(**kw):
     site = Site(name="s", latitude=-32.9, longitude=-60.6, country=CountryCode.ARGENTINA)
@@ -108,7 +95,7 @@ def test_con_lista_explicita_sigue_marcando_el_fusible_faltante():
 def test_protecciones_de_referencia():
     r = recommend_reference_protections(i_sc_module_a=9.0, strings_per_mppt=3,
                                         inverter_ac_power_w=10000.0, inverter_ac_voltage_v=400.0)
-    assert r.string_fuse_a == 16.0                      # 9·1,5625 = 14,06 -> 16 A
+    assert r.string_fuse_a == 15.0                      # 9·1,5625 = 14,06 -> 15 A (serie gPV)
     assert r.max_dc_short_circuit_a == pytest.approx(9.0 * 3 * 1.25)
     assert r.ac_phases == 3 and r.ac_nominal_current_a == pytest.approx(10000 / (math.sqrt(3) * 400))
     assert r.ac_breaker_a == 20.0                       # 14,43 A · 1,25 = 18,0 -> 20 A

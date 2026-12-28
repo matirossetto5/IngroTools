@@ -3,13 +3,9 @@ import pytest
 from pvlib.location import Location
 
 from engine.climate import (
-    HorizonProfile,
-    Obstacle,
     WeatherSeries,
-    apply_horizon_shading,
     compute_solar_position,
     find_optimal_tilt_azimuth,
-    horizon_from_obstacles,
     load_custom_tmy,
     summarize_climate,
 )
@@ -84,29 +80,6 @@ def test_load_custom_tmy(tmp_path):
     assert len(weather.data) == 2
 
 
-# --- horizon / sombreado ---------------------------------------------------
-
-
-def test_horizon_from_obstacles_blocks_expected_azimuth():
-    obstacle = Obstacle(name="Edificio vecino", azimuth_deg=90, height_m=20, distance_m=10)
-    horizon = horizon_from_obstacles([obstacle])
-    assert horizon.elevation_at(90) == pytest.approx(63.43, abs=0.5)
-    assert horizon.elevation_at(270) == pytest.approx(0.0, abs=0.1)
-
-
-def test_apply_horizon_shading_flags_low_sun_behind_obstacle():
-    solar_position = pd.DataFrame(
-        {
-            "apparent_elevation": [10.0, 50.0],
-            "azimuth": [90.0, 90.0],
-        },
-        index=pd.date_range("2024-01-01 08:00", periods=2, freq="h"),
-    )
-    horizon = HorizonProfile(elevation_by_azimuth=pd.Series({0: 0.0, 90: 30.0, 180: 0.0, 270: 0.0}))
-    shaded = apply_horizon_shading(solar_position, horizon)
-    assert shaded.tolist() == [True, False]
-
-
 # --- ángulo óptimo ----------------------------------------------------------
 
 
@@ -179,7 +152,7 @@ def test_pvgis_loader_accepts_old_and_new_pvlib_return_shapes(monkeypatch, repre
     assert weather_module.load_pvgis_tmy(site, use_cache=False).metadata == {"meta": 2}
 
 
-# --- caché en disco del TMY de PVGIS (S4.1) -------------------------------
+# --- caché en disco del TMY de PVGIS -------------------------------
 
 
 def _count_downloads(monkeypatch, data):
@@ -251,7 +224,7 @@ def test_pvgis_unwritable_cache_does_not_break_loading(monkeypatch, tmp_path, re
     assert weather_module.load_pvgis_tmy(site, cache_dir=blocker / "sub").source == "pvgis_tmy"
 
 
-# --- TMY propio con zona horaria (S4.2) -----------------------------------
+# --- TMY propio con zona horaria -----------------------------------
 
 
 def _write_local_year_csv(path, site, tz="America/Argentina/Buenos_Aires", year=2023, drop_cols=()):
@@ -334,7 +307,7 @@ def test_custom_tmy_rejects_partial_year_bad_units_gaps_duplicates_and_bad_timez
         load_custom_tmy(path, ROSARIO, timezone="Marte/Olympus")
 
 
-# --- NASA POWER como fuente alternativa y comparación (S4.3) ---------------
+# --- NASA POWER como fuente alternativa y comparación ---------------
 
 
 def _nasa_year(site, year, ghi_scale=1.0, temp=20.0):
@@ -365,6 +338,8 @@ def test_nasa_typical_year_averages_years_drops_leap_day_and_is_cached(monkeypat
     # el promedio de 0.9, 1.0 y 1.1 es el cielo despejado sin escalar
     base = _nasa_year(ROSARIO, 2023).set_index(weather.data.index)
     assert weather.data["ghi"].sum() == pytest.approx(base["ghi"].sum(), rel=2e-3)
+    # cada dato es el promedio de su hora: va a la mitad, no al comienzo
+    assert set(weather.data.index.minute) == {30}
 
     def offline(**_k):
         raise ConnectionError("sin internet")
@@ -372,6 +347,31 @@ def test_nasa_typical_year_averages_years_drops_leap_day_and_is_cached(monkeypat
     monkeypatch.setattr(weather_module.iotools, "get_nasa_power", offline)
     again = weather_module.load_nasa_power_tmy(ROSARIO, years=3, last_year=2024)
     assert again.metadata["cache"] == "hit" and len(calls) == 3
+
+
+def test_nasa_data_is_placed_where_the_sun_was(monkeypatch):
+    """NASA rotula cada promedio con el comienzo de su hora. Con el cielo despejado promediado
+    así, el pico de radiación tiene que caer con el sol más alto, no media hora antes."""
+    from engine.climate import weather as weather_module
+
+    def hourly_means(latitude, longitude, start, end, parameters):
+        fine = pd.date_range(f"{start.year}-01-01 00:05", f"{start.year + 1}-01-01", freq="10min", tz="UTC")
+        sky = Location(ROSARIO.latitude, ROSARIO.longitude, altitude=ROSARIO.altitude_m).get_clearsky(
+            fine, model="haurwitz")
+        frame = sky.reindex(columns=["ghi"]).resample("1h", label="left", closed="left").mean()
+        frame["dni"], frame["dhi"], frame["temp_air"], frame["wind_speed"] = 0.0, frame["ghi"], 20.0, 3.0
+        return frame, {}
+
+    monkeypatch.setattr(weather_module.iotools, "get_nasa_power", hourly_means)
+    weather = weather_module.load_nasa_power_tmy(ROSARIO, years=1, last_year=2023, use_cache=False)
+    sky = Location(ROSARIO.latitude, ROSARIO.longitude, altitude=ROSARIO.altitude_m).get_clearsky(
+        weather.data.index, model="haurwitz")["ghi"]
+    summer, winter = weather.data["ghi"]["2023-01"], weather.data["ghi"]["2023-07"]
+    for month in (summer, winter):
+        by_hour = month.groupby(month.index.hour).mean()
+        expected = sky.loc[month.index].groupby(month.index.hour).mean()
+        # las horas de salida y puesta del sol no son simétricas: se miran las del medio del día
+        assert (by_hour / expected).loc[13:19].tolist() == pytest.approx([1.0] * 7, abs=0.02)
 
 
 def test_nasa_incomplete_data_raises_clear_error(monkeypatch):

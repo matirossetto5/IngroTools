@@ -29,6 +29,20 @@ class CapexBreakdown:
     def total(self) -> float:
         return sum(getattr(self, f.name) for f in fields(self))
 
+    def scaled(self, factor: float) -> CapexBreakdown:
+        """El mismo desglose en otra moneda o con un margen."""
+        return CapexBreakdown(**{f.name: getattr(self, f.name) * factor for f in fields(self)})
+
+    def parts(self) -> list[tuple[str, float]]:
+        """(rubro, monto) de lo que tiene costo."""
+        return [(CAPEX_LABELS[f.name], getattr(self, f.name)) for f in fields(self) if getattr(self, f.name) > 0]
+
+
+CAPEX_LABELS = {
+    "modules": "Módulos", "inverters": "Inversores", "batteries": "Baterías", "structure": "Estructura",
+    "electrical_bos": "BOS eléctrico", "installation_labor": "Mano de obra", "engineering": "Ingeniería", "other": "Otros",
+}
+
 
 @dataclass
 class OpexParameters:

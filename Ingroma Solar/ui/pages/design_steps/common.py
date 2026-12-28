@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
@@ -18,7 +19,6 @@ from engine.financial import (
 )
 from engine.formatting import num
 from ui.state import climate_key
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 # Pasos de cálculo encadenados: cada uno usa el resultado del anterior.
 _CALC_ORDER = ("sizing", "simulation", "economics")
@@ -76,16 +76,16 @@ def _same_location(a, b) -> bool:
     return climate_key(a) == climate_key(b)
 
 
-def _money_spin(default: float) -> NoScrollDoubleSpinBox:
-    spin = NoScrollDoubleSpinBox()
+def _money_spin(default: float) -> CampoDecimal:
+    spin = CampoDecimal()
     spin.setRange(0, 10_000_000)
     spin.setDecimals(2)
     spin.setValue(default)
     return spin
 
 
-def _percent_spin(default: float, minimum: float = 0.0, maximum: float = 50.0) -> NoScrollDoubleSpinBox:
-    spin = NoScrollDoubleSpinBox()
+def _percent_spin(default: float, minimum: float = 0.0, maximum: float = 50.0) -> CampoDecimal:
+    spin = CampoDecimal()
     spin.setRange(minimum, maximum)
     spin.setDecimals(1)
     spin.setSingleStep(0.5)
@@ -94,16 +94,16 @@ def _percent_spin(default: float, minimum: float = 0.0, maximum: float = 50.0) -
     return spin
 
 
-def _int_spin(default: int, minimum: int, maximum: int) -> NoScrollDoubleSpinBox:
-    spin = NoScrollDoubleSpinBox()
+def _int_spin(default: int, minimum: int, maximum: int) -> CampoDecimal:
+    spin = CampoDecimal()
     spin.setDecimals(0)
     spin.setRange(minimum, maximum)
     spin.setValue(default)
     return spin
 
 
-def _metric_spin(default: float, suffix: str) -> NoScrollDoubleSpinBox:
-    spin = NoScrollDoubleSpinBox()
+def _metric_spin(default: float, suffix: str) -> CampoDecimal:
+    spin = CampoDecimal()
     spin.setRange(0, 10_000)
     spin.setDecimals(2)
     spin.setSuffix(suffix)
@@ -124,6 +124,12 @@ def _step_intro(text: str) -> QLabel:
     return label
 
 
+def _origin(row: dict) -> str:
+    """« (marca, catálogo)»; el catálogo ya trae «(sin marca)» entre paréntesis."""
+    brand = str(row.get("manufacturer", "")).strip("()")
+    return f"   ({brand}, {row.get('origin', '')})"
+
+
 def _describe_panel(row: dict) -> str:
     area = row.get("area_m2")
     efficiency = row.get("efficiency_pct")
@@ -135,7 +141,7 @@ def _describe_panel(row: dict) -> str:
         parts.append(f"eficiencia {num(efficiency, 1)} %")
     if pd.notna(area):
         parts.append(f"{num(area, 2)} m²")
-    return "  ·  ".join(p for p in parts if p) + f"   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
+    return "  ·  ".join(p for p in parts if p) + _origin(row)
 
 
 def _mppt_text(row: dict) -> str:
@@ -152,7 +158,7 @@ def _describe_inverter(row: dict) -> str:
         f"{num(row['pac_w'] / 1000, 2)} kW AC · {row.get('inverter_type', '')} · MPPT {num(row['mppt_low_v'])}–"
         f"{num(row['mppt_high_v'])} V · Vdc máx {num(row['vdc_max_v'])} V · Idc máx {num(row['idc_max_a'], 1)} A"
         f"{_mppt_text(row)} · "
-        f"AC {num(row['vac_v'])} V   ({row.get('manufacturer', '')}, {row.get('origin', '')})"
+        f"AC {num(row['vac_v'])} V" + _origin(row)
     )
 
 

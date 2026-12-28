@@ -68,6 +68,25 @@ def test_import_merges_without_overwriting_unless_asked(tmp_path, source):
     assert repo.get_project(project.id).project.name == "P1"
 
 
+def test_overwriting_keeps_what_the_backup_does_not_have(tmp_path, source):
+    """«Reemplazar» no puede borrar trabajo posterior al respaldo: ni versiones nuevas de un
+    proyecto que sí está, ni el cliente de un proyecto que no está."""
+    repo, project, client, catalog = source
+    path = tmp_path / "b.zip"
+    export_backup(repo, path, catalog)
+
+    repo.save_version(project.id, {"n_panels": 14}, label="posterior")
+    later = _project("Posterior")
+    repo.save_project(later, client.id)
+    repo.save_version(later.id, {"n_panels": 20})
+
+    result = import_backup(repo, path, catalog, overwrite=True)
+    assert (result.clients, result.projects, result.versions, result.invalid) == (1, 1, 1, 0)
+    assert [v.label for v in repo.list_versions(project.id)] == ["v1", "posterior"]
+    assert repo.get_project(later.id).client_id == client.id
+    assert len(repo.list_versions(later.id)) == 1
+
+
 def test_import_rejects_foreign_or_corrupt_files(tmp_path):
     repo = ProjectRepository(":memory:")
     bad = tmp_path / "x.zip"

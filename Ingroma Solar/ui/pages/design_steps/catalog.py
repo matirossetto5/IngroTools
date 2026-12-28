@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox,
@@ -33,7 +34,6 @@ from ui.pages.design_steps.common import (
     _wrap_scroll,
 )
 from ui.widgets.component_picker import ComponentPicker
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
 class CatalogMixin:
@@ -90,7 +90,7 @@ class CatalogMixin:
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Potencia objetivo del arreglo"))
-        self.rec_target_kwp_spin = NoScrollDoubleSpinBox()
+        self.rec_target_kwp_spin = CampoDecimal()
         self.rec_target_kwp_spin.setRange(0, 1_000_000)
         self.rec_target_kwp_spin.setDecimals(2)
         self.rec_target_kwp_spin.setSingleStep(0.5)

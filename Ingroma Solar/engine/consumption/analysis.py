@@ -7,13 +7,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from engine.consumption.bills import DAYS_IN_MONTH
 from engine.consumption.load_profile import DEFAULT_LOAD_SHAPE, LOAD_SHAPES
+from engine.formatting import num
+from engine.months import DAYS_IN_MONTH, MONTH_NAMES
 
-MONTH_NAMES = [
-    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-]
 MONTHLY_HEADERS = ["Mes", "Consumo [kWh]", "Promedio diario [kWh/día]", "% del anual", "Respecto del promedio mensual"]
 
 
@@ -21,7 +18,6 @@ MONTHLY_HEADERS = ["Mes", "Consumo [kWh]", "Promedio diario [kWh/día]", "% del 
 class ConsumptionOverview:
     annual_kwh: float
     avg_daily_kwh: float
-    avg_monthly_kwh: float
     peak_month: int
     """Índice 0-11 del mes de mayor consumo."""
     low_month: int
@@ -43,7 +39,6 @@ def consumption_overview(monthly_kwh: Sequence[float], day_kw: Sequence[Sequence
     return ConsumptionOverview(
         annual_kwh=annual,
         avg_daily_kwh=annual / 365.0,
-        avg_monthly_kwh=avg_month,
         peak_month=peak,
         low_month=low,
         seasonality_ratio=monthly_kwh[peak] / avg_month if avg_month > 0 else 1.0,
@@ -60,7 +55,7 @@ def monthly_rows(monthly_kwh: Sequence[float]) -> list[list[str]]:
     for m, kwh in enumerate(monthly_kwh):
         share = kwh / annual * 100 if annual > 0 else 0.0
         delta = (kwh / avg - 1) * 100 if avg > 0 else 0.0
-        rows.append([MONTH_NAMES[m], f"{kwh:,.0f}", f"{kwh / DAYS_IN_MONTH[m]:,.1f}", f"{share:.1f} %", f"{round(delta):+d} %"])
+        rows.append([MONTH_NAMES[m], f"{num(kwh)}", f"{num(kwh / DAYS_IN_MONTH[m], 1)}", f"{num(share, 1)} %", f"{round(delta):+d} %"])
     return rows
 
 
@@ -98,7 +93,7 @@ def hourly_rows(day_kw: Sequence[Sequence[float]]) -> list[list[str]]:
     rows = []
     for h in range(24):
         values = [day_kw[m][h] for m in range(12)]
-        rows.append([f"{h:02d}:00", f"{mean[h]:.3f}", f"{min(values):.3f}", f"{max(values):.3f}", f"{mean[h] / total * 100:.1f} %"])
+        rows.append([f"{h:02d}:00", f"{num(mean[h], 3)}", f"{num(min(values), 3)}", f"{num(max(values), 3)}", f"{num(mean[h] / total * 100, 1)} %"])
     return rows
 
 

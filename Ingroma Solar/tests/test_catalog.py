@@ -2,7 +2,6 @@ import pytest
 
 from engine.catalog import (
     Battery,
-    CableSpec,
     ComponentCatalog,
     Inverter,
     MountingStructure,
@@ -56,7 +55,7 @@ def test_panel_catalog_add_custom_overrides_search():
         r_s=0.3,
         r_sh_ref=300,
     )
-    catalog.add_custom(custom)
+    catalog.custom.add(custom)
     assert catalog.get("Ingroma_Custom_450") is custom
     assert "Ingroma_Custom_450" in catalog.search("ingroma")
 
@@ -133,9 +132,26 @@ def test_structure_tracker_flag():
     assert structure.mounting_type.is_tracker
 
 
-def test_cable_resistivity_by_material():
-    copper = CableSpec(name="Cu 6mm2", cross_section_mm2=6, max_current_a=41, max_voltage_v=1000)
-    assert copper.resistivity_ohm_mm2_per_m == pytest.approx(0.0172)
+def test_custom_catalog_survives_names_that_look_like_numbers_or_blanks(tmp_path):
+    source = ComponentCatalog()
+    for name in ("5000", "NA", "None", "1e3", "007"):
+        source.batteries.add(Battery(name=name, nominal_capacity_kwh=5.125, nominal_voltage_v=48,
+                                     max_charge_power_kw=2, max_discharge_power_kw=2,
+                                     cycle_life=6000 if name == "5000" else None))
+    source.save_custom_to(tmp_path)
+    target = ComponentCatalog()
+    target.load_custom_from(tmp_path)
+    assert target.batteries.all() == source.batteries.all()
+
+
+def test_load_csv_saved_by_excel_in_spanish(tmp_path):
+    path = tmp_path / "baterias.csv"
+    path.write_bytes(
+        "name;manufacturer;nominal_capacity_kwh;nominal_voltage_v;max_charge_power_kw;max_discharge_power_kw\r\n"
+        "Batería A;Ñandú, SA;5,12;48;2,5;2,5\r\n".encode("cp1252"))
+    battery, = ComponentCatalog().batteries.load_csv(path)
+    assert (battery.name, battery.manufacturer) == ("Batería A", "Ñandú, SA")
+    assert (battery.nominal_capacity_kwh, battery.max_charge_power_kw) == (5.12, 2.5)
 
 
 def test_load_csv_for_custom_catalog(tmp_path):

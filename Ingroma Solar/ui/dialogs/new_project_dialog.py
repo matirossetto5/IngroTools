@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import uuid4
 
+from ingro_brand.numeros import CampoDecimal
 from pydantic import ValidationError
 from PySide6.QtWidgets import (
     QComboBox,
@@ -20,12 +21,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from engine.errors import describe_error
 from engine.models.enums import CountryCode, InstallationType
 from engine.models.project import Project
 from engine.models.site import Site
 from ui.widgets.map_picker import DEFAULT_LATITUDE, DEFAULT_LONGITUDE, MapPicker
 from ui.widgets.site_weather_panel import SiteWeatherPanel
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 INSTALLATION_TYPE_LABELS = {
     InstallationType.RESIDENTIAL: "Residencial",
@@ -54,14 +55,14 @@ class NewProjectDialog(QDialog):
         self.latitude_spin.setValue(DEFAULT_LATITUDE)
         self.longitude_spin = _degree_spin(-180, 180)
         self.longitude_spin.setValue(DEFAULT_LONGITUDE)
-        self.altitude_spin = NoScrollDoubleSpinBox()
+        self.altitude_spin = CampoDecimal()
         self.altitude_spin.setRange(-500, 6000)
         self.altitude_spin.setDecimals(1)
         self.altitude_spin.setSuffix(" m")
 
         self.country_combo = QComboBox()
         for country in CountryCode:
-            self.country_combo.addItem(country.value, country)
+            self.country_combo.addItem(country.label, country)
 
         form = QFormLayout()
         form.addRow("Nombre del proyecto", self.project_name_edit)
@@ -168,7 +169,7 @@ class NewProjectDialog(QDialog):
             else:
                 self.project = Project(id=uuid4(), created_at=datetime.now(), **edited)  # noqa: DTZ005
         except ValidationError as exc:
-            QMessageBox.critical(self, "Datos inválidos", str(exc))
+            QMessageBox.critical(self, "Revisá los datos", describe_error(exc))
             return
 
         if not self.project.name:
@@ -185,8 +186,8 @@ class NewProjectDialog(QDialog):
         super().done(result)
 
 
-def _degree_spin(min_value: float, max_value: float) -> NoScrollDoubleSpinBox:
-    spin = NoScrollDoubleSpinBox()
+def _degree_spin(min_value: float, max_value: float) -> CampoDecimal:
+    spin = CampoDecimal()
     spin.setRange(min_value, max_value)
     spin.setDecimals(5)
     spin.setSuffix(" °")

@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import ColumnSpec, filter_table
-from engine.formatting import num
+from engine.formatting import num, num_trim, read_number
 from ui.widgets.data_table import ResultsTable
 
 _ALL = "Todos"
@@ -91,20 +91,10 @@ def _format(value, spec: ColumnSpec) -> str:
         return "—"
     if spec.kind == "number":
         try:
-            return f"{float(value):,.{spec.decimals}f}"
+            return num(float(value), spec.decimals)
         except (TypeError, ValueError):
             return str(value)
     return str(value)
-
-
-def _parse(text: str) -> float | None:
-    text = text.strip().replace(",", ".")
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
 
 
 class ComponentBrowser(QWidget):
@@ -213,7 +203,6 @@ class ComponentBrowser(QWidget):
         detail_layout.addWidget(self.detail_title)
         detail_layout.addWidget(self.detail_table)
         detail_layout.addStretch()
-        self._detail_box = detail_box
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.addWidget(self.table)
@@ -282,8 +271,8 @@ class ComponentBrowser(QWidget):
     def set_range(self, key: str, low: float | None = None, high: float | None = None) -> None:
         """Fija un filtro de rango por código (útil para precargar y para tests)."""
         low_edit, high_edit = self._range_edits[key]
-        low_edit.setText("" if low is None else f"{low:g}")
-        high_edit.setText("" if high is None else f"{high:g}")
+        low_edit.setText("" if low is None else num_trim(low, 3))
+        high_edit.setText("" if high is None else num_trim(high, 3))
 
     def set_choice(self, key: str, value: str | None) -> None:
         self.ensure_loaded()
@@ -333,7 +322,7 @@ class ComponentBrowser(QWidget):
         choices = {key: combo.currentData() for key, combo in self._choice_combos.items()}
         ranges = {}
         for key, (low, high) in self._range_edits.items():
-            lo, hi = _parse(low.text()), _parse(high.text())
+            lo, hi = read_number(low.text()), read_number(high.text())
             if lo is not None or hi is not None:
                 ranges[key] = (lo, hi)
         result = filter_table(self._source, self.search_edit.text(), choices, ranges)

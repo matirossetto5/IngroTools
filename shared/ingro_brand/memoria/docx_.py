@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 
 from ingro_brand.memoria import mathmarkup as mk
-from ingro_brand.memoria.modelo import MATEMATICOS, Memoria
+from ingro_brand.memoria.modelo import MATEMATICOS, Memoria, columnas_numericas, es_numero
 
 DISPONIBLE = True
 try:
@@ -176,11 +176,14 @@ def _volcar(documento, b) -> None:
         if b.filas:
             tabla = documento.add_table(rows=0, cols=max(len(f) for f in b.filas))
             tabla.style = "Table Grid"
+            a_derecha = columnas_numericas(b)
             for i, f in enumerate(b.filas):
                 est = b.estilos[i] if i < len(b.estilos) else ""
                 celdas = tabla.add_row().cells
                 for j, c in enumerate(f):
                     celdas[j].text = c
+                    if a_derecha[j] and (est != "rubro" or es_numero(c)):
+                        celdas[j].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
                     for run in celdas[j].paragraphs[0].runs:
                         run.font.size = Pt(8.5)
                         run.bold = (i == 0 or bool(est)) or None

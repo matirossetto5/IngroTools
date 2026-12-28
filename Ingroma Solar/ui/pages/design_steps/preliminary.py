@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -20,7 +21,6 @@ from ui.pages.design_steps.common import (
     _step_intro,
     _wrap_scroll,
 )
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
 class PreliminaryMixin:
@@ -45,14 +45,15 @@ class PreliminaryMixin:
         inputs_grid.setHorizontalSpacing(24)
         inputs_grid.setVerticalSpacing(4)
 
-        self.prelim_consumption_spin = NoScrollDoubleSpinBox()
+        self.prelim_consumption_spin = CampoDecimal()
         self.prelim_consumption_spin.setRange(1, 10_000_000_000)
         self.prelim_consumption_spin.setDecimals(0)
+        self.prelim_consumption_spin.setGroupSeparatorShown(True)
         self.prelim_consumption_spin.setSuffix(" kWh/año")
         self.prelim_consumption_spin.setValue(6000)
         self.prelim_consumption_spin.setMinimumWidth(170)
 
-        self.prelim_coverage_spin = NoScrollDoubleSpinBox()
+        self.prelim_coverage_spin = CampoDecimal()
         self.prelim_coverage_spin.setRange(0.05, 1.0)
         self.prelim_coverage_spin.setSingleStep(0.05)
         self.prelim_coverage_spin.setValue(0.8)

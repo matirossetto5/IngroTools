@@ -17,7 +17,6 @@ from typing import NamedTuple
 
 from engine.climate.weather import WeatherSeries
 from engine.consumption.bills import (
-    DAYS_IN_MONTH,
     BillsAnalysis,
     ElectricBill,
     analyze_bills,
@@ -31,6 +30,8 @@ from engine.financial import (
     evaluate_project_economics,
 )
 from engine.financial.tariff import compute_annual_energy_value
+from engine.formatting import num
+from engine.months import DAYS_IN_MONTH
 from engine.simulation import project_multi_year_production
 from engine.sizing.energy_yield import estimate_monthly_specific_yield_kwh_per_kwp_day
 from engine.sizing.preliminary import (
@@ -43,14 +44,15 @@ from engine.sizing.preliminary import (
 OFFER_PLAN = (("Ahorro básico", 0.5), ("Recomendada", 0.8), ("Máxima producción", 1.0))
 RECOMMENDED = "Recomendada"
 MIN_MONTHS_FOR_SEASONALITY = 9
+"""Meses con factura que hacen falta para confiar en la forma estacional del consumo; con menos,
+los meses sin dato se rellenan con el promedio y el perfil sale casi plano."""
 LOW_MONTHLY_KWH = 60.0
 """Por debajo, un hogar casi no consume: suele ser una factura bimestral cargada como mensual (o un error)."""
 HIGH_MONTHLY_KWH = 2000.0
 """Por encima, ya no es una vivienda típica (comercio, industria, o un período mal elegido)."""
 LOW_PRICE_USD_PER_KWH = 0.01
 HIGH_PRICE_USD_PER_KWH = 0.50
-"""Meses con factura que hacen falta para confiar en la forma estacional del consumo; con menos,
-los meses sin dato se rellenan con el promedio y el perfil sale casi plano."""
+"""Fuera de este rango, el precio del kWh suele venir de un importe o unos kWh mal cargados."""
 ROOF_USABLE_FRACTION = 0.7
 """Fracción del techo que realmente se puede cubrir (separaciones, chimeneas, sombras, bordes)."""
 
@@ -104,7 +106,7 @@ class QuickOffer:
 
     @property
     def headline(self) -> str:
-        return f"{self.n_panels} paneles ({self.array_kwp:.1f} kWp)"
+        return f"{self.n_panels} paneles ({num(self.array_kwp, 1)} kWp)"
 
 
 @dataclass
@@ -234,20 +236,18 @@ def plausibility_warnings(annual_kwh: float, price_per_kwh: float, usd_rate: flo
     monthly = annual_kwh / 12
     if monthly < LOW_MONTHLY_KWH:
         out.append(
-            f"El consumo es muy bajo ({round(monthly)} kWh por mes). Revisá que los kWh y el período "
+            f"El consumo es muy bajo ({num(monthly)} kWh por mes). Revisá que los kWh y el período "
             "(mensual, bimestral…) sean los de la factura."
         )
     elif monthly > HIGH_MONTHLY_KWH:
         out.append(
-            f"El consumo es muy alto para una vivienda ({round(monthly)} kWh por mes). Revisá los kWh y el período; "
+            f"El consumo es muy alto para una vivienda ({num(monthly)} kWh por mes). Revisá los kWh y el período; "
             "si es un comercio o una industria, conviene el modo experto."
         )
     price_usd = price_per_kwh / usd_rate if usd_rate > 0 else 0.0
     if price_usd and not LOW_PRICE_USD_PER_KWH <= price_usd <= HIGH_PRICE_USD_PER_KWH:
-        pesos = f"{price_per_kwh:,.0f}".replace(",", ".")
-        dollars = f"{price_usd:.3f}".replace(".", ",")
         out.append(
-            f"El precio del kWh ($ {pesos} ≈ US$ {dollars}) se ve fuera de lo común. "
+            f"El precio del kWh ($ {num(price_per_kwh)} ≈ US$ {num(price_usd, 3)}) se ve fuera de lo común. "
             "Revisá el importe y los kWh de la factura: de ahí sale el ahorro."
         )
     return out

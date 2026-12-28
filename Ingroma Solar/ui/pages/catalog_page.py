@@ -29,11 +29,16 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.appliance import Appliance
-from engine.catalog.battery import Battery, BatteryChemistry
-from engine.catalog.browse import INVERTER_COLUMNS, PANEL_COLUMNS, inverter_table, panel_table
-from engine.catalog.inverter import Inverter, InverterType
-from engine.catalog.panel import CellTechnology, PVModule
-from engine.catalog.structure import MountingStructure, MountingType
+from engine.catalog.battery import CHEMISTRY_LABELS, Battery
+from engine.catalog.browse import (
+    INVERTER_COLUMNS,
+    PANEL_COLUMNS,
+    inverter_table,
+    panel_table,
+)
+from engine.catalog.inverter import INVERTER_TYPE_LABELS, Inverter
+from engine.catalog.panel import CELL_TECHNOLOGY_LABELS, PVModule
+from engine.catalog.structure import MOUNTING_TYPE_LABELS, MountingStructure
 from engine.diagrams.datasheet import (
     build_battery_datasheet,
     build_inverter_datasheet,
@@ -45,33 +50,12 @@ from ui.state import AppState
 from ui.widgets.catalog_editor import CatalogEditorWidget, FieldSpec
 from ui.widgets.component_browser import ComponentBrowser
 
-_CHEMISTRY_LABELS = {
-    BatteryChemistry.LFP: "Litio LFP",
-    BatteryChemistry.NMC: "Litio NMC",
-    BatteryChemistry.LEAD_ACID: "Plomo-ácido",
-    BatteryChemistry.OTHER: "Otra",
-}
-
-_CELL_TECHNOLOGY_LABELS = {
-    CellTechnology.MONO_C_SI: "Monocristalino",
-    CellTechnology.POLY_C_SI: "Policristalino",
-    CellTechnology.THIN_FILM_CDTE: "Capa fina (CdTe)",
-    CellTechnology.THIN_FILM_CIGS: "Capa fina (CIGS)",
-}
-
-_INVERTER_TYPE_LABELS = {
-    InverterType.STRING: "String",
-    InverterType.CENTRAL: "Central",
-    InverterType.MICRO: "Microinversor",
-    InverterType.HYBRID: "Híbrido",
-}
-
 _PANEL_FIELDS = [
     FieldSpec("name", "Nombre / modelo"),
     FieldSpec("manufacturer", "Fabricante"),
     FieldSpec(
         "technology", "Tecnología de celda", kind="choice",
-        choices=list(_CELL_TECHNOLOGY_LABELS.items()),
+        choices=list(CELL_TECHNOLOGY_LABELS.items()),
     ),
     FieldSpec("bifacial", "Bifacial", kind="choice", choices=[(False, "No"), (True, "Sí")]),
     FieldSpec("stc_power_w", "Potencia nominal (Pmp, STC)", kind="number", suffix=" W", default=550, maximum=1000),
@@ -98,7 +82,7 @@ _PANEL_FIELDS = [
 _INVERTER_FIELDS = [
     FieldSpec("name", "Nombre / modelo"),
     FieldSpec("manufacturer", "Fabricante"),
-    FieldSpec("inverter_type", "Tipo", kind="choice", choices=list(_INVERTER_TYPE_LABELS.items())),
+    FieldSpec("inverter_type", "Tipo", kind="choice", choices=list(INVERTER_TYPE_LABELS.items())),
     FieldSpec("pac_max_w", "Potencia AC nominal", kind="number", suffix=" W", default=5000, maximum=2_000_000),
     FieldSpec(
         "nominal_efficiency_pct", "Eficiencia (europea / ponderada)", kind="number", suffix=" %", default=97.0,
@@ -227,20 +211,10 @@ def _build_inverter(data: dict[str, Any]) -> Inverter:
         mppt_max_isc_a=data.get("mppt_max_isc_a") or None,
     )
 
-_MOUNTING_LABELS = {
-    MountingType.ROOF_PITCHED: "Techo inclinado",
-    MountingType.ROOF_FLAT: "Techo plano",
-    MountingType.GROUND_FIXED: "Suelo fijo",
-    MountingType.TRACKER_1AXIS: "Seguidor 1 eje",
-    MountingType.TRACKER_2AXIS: "Seguidor 2 ejes",
-    MountingType.CARPORT: "Carport",
-    MountingType.FACADE: "Fachada",
-}
-
 _BATTERY_FIELDS = [
     FieldSpec("name", "Nombre"),
     FieldSpec("manufacturer", "Fabricante"),
-    FieldSpec("chemistry", "Química", kind="choice", choices=list(_CHEMISTRY_LABELS.items())),
+    FieldSpec("chemistry", "Química", kind="choice", choices=list(CHEMISTRY_LABELS.items())),
     FieldSpec("nominal_capacity_kwh", "Capacidad nominal", kind="number", suffix=" kWh", default=10, maximum=10_000),
     FieldSpec("nominal_voltage_v", "Tensión nominal", kind="number", suffix=" V", default=48, maximum=1000),
     FieldSpec("max_dod", "Profundidad de descarga máx.", kind="number", default=0.9, maximum=1, decimals=2),
@@ -252,7 +226,7 @@ _BATTERY_FIELDS = [
 _STRUCTURE_FIELDS = [
     FieldSpec("name", "Nombre"),
     FieldSpec("manufacturer", "Fabricante"),
-    FieldSpec("mounting_type", "Tipo de montaje", kind="choice", choices=list(_MOUNTING_LABELS.items())),
+    FieldSpec("mounting_type", "Tipo de montaje", kind="choice", choices=list(MOUNTING_TYPE_LABELS.items())),
     FieldSpec("material", "Material", default="aluminio"),
     FieldSpec("min_tilt_deg", "Inclinación mínima", kind="number", suffix=" °", default=0, maximum=90),
     FieldSpec("max_tilt_deg", "Inclinación máxima", kind="number", suffix=" °", default=35, maximum=90),
@@ -269,8 +243,8 @@ _APPLIANCE_FIELDS = [
 
 
 def _readable_sheet(sheet: dict[str, str], row) -> dict[str, str]:
-    """Completa la ficha de un ítem de la base CEC (que no trae marca) con la
-    marca deducida del nombre, y usa la etiqueta legible de tipo/tecnología."""
+    """Completa la ficha de un ítem de la base CEC, que no trae la marca (se
+    deduce del nombre) ni distingue bien el tipo o la tecnología."""
     sheet = dict(sheet)
     if "Fabricante" in sheet and sheet["Fabricante"] == "—":
         sheet["Fabricante"] = str(row.get("manufacturer", "—"))
@@ -448,4 +422,7 @@ class CatalogPage(QWidget):
         path_str, _ = QFileDialog.getSaveFileName(self, "Exportar CSV", "catalogo.csv", "CSV (*.csv)")
         if not path_str:
             return
-        custom_catalog.export_csv(path_str)
+        try:
+            custom_catalog.export_csv(path_str)
+        except OSError as exc:
+            QMessageBox.critical(self, "No se pudo exportar", str(exc))

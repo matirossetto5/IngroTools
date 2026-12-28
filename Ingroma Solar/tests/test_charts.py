@@ -3,13 +3,13 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from engine.diagrams import (
-    MONTH_LABELS,
     bar_chart_svg,
     cashflow_chart_svg,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
 )
+from engine.months import MONTH_LABELS
 
 
 def _valid(svg: str) -> ET.Element:

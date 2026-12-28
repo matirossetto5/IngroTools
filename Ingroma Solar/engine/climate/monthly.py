@@ -10,12 +10,8 @@ from dataclasses import dataclass
 import pandas as pd
 
 from engine.climate.weather import WeatherSeries, infer_step_hours
-
-MONTH_NAMES = [
-    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-]
-DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+from engine.formatting import num
+from engine.months import DAYS_IN_MONTH, MONTH_NAMES
 
 
 @dataclass
@@ -37,14 +33,14 @@ class MonthlyClimate:
         return [
             [
                 MONTH_NAMES[m],
-                f"{self.ghi_kwh_m2[m]:,.1f}",
-                f"{self.dni_kwh_m2[m]:,.1f}",
-                f"{self.dhi_kwh_m2[m]:,.1f}",
-                f"{self.ghi_kwh_m2_day[m]:.2f}",
-                f"{self.temp_avg_c[m]:.1f}",
-                f"{self.temp_min_c[m]:.1f}",
-                f"{self.temp_max_c[m]:.1f}",
-                f"{self.wind_avg_ms[m]:.1f}",
+                f"{num(self.ghi_kwh_m2[m], 1)}",
+                f"{num(self.dni_kwh_m2[m], 1)}",
+                f"{num(self.dhi_kwh_m2[m], 1)}",
+                f"{num(self.ghi_kwh_m2_day[m], 2)}",
+                f"{num(self.temp_avg_c[m], 1)}",
+                f"{num(self.temp_min_c[m], 1)}",
+                f"{num(self.temp_max_c[m], 1)}",
+                f"{num(self.wind_avg_ms[m], 1)}",
             ]
             for m in range(12)
         ]

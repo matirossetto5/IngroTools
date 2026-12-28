@@ -1,6 +1,7 @@
 """Esquema unifilar con símbolos eléctricos: generador FV (strings), fusibles
-gPV, seccionador DC, DPS, inversor, termomagnética, diferencial, medidor
-bidireccional y red, con las secciones de cable, los calibres y la puesta a
+gPV, seccionador DC, DPS, inversor, banco de baterías, termomagnética,
+diferencial, medidor bidireccional y red (o el tablero de consumos, si el
+sistema es aislado), con las secciones de cable, los calibres y la puesta a
 tierra. El lado DC va en naranja y el AC en azul.
 
 No reemplaza el plano eléctrico definitivo firmado por un profesional
@@ -23,6 +24,7 @@ HEIGHT = 380
 BUS_Y = 170
 EARTH_Y = 330
 MAX_CHARS = 24
+BATTERY_PROTECTION_NOTE = "cable y fusible: según el fabricante"
 
 
 @dataclass
@@ -49,8 +51,6 @@ class SingleLineDiagramData:
     n_strings: int
     panels_per_string: int
     panel_name: str
-    panel_voc_v: float
-    panel_isc_a: float
     inverter_name: str
     n_inverters: int = 1
     mppt_inputs: int = 1
@@ -71,6 +71,10 @@ class SingleLineDiagramData:
     ac_cable_text: str | None = None
     pe_text: str | None = None
     grid_text: str = "Red de distribución"
+    has_grid: bool = True
+    """False en un sistema aislado: sin medidor ni red, la salida va al tablero de consumos."""
+    battery_text: str | None = None
+    """Banco de baterías, p. ej. «2 × LFP 5 (9,0 kWh útiles)»."""
     lanes: list[InverterLane] | None = None
     """Ramas por grupo de inversores; con más de un inversor en total, el unifilar
     dibuja una rama por inversor que llega al tablero general."""
@@ -164,6 +168,31 @@ def _spd(x: float, y_bus: float, color: str, text_lines: list[str]) -> str:
     return "".join(out)
 
 
+def _battery(x: float, inverter_top: float, lines: list[str]) -> str:
+    """Banco de baterías conectado al inversor desde arriba, con sus datos al costado."""
+    y = inverter_top - 8
+    out = [_line(x, inverter_top, x, y, DC, 2.2)]
+    for k in range(4):  # celdas: placa larga y placa corta alternadas
+        half, width = (13, 1.8) if k % 2 == 0 else (7, 3.2)
+        out.append(_line(x - half, y - k * 5, x + half, y - k * 5, DC, width))
+    out.append(_label(x - 24, y - 1 - 13 * (len(lines) - 1), lines, DC, anchor="end"))
+    return "".join(out)
+
+
+def _outlet(meter_x: float, end_x: float, y: float, data: SingleLineDiagramData) -> str:
+    """Final del lado AC: medidor y red o, en un sistema aislado, el tablero de consumos."""
+    out = []
+    if data.has_grid:
+        out += [f'<circle cx="{meter_x:.1f}" cy="{y:.1f}" r="22" fill="#ffffff" stroke="{AC}" stroke-width="2"/>',
+                _text(meter_x, y + 1, "kWh", 11, AC, weight="bold"), _text(meter_x, y + 13, "⇄", 11, AC),
+                _label(meter_x, y + 38, ["Medidor", "bidireccional"], AC)]
+    out.append(_line(end_x, y - 30, end_x, y + 30, INK, 3))
+    out += [_line(end_x + 6, y - 18 + k * 18, end_x + 30, y - 18 + k * 18, INK, 1.6) for k in range(3)]
+    out.append(_label(end_x + 18, y + 50, ["Red" if data.has_grid else "Tablero de consumos"]
+                      + _wrap(data.grid_text, 16) + [f"{num(data.array_kwp, 1)} kWp instalados"]))
+    return "".join(out)
+
+
 def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
     if data.lanes and sum(lane.count for lane in data.lanes) > 1:
         return _multi_inverter_svg(data)
@@ -177,7 +206,7 @@ def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
     power = f" × {num(data.panel_power_w)} W" if data.panel_power_w else ""
     parts.append(_text(x, 30, "Generador FV", 13, INK, "start", "bold"))
     mppt = f" en {data.mppt_inputs} MPPT" if data.mppt_inputs > 1 else ""
-    parts.append(_text(x, 46, f"{n} {'string' if n == 1 else 'strings'} x {data.panels_per_string} paneles{power}{mppt} · "
+    parts.append(_text(x, 46, f"{n} {'string' if n == 1 else 'strings'} × {data.panels_per_string} paneles{power}{mppt} · "
                               f"{num(data.array_kwp, 2)} kWp", 11, MUTED, "start"))
     string_end = x + 150
     fuse_x = string_end + 10
@@ -239,7 +268,10 @@ def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
     parts.append(_label(inv_x + size / 2, BUS_Y + size / 2 + 18, [inv_title] + _wrap(data.inverter_name)))
     if data.n_inverters > 1:
         parts.append(f'<circle cx="{inv_x + size:.1f}" cy="{BUS_Y - size / 2:.1f}" r="15" fill="{INK}"/>')
-        parts.append(_text(inv_x + size, BUS_Y - size / 2 + 4, f"x{data.n_inverters}", 11, "#ffffff", weight="bold"))
+        parts.append(_text(inv_x + size, BUS_Y - size / 2 + 4, f"×{data.n_inverters}", 11, "#ffffff", weight="bold"))
+    if data.battery_text:
+        parts.append(_battery(inv_x + size / 2, BUS_Y - size / 2,
+                              ["Banco de baterías", data.battery_text, BATTERY_PROTECTION_NOTE]))
     x = inv_x + size
 
     # --- tramo AC hasta la red ----------------------------------------------
@@ -250,7 +282,8 @@ def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
         ac_items.append("spd")
     if data.has_disconnect_switch and data.ac_breaker_rating_a is None:
         ac_items.append("ac_switch")
-    ac_items.append("meter")
+    if data.has_grid:
+        ac_items.append("meter")
     end_ac = x + 40 + seg * len(ac_items)
     parts.append(_line(x, BUS_Y, end_ac, BUS_Y, AC, 2.4))
     if data.ac_cable_text:
@@ -269,23 +302,12 @@ def generate_single_line_diagram_svg(data: SingleLineDiagramData) -> str:
             parts.append(_label(cx + 43, BUS_Y + 32, lines, AC))
         elif item == "spd":
             parts.append(_spd(cx + 45, BUS_Y, AC, ["DPS AC"] + _wrap(data.spd_ac_text or "tipo 2", 16)))
-        else:
-            mx = cx + 45
-            parts.append(f'<rect x="{mx - 24:.1f}" y="{BUS_Y - 4:.1f}" width="48" height="8" fill="#ffffff"/>')
-            parts.append(f'<circle cx="{mx:.1f}" cy="{BUS_Y:.1f}" r="22" fill="#ffffff" stroke="{AC}" stroke-width="2"/>')
-            parts.append(_text(mx, BUS_Y + 1, "kWh", 11, AC, weight="bold"))
-            parts.append(_text(mx, BUS_Y + 13, "⇄", 11, AC))
-            parts.append(_label(mx, BUS_Y + 38, ["Medidor", "bidireccional"], AC))
         cx += seg
 
-    # --- red ---------------------------------------------------------------
-    gx = end_ac + 24
+    # --- red o consumos ------------------------------------------------------
+    gx = end_ac + (24 if data.has_grid else 50)  # sin medidor, el DPS queda al lado del tablero
     parts.append(_line(end_ac, BUS_Y, gx, BUS_Y, AC, 2.4))
-    parts.append(_line(gx, BUS_Y - 30, gx, BUS_Y + 30, INK, 3))
-    for k in range(3):
-        parts.append(_line(gx + 6, BUS_Y - 18 + k * 18, gx + 30, BUS_Y - 18 + k * 18, INK, 1.6))
-    parts.append(_label(gx + 18, BUS_Y + 50, ["Red / Medidor"] + _wrap(data.grid_text, 16) +
-                        [f"{num(data.array_kwp, 1)} kWp instalados"]))
+    parts.append(_outlet(end_ac - seg + 45, gx, BUS_Y, data))
     width = gx + 110
 
     # --- puesta a tierra -----------------------------------------------------
@@ -316,7 +338,7 @@ LANES_TOP = 96
 
 def _multi_inverter_svg(data: SingleLineDiagramData) -> str:
     """Una rama por inversor (hasta 3 dibujadas; con más, la primera, la segunda,
-    «⋮» y la última) que llegan al tablero general; de ahí DPS, medidor y red."""
+    «⋮» y la última) que llegan al tablero general; de ahí DPS, medidor y red (o consumos)."""
     expanded = [(lane, k) for lane in data.lanes for k in range(lane.count)]
     total = len(expanded)
     shown = list(range(total)) if total <= 3 else [0, 1, total - 1]
@@ -368,6 +390,9 @@ def _multi_inverter_svg(data: SingleLineDiagramData) -> str:
         parts.append(_text(inv_x + 16, y - 9, "=", 17, DC, weight="bold"))
         parts.append(_text(inv_x + size - 16, y + 22, "~", 19, AC, weight="bold"))
         parts.append(_text(inv_x + size / 2, y + size / 2 + 14, f"Inversor {number}", 10.5, INK, weight="bold"))
+        if data.battery_text and idx == 0:
+            parts.append(_battery(inv_x + size / 2, y - size / 2,
+                                  ["Banco de baterías (repartido entre los inversores)", data.battery_text]))
         # salida AC
         ax = inv_x + size
         parts.append(_line(ax, y, bus_x, y, AC, 2.2))
@@ -400,18 +425,8 @@ def _multi_inverter_svg(data: SingleLineDiagramData) -> str:
         parts.append(_line(sx, main_y + 62, sx, earth_y - 16, EARTH, 1.4))
         parts.append(_ground(sx, earth_y - 16))
         parts.append(_label(sx + 14, main_y + 48, ["DPS AC"] + _wrap(data.spd_ac_text or "tipo 2", 14), AC, anchor="start"))
-    mx = x + 170
-    parts.append(f'<circle cx="{mx:.1f}" cy="{main_y:.1f}" r="22" fill="#ffffff" stroke="{AC}" stroke-width="2"/>')
-    parts.append(_text(mx, main_y + 1, "kWh", 11, AC, weight="bold"))
-    parts.append(_text(mx, main_y + 13, "⇄", 11, AC))
-    parts.append(_label(mx, main_y + 38, ["Medidor", "bidireccional"], AC))
-    gx = end
-    parts.append(_line(gx, main_y - 30, gx, main_y + 30, INK, 3))
-    for k in range(3):
-        parts.append(_line(gx + 6, main_y - 18 + k * 18, gx + 30, main_y - 18 + k * 18, INK, 1.6))
-    parts.append(_label(gx + 18, main_y + 50, ["Red / Medidor"] + _wrap(data.grid_text, 16)
-                        + [f"{num(data.array_kwp, 1)} kWp instalados"]))
-    width = gx + 110
+    parts.append(_outlet(x + 170, end, main_y, data))
+    width = end + 110
     parts.append(_line(30, earth_y, width - 30, earth_y, EARTH, 1.6, "6 4"))
     parts.append(_text(34, earth_y + 18, "Puesta a tierra (PE)" + (f" · {data.pe_text}" if data.pe_text else ""),
                        10.5, EARTH, "start"))

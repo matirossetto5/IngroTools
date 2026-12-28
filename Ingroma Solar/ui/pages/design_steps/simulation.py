@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -20,13 +21,11 @@ from engine.climate.plane_of_array import (
     SKY_MODEL_DESCRIPTIONS,
     SKY_MODEL_LABELS,
 )
-from engine.climate.weather import infer_step_hours
 from engine.consumption import (
     build_load_series,
     compute_energy_balance,
 )
 from engine.diagrams import (
-    MONTH_LABELS,
     heatmap_svg,
     line_chart_svg,
     stacked_bar_svg,
@@ -34,7 +33,12 @@ from engine.diagrams import (
 from engine.diagrams.sun_path import sun_path_svg
 from engine.formatting import num
 from engine.models.enums import InstallationType
+from engine.months import MONTH_LABELS
 from engine.reports.summaries import (
+    balance_destination,
+    balance_labels,
+    balance_monthly_table,
+    balance_supply,
     daily_profile_kw,
     loss_rows,
     monthly_hourly_matrix,
@@ -43,6 +47,7 @@ from engine.reports.technical_report import CALC_METHOD_HEADERS, calc_method_row
 from engine.simulation import (
     LossParameters,
     ThermalMounting,
+    net_hourly_production_kwh,
     simulate_battery_dispatch,
     simulate_system,
     summarize_annual_production,
@@ -58,7 +63,6 @@ from ui.pages.design_steps.common import (
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.monthly_chart import MonthlyBarChart
 from ui.widgets.obstacle_editor import ObstacleEditor
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
 
 
@@ -146,7 +150,6 @@ class SimulationMixin:
 
     def _build_shading_group(self) -> QGroupBox:
         group = QGroupBox("Sombras de obstáculos cercanos")
-        self.shading_group = group
         outer = QVBoxLayout(group)
         outer.addWidget(_step_intro(
             "Cargá lo que puede tapar el sol: edificios vecinos, árboles, tanques, chimeneas. Azimut medido desde "
@@ -185,7 +188,7 @@ class SimulationMixin:
         group.setToolTip("Valores típicos de la industria; tildá para editarlos.")
         form = QFormLayout(group)
         defaults = LossParameters()
-        self.loss_spins: dict[str, NoScrollDoubleSpinBox] = {}
+        self.loss_spins: dict[str, CampoDecimal] = {}
         for name, label in (
             ("soiling", "Suciedad (soiling)"), ("mismatch", "Dispersión entre módulos (mismatch)"),
             ("dc_wiring", "Cableado DC"), ("ac_wiring", "Cableado AC"), ("availability", "Indisponibilidad"),
@@ -316,7 +319,7 @@ class SimulationMixin:
         self._show_calc_methods()
 
         self._append_result(
-            "\n--- Simulación energética (Etapa 6) ---\n"
+            "\n--- Simulación energética ---\n"
             f"Producción año 1: {num(summary.total_ac_energy_kwh)} kWh\n"
             f"Producción específica: {num(summary.specific_yield_kwh_per_kwp)} kWh/kWp\n"
             f"Performance Ratio: {num(summary.performance_ratio * 100, 1)} %\n"
@@ -330,11 +333,9 @@ class SimulationMixin:
         excedente y energía comprada; con batería, la despacha hora a hora."""
         design = self._state.design
         sizing = design.sizing_result
-        timeseries = simulation.timeseries
-        index = timeseries.index
+        index = simulation.timeseries.index
         timezone = project.site.timezone
-        freq_hours = infer_step_hours(index)
-        production_kwh = timeseries["ac_power_w"] * freq_hours / 1000.0
+        production_kwh = net_hourly_production_kwh(simulation)
         monthly_production = production_kwh.groupby(index.tz_convert(timezone).month if index.tz is not None else index.month).sum()
         monthly_production = monthly_production.reindex(range(1, 13), fill_value=0.0)
 
@@ -385,31 +386,21 @@ class SimulationMixin:
         )
         self.balance_chart.setVisible(True)
         off_grid = sizing.installation_type == InstallationType.OFF_GRID
+        exported, imported = balance_labels(off_grid)
         text = (
             f"Autoconsumo: {num(balance.self_consumption_ratio * 100)} % de lo producido  ·  "
             f"Autosuficiencia: {num(balance.self_sufficiency_ratio * 100)} % del consumo\n"
-            + (f"Producción no aprovechada: {num(balance.exported_kwh)} kWh/año  ·  Consumo sin abastecer: {num(balance.imported_kwh)} kWh/año"
-               if off_grid else
-               f"Excedente exportado: {num(balance.exported_kwh)} kWh/año  ·  Energía comprada a la red: {num(balance.imported_kwh)} kWh/año")
+            f"{exported}: {num(balance.exported_kwh)} kWh/año  ·  {imported}: {num(balance.imported_kwh)} kWh/año"
         )
+        if balance.battery_losses_kwh > 0:
+            text += f"  ·  Pérdidas en las baterías: {num(balance.battery_losses_kwh)} kWh/año"
         self.balance_label.setText(text)
-        export_name = "Producción no aprovechada" if off_grid else "Excedente exportado"
-        import_name = "Consumo sin abastecer" if off_grid else "Comprado a la red"
-        self.destination_chart.set_svg(stacked_bar_svg(
-            [("Autoconsumo", balance.self_consumed_kwh), (export_name, balance.exported_kwh)], unit="kWh"))
-        self.coverage_chart.set_svg(stacked_bar_svg(
-            [("Cubierto por solar", balance.self_consumed_kwh), (import_name, balance.imported_kwh)], unit="kWh"))
+        self.destination_chart.set_svg(stacked_bar_svg(balance_destination(balance, off_grid), unit="kWh"))
+        self.coverage_chart.set_svg(stacked_bar_svg(balance_supply(balance, off_grid), unit="kWh"))
         profile = daily_profile_kw({"Consumo": load_kwh, "Producción solar": production_kwh}, timezone)
         design.daily_profile = profile
         self.daily_chart.set_svg(line_chart_svg([f"{h} h" for h in range(24)], list(profile.items()), unit="kW", label_every=3))
-        rows = [
-            [MONTH_LABELS[m - 1], f"{num(r.consumption)}", f"{num(r.production)}", f"{num(r.self_consumed)}",
-             f"{num(r.exported)}", f"{num(r.imported)}"]
-            for m, r in balance.monthly.iterrows()
-        ]
-        rows.append(["Año", f"{num(balance.consumption_kwh)}", f"{num(balance.production_kwh)}",
-                     f"{num(balance.self_consumed_kwh)}", f"{num(balance.exported_kwh)}", f"{num(balance.imported_kwh)}"])
-        self.balance_table.set_rows(["Mes", "Consumo", "Producción", "Autoconsumo", export_name, import_name], rows)
+        self.balance_table.set_rows(*balance_monthly_table(balance, off_grid))
         for key in ("balance", "destination", "daily", "table"):
             self._sim_titles[key].setVisible(True)
         self._append_result("\n--- Balance consumo / producción ---\n" + text)

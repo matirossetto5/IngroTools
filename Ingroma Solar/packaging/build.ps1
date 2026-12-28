@@ -1,4 +1,4 @@
-# Empaqueta la app de escritorio (Etapa 12).
+# Empaqueta la app de escritorio.
 #
 # Uso:
 #   .\packaging\build.ps1               # solo genera dist\IngromaSolar (PyInstaller)

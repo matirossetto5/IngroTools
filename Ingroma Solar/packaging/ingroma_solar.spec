@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Spec de PyInstaller para empaquetar la app de escritorio (Etapa 12).
+"""Spec de PyInstaller para empaquetar la app de escritorio.
 
 Uso (desde la raíz del repo, con el entorno virtual activado e
 instalado con el extra `build`):
@@ -16,8 +16,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 APP_NAME = "IngromaSolar"
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
-# pvlib trae embebidas las bases CEC/Sandia de paneles e inversores
-# (Etapa 2) como archivos CSV que PyInstaller no detecta automáticamente.
+# pvlib trae embebidas las bases CEC/Sandia de paneles e inversores como
+# archivos CSV que PyInstaller no detecta automáticamente.
 datas = collect_data_files("pvlib")
 
 # OCR de facturas en foto (rapidocr + onnxruntime): los modelos .onnx y los config.yaml son datos que

@@ -17,6 +17,7 @@ from engine.sizing.energy_yield import (
 )
 from engine.sizing.string_config import (
     DEFAULT_MAX_CELL_TEMP_C,
+    DEFAULT_MAX_DC_AC_RATIO,
     DEFAULT_MIN_CELL_TEMP_C,
     StringConfiguration,
     compute_string_limits,
@@ -42,9 +43,6 @@ class ResidentialSizingResult:
     dc_ac_ratio: float = 0.0
 
 
-DEFAULT_MAX_DC_AC_RATIO = 1.4
-
-
 def size_residential_on_grid(
     annual_consumption_kwh: float,
     weather: WeatherSeries,
@@ -67,7 +65,7 @@ def size_residential_on_grid(
     esa autonomía a consumo medio diario (caso híbrido residencial).
 
     Si no se especifican `tilt_deg`/`azimuth_deg`, se usa la orientación
-    óptima del sitio (Etapa 1).
+    óptima del sitio.
 
     Con `target_kwp` la potencia la fija el usuario (p. ej. lo que entra en
     el techo) y la cobertura objetivo no se usa: el consumo solo sirve para
@@ -120,8 +118,7 @@ def size_residential_on_grid(
         if annual_consumption_kwh <= 0:
             raise ValueError("La batería se dimensiona con el consumo: indicá el consumo anual")
         daily_consumption_kwh = annual_consumption_kwh / 365
-        required_usable_kwh = daily_consumption_kwh * (autonomy_hours / 24)
-        n_batteries = max(1, math.ceil(required_usable_kwh / battery.usable_capacity_kwh))
+        n_batteries = battery.units_for(daily_consumption_kwh * autonomy_hours / 24)
         battery_bank_usable_kwh = n_batteries * battery.usable_capacity_kwh
 
     return ResidentialSizingResult(

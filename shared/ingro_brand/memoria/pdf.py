@@ -9,8 +9,11 @@ ocupan el ancho útil.
 from __future__ import annotations
 
 import textwrap
+from functools import cache
 
+from matplotlib import rcParams
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties, findfont, get_font
 
 from ingro_brand.memoria import mathmarkup as mk
 from ingro_brand.memoria.documento_pdf import (
@@ -21,14 +24,17 @@ from ingro_brand.memoria.documento_pdf import (
     Documento,
     _linea,
 )
-from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria
+from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria, columnas_numericas, es_numero
 
 _MM_MONO = 7.6 * 1.32 * 25.4 / 72        # paso de renglón preformateado
 _COLORES = {"formula": "#7A869A", "calculo": "#3A4A58", "resultado": "#0B6E4F", "dato": "#222222",
             "nota": "#8a6d1f", "ok": "#1B7A3D", "nok": "#B03030"}
 _COLS_MONO = 98          # columnas de 7,6 pt que entran en el ancho útil (170 mm)
 _COLS_TEXTO = 104
-_FIGURA_MAX_MM = 125.0
+_FIGURA_MAX_MM = 106.0    # entran dos por hoja
+_LETRA_TABLA = 7.8         # puntos
+_AIRE_CELDA_MM = 3.0      # 1,5 mm a cada lado del texto
+_COLUMNA_MAX_MM = 62.0    # más ancho que esto, el texto se parte en renglones
 
 
 def _mathtext_valido(expr: str) -> bool:
@@ -59,49 +65,116 @@ class _Cursor:
         self.limite = (1 - y0) * alto
         return self.fig
 
-    def necesita(self, mm: float) -> None:
-        if self.fig is None or self.y + mm > self.limite:
+    def necesita(self, mm: float) -> bool:
+        """Pasa de hoja si no entran `mm`; dice si pasó."""
+        pasa = self.fig is None or self.y + mm > self.limite
+        if pasa:
             self.pagina()
             if self.continuacion:
                 x0 = self.doc.area(self.fig)[0]
                 self.fig.text(x0, self.doc.y(self.fig, self.y), f"{self.continuacion} (continuación)", fontsize=8,
                               color=GRIS, va="top", style="italic")
                 self.y += 6
+        return pasa
 
     def texto(self, x_mm: float, s: str, **kw) -> None:
         self.fig.text(self.doc.x(self.fig, x_mm), self.doc.y(self.fig, self.y), s, va="top", **kw)
 
 
+@cache
+def _ancho_letra(letra: str, familia: tuple[str, ...], negrita: bool) -> float:
+    """Ancho [mm] de una letra en el tamaño de las tablas. Si la letra no está en la fuente elegida (p. ej. «⌈»),
+    matplotlib la toma de DejaVu Sans, que trae consigo; si tampoco está ahí, se dibuja un recuadro."""
+    for nombre in (*familia, "DejaVu Sans"):
+        fuente = get_font(findfont(FontProperties(family=nombre, weight="bold" if negrita else "normal")))
+        if fuente.get_char_index(ord(letra)):
+            fuente.set_size(_LETRA_TABLA, 72)
+            return fuente.load_char(ord(letra)).linearHoriAdvance / 65536 * 25.4 / 72
+    return _LETRA_TABLA * 25.4 / 72
+
+
+def _ancho_texto(texto: str, negrita: bool = False) -> float:
+    familia = tuple(rcParams["font.family"])
+    return sum(_ancho_letra(c, familia, negrita) for c in texto)
+
+
+def _partir(texto: str, ancho: float, negrita: bool) -> list[str]:
+    """Parte el texto en renglones que entran en `ancho` mm; una palabra más larga que la columna se corta."""
+    renglones, actual = [], ""
+    for palabra in texto.split():
+        propuesta = f"{actual} {palabra}" if actual else palabra
+        if _ancho_texto(propuesta, negrita) <= ancho:
+            actual = propuesta
+            continue
+        if actual:
+            renglones.append(actual)
+        while len(palabra) > 1 and _ancho_texto(palabra, negrita) > ancho:
+            n = 1
+            while n < len(palabra) - 1 and _ancho_texto(palabra[:n + 1], negrita) <= ancho:
+                n += 1
+            renglones.append(palabra[:n])
+            palabra = palabra[n:]
+        actual = palabra
+    return [*renglones, actual] if actual or not renglones else renglones
+
+
+def _anchos_columnas(b: Bloque, ancho: float) -> list[float]:
+    """Reparte el ancho de la hoja: cada columna recibe al menos su palabra más larga y, si no entra todo en un
+    renglón, lo que sobra va a las que más texto tienen."""
+    n = max(len(f) for f in b.filas)
+    natural, minimo = [6.0] * n, [6.0] * n
+    for i, fila in enumerate(b.filas):
+        negrita = i == 0 or bool(b.estilos[i] if i < len(b.estilos) else "")
+        for j, celda in enumerate(fila):
+            natural[j] = max(natural[j], min(_COLUMNA_MAX_MM, _ancho_texto(celda, negrita)) + _AIRE_CELDA_MM)
+            palabra = max((_ancho_texto(p, negrita) for p in celda.split()), default=0.0)
+            minimo[j] = max(minimo[j], min(_COLUMNA_MAX_MM, palabra) + _AIRE_CELDA_MM)
+    if sum(natural) <= ancho:
+        return [ancho * v / sum(natural) for v in natural]
+    if sum(minimo) >= ancho:
+        return [ancho * v / sum(minimo) for v in minimo]
+    extra = (ancho - sum(minimo)) / (sum(natural) - sum(minimo))
+    return [m + extra * (v - m) for m, v in zip(minimo, natural, strict=True)]
+
+
 def _tabla(doc: Documento, cur: _Cursor, b: Bloque, izq: float, ancho: float) -> None:
-    """Tabla con encabezado de color, filas de rubro/destacadas y celdas que se acomodan al ancho de su columna."""
+    """Tabla con encabezado de color, filas de rubro/destacadas y celdas que se acomodan al ancho de su columna.
+    Si pasa de hoja, el encabezado se repite."""
     if not b.filas:
         return
-    n = max(len(f) for f in b.filas)
-    largo = [min(40, max((len(f[i]) for f in b.filas if i < len(f)), default=4)) + 2 for i in range(n)]
-    mm_col = [ancho * v / sum(largo) for v in largo]
+    mm_col, a_derecha = _anchos_columnas(b, ancho), columnas_numericas(b)
+    estilos = [b.estilos[i] if i < len(b.estilos) else "" for i in range(len(b.filas))]
+    renglones = [[_partir(fila[j], mm - _AIRE_CELDA_MM, i == 0 or bool(estilos[i])) if j < len(fila) else [""]
+                  for j, mm in enumerate(mm_col)] for i, fila in enumerate(b.filas)]
+    altos = [1.6 + 3.7 * max(len(c) for c in celdas) for celdas in renglones]
+
+    def dibujar(i: int) -> None:
+        fig, est = cur.fig, estilos[i]
+        fondo = AZUL if i == 0 else "#eef1f5" if est == "rubro" else "#f6f8fa" if est == "destacado" else "#ffffff"
+        doc._caja(fig, izq, cur.y, ancho, altos[i], fondo)
+        fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + altos[i]),
+                              GRIS_CLARO, 0.5))
+        x = izq
+        for lineas, mm, derecha in zip(renglones[i], mm_col, a_derecha, strict=True):
+            derecha = derecha and (est != "rubro" or es_numero(" ".join(lineas)))
+            for k, linea in enumerate(lineas):
+                fig.text(doc.x(fig, x + mm - 1.5) if derecha else doc.x(fig, x + 1.5),
+                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, fontsize=_LETRA_TABLA, va="top",
+                         ha="right" if derecha else "left", color="#ffffff" if i == 0 else "#222222",
+                         weight="bold" if (i == 0 or est) else "normal")
+            x += mm
+        cur.y += altos[i]
+
+    comienzo = altos[0] + (altos[1] if len(altos) > 1 else 0) + 1   # el encabezado no queda solo al pie de la hoja
     if b.texto:
-        cur.necesita(16)
+        cur.necesita(5.6 + comienzo)
         cur.texto(izq, b.texto, fontsize=8.8, weight="bold", color=AZUL_MEDIO)
         cur.y += 5.6
-    for i, fila in enumerate(b.filas):
-        est = b.estilos[i] if i < len(b.estilos) else ""
-        celdas = [textwrap.wrap(fila[j], max(4, int(mm_col[j] / 1.55))) or [""] if j < len(fila) else [""]
-                  for j in range(n)]
-        alto = 1.6 + 3.7 * max(len(c) for c in celdas)
-        cur.necesita(alto + 1)
-        fig = cur.fig
-        fondo = AZUL if i == 0 else "#eef1f5" if est == "rubro" else "#f6f8fa" if est == "destacado" else "#ffffff"
-        doc._caja(fig, izq, cur.y, ancho, alto, fondo)
-        fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + alto), GRIS_CLARO, 0.5))
-        x = izq
-        for j, lineas in enumerate(celdas):
-            for k, linea in enumerate(lineas):
-                derecha = j >= 2 and i > 0 and est != "rubro" and linea.replace(",", "").replace(".", "").isdigit()
-                fig.text(doc.x(fig, x + mm_col[j] - 1.5) if derecha else doc.x(fig, x + 1.5),
-                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, fontsize=7.8, va="top", ha="right" if derecha else "left",
-                         color="#ffffff" if i == 0 else "#222222", weight="bold" if (i == 0 or est) else "normal")
-            x += mm_col[j]
-        cur.y += alto
+    cur.necesita(comienzo)
+    for i, alto in enumerate(altos):
+        if cur.necesita(alto + 1) and i > 0:
+            dibujar(0)
+        dibujar(i)
     cur.y += 3
 
 

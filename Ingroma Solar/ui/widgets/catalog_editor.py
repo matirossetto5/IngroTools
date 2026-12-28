@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
-from pydantic import ValidationError
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from engine.catalog.browse import ColumnSpec, table_from_models
+from engine.errors import describe_error
+from engine.formatting import num
 from ui.widgets.component_browser import ComponentBrowser
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
 @dataclass
@@ -129,12 +130,12 @@ class CatalogEditorWidget(QWidget):
         for spec, col in zip(self._fields, self._columns, strict=True):
             value = getattr(item, spec.name, "")
             value = self._labels.get(spec.name, {}).get(value, value)
-            pairs[spec.label] = f"{value:,.{col.decimals}f} {col.unit}".strip() if col.kind == "number" else str(value)
+            pairs[spec.label] = f"{num(value, col.decimals)} {col.unit}".strip() if col.kind == "number" else str(value)
         return pairs
 
     def _build_input(self, spec: FieldSpec) -> QWidget:
         if spec.kind == "number":
-            widget = NoScrollDoubleSpinBox()
+            widget = CampoDecimal()
             widget.setDecimals(spec.decimals)
             widget.setRange(spec.minimum, spec.maximum)
             if spec.suffix:
@@ -154,7 +155,7 @@ class CatalogEditorWidget(QWidget):
         widget = self._inputs[spec.name]
         if isinstance(widget, QComboBox):
             return widget.currentData()
-        if isinstance(widget, NoScrollDoubleSpinBox):
+        if isinstance(widget, CampoDecimal):
             return widget.value()
         return widget.text().strip()
 
@@ -162,11 +163,8 @@ class CatalogEditorWidget(QWidget):
         data = {spec.name: self._value_of(spec) for spec in self._fields}
         try:
             item = self._builder(data) if self._builder else self._model_cls(**data)
-        except ValidationError as exc:
-            QMessageBox.critical(self, "Datos inválidos", str(exc))
-            return
         except ValueError as exc:
-            QMessageBox.critical(self, "No se pudo calcular el modelo eléctrico", str(exc))
+            QMessageBox.critical(self, "Revisá los datos", describe_error(exc, {f.name: f.label for f in self._fields}))
             return
         self._catalog.add(item)
         self._notify_change()

@@ -53,9 +53,9 @@ def compute_annual_energy_value(
 
     Si no se pasa `self_consumption_ratio`, se estima con un balance de
     energía anual simple: `min(producción, consumo)` se autoconsume (misma
-    aproximación usada en el dimensionamiento de la Etapa 3). Pasar un
+    aproximación usada en el dimensionamiento). Pasar un
     `self_consumption_ratio` medido u obtenido de un cálculo horario
-    (cruzando la Etapa 6 con una curva de carga) da un resultado más preciso."""
+    (la simulación contra una curva de carga) da un resultado más preciso."""
     if production_kwh < 0 or consumption_kwh < 0:
         raise ValueError("production_kwh y consumption_kwh no pueden ser negativos")
     if self_consumption_ratio is not None and not 0 <= self_consumption_ratio <= 1:

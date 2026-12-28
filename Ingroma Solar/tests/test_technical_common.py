@@ -91,3 +91,15 @@ def test_pdf_docx_y_txt(datos, tmp_path):
     pytest.importorskip("docx")
     exportar_docx(m, tmp_path / "m.docx")
     assert (tmp_path / "m.docx").stat().st_size > 1000
+
+
+def test_un_aislado_no_habla_de_la_distribuidora(datos):
+    from engine.reports.proposal import default_terms
+    con_red = " ".join(memoria_tecnica(datos).alcance[1][1])
+    datos.project.installation_type = InstallationType.OFF_GRID
+    aislado = " ".join(memoria_tecnica(datos).alcance[1][1])
+    assert "distribuidora" in con_red and "distribuidora" not in aislado and "matriculado" in aislado
+    incluye, no_incluye = default_terms(InstallationType.OFF_GRID)
+    assert "baterías" in incluye[0] and not any("distribuidora" in x for x in no_incluye)
+    incluye, no_incluye = default_terms(InstallationType.RESIDENTIAL)
+    assert "baterías" not in incluye[0] and any("distribuidora" in x for x in no_incluye)

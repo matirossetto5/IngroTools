@@ -17,7 +17,12 @@ import pandas as pd
 from engine.catalog.browse import ORIGIN_CUSTOM, inverter_table, panel_table
 from engine.catalog.panel import vmp_temperature_coefficient
 from engine.catalog.recommend import module_max_voltage
-from engine.sizing.string_config import PanelInverterMismatchError, string_length_window, string_voltage_limit
+from engine.formatting import num
+from engine.sizing.string_config import (
+    PanelInverterMismatchError,
+    string_length_window,
+    string_voltage_limit,
+)
 
 DEFAULT_SUGGESTIONS = 5
 _MICRO_MAX_PAC_W = 1000.0  # mismo corte que usa la tabla del catálogo para microinversores
@@ -81,8 +86,8 @@ def _diagnosis(error: PanelInverterMismatchError, voc_cold: float, vmp_hot: floa
     v_limit, limit_text = string_voltage_limit(error.panel, inverter)
     if error.max_panels < 1:
         return (
-            f"Cada panel ya da en frío ({t_min:.0f} °C) {voc_cold:.0f} V de Voc y {vmp_cold:.0f} V de Vmp, más de lo "
-            f"que admite el inversor ({inverter.vdc_max_v:.0f} V máx., MPPT hasta {inverter.mppt_high_v:.0f} V): "
+            f"Cada panel ya da en frío ({num(t_min)} °C) {num(voc_cold)} V de Voc y {num(vmp_cold)} V de Vmp, más de lo "
+            f"que admite el inversor ({num(inverter.vdc_max_v)} V máx., MPPT hasta {num(inverter.mppt_high_v)} V): "
             "es un inversor de baja tensión (o un microinversor) para otro tipo de panel."
         )
     # Un string tiene que ir de n·Vmp(caliente) ≥ piso MPPT a n·Voc(frío) ≤ Vdc máx.
@@ -91,15 +96,15 @@ def _diagnosis(error: PanelInverterMismatchError, voc_cold: float, vmp_hot: floa
     panel_ratio = max(voc_cold / vmp_hot * inverter.mppt_low_v / v_limit,
                       vmp_cold / vmp_hot * inverter.mppt_low_v / inverter.mppt_high_v)
     window = (
-        f"Por temperatura, la tensión de cada panel va de {vmp_hot:.1f} V (Vmp a {t_max:.0f} °C) a {voc_cold:.1f} V "
-        f"(Voc a {t_min:.0f} °C); los strings tienen que operar desde {inverter.mppt_low_v:.0f} V (piso MPPT) "
-        f"y no superar en frío la {limit_text} (MPPT hasta {inverter.mppt_high_v:.0f} V)."
+        f"Por temperatura, la tensión de cada panel va de {num(vmp_hot, 1)} V (Vmp a {num(t_max)} °C) a {num(voc_cold, 1)} V "
+        f"(Voc a {num(t_min)} °C); los strings tienen que operar desde {num(inverter.mppt_low_v)} V (piso MPPT) "
+        f"y no superar en frío la {limit_text} (MPPT hasta {num(inverter.mppt_high_v)} V)."
     )
     if panel_ratio > 1:
         return (
             f"{window} Esa ventana es demasiado angosta para este panel: aunque cambies la cantidad de paneles "
             f"en serie, el string se sale por arriba en frío o por abajo en calor (haría falta una ventana "
-            f"{(panel_ratio - 1) * 100:.0f} % más amplia)."
+            f"{num((panel_ratio - 1) * 100)} % más amplia)."
         )
     return (
         f"{window} En proporción la ventana alcanza, pero la tensión de cada panel es grande frente a ella: "
@@ -114,7 +119,7 @@ def _tips(error: PanelInverterMismatchError, voc_cold: float, vmp_hot: float, vm
     if error.max_panels < 1:
         return [
             (
-                f"Un inversor con tensión DC máxima de al menos {voc_cold:.0f} V y MPPT hasta {vmp_cold:.0f} V o más "
+                f"Un inversor con tensión DC máxima de al menos {num(voc_cold)} V y MPPT hasta {num(vmp_cold)} V o más "
                 "(cualquier inversor string de 1000 o 1500 V)."
             ),
             "Si querés mantener este inversor, un panel de menor tensión (menos celdas en serie).",
@@ -122,25 +127,25 @@ def _tips(error: PanelInverterMismatchError, voc_cold: float, vmp_hot: float, vm
     tips = []
     short = error.max_panels  # el string más largo que respeta los techos en frío
     tips.append(
-        f"Un inversor con MPPT desde {short * vmp_hot:.0f} V o menos, para usar strings de {short} paneles "
-        f"(hasta {short * voc_cold:.0f} V en frío)."
+        f"Un inversor con MPPT desde {num(short * vmp_hot)} V o menos, para usar strings de {short} paneles "
+        f"(hasta {num(short * voc_cold)} V en frío)."
     )
     long_ = error.min_panels  # el string más corto que llega al piso MPPT en calor
     tips.append(
-        f"O un inversor con tensión DC máxima de al menos {long_ * voc_cold:.0f} V y MPPT hasta "
-        f"{long_ * vmp_cold:.0f} V o más, para usar strings de {long_} paneles."
+        f"O un inversor con tensión DC máxima de al menos {num(long_ * voc_cold)} V y MPPT hasta "
+        f"{num(long_ * vmp_cold)} V o más, para usar strings de {long_} paneles."
     )
     if v_limit < inverter.vdc_max_v:
         tips.append(
-            f"El que limita es el panel ({v_limit:.0f} V de tensión máxima del sistema): un panel de 1500 V "
+            f"El que limita es el panel ({num(v_limit)} V de tensión máxima del sistema): un panel de 1500 V "
             "aprovecharía toda la tensión del inversor. Si la ficha del panel dice 1500 V, cargalo en el Catálogo."
         )
     inverter_ratio = v_limit / inverter.mppt_low_v
     if voc_cold / vmp_hot > inverter_ratio:
         tips.append(
-            f"Si querés mantener este inversor, un panel cuya Voc en frío no supere {inverter_ratio:.2f} veces su "
-            f"Vmp en calor ({v_limit:.0f} V / {inverter.mppt_low_v:.0f} V); el elegido llega a "
-            f"{voc_cold / vmp_hot:.2f}. Eso pide paneles con menor coeficiente de temperatura de Voc."
+            f"Si querés mantener este inversor, un panel cuya Voc en frío no supere {num(inverter_ratio, 2)} veces su "
+            f"Vmp en calor ({num(v_limit)} V / {num(inverter.mppt_low_v)} V); el elegido llega a "
+            f"{num(voc_cold / vmp_hot, 2)}. Eso pide paneles con menor coeficiente de temperatura de Voc."
         )
     else:
         tips.append(
@@ -192,8 +197,8 @@ def compatible_inverters(
     return [
         Suggestion(
             row.name,
-            f"{_power(row.pac_w)} AC · MPPT {row.mppt_low_v:.0f}–{row.mppt_high_v:.0f} V · "
-            f"Vdc máx. {row.vdc_max_v:.0f} V · strings de {_range(row.low, row.high)} paneles",
+            f"{_power(row.pac_w)} AC · MPPT {num(row.mppt_low_v)}–{num(row.mppt_high_v)} V · "
+            f"Vdc máx. {num(row.vdc_max_v)} V · strings de {_range(row.low, row.high)} paneles",
         )
         for row in best.itertuples(index=False)
     ]
@@ -231,7 +236,7 @@ def compatible_panels(
     return [
         Suggestion(
             row.name,
-            f"{row.stc_power_w:.0f} W · Voc {row.v_oc:.1f} V · Vmp {row.v_mp:.1f} V · "
+            f"{num(row.stc_power_w)} W · Voc {num(row.v_oc, 1)} V · Vmp {num(row.v_mp, 1)} V · "
             f"strings de {_range(row.low, row.high)} paneles",
         )
         for row in best.itertuples(index=False)
@@ -239,7 +244,7 @@ def compatible_panels(
 
 
 def _power(watts: float) -> str:
-    return f"{watts / 1000:,.1f} kW" if watts < 10_000 else f"{watts / 1000:,.0f} kW"
+    return f"{num(watts / 1000, 1)} kW" if watts < 10_000 else f"{num(watts / 1000)} kW"
 
 
 def _range(low: float, high: float) -> str:

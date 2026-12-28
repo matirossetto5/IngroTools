@@ -26,14 +26,6 @@ STATUS_COLORS = {
     ProjectStatus.CANCELLED: "#a24f48",
 }
 
-TYPE_ABBREVIATIONS = {
-    "residential": "RES",
-    "commercial_industrial": "C&I",
-    "utility_scale": "UTY",
-    "off_grid": "OFG",
-    "hybrid": "HYB",
-}
-
 
 class ProjectCard(QFrame):
     clicked = Signal()
@@ -59,8 +51,7 @@ class ProjectCard(QFrame):
         site.setObjectName("projectCardSubtitle")
         site.setWordWrap(True)
 
-        abbreviation = TYPE_ABBREVIATIONS.get(record.project.installation_type.value, "—")
-        type_badge = QLabel(f"{abbreviation} · {type_label}")
+        type_badge = QLabel(type_label)
         type_badge.setObjectName("projectCardTypeBadge")
 
         status = STATUS_LABELS.get(record.status, record.status.value)

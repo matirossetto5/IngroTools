@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import webbrowser
-from dataclasses import fields
 from pathlib import Path
 
 from PySide6.QtCore import QUrl
@@ -27,10 +26,8 @@ from engine.diagrams import (
     build_pv_module_datasheet,
 )
 from engine.diagrams.sun_path import sun_path_svg
-from engine.financial import (
-    CapexBreakdown,
-)
 from engine.formatting import num
+from engine.models.enums import InstallationType
 from engine.reports import (
     BOMItem,
     CompanyProfile,
@@ -38,7 +35,7 @@ from engine.reports import (
     export_budget_xlsx,
     generate_technical_report_html,
 )
-from engine.reports.proposal import ProposalData, ProposalTerms, generate_proposal_html
+from engine.reports.proposal import ProposalData, ProposalTerms, default_terms, generate_proposal_html
 from engine.reports.summaries import (
     cable_rows,
     loss_rows,
@@ -102,7 +99,6 @@ class ReportMixin:
 
     def _build_proposal_group(self) -> QGroupBox:
         group = QGroupBox("Propuesta comercial para el cliente")
-        self.proposal_group = group
         outer = QVBoxLayout(group)
         outer.addWidget(_step_intro(
             "Un documento para el cliente: precio final, ahorro, equipos y garantías, impacto ambiental y "
@@ -193,7 +189,7 @@ class ReportMixin:
                                             self.cost_battery_spin.value() * fx))
         report_capex = design.capex
         if report_usd and design.capex is not None:
-            report_capex = CapexBreakdown(**{f.name: getattr(design.capex, f.name) * view for f in fields(design.capex)})
+            report_capex = design.capex.scaled(view)
 
         multi_year = None
         losses_rows = None
@@ -213,9 +209,10 @@ class ReportMixin:
                 "Tramos": (f"hasta {num(t.tier1_limit_kwh_per_month)} kWh/mes a precio base; el resto a $ {num(t.tier2_price_per_kwh, 2)}"
                            if t.tier1_limit_kwh_per_month else "Sin tramos"),
                 "Impuestos": f"{num(t.tax_rate * 100, 1)} %",
-                "Esquema de excedentes": _COMPENSATION_LABELS[design.economic_scheme],
-                "Precio de inyección": f"$ {num(self.export_price_spin.value(), 2)}",
             }
+            if sizing.installation_type != InstallationType.OFF_GRID:  # un aislado no inyecta
+                tariff_rows["Esquema de excedentes"] = _COMPENSATION_LABELS[design.economic_scheme]
+                tariff_rows["Precio de inyección"] = f"$ {num(self.export_price_spin.value(), 2)}"
             assumptions = {
                 "Vida útil analizada": f"{int(self.lifetime_spin.value())} años",
                 "Tasa de descuento": f"{num(self.discount_rate_spin.value(), 1)} %",
@@ -267,6 +264,14 @@ class ReportMixin:
         )
 
     # --- propuesta comercial ---------------------------------------------
+
+    def _sync_default_terms(self, installation_type: InstallationType) -> None:
+        """Al abrir otro tipo de proyecto cambia lo que la propuesta incluye y no incluye, salvo que esté editado."""
+        texts = [["\n".join(lines) for lines in default_terms(kind)] for kind in InstallationType]
+        current = ["\n".join(lines) for lines in default_terms(installation_type)]
+        for i, widget in enumerate((self.includes_text, self.excludes_text)):
+            if widget.toPlainText() in {pair[i] for pair in texts}:
+                widget.setPlainText(current[i])
 
     def _proposal_terms(self) -> ProposalTerms:
         def lines(widget: QPlainTextEdit) -> list[str]:
@@ -330,30 +335,24 @@ class ReportMixin:
             )
             return None
         terms = self._proposal_terms()
-        factor = 1 + terms.margin
-        capex = design.capex
-        price_capex = CapexBreakdown(
-            modules=capex.modules * factor, inverters=capex.inverters * factor, batteries=capex.batteries * factor,
-            structure=capex.structure * factor, electrical_bos=capex.electrical_bos * factor,
-            installation_labor=capex.installation_labor * factor,
-        )
+        price_capex = design.capex.scaled(1 + terms.margin)
         economics = self._evaluate_for_client(price_capex)
         balance = design.energy_balance
         battery = self._state.catalog.batteries.get(design.battery_name) if design.battery_name else None
-        data_panel = self._state.catalog.panels.get(design.panel_name)
-        data_inverter = self._state.catalog.inverters.get(design.inverter_name)
+        panel = self._state.catalog.panels.get(design.panel_name)
+        inverter = self._state.catalog.inverters.get(design.inverter_name)
         data = ProposalData(
             company=self._company_for_reports(), project=project,
             client_name=project.client_name or "", sizing=design.sizing_result,
-            panel=self._state.catalog.panels.get(design.panel_name),
-            inverter=self._state.catalog.inverters.get(design.inverter_name), battery=battery,
+            panel=panel, inverter=inverter, battery=battery,
             annual_production_kwh=design.simulation_summary.total_ac_energy_kwh,
             lifetime_production_kwh=float(self._production_by_year.sum()),
             price_local=price_capex.total, exchange_rate=self.exchange_rate_spin.value(),
             economics=economics, terms=terms,
             annual_consumption_kwh=balance.consumption_kwh if balance is not None else None,
+            self_sufficiency=balance.self_sufficiency_ratio if balance is not None else None,
             climate_is_estimate=bool(design.weather is not None and design.weather.is_fallback),
-            installation_svg=self._diagram_svgs(design.sizing_result, data_panel, data_inverter)[2],
+            installation_svg=self._diagram_svgs(design.sizing_result, panel, inverter)[2],
         )
         return generate_proposal_html(data)
 

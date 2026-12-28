@@ -170,7 +170,10 @@ def _codes(context) -> set[str]:
 
 
 def test_valid_string_passes_electrical_checks(sample_panel, sample_inverter):
-    from engine.sizing.string_config import compute_string_limits, pick_string_configuration
+    from engine.sizing.string_config import (
+        compute_string_limits,
+        pick_string_configuration,
+    )
 
     limits = compute_string_limits(sample_panel, sample_inverter)
     cfg = pick_string_configuration(limits.max_panels_per_string, limits)
@@ -209,7 +212,7 @@ def test_every_inverter_group_is_checked(sample_panel, sample_inverter):
     assert "ar_missing_string_fuse" in _codes(context)  # el segundo grupo tiene 3 strings en paralelo
 
 
-# --- caída de tensión (S5.1) ------------------------------------------------
+# --- caída de tensión ------------------------------------------------
 
 
 def _electrical_context(panel, inverter, **wiring):
@@ -233,7 +236,7 @@ def test_voltage_drop_above_limit_is_flagged_for_dc_and_ac(sample_panel, sample_
     package = get_regulation_package(CountryCode.ARGENTINA)
     issues = [i for i in package.check_compliance(context) if i.code == "ar_voltage_drop_exceeds_limit"]
     assert {"DC" in i.message for i in issues} == {True, False}
-    assert all(i.severity == "warning" and "1.5 %" in i.message for i in issues)
+    assert all(i.severity == "warning" and "1,5 %" in i.message for i in issues)
 
 
 def test_voltage_drop_uses_the_limit_the_user_chose(sample_panel, sample_inverter):

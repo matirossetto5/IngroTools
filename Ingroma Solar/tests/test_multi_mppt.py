@@ -1,4 +1,4 @@
-"""Fase S2 (PLAN_MEJORAS_SOLAR.md): inversores con varias entradas MPPT."""
+"""Inversores con varias entradas MPPT."""
 
 import tempfile
 from pathlib import Path
@@ -7,7 +7,10 @@ import pytest
 
 from engine.catalog.browse import inverter_table
 from engine.catalog.catalog import ComponentCatalog
-from engine.diagrams.single_line_diagram import SingleLineDiagramData, generate_single_line_diagram_svg
+from engine.diagrams.single_line_diagram import (
+    SingleLineDiagramData,
+    generate_single_line_diagram_svg,
+)
 from engine.electrical.system_design import design_electrical_system
 from engine.models import CountryCode, InstallationType, Project, Site
 from engine.regulations import DesignContext, get_regulation_package
@@ -112,14 +115,13 @@ def test_sizing_uses_all_inputs_and_summary_mentions_them(representative_year_we
 
 
 def test_single_line_diagram_shows_mppt_inputs():
-    data = SingleLineDiagramData(array_kwp=5.0, n_strings=3, panels_per_string=6, panel_name="P", panel_voc_v=45,
-                                 panel_isc_a=9, inverter_name="I", mppt_inputs=2)
+    data = SingleLineDiagramData(array_kwp=5.0, n_strings=3, panels_per_string=6, panel_name="P", inverter_name="I", mppt_inputs=2)
     assert "2 MPPT" in generate_single_line_diagram_svg(data)
 
 
 def test_custom_inverter_with_mppt_survives_save_and_table(sample_inverter):
     catalog = ComponentCatalog()
-    catalog.inverters.add_custom(_two_mppt(sample_inverter, mppt_max_current_a=16.0))
+    catalog.inverters.custom.add(_two_mppt(sample_inverter, mppt_max_current_a=16.0))
     folder = Path(tempfile.mkdtemp())
     catalog.save_custom_to(folder)
     reloaded = ComponentCatalog()

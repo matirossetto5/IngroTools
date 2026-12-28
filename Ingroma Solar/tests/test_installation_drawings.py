@@ -5,10 +5,17 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from engine.diagrams.array_geometry import DrawingMount, build_array_layout, rack_row_pitch_m
+from engine.diagrams.array_geometry import (
+    DrawingMount,
+    build_array_layout,
+    rack_row_pitch_m,
+)
 from engine.diagrams.array_plan import array_plan_svg
 from engine.diagrams.installation_3d import installation_3d_svg
-from engine.diagrams.single_line_diagram import SingleLineDiagramData, generate_single_line_diagram_svg
+from engine.diagrams.single_line_diagram import (
+    SingleLineDiagramData,
+    generate_single_line_diagram_svg,
+)
 
 
 def test_rack_pitch_avoids_winter_noon_shading():
@@ -53,7 +60,7 @@ def test_big_arrays_skip_cell_detail():
 
 def test_full_single_line_diagram_shows_protections_cables_and_earth():
     svg = generate_single_line_diagram_svg(SingleLineDiagramData(
-        array_kwp=12.4, n_strings=5, panels_per_string=10, panel_name="Panel_X", panel_voc_v=45, panel_isc_a=9,
+        array_kwp=12.4, n_strings=5, panels_per_string=10, panel_name="Panel_X",
         inverter_name="Inversor 10 kW", dc_fuse_rating_a=16, ac_breaker_rating_a=25, has_surge_protection=True,
         rcd_text="25 A 30 mA tipo A", dc_switch_text="50 A · 510 V", dc_cable_text="Cable solar 4 mm² · 20 m",
         ac_cable_text="4 × 6 mm² · 15 m", pe_text="6 mm²",
@@ -98,8 +105,7 @@ def test_multi_inverter_single_line_has_one_branch_per_inverter():
     from engine.diagrams.single_line_diagram import InverterLane
 
     lane = InverterLane(n_strings=4, panels_per_string=20, count=6, ac_breaker_rating_a=80, rcd_text="80 A 300 mA tipo A")
-    data = SingleLineDiagramData(array_kwp=297.6, n_strings=24, panels_per_string=20, panel_name="P", panel_voc_v=45,
-                                 panel_isc_a=9, inverter_name="Inv", n_inverters=6, has_surge_protection=True,
+    data = SingleLineDiagramData(array_kwp=297.6, n_strings=24, panels_per_string=20, panel_name="P", inverter_name="Inv", n_inverters=6, has_surge_protection=True,
                                  lanes=[lane])
     svg = generate_single_line_diagram_svg(data)
     ET.fromstring(svg)
@@ -107,6 +113,6 @@ def test_multi_inverter_single_line_has_one_branch_per_inverter():
         assert text in svg, text
     assert "Inversor 3" not in svg
     two = generate_single_line_diagram_svg(SingleLineDiagramData(
-        array_kwp=6, n_strings=2, panels_per_string=10, panel_name="P", panel_voc_v=45, panel_isc_a=9,
+        array_kwp=6, n_strings=2, panels_per_string=10, panel_name="P",
         inverter_name="Inv", n_inverters=2, lanes=[InverterLane(n_strings=1, panels_per_string=10, count=2)]))
     assert "Inversor 2" in two and "más" not in two

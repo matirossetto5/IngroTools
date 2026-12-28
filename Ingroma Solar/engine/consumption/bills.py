@@ -15,10 +15,14 @@ from itertools import pairwise
 
 from pydantic import BaseModel, Field, model_validator
 
+from engine.months import DAYS_IN_MONTH, MONTH_NAMES
+
 MAX_BILL_DAYS = 400
-DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-"""Días por mes de un año no bisiesto, para pasar de consumo diario a mensual."""
 MIN_COVERAGE_DAYS_FOR_ANNUALIZING = 28
+
+FIELD_LABELS = {"period_start": "Desde", "period_end": "Hasta", "kwh": "kWh", "amount": "Importe",
+                "injected_kwh": "Energía inyectada"}
+"""Nombre en pantalla de cada dato de la factura, para los mensajes de error."""
 
 
 class ElectricBill(BaseModel):
@@ -129,7 +133,7 @@ def analyze_bills(bills: list[ElectricBill]) -> BillsAnalysis:
     if covered_days < MIN_COVERAGE_DAYS_FOR_ANNUALIZING:
         warnings.append("Las facturas cubren menos de un mes: la estimación anual es muy poco confiable.")
     elif missing:
-        names = ", ".join(_MONTH_NAMES[m - 1] for m in missing)
+        names = ", ".join(MONTH_NAMES[m - 1].lower() for m in missing)
         warnings.append(
             f"Sin facturas para: {names}. Esos meses se completaron con el consumo diario medio "
             "(no refleja la estacionalidad real). Cargá un año completo para un dimensionamiento más fiel."
@@ -160,12 +164,6 @@ def analyze_bills(bills: list[ElectricBill]) -> BillsAnalysis:
         warnings=warnings,
         complete_year=not missing and covered_days >= 360,
     )
-
-
-_MONTH_NAMES = [
-    "enero", "febrero", "marzo", "abril", "mayo", "junio",
-    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-]
 
 
 def monthly_from_annual(annual_kwh: float) -> list[float]:

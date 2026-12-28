@@ -60,8 +60,11 @@ class ResultsTable(QTableWidget):
         self.setVisible(bool(rows))
 
     def _fit_height(self) -> None:
+        self.ensurePolished()  # el borde y el relleno de la hoja de estilos ya cuentan en los márgenes
         self.resizeRowsToContents()
-        height = self.horizontalHeader().height() + sum(self.rowHeight(r) for r in range(self.rowCount())) + 4
+        margins = self.contentsMargins()
+        height = (self.horizontalHeader().height() + sum(self.rowHeight(r) for r in range(self.rowCount()))
+                  + margins.top() + margins.bottom())
         self.setFixedHeight(height)
 
     def _schedule_fit(self, *_args) -> None:

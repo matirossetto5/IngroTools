@@ -1,4 +1,4 @@
-; Instalador Windows (Inno Setup) para Ingroma Solar (Etapa 12).
+; Instalador Windows (Inno Setup) para Ingroma Solar.
 ;
 ; Requiere Inno Setup 6 (gratuito): https://jrsoftware.org/isinfo.php
 ; Compilar DESPUES de generar dist/IngromaSolar con PyInstaller:

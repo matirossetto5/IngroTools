@@ -1,7 +1,7 @@
 """Simulación energética horaria completa: irradiancia POA con pérdidas por
 reflexión (IAM), temperatura de celda, potencia DC (modelo de un diodo) y
-potencia AC (modelo Sandia), con las pérdidas de sistema de la Etapa 6
-aplicadas en cada etapa correspondiente.
+potencia AC (modelo Sandia), con cada pérdida del sistema aplicada donde
+ocurre.
 
 Para seguidores solares la orientación del plano cambia hora a hora (ver
 `engine.climate.plane_of_array`), así el recorte del inversor y el

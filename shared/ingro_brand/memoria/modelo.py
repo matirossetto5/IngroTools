@@ -25,6 +25,7 @@ Tipos:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -48,6 +49,26 @@ class Bloque:
     def __post_init__(self) -> None:
         if self.tipo not in TIPOS:
             raise ValueError(f"Tipo de bloque desconocido: {self.tipo!r}")
+
+
+_NUMERO = re.compile(r"[$US ]*[-−+]?[$ ]*\d[\d.,]*( ?[^\s\d]{1,6}[²³]?)?")   # con su unidad: «20 %», «6 mm²»
+
+
+def es_numero(celda: str) -> bool:
+    return bool(_NUMERO.fullmatch(celda.strip()))
+
+
+def columnas_numericas(b: Bloque) -> list[bool]:
+    """Qué columnas de una tabla van alineadas a la derecha: las que solo tienen números, con o sin unidad
+    («—» y vacío no cuentan).
+    La primera nunca, y en las de concepto y valor tampoco: el valor quedaría lejos de su concepto."""
+    n = max((len(f) for f in b.filas), default=0)
+    if n < 3:
+        return [False] * n
+    datos = [f for i, f in enumerate(b.filas) if i > 0 and (b.estilos[i:i + 1] or ("",))[0] != "rubro"]
+    columnas = [[f[j].strip() for f in datos if j < len(f) and f[j].strip() not in ("", "—", "–", "-")]
+                for j in range(n)]
+    return [j > 0 and bool(c) and all(map(es_numero, c)) for j, c in enumerate(columnas)]
 
 
 @dataclass

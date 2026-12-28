@@ -1,6 +1,5 @@
-"""Persistencia de clientes, proyectos y versiones de diseño en SQLite
-(decisión de arquitectura de la Etapa 0: SQLite local para la app de
-escritorio). Usa parámetros ligados en todas las consultas."""
+"""Persistencia de clientes, proyectos y versiones de diseño en una base SQLite
+local. Usa parámetros ligados en todas las consultas."""
 
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from uuid import UUID, uuid4
 
 from engine.models.project import Project
 from engine.storage.client import Client
-from engine.storage.diff import SnapshotDiff, diff_snapshots
 from engine.storage.project_record import ProjectRecord, ProjectVersion
 from engine.storage.status import ProjectStatus
 
@@ -118,6 +116,14 @@ class ProjectRepository:
         rows = self._conn.execute("SELECT * FROM clients ORDER BY name").fetchall()
         return [_row_to_client(row) for row in rows]
 
+    def client_named(self, name: str) -> Client:
+        """El cliente con ese nombre (sin distinguir mayúsculas), o uno nuevo si no existe."""
+        wanted = name.strip().casefold()
+        for client in self.list_clients():
+            if client.name.strip().casefold() == wanted:
+                return client
+        return self.add_client(Client(name=name.strip()))
+
     def update_client(self, client: Client) -> None:
         cursor = self._conn.execute(
             "UPDATE clients SET name=?, email=?, phone=?, address=?, notes=? WHERE id=?",
@@ -125,10 +131,6 @@ class ProjectRepository:
         )
         if cursor.rowcount == 0:
             raise KeyError(f"No existe el cliente {client.id}")
-        self._conn.commit()
-
-    def delete_client(self, client_id: UUID) -> None:
-        self._conn.execute("DELETE FROM clients WHERE id = ?", (str(client_id),))
         self._conn.commit()
 
     # --- proyectos ------------------------------------------------------
@@ -194,15 +196,6 @@ class ProjectRepository:
         rows = self._conn.execute(query, params).fetchall()
         return [_row_to_project_record(row) for row in rows]
 
-    def update_project_status(self, project_id: UUID, status: ProjectStatus) -> None:
-        cursor = self._conn.execute(
-            "UPDATE projects SET status = ?, updated_at = ? WHERE id = ?",
-            (status.value, datetime.now().isoformat(), str(project_id)),  # noqa: DTZ005
-        )
-        if cursor.rowcount == 0:
-            raise KeyError(f"No existe el proyecto {project_id}")
-        self._conn.commit()
-
     def delete_project(self, project_id: UUID) -> None:
         self._conn.execute("DELETE FROM projects WHERE id = ?", (str(project_id),))
         self._conn.commit()
@@ -267,12 +260,6 @@ class ProjectRepository:
         if cursor.rowcount == 0:
             raise KeyError(f"No existe la versión {version_number} del proyecto {project_id}")
 
-    def compare_versions(self, project_id: UUID, version_a: int, version_b: int) -> SnapshotDiff:
-        snapshot_a = self.get_version(project_id, version_a)
-        snapshot_b = self.get_version(project_id, version_b)
-        return diff_snapshots(snapshot_a.design_snapshot, snapshot_b.design_snapshot)
-
-
     # --- copia de seguridad --------------------------------------------
 
     def dump_all(self) -> dict[str, list[dict[str, Any]]]:
@@ -286,24 +273,33 @@ class ProjectRepository:
     def restore_all(self, data: dict[str, list[dict[str, Any]]], overwrite: bool = False) -> dict[str, int]:
         """Incorpora filas exportadas con `dump_all`. Por defecto fusiona: lo
         que ya existe (mismo id) se conserva y lo nuevo se agrega; con
-        `overwrite=True` lo importado reemplaza lo existente. Los proyectos
-        y versiones inválidos se omiten y se cuentan en `invalid`."""
+        `overwrite=True` lo importado reemplaza a lo que tiene su mismo id. Nunca
+        borra lo que no está en el respaldo (proyectos o versiones guardados
+        después). Los proyectos y versiones inválidos se omiten y se cuentan en
+        `invalid`."""
         counts = {"clients": 0, "projects": 0, "versions": 0, "skipped": 0, "invalid": 0}
-        verb = "INSERT OR REPLACE" if overwrite else "INSERT OR IGNORE"
 
-        def put(sql: str, params: tuple, key: str) -> None:
-            cursor = self._conn.execute(sql, params)
+        def put(table: str, values: dict[str, Any], key: str) -> None:
+            # Con `overwrite` se actualiza la fila en su lugar. «INSERT OR REPLACE» la
+            # borraría y volvería a crear, y ese borrado arrastra a las filas que dependen
+            # de ella: las versiones del proyecto y el cliente asignado.
+            columns = list(values)
+            updates = ", ".join(f"{c} = excluded.{c}" for c in columns if c != "id")
+            action = f"DO UPDATE SET {updates}" if overwrite else "DO NOTHING"
+            cursor = self._conn.execute(
+                f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))}) "
+                f"ON CONFLICT(id) {action}",
+                tuple(values.values()),
+            )
             counts[key if cursor.rowcount > 0 else "skipped"] += 1
 
         known_clients = {r["id"] for r in self._conn.execute("SELECT id FROM clients").fetchall()}
         for row in data.get("clients", []):
             try:
-                put(
-                    f"{verb} INTO clients (id, name, email, phone, address, notes) VALUES (?,?,?,?,?,?)",
-                    (str(UUID(row["id"])), row["name"], row.get("email", ""), row.get("phone", ""),
-                     row.get("address", ""), row.get("notes", "")),
-                    "clients",
-                )
+                put("clients", {
+                    "id": str(UUID(row["id"])), "name": row["name"], "email": row.get("email", ""),
+                    "phone": row.get("phone", ""), "address": row.get("address", ""), "notes": row.get("notes", ""),
+                }, "clients")
                 known_clients.add(str(UUID(row["id"])))
             except (KeyError, ValueError, TypeError):
                 counts["invalid"] += 1
@@ -313,14 +309,12 @@ class ProjectRepository:
             try:
                 project = Project.model_validate_json(row["data"])
                 client_id = row.get("client_id")
-                put(
-                    f"{verb} INTO projects (id, client_id, status, data, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                    (str(project.id), client_id if client_id in known_clients else None,
-                     ProjectStatus(row.get("status", "draft")).value, project.model_dump_json(),
-                     datetime.fromisoformat(row["created_at"]).isoformat(),
-                     datetime.fromisoformat(row["updated_at"]).isoformat()),
-                    "projects",
-                )
+                put("projects", {
+                    "id": str(project.id), "client_id": client_id if client_id in known_clients else None,
+                    "status": ProjectStatus(row.get("status", "draft")).value, "data": project.model_dump_json(),
+                    "created_at": datetime.fromisoformat(row["created_at"]).isoformat(),
+                    "updated_at": datetime.fromisoformat(row["updated_at"]).isoformat(),
+                }, "projects")
                 valid_projects.add(str(project.id))
             except (KeyError, ValueError, TypeError):
                 counts["invalid"] += 1
@@ -339,14 +333,12 @@ class ProjectRepository:
                     continue
                 if taken is not None and taken["id"] != str(row["id"]):
                     self._conn.execute("DELETE FROM project_versions WHERE id = ?", (taken["id"],))
-                put(
-                    f"{verb} INTO project_versions (id, project_id, version_number, label, design_snapshot, created_at)"
-                    " VALUES (?,?,?,?,?,?)",
-                    (str(UUID(row["id"])), str(row["project_id"]), int(row["version_number"]),
-                     row.get("label", ""), row["design_snapshot"],
-                     datetime.fromisoformat(row["created_at"]).isoformat()),
-                    "versions",
-                )
+                put("project_versions", {
+                    "id": str(UUID(row["id"])), "project_id": str(row["project_id"]),
+                    "version_number": int(row["version_number"]), "label": row.get("label", ""),
+                    "design_snapshot": row["design_snapshot"],
+                    "created_at": datetime.fromisoformat(row["created_at"]).isoformat(),
+                }, "versions")
             except (KeyError, ValueError, TypeError):
                 counts["invalid"] += 1
         self._conn.commit()

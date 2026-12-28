@@ -1,7 +1,6 @@
 from engine.catalog.battery import Battery, BatteryChemistry
 from engine.catalog.cabling import (
     CableSpec,
-    ConductorMaterial,
     ProtectionDevice,
     ProtectionType,
 )
@@ -21,7 +20,6 @@ __all__ = [
     "CableSpec",
     "CellTechnology",
     "ComponentCatalog",
-    "ConductorMaterial",
     "InMemoryCatalog",
     "Inverter",
     "InverterCatalog",

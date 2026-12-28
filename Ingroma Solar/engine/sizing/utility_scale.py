@@ -21,10 +21,6 @@ from engine.sizing.energy_yield import (
 )
 
 DEFAULT_GCR = 0.35
-DEFAULT_TRACKER_GAIN_FACTOR = 1.18
-"""Ganancia típica de un seguidor de 1 eje sobre la estructura fija óptima.
-Sólo se usa si se pide explícitamente (`tracker_gain_factor`): por defecto la
-ganancia se calcula con la geometría real del seguidor."""
 
 
 @dataclass
@@ -65,7 +61,6 @@ def size_utility_scale(
     mounting_type: MountingType = MountingType.TRACKER_1AXIS,
     gcr: float = DEFAULT_GCR,
     performance_ratio: float = DEFAULT_PERFORMANCE_RATIO,
-    tracker_gain_factor: float | None = None,
     tilt_deg: float | None = None,
     azimuth_deg: float | None = None,
 ) -> UtilityScaleSizingResult:
@@ -73,8 +68,7 @@ def size_utility_scale(
     organizada en mesas de `panels_per_table` paneles y filas de
     `tables_per_row` mesas. Con estructura fija se usa la orientación óptima
     del sitio salvo que se indiquen `tilt_deg`/`azimuth_deg`. Con seguidor,
-    la producción específica sale de su geometría (o de `tracker_gain_factor`
-    sobre la fija óptima, si se lo indica)."""
+    la producción específica sale de su geometría."""
     if target_kwp <= 0:
         raise ValueError("target_kwp debe ser positivo")
     if panels_per_table <= 0 or tables_per_row <= 0:
@@ -88,15 +82,9 @@ def size_utility_scale(
     optimal = find_optimal_tilt_azimuth(weather)
     tilt = optimal.tilt_deg if tilt_deg is None else tilt_deg
     azimuth = optimal.azimuth_deg if azimuth_deg is None else azimuth_deg
-    fixed_specific_yield = estimate_specific_yield_kwh_per_kwp(weather, tilt, azimuth, performance_ratio)
-    if mounting_type.is_tracker and tracker_gain_factor is not None:
-        specific_yield = fixed_specific_yield * tracker_gain_factor
-    elif mounting_type.is_tracker:
-        specific_yield = estimate_specific_yield_kwh_per_kwp(
-            weather, tilt, azimuth, performance_ratio, mounting_type=mounting_type, gcr=gcr
-        )
-    else:
-        specific_yield = fixed_specific_yield
+    specific_yield = estimate_specific_yield_kwh_per_kwp(
+        weather, tilt, azimuth, performance_ratio, mounting_type=mounting_type, gcr=gcr
+    )
 
     n_rows = math.ceil(n_tables / tables_per_row)
     row_pitch_m = compute_tracker_row_spacing(table_width_m, gcr)

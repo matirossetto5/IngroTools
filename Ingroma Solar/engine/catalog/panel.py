@@ -28,6 +28,19 @@ class CellTechnology(StrEnum):
     THIN_FILM_CIGS = "thin_film_cigs"
     OTHER = "other"
 
+    @property
+    def label(self) -> str:
+        return CELL_TECHNOLOGY_LABELS[self]
+
+
+CELL_TECHNOLOGY_LABELS = {
+    CellTechnology.MONO_C_SI: "Monocristalino",
+    CellTechnology.POLY_C_SI: "Policristalino",
+    CellTechnology.THIN_FILM_CDTE: "Capa fina (CdTe)",
+    CellTechnology.THIN_FILM_CIGS: "Capa fina (CIGS)",
+    CellTechnology.OTHER: "Otra",
+}
+
 
 class PVModule(BaseModel):
     """Panel fotovoltaico con los parámetros del modelo de un diodo (CEC),

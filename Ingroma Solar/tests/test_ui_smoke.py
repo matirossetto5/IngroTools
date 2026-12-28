@@ -220,7 +220,7 @@ def test_design_page_full_pipeline(qapp, state, rosario_project, ui_test_inverte
 
     state.repository.save_project(rosario_project)
     state.select_project(rosario_project)
-    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.catalog.inverters.custom.add(ui_test_inverter)
 
     page = DesignPage(state)
     page.load_project()
@@ -281,7 +281,7 @@ def test_design_page_offers_compatible_equipment_on_mismatch(qapp, state, rosari
     state.repository.save_project(rosario_project)
     state.select_project(rosario_project)
     narrow = ui_test_inverter.model_copy(update={"name": "Inversor angosto", "mppt_low_v": 520, "mppt_high_v": 540})
-    state.catalog.inverters.add_custom(narrow)
+    state.catalog.inverters.custom.add(narrow)
 
     page = DesignPage(state)
     page.load_project()
@@ -311,7 +311,7 @@ def test_design_page_uses_bills_for_balance_economics_and_persistence(
 
     state.repository.save_project(rosario_project, status=ProjectStatus.IN_PROGRESS)
     state.select_project(rosario_project)
-    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.catalog.inverters.custom.add(ui_test_inverter)
 
     page = DesignPage(state)
     page.load_project()
@@ -434,8 +434,7 @@ def test_catalog_editor_choice_field_round_trips_the_enum_value(qapp, state):
     etiqueta legible pero enviar el valor (enum) al modelo; antes de este
     fix estaba invertido y agregar una batería tiraba un error de
     validación apenas se tocaba el combo."""
-    from engine.catalog.battery import BatteryChemistry
-    from ui.pages.catalog_page import _CHEMISTRY_LABELS
+    from engine.catalog.battery import CHEMISTRY_LABELS, BatteryChemistry
 
     page = CatalogPage(state)
     battery_editor = next(
@@ -444,7 +443,7 @@ def test_catalog_editor_choice_field_round_trips_the_enum_value(qapp, state):
     )
 
     chemistry_combo = battery_editor._inputs["chemistry"]
-    assert chemistry_combo.currentText() in _CHEMISTRY_LABELS.values()
+    assert chemistry_combo.currentText() in CHEMISTRY_LABELS.values()
     assert chemistry_combo.currentData() in BatteryChemistry
 
     battery_editor._inputs["name"].setText("Batería de prueba")
@@ -551,7 +550,7 @@ def _prepared_page(state, project, inverter, monkeypatch, battery=True):
     )
     state.repository.save_project(project)
     state.select_project(project)
-    state.catalog.inverters.add_custom(inverter)
+    state.catalog.inverters.custom.add(inverter)
     if battery:
         state.catalog.batteries.add(
             Battery(name="LFP 5", nominal_capacity_kwh=5, nominal_voltage_v=51.2,
@@ -608,13 +607,24 @@ def test_design_page_runs_every_installation_type(qapp, state, rosario_project, 
     assert page.cashflow_chart.svg().startswith("<svg")
     assert page.production_chart.svg().startswith("<svg")  # la «Producción proyectada» de la memoria
     assert page.economics_table.rowCount() == 6
-    expects_comparison = kind not in (InstallationType.UTILITY_SCALE,)
+    expects_comparison = kind not in (InstallationType.UTILITY_SCALE, InstallationType.OFF_GRID)
+    assert (not page.compensation_combo.isHidden()) == expects_comparison
+    assert (not page.export_price_spin.isHidden()) == (kind != InstallationType.OFF_GRID)
     assert (page.schemes_table.rowCount() == 3) == expects_comparison
 
     html = page._build_report_html()
     assert "Resumen del sistema" in html and "Flujo de caja" in html
     if sizing.n_batteries:
         assert "Baterías" in html
+        assert "Pérdidas en las baterías" in html
+    assert ("distribuidora" in page.excludes_text.toPlainText()) == (kind != InstallationType.OFF_GRID)
+    if kind == InstallationType.OFF_GRID:  # sin red no hay excedentes para vender ni energía comprada
+        assert "Producción no aprovechada" in html and "Consumo sin abastecer" in html
+        assert "Esquema de excedentes" not in html and "Precio de inyección" not in html
+        page.export_price_spin.setValue(4000)
+        npv = state.design.economic_result.npv
+        page._run_economics()
+        assert state.design.economic_result.npv == pytest.approx(npv)
     assert state.design.to_snapshot()["n_inverters"] == sizing.n_inverters
 
 
@@ -720,7 +730,7 @@ def test_alternatives_comparator_compares_and_restores_the_design(qapp, state, r
                                                                   monkeypatch):
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     smaller = ui_test_inverter.model_copy(update={"name": "UI Test Inverter 3kW", "pac_max_w": 3000, "pdc0_w": 3200})
-    state.catalog.inverters.add_custom(smaller)
+    state.catalog.inverters.custom.add(smaller)
     page.consumption_spin.setValue(6000)
     page.panel_picker.set_selected("Advance_Power_API_M310")
     page.inverter_picker.set_selected(ui_test_inverter.name)
@@ -768,7 +778,7 @@ def test_alternatives_comparator_reports_incompatible_pairs_without_dialogs(qapp
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     tiny = ui_test_inverter.model_copy(update={"name": "Inversor de baja tensión", "vdc_max_v": 30, "mppt_low_v": 10,
                                                "mppt_high_v": 28})
-    state.catalog.inverters.add_custom(tiny)
+    state.catalog.inverters.custom.add(tiny)
     page.panel_picker.set_selected("Advance_Power_API_M310")
     page.inverter_picker.set_selected(ui_test_inverter.name)
     page._run_sizing()
@@ -1148,8 +1158,8 @@ def test_climate_page_compares_pvgis_and_nasa(qapp, state, rosario_project):
     assert _wait_for(qapp, lambda: page.comparison_table.rowCount() == 4)
     assert page.comparison_chart.svg().startswith("<svg")
     ghi_row = [page.comparison_table.item(0, c).text() for c in range(4)]
-    assert "-7.0 %" in ghi_row[3]
-    assert "-7.0 %" in page.comparison_note.text() and "normal" not in page.comparison_note.text()
+    assert "-7,0 %" in ghi_row[3]
+    assert "-7,0 %" in page.comparison_note.text() and "normal" not in page.comparison_note.text()
     assert page.compare_button.isEnabled()
 
 
@@ -1289,7 +1299,7 @@ def test_design_page_reuses_weather_downloaded_by_another_screen(qapp, state, ro
 
     state.repository.save_project(rosario_project)
     state.select_project(rosario_project)
-    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.catalog.inverters.custom.add(ui_test_inverter)
     page = DesignPage(state)
     page.load_project()
     page.panel_combo.addItem("Advance_Power_API_M310")
@@ -1443,7 +1453,7 @@ def test_costs_in_dollars_are_converted_before_comparing_with_the_peso_tariff(
 
 def test_design_inputs_are_saved_with_the_project_and_restored_on_reopen(qapp, state, rosario_project, ui_test_inverter):
     state.repository.save_project(rosario_project)
-    state.catalog.inverters.add_custom(ui_test_inverter)
+    state.catalog.inverters.custom.add(ui_test_inverter)
     state.select_project(rosario_project)
     page = DesignPage(state)
     page.load_project()
@@ -1645,6 +1655,12 @@ def test_company_data_is_saved_and_used_in_reports(qapp, state, rosario_project,
     page = _priced_page(state, rosario_project, ui_test_inverter, monkeypatch)
     html = page._build_proposal_html()
     assert "341 555-0101" in html and "CUIT 30-12345678-9" in html
+    assert "generado por el sol" in html
+    # En un aislado vale lo que el sistema cubre hora a hora, no la producción contra el consumo del año.
+    rosario_project.installation_type = InstallationType.OFF_GRID
+    covered = num(state.design.energy_balance.self_sufficiency_ratio * 100)
+    assert f'{covered} %</div><div class="l">de tu consumo anual, abastecido por el sistema' in page._build_proposal_html()
+    rosario_project.installation_type = InstallationType.RESIDENTIAL
     assert "341 555-0101" in page._build_report_html()
 
 
@@ -1664,21 +1680,6 @@ def test_proposal_terms_are_saved_with_the_project(qapp, state, rosario_project)
     assert reopened.margin_spin.value() == pytest.approx(35)
     assert reopened.payment_terms_edit.text() == "Contado con 10 % de descuento"
     assert reopened._proposal_terms().includes == ["Paneles", "Inversor"]
-
-
-def test_spinboxes_accept_comma_and_point_with_argentine_locale(qapp):
-    from PySide6.QtCore import QLocale
-
-    from ui.widgets.spinboxes import NoScrollDoubleSpinBox
-
-    spin = NoScrollDoubleSpinBox()
-    spin.setLocale(QLocale(QLocale.Language.Spanish, QLocale.Country.Argentina))
-    spin.setRange(0, 10_000)
-    spin.setDecimals(2)
-    spin.setValue(1450.5)
-    assert spin.text() == "1450,50"
-    assert spin.valueFromText("120,25") == pytest.approx(120.25)
-    assert spin.valueFromText("120.25") == pytest.approx(120.25)
 
 
 def test_preliminary_and_detailed_sizing_share_the_coverage_target(qapp, state):
@@ -1738,7 +1739,8 @@ def test_cables_and_protections_follow_the_sizing_and_feed_compliance_and_report
     assert "ar_protections_not_specified" not in codes
     assert "ar_missing_disconnect_switch" not in codes
     items = [page.compliance_list.item(i).text() for i in range(page.compliance_list.count())]
-    assert not any("[REFERENCIA]" in text for text in items)
+    assert not any(text.startswith("Referencia:") for text in items)
+    assert not any("ar_" in text or "WARNING" in text for text in items)  # sin códigos internos
 
     html = page._build_report_html()
     assert "Cables y protecciones" in html and "Seccionador DC bajo carga" in html
@@ -2510,6 +2512,23 @@ def _quick_page_with_quote_inputs_only(state, representative_year_weather):
         WeatherSeries(data=representative_year_weather.data, source="synthetic", site=find_city("Rosario").to_site())
     )
     return page
+
+
+def test_quick_page_asks_again_if_the_city_changed_while_downloading(qapp, state, representative_year_weather):
+    """El clima que llega es el de la ciudad pedida: no se puede usar para la que se eligió después."""
+    from engine.climate.weather import WeatherSeries
+    from engine.quick import find_city
+
+    page = _quick_page_with_quote_inputs_only(state, representative_year_weather)  # Rosario, ya descargada
+    page.bill_kwh_spin.setValue(300)
+    page.price_spin.setValue(150)
+    salta = find_city("Salta").to_site()
+    late = WeatherSeries(data=representative_year_weather.data * 1.3, source="synthetic", site=salta)
+    page._on_weather_ready(salta, late, "")
+    rosario = page.quote()
+    assert rosario is not None and state.cached_weather(salta) is not None  # la de Salta queda guardada, sin usarse
+    page.calculate()
+    assert page.quote().offers[0].annual_production_kwh == pytest.approx(rosario.offers[0].annual_production_kwh)
 
 
 def test_asistente_rapido_se_apila_en_ventana_angosta(qapp, state):

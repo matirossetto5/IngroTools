@@ -8,7 +8,6 @@ from engine.financial import (
     OpexParameters,
     TariffStructure,
     build_debt_service_schedule,
-    build_lease_payment_schedule,
     compute_annual_energy_value,
     compute_discounted_payback_years,
     compute_irr,
@@ -154,15 +153,6 @@ def test_debt_service_schedule_zero_principal_is_zero_schedule():
         principal=0, annual_interest_rate=0.05, term_years=5, lifetime_years=10
     )
     assert (schedule == 0).all()
-
-
-def test_lease_payment_schedule_with_escalation():
-    schedule = build_lease_payment_schedule(
-        annual_payment=1000, lifetime_years=5, lease_term_years=3, annual_escalation=0.1
-    )
-    assert schedule.loc[1] == pytest.approx(1000)
-    assert schedule.loc[2] == pytest.approx(1100)
-    assert schedule.loc[4] == pytest.approx(0)
 
 
 # --- metricas financieras -------------------------------------------------

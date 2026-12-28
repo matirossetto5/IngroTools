@@ -1,7 +1,7 @@
 """Compatibilidad eléctrica panel-inversor: cuántos paneles por string y
 cuántos strings por MPPT son admisibles, según límites de tensión y
 corriente del inversor. El cálculo detallado de caída de tensión,
-protecciones y cortocircuito se hace en la Etapa 4; acá solo se resuelve
+protecciones y cortocircuito está en `engine.electrical`; acá solo se resuelve
 la configuración serie/paralelo para el dimensionamiento."""
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import numpy as np
 
 from engine.catalog.inverter import Inverter
 from engine.catalog.panel import PVModule
+from engine.formatting import num
 
 DEFAULT_MIN_CELL_TEMP_C = -10.0
 DEFAULT_MAX_CELL_TEMP_C = 70.0
@@ -91,8 +92,8 @@ def string_voltage_limit(panel: PVModule, inverter: Inverter) -> tuple[float, st
     module_v = panel.design_max_system_voltage_v
     if module_v < inverter.vdc_max_v:
         origin = "supuesta, sin dato en la ficha" if panel.max_system_voltage_assumed else "de la ficha"
-        return module_v, f"tensión máxima del sistema del panel ({module_v:.0f} V, {origin})"
-    return inverter.vdc_max_v, f"tensión máxima del inversor ({inverter.vdc_max_v:.0f} V)"
+        return module_v, f"tensión máxima del sistema del panel ({num(module_v)} V, {origin})"
+    return inverter.vdc_max_v, f"tensión máxima del inversor ({num(inverter.vdc_max_v)} V)"
 
 
 @dataclass
@@ -188,16 +189,16 @@ def compute_string_limits(
     if max_panels < 1:
         raise PanelInverterMismatchError(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': un solo panel en frío "
-            f"({min_cell_temp_c:.0f} °C) da {voc_at_min_temp:.0f} V de Voc / {vmp_at_min_temp:.0f} V de Vmp, por "
-            f"encima de la {limit_text} o del rango MPPT ({inverter.mppt_high_v:.0f} V).",
+            f"({num(min_cell_temp_c)} °C) da {num(voc_at_min_temp)} V de Voc / {num(vmp_at_min_temp)} V de Vmp, por "
+            f"encima de la {limit_text} o del rango MPPT ({num(inverter.mppt_high_v)} V).",
             panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )
     if min_panels > max_panels:
         raise PanelInverterMismatchError(
             f"El panel '{panel.name}' no es compatible con el inversor '{inverter.name}': para entrar al rango MPPT "
-            f"en caliente ({max_cell_temp_c:.0f} °C, desde {inverter.mppt_low_v:.0f} V) el string necesita al menos "
-            f"{min_panels} paneles, pero con más de {max_panels} superaría en frío ({min_cell_temp_c:.0f} °C) la "
-            f"{limit_text} o el techo MPPT ({inverter.mppt_high_v:.0f} V). "
+            f"en caliente ({num(max_cell_temp_c)} °C, desde {num(inverter.mppt_low_v)} V) el string necesita al menos "
+            f"{min_panels} paneles, pero con más de {max_panels} superaría en frío ({num(min_cell_temp_c)} °C) la "
+            f"{limit_text} o el techo MPPT ({num(inverter.mppt_high_v)} V). "
             "Elegí otro inversor o panel.",
             panel, inverter, min_panels, max_panels, min_cell_temp_c, max_cell_temp_c,
         )

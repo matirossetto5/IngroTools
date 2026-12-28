@@ -85,9 +85,33 @@ def test_supuestos_editables_y_coma_decimal():
     assert caro["ofertas"][1]["inversion_usd"] > base["ofertas"][1]["inversion_usd"]
 
 
+def test_punto_de_miles():
+    """«4.800» kWh son cuatro mil ochocientos; un costo de «1.25» US$/Wp sigue siendo decimal."""
+    r = _calcular(dict(_defectos(), consumo_anual="4.800", costo_wp="1.25"))
+    assert r["consumo_anual"] == pytest.approx(4800)
+    o = r["ofertas"][1]
+    assert o["inversion_usd"] / (o["kwp"] * 1000) == pytest.approx(1.25)
+
+
+def test_avisos_para_quien_cotiza_no_van_en_la_propuesta():
+    """Un consumo raro se avisa en pantalla (antes la web no lo mostraba) pero no en el documento del cliente."""
+    r = _calcular(dict(_defectos(), consumo_anual="300"))
+    raro = [a for a in r["advertencias"] if "consumo" in a.lower()]
+    assert raro and all(a not in o["propuesta_html"] for a in raro for o in r["ofertas"])
+
+
+def test_meses_incompletos_se_avisan():
+    r = _calcular(dict(_defectos(), consumo_anual="4800", mes_1="500", mes_2="450"))
+    assert r["ok"] and not r["estacional"] and r["consumo_anual"] == pytest.approx(4800)
+    assert any("2 de los 12 meses" in a for a in r["advertencias"])
+
+
 @pytest.mark.parametrize("cambio,mensaje", [
     ({"ciudad": "Atlantis"}, "ciudad"), ({"consumo_anual": ""}, "consumo"), ({"precio_kwh": "0"}, "precio"),
-    ({"precio_kwh": "x"}, "no es un número"),
+    ({"precio_kwh": "x"}, "no es un número"), ({"consumo_anual": "nan"}, "no es un número"),
+    ({"consumo_anual": "4500 kWh"}, "no es un número"),
+    ({"anios": "1000"}, "Vida útil considerada: tiene que estar entre 1 y 40"),
+    ({"panel_wp": "0"}, "entre 50 y 1.000"), ({"costo_wp": "-1"}, "entre 0,1 y 10"),
 ])
 def test_errores_claros(cambio, mensaje):
     r = _calcular(dict(_defectos(), **cambio))

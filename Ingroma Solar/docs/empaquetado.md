@@ -1,4 +1,4 @@
-# Guía de empaquetado (Etapa 12)
+# Guía de empaquetado
 
 Genera el instalador de Windows a partir del código fuente.
 
@@ -29,7 +29,7 @@ Esto corre, en orden:
 1. **PyInstaller** (`packaging/ingroma_solar.spec`) empaqueta `ui/app.py`
    junto con todas sus dependencias en modo *onedir* (`dist/IngromaSolar/`).
    El spec incluye explícitamente los datos de `pvlib` (bases CEC/Sandia de
-   paneles e inversores de la Etapa 2), que PyInstaller no detecta solo.
+   paneles e inversores), que PyInstaller no detecta solo.
 2. **Inno Setup** (`packaging/installer.iss`), si se pasó `-Installer`,
    compila `dist/IngromaSolar/` en un instalador único
    (`packaging/dist_installer/IngromaSolar-Setup-<versión>.exe`) con accesos
@@ -64,7 +64,6 @@ versión nueva.
 ## Actualizaciones
 
 No hay todavía un mecanismo de auto-actualización (ver
-[manual de usuario](manual_usuario.md#3-actualizaciones)): cada versión se
-distribuye como un instalador nuevo. Queda pendiente para la fase de
-comercialización (Etapa 13), cuando haya un servidor propio contra el cual
-chequear versiones.
+[manual de usuario](manual_usuario.md#actualizaciones)): cada versión se
+distribuye como un instalador nuevo. Haría falta un servidor propio contra el
+cual chequear versiones.

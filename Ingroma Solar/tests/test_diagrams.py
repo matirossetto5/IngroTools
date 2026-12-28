@@ -1,16 +1,13 @@
 import xml.etree.ElementTree as ET
 
-import pytest
-
 from engine.diagrams import (
+    InverterLane,
     SingleLineDiagramData,
     build_battery_datasheet,
     build_inverter_datasheet,
     build_pv_module_datasheet,
     build_structure_datasheet,
-    generate_panel_layout_svg,
     generate_single_line_diagram_svg,
-    render_datasheet_text,
 )
 
 SVG_NS = "{http://www.w3.org/2000/svg}"
@@ -29,8 +26,6 @@ def _sample_diagram_data(**overrides) -> SingleLineDiagramData:
         "n_strings": 2,
         "panels_per_string": 8,
         "panel_name": "Advance_Power_API_M310",
-        "panel_voc_v": 45.0,
-        "panel_isc_a": 8.79,
         "inverter_name": "Test String Inverter 5kW",
         "n_inverters": 1,
         "dc_fuse_rating_a": 15,
@@ -49,7 +44,7 @@ def test_single_line_diagram_is_well_formed_svg():
 def test_single_line_diagram_includes_key_values():
     svg = generate_single_line_diagram_svg(_sample_diagram_data())
     assert "Generador FV" in svg
-    assert "2 strings x 8 paneles" in svg
+    assert "2 strings × 8 paneles" in svg
     assert "15 A por string" in svg
     assert "20 A" in svg
     assert "Test String Inverter 5kW" in svg
@@ -66,7 +61,20 @@ def test_single_line_diagram_optional_blocks_are_skipped():
 
 def test_single_line_diagram_shows_multiple_inverters():
     svg = generate_single_line_diagram_svg(_sample_diagram_data(n_inverters=3))
-    assert "x3" in svg
+    assert "×3" in svg
+
+
+def test_unifilar_de_un_aislado_lleva_baterias_y_no_dibuja_red():
+    lanes = [InverterLane(n_strings=1, panels_per_string=8, count=2)]
+    for extra in ({}, {"lanes": lanes, "n_inverters": 2}):  # un inversor, o una rama por inversor
+        aislado = generate_single_line_diagram_svg(
+            _sample_diagram_data(has_grid=False, battery_text="2 × LFP 5 (9,0 kWh útiles)", grid_text="Monofásico 230 V",
+                                 **extra))
+        _parse_svg(aislado)
+        assert "Banco de baterías" in aislado and "2 × LFP 5 (9,0 kWh útiles)" in aislado
+        assert "Tablero de consumos" in aislado and "Medidor" not in aislado and ">Red<" not in aislado
+        con_red = generate_single_line_diagram_svg(_sample_diagram_data(**extra))
+        assert "Medidor" in con_red and "baterías" not in con_red and "Tablero de consumos" not in con_red
 
 
 def test_single_line_diagram_grows_wider_with_more_blocks():
@@ -79,61 +87,6 @@ def test_single_line_diagram_grows_wider_with_more_blocks():
     minimal_width = float(_parse_svg(minimal).get("width"))
     full_width = float(_parse_svg(full).get("width"))
     assert full_width > minimal_width
-
-
-# --- layout de paneles -----------------------------------------------
-
-
-def test_panel_layout_is_well_formed_svg():
-    svg = generate_panel_layout_svg(
-        n_strings=3, panels_per_string=10, panel_length_m=1.7, panel_width_m=1.0
-    )
-    root = _parse_svg(svg)
-    assert root.tag == f"{SVG_NS}svg"
-
-
-def test_panel_layout_has_one_rect_per_panel():
-    n_strings, panels_per_string = 3, 10
-    svg = generate_panel_layout_svg(
-        n_strings=n_strings, panels_per_string=panels_per_string, panel_length_m=1.7, panel_width_m=1.0
-    )
-    root = _parse_svg(svg)
-    rects = root.findall(f".//{SVG_NS}rect")
-    assert len(rects) == n_strings * panels_per_string
-
-
-def test_panel_layout_labels_each_string():
-    svg = generate_panel_layout_svg(
-        n_strings=2, panels_per_string=5, panel_length_m=1.7, panel_width_m=1.0
-    )
-    assert "String 1" in svg
-    assert "String 2" in svg
-
-
-def test_panel_layout_rejects_invalid_orientation():
-    with pytest.raises(ValueError):
-        generate_panel_layout_svg(
-            n_strings=1, panels_per_string=1, panel_length_m=1.7, panel_width_m=1.0,
-            orientation="diagonal",
-        )
-
-
-def test_panel_layout_rejects_non_positive_counts():
-    with pytest.raises(ValueError):
-        generate_panel_layout_svg(n_strings=0, panels_per_string=5, panel_length_m=1.7, panel_width_m=1.0)
-
-
-def test_panel_layout_landscape_swaps_dimensions():
-    portrait_svg = generate_panel_layout_svg(
-        n_strings=1, panels_per_string=1, panel_length_m=1.7, panel_width_m=1.0, orientation="portrait"
-    )
-    landscape_svg = generate_panel_layout_svg(
-        n_strings=1, panels_per_string=1, panel_length_m=1.7, panel_width_m=1.0, orientation="landscape"
-    )
-    portrait_rect = _parse_svg(portrait_svg).find(f".//{SVG_NS}rect")
-    landscape_rect = _parse_svg(landscape_svg).find(f".//{SVG_NS}rect")
-    assert float(portrait_rect.get("width")) < float(portrait_rect.get("height"))
-    assert float(landscape_rect.get("width")) > float(landscape_rect.get("height"))
 
 
 # --- fichas tecnicas ----------------------------------------------------
@@ -173,10 +126,3 @@ def test_structure_with_old_wind_and_snow_columns_still_loads():
     structure = MountingStructure.model_validate(
         {"name": "Vieja", "mounting_type": "roof_flat", "max_wind_speed_kmh": 150, "max_snow_load_kg_m2": 50})
     assert structure.name == "Vieja"
-
-
-def test_render_datasheet_text_includes_title_and_fields(sample_panel):
-    fields = build_pv_module_datasheet(sample_panel)
-    text = render_datasheet_text("Panel FV", fields)
-    assert text.startswith("Panel FV")
-    assert "Modelo: " in text

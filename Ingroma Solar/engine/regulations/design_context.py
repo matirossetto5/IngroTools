@@ -1,10 +1,10 @@
-"""Agrega el proyecto (Etapa 0) y el diseño resuelto en las etapas
-anteriores (catálogo, dimensionamiento, eléctrico) en un solo
-objeto para que un paquete normativo pueda verificar cumplimiento.
+"""Junta el proyecto y el diseño ya resuelto (catálogo, dimensionamiento,
+eléctrico) en un solo objeto para que un paquete normativo pueda verificar
+cumplimiento.
 
 Todos los campos de diseño son opcionales a propósito: un paquete
 normativo evalúa solo las reglas para las que tiene datos disponibles, así
-el checklist se puede correr en cualquier etapa del proceso de diseño
+el chequeo se puede correr en cualquier momento del diseño
 (por ejemplo, antes de tener la lista de protecciones elegida)."""
 
 from __future__ import annotations

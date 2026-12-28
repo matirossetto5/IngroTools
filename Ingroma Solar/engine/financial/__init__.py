@@ -7,7 +7,6 @@ from engine.financial.costs import CapexBreakdown, OpexParameters
 from engine.financial.currency import ARS, USD, CurrencyModel
 from engine.financial.financing import (
     build_debt_service_schedule,
-    build_lease_payment_schedule,
     compute_loan_annual_payment,
 )
 from engine.financial.metrics import (
@@ -39,7 +38,6 @@ __all__ = [
     "OpexParameters",
     "TariffStructure",
     "build_debt_service_schedule",
-    "build_lease_payment_schedule",
     "build_project_cash_flows",
     "compute_annual_energy_value",
     "compute_discounted_payback_years",

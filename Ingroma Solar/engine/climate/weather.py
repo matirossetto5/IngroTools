@@ -19,6 +19,7 @@ import pandas as pd
 from pvlib import iotools
 
 from engine.climate.solar_position import compute_solar_position
+from engine.formatting import num
 from engine.models.site import Site
 
 REQUIRED_COLUMNS = ("ghi", "dni", "dhi", "temp_air", "wind_speed")
@@ -169,35 +170,21 @@ def load_pvgis_tmy(site: Site, cache_dir: str | Path | None = None, use_cache: b
     return WeatherSeries(data=data, source="pvgis_tmy", site=site, metadata=meta)
 
 
-def load_nasa_power(
-    site: Site,
-    start: dt.date,
-    end: dt.date,
-) -> WeatherSeries:
-    """Descarga series horarias de NASA POWER para el sitio y rango de fechas dados.
-
-    Útil como alternativa a PVGIS o para validar contra otra fuente satelital.
-    """
-    data, meta = iotools.get_nasa_power(
-        latitude=site.latitude,
-        longitude=site.longitude,
-        start=start,
-        end=end,
-        parameters=["dni", "dhi", "ghi", "temp_air", "wind_speed"],
-    )
-    return WeatherSeries(data=data, source="nasa_power", site=site, metadata=meta)
-
-
 NASA_TYPICAL_YEARS = 3
 NASA_REFERENCE_YEAR = 2023
 """Año (no bisiesto) con el que se indexa el año típico construido de NASA POWER."""
+NASA_INTERVAL_MIDPOINT = pd.Timedelta(minutes=30)
+"""NASA POWER da el promedio de cada hora con la hora de comienzo (12:00 = de 12 a 13).
+La posición del sol se calcula en el instante del índice, así que el dato se ubica a
+mitad de su hora: con la de comienzo, el sol queda atrasado media hora."""
 
 
 def _typical_year_from_nasa(frames: list[pd.DataFrame]) -> pd.DataFrame:
     """Promedia varios años horarios de NASA POWER en un único año típico de 8760 h.
 
     Cada hora del año (mes, día, hora UTC) es el promedio de esa hora en los años
-    disponibles, ignorando datos faltantes; el 29 de febrero se descarta."""
+    disponibles, ignorando datos faltantes; el 29 de febrero se descarta. El índice
+    queda a mitad de cada hora (HH:30), donde corresponde evaluar el sol."""
     pieces = []
     for frame in frames:
         part = frame[list(REQUIRED_COLUMNS)].copy()
@@ -209,7 +196,7 @@ def _typical_year_from_nasa(frames: list[pd.DataFrame]) -> pd.DataFrame:
     typical = stacked.groupby(slot).mean()
     typical.index = pd.to_datetime(
         [f"{NASA_REFERENCE_YEAR}-{m:02d}-{d:02d} {h:02d}:00" for m, d, h in typical.index], utc=True
-    )
+    ) + NASA_INTERVAL_MIDPOINT
     typical = typical.sort_index()
     if len(typical) != 8760:
         raise WeatherFileError(f"NASA POWER devolvió datos incompletos ({len(typical)} de 8760 horas del año).")
@@ -238,7 +225,7 @@ def load_nasa_power_tmy(
         raise ValueError("`years` debe ser al menos 1")
     final = last_year if last_year is not None else dt.datetime.now(dt.UTC).year - 1
     first = final - years + 1
-    path = _cache_path(f"nasa_power_{first}-{final}", site, Path(cache_dir) if cache_dir else default_cache_dir())
+    path = _cache_path(f"nasa_power_media_hora_{first}-{final}", site, Path(cache_dir) if cache_dir else default_cache_dir())
     if use_cache:
         cached = _read_cache(path)
         if cached is not None:
@@ -347,7 +334,7 @@ def load_custom_tmy(
         covered_h = len(values) * infer_step_hours(values.index)
         if not _FULL_YEAR_HOURS[0] <= covered_h <= _FULL_YEAR_HOURS[1]:
             raise WeatherFileError(
-                f"El archivo cubre {covered_h:.0f} h y un año completo son unas 8760 h: "
+                f"El archivo cubre {num(covered_h)} h y un año completo son unas 8.760 h: "
                 "cargá el año entero (u horario/trihorario completo)."
             )
 

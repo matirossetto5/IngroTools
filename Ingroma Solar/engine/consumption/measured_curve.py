@@ -13,8 +13,8 @@ from datetime import datetime
 
 import pandas as pd
 
-from engine.consumption.bills import DAYS_IN_MONTH
-from engine.consumption.csv_import import parse_number
+from engine.formatting import parse_number
+from engine.months import DAYS_IN_MONTH
 
 _DATETIME_FORMATS = (
     "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d-%m-%Y %H:%M", "%Y-%m-%d %H:%M:%S",
@@ -93,7 +93,7 @@ def parse_load_curve_csv(text: str) -> tuple[pd.Series, list[str]]:
                 stamp = _parse_datetime(f"{row[date_col].strip()} {_normalize_time(row[time_col])}")
             else:
                 stamp = _parse_datetime(row[date_col])
-            values.append(parse_number(row[value_col]))
+            values.append(parse_number(row[value_col], lone_separator_is_decimal=True))
             stamps.append(stamp)
         except (ValueError, IndexError) as exc:
             if len(errors) < 50:

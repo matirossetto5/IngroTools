@@ -1,8 +1,3 @@
-from engine.sizing.commercial_industrial import (
-    CommercialIndustrialSizingResult,
-    InverterGroup,
-    size_commercial_industrial,
-)
 from engine.sizing.compatibility import (
     MismatchAdvice,
     Suggestion,
@@ -27,6 +22,7 @@ from engine.sizing.string_config import (
     split_panels_across_inverters,
 )
 from engine.sizing.system import (
+    InverterGroup,
     SystemSizing,
     UtilityLayoutParams,
     group_panels_by_inverter,
@@ -39,7 +35,6 @@ from engine.sizing.utility_scale import (
 )
 
 __all__ = [
-    "CommercialIndustrialSizingResult",
     "InverterGroup",
     "MismatchAdvice",
     "OffGridSizingResult",
@@ -63,7 +58,6 @@ __all__ = [
     "max_panels_per_inverter",
     "pick_string_configuration",
     "quick_preliminary_sizing",
-    "size_commercial_industrial",
     "size_off_grid",
     "size_residential_on_grid",
     "size_system",

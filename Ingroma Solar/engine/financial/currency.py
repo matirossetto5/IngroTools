@@ -45,8 +45,3 @@ class CurrencyModel:
     def to_analysis(self, amount_local: float, year: int) -> float:
         """Pasa un importe en pesos del año `year` a la moneda del análisis."""
         return amount_local / self.exchange_rate(year) if self.in_usd else amount_local
-
-    def local_drift(self, year: int) -> float:
-        """Factor por el que un costo dolarizado de hoy, ya pasado a pesos al tipo de
-        cambio inicial, sube en pesos hasta el año `year`."""
-        return (1 + self.annual_devaluation) ** max(year - 1, 0)

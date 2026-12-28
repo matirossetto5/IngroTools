@@ -11,7 +11,7 @@ from engine.consumption import (
     parse_bills_csv,
     split_bill_by_month,
 )
-from engine.consumption.csv_import import parse_number
+from engine.formatting import parse_number, read_number
 
 
 def _bill(start, end, kwh, amount=None, injected=0.0):
@@ -83,6 +83,13 @@ def test_parse_number_handles_argentine_and_us_formats():
     assert parse_number("$ 98.500") == pytest.approx(98500)
     assert parse_number("620,5") == pytest.approx(620.5)
     assert parse_number("12.5") == pytest.approx(12.5)
+    assert parse_number("0,125") == parse_number("0.125") == pytest.approx(0.125)  # con parte entera nula no hay miles
+
+
+def test_read_number_is_forgiving_with_what_the_user_types():
+    assert read_number("1.500") == 1500 and read_number(" 2,5 ") == 2.5
+    assert read_number("-31.420", lone_separator_is_decimal=True) == pytest.approx(-31.42)
+    assert [read_number(text) for text in ("", "abc", "12 kW", "nan", "inf", "1e400")] == [None] * 6
 
 
 def test_csv_with_header_period_column_and_bad_row():

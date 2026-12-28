@@ -82,6 +82,8 @@ class EnergyBalance:
     """Índice 1-12, columnas: production, consumption, self_consumed, exported, imported [kWh]."""
     battery_discharged_kwh: float = 0.0
     """Energía que entregó la batería en el año (0 sin batería): da los ciclos equivalentes."""
+    battery_losses_kwh: float = 0.0
+    """Energía que se pierde al cargar y descargar la batería (0 sin batería). No se exporta."""
 
 
 def compute_energy_balance(production_kwh: pd.Series, load_kwh: pd.Series, timezone: str) -> EnergyBalance:
@@ -95,12 +97,15 @@ def compute_energy_balance(production_kwh: pd.Series, load_kwh: pd.Series, timez
 
 
 def balance_from_flows(
-    production_kwh: pd.Series, load_kwh: pd.Series, self_consumed_kwh: pd.Series, timezone: str
+    production_kwh: pd.Series, load_kwh: pd.Series, self_consumed_kwh: pd.Series, timezone: str,
+    exported_kwh: pd.Series | None = None,
 ) -> EnergyBalance:
     """Arma el `EnergyBalance` a partir de la energía consumida en sitio de
     cada intervalo (directa o vía batería). Lo no consumido de la producción
     se exporta (o se recorta, en un sistema aislado) y lo no cubierto del
-    consumo se compra a la red (o queda sin servir, en un sistema aislado)."""
+    consumo se compra a la red (o queda sin servir, en un sistema aislado).
+    Con batería hay que dar `exported_kwh`: parte de lo producido y no
+    consumido se guarda o se pierde en ella, no sale a la red."""
     local = production_kwh.index.tz_localize("UTC") if production_kwh.index.tz is None else production_kwh.index
     months = local.tz_convert(timezone).month
 
@@ -109,7 +114,7 @@ def balance_from_flows(
             "production": production_kwh,
             "consumption": load_kwh,
             "self_consumed": self_consumed_kwh,
-            "exported": production_kwh - self_consumed_kwh,
+            "exported": production_kwh - self_consumed_kwh if exported_kwh is None else exported_kwh,
             "imported": load_kwh - self_consumed_kwh,
         }
     )
@@ -123,7 +128,7 @@ def balance_from_flows(
         production_kwh=production_total,
         consumption_kwh=consumption_total,
         self_consumed_kwh=self_total,
-        exported_kwh=production_total - self_total,
+        exported_kwh=float(frame["exported"].sum()),
         imported_kwh=consumption_total - self_total,
         self_consumption_ratio=self_total / production_total if production_total > 0 else 0.0,
         self_sufficiency_ratio=self_total / consumption_total if consumption_total > 0 else 0.0,

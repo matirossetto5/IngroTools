@@ -279,8 +279,6 @@ class DesignPage(
             self._weather = None
         self._update_mode_visibility()
 
-    # --- catálogo ------------------------------------------------------
-
     # --- pipeline de cálculo --------------------------------------------
 
     def _require_project(self):

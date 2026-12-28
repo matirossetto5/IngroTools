@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.climate.horizon import Obstacle
+from engine.formatting import num_trim, read_number
 
 COLUMNS = (
     ("name", "Nombre", ""),
@@ -29,18 +30,6 @@ COLUMNS = (
     ("affected_pct", "Arreglo afectado (%)", 100.0),
 )
 _INVALID = QColor("#fde2e1")
-
-
-def _number(text: str) -> float | None:
-    try:
-        return float(text.strip().replace(",", "."))
-    except ValueError:
-        return None
-
-
-def _show(value: float) -> str:
-    text = f"{value:g}"
-    return text.replace(".", ",")
 
 
 class ObstacleEditor(QWidget):
@@ -81,7 +70,7 @@ class ObstacleEditor(QWidget):
             self.table.insertRow(row)
             for col, (key, _, default) in enumerate(COLUMNS):
                 value = values.get(key, default if key != "name" else f"Obstáculo {row + 1}")
-                text = value if isinstance(value, str) else _show(float(value))
+                text = value if isinstance(value, str) else num_trim(float(value), 2)
                 self.table.setItem(row, col, QTableWidgetItem(text))
         finally:
             self._loading = False
@@ -127,7 +116,7 @@ class ObstacleEditor(QWidget):
             for col, (key, _, _) in enumerate(COLUMNS):
                 item = self.table.item(row, col)
                 text = item.text() if item is not None else ""
-                values[key] = text.strip() if key == "name" else _number(text)
+                values[key] = text.strip() if key == "name" else read_number(text, lone_separator_is_decimal=True)
             out.append(values)
         return out
 

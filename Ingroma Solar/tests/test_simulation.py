@@ -2,8 +2,6 @@ import pytest
 
 from engine.simulation import (
     LossParameters,
-    Scenario,
-    compare_scenarios,
     project_multi_year_production,
     run_hourly_simulation,
     summarize_annual_production,
@@ -196,35 +194,3 @@ def test_multi_year_production_rejects_invalid_degradation():
         project_multi_year_production(1000.0, annual_degradation=1.0)
 
 
-# --- comparación de escenarios ----------------------------------------
-
-
-def test_compare_scenarios_ranks_by_specific_yield(
-    representative_year_weather, sample_panel, sample_inverter, string_configuration
-):
-    scenarios = [
-        Scenario(
-            name="Óptimo (33°N)",
-            tilt_deg=33,
-            azimuth_deg=0,
-            panel=sample_panel,
-            inverter=sample_inverter,
-            string_configuration=string_configuration,
-        ),
-        Scenario(
-            name="Subóptimo (0°, este)",
-            tilt_deg=0,
-            azimuth_deg=90,
-            panel=sample_panel,
-            inverter=sample_inverter,
-            string_configuration=string_configuration,
-        ),
-    ]
-    table = compare_scenarios(representative_year_weather, scenarios)
-    assert next(iter(table["scenario"])) == "Óptimo (33°N)"
-    assert table["specific_yield_kwh_per_kwp"].is_monotonic_decreasing
-
-
-def test_compare_scenarios_rejects_empty_list(representative_year_weather):
-    with pytest.raises(ValueError):
-        compare_scenarios(representative_year_weather, [])

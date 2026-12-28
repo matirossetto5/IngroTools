@@ -10,7 +10,12 @@ from __future__ import annotations
 import math
 from xml.sax.saxutils import escape
 
-from engine.diagrams.array_geometry import FLUSH_ROW_GAP_M, PANEL_GAP_M, ArrayLayout, DrawingMount
+from engine.diagrams.array_geometry import (
+    FLUSH_ROW_GAP_M,
+    PANEL_GAP_M,
+    ArrayLayout,
+    DrawingMount,
+)
 from engine.formatting import num
 
 STRING_COLORS = ["#2563eb", "#16a34a", "#d97706", "#dc2626", "#7c3aed", "#0891b2", "#65a30d", "#be185d"]

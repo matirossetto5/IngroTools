@@ -8,11 +8,12 @@ import math
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QLabel, QSpinBox
 
 from ingro_brand.buscable import hacer_buscable
+from ingro_brand.numeros import CampoDecimal
 
 
 def spin_float(minimo: float = 0.0, maximo: float = 1_000_000.0, decimales: int = 3,
                valor: float = 0.0, paso: float = 0.01, sufijo: str = "") -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
+    s = CampoDecimal()
     s.setRange(minimo, maximo)
     s.setDecimals(decimales)
     s.setSingleStep(paso)

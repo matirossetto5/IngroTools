@@ -22,25 +22,12 @@ SEARCH_COLUMN = "_search"
 """Columna oculta con el texto de búsqueda ya normalizado (modelo + marca en
 minúsculas): armarlo para 20.000 filas en cada tecla era lo más lento del filtro."""
 
-_TECH_LABELS = {
-    "mono_c_si": "Monocristalino",
-    "poly_c_si": "Policristalino",
-    "thin_film_cdte": "Capa fina (CdTe)",
-    "thin_film_cigs": "Capa fina (CIGS)",
-    "other": "Otra",
-}
 _CEC_TECH_LABELS = {
     "Mono-c-Si": "Monocristalino",
     "Multi-c-Si": "Policristalino",
     "Thin Film": "Capa fina",
     "CdTe": "Capa fina (CdTe)",
     "CIGS": "Capa fina (CIGS)",
-}
-_INVERTER_TYPE_LABELS = {
-    "string": "String",
-    "central": "Central",
-    "micro": "Microinversor",
-    "hybrid": "Híbrido",
 }
 
 _WORD = re.compile(r"^[A-Za-zÁÉÍÓÚÑáéíóúñ][A-Za-zÁÉÍÓÚÑáéíóúñ.&]*$")
@@ -230,7 +217,7 @@ def _custom_panel_table(items) -> pd.DataFrame:
             {
                 "name": p.name,
                 "manufacturer": p.manufacturer or "(sin marca)",
-                "technology": _TECH_LABELS.get(str(p.technology.value), str(p.technology.value)),
+                "technology": p.technology.label,
                 "bifacial": "Sí" if p.bifacial else "No",
                 "origin": ORIGIN_CUSTOM,
                 "stc_power_w": p.stc_power_w,
@@ -295,7 +282,7 @@ def _custom_inverter_table(items) -> pd.DataFrame:
         {
             "name": i.name,
             "manufacturer": i.manufacturer or "(sin marca)",
-            "inverter_type": _INVERTER_TYPE_LABELS.get(str(i.inverter_type.value), str(i.inverter_type.value)),
+            "inverter_type": i.inverter_type.label,
             "origin": ORIGIN_CUSTOM,
             "pac_w": i.pac_max_w,
             "pdc_w": i.pdc0_w,

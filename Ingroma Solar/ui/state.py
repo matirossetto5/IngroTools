@@ -49,7 +49,7 @@ class DesignSession:
 
     def to_snapshot(self) -> dict[str, Any]:
         """Reduce el estado del diseño a un dict serializable a JSON, para
-        guardarlo como versión (Etapa 11)."""
+        guardarlo como versión."""
         snapshot: dict[str, Any] = {}
         if self.panel_name:
             snapshot["panel_name"] = self.panel_name

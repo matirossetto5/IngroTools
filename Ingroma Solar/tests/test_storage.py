@@ -47,6 +47,12 @@ def test_list_clients_sorted_by_name(repo):
     assert names == ["Alonso", "Zapata"]
 
 
+def test_client_named_reuses_the_existing_one(repo):
+    first = repo.client_named("Panadería López")
+    assert repo.client_named("  panadería LÓPEZ ").id == first.id
+    assert [c.name for c in repo.list_clients()] == ["Panadería López"]
+
+
 def test_update_client(repo):
     client = Client(name="Juan Pérez")
     repo.add_client(client)
@@ -58,14 +64,6 @@ def test_update_client(repo):
 def test_update_unknown_client_raises(repo):
     with pytest.raises(KeyError):
         repo.update_client(Client(name="Fantasma"))
-
-
-def test_delete_client(repo):
-    client = Client(name="Juan Pérez")
-    repo.add_client(client)
-    repo.delete_client(client.id)
-    with pytest.raises(KeyError):
-        repo.get_client(client.id)
 
 
 # --- proyectos ------------------------------------------------------------
@@ -129,15 +127,8 @@ def test_list_projects_filters_by_client(repo, site):
 
 def test_update_project_status(repo, sample_project):
     repo.save_project(sample_project)
-    repo.update_project_status(sample_project.id, ProjectStatus.INSTALLED)
+    repo.save_project(sample_project, status=ProjectStatus.INSTALLED)
     assert repo.get_project(sample_project.id).status == ProjectStatus.INSTALLED
-
-
-def test_update_status_of_unknown_project_raises(repo):
-    from uuid import uuid4
-
-    with pytest.raises(KeyError):
-        repo.update_project_status(uuid4(), ProjectStatus.APPROVED)
 
 
 def test_delete_project(repo, sample_project):
@@ -178,27 +169,6 @@ def test_get_unknown_version_raises(repo, sample_project):
     repo.save_project(sample_project)
     with pytest.raises(KeyError):
         repo.get_version(sample_project.id, 99)
-
-
-def test_compare_versions_reports_changes(repo, sample_project):
-    repo.save_project(sample_project)
-    repo.save_version(sample_project.id, {"array_kwp": 5.0, "n_panels": 12, "tilt_deg": 30})
-    repo.save_version(sample_project.id, {"array_kwp": 6.5, "n_panels": 12, "inverter": "X"})
-
-    diff = repo.compare_versions(sample_project.id, 1, 2)
-    assert diff.changed == {"array_kwp": (5.0, 6.5)}
-    assert diff.removed == {"tilt_deg": 30}
-    assert diff.added == {"inverter": "X"}
-    assert diff.has_changes
-
-
-def test_compare_identical_versions_has_no_changes(repo, sample_project):
-    repo.save_project(sample_project)
-    repo.save_version(sample_project.id, {"array_kwp": 5.0})
-    repo.save_version(sample_project.id, {"array_kwp": 5.0})
-
-    diff = repo.compare_versions(sample_project.id, 1, 2)
-    assert not diff.has_changes
 
 
 # --- persistencia real en archivo -------------------------------------

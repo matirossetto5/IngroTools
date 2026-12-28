@@ -34,8 +34,8 @@ def estimate_specific_yield_kwh_per_kwp(
 ) -> float:
     """Producción anual esperada por kWp instalado [kWh/kWp/año], asumiendo
     un Performance Ratio constante. El PR agrupa las pérdidas del sistema
-    (temperatura, suciedad, cableado, inversor, etc.) que se detallan en la
-    Etapa 6; acá se usa como estimador rápido para el dimensionamiento.
+    (temperatura, suciedad, cableado, inversor, etc.) que la simulación horaria
+    calcula en detalle: es un estimador rápido para el dimensionamiento.
     Con `mounting_type` de seguidor, la irradiancia es la del plano que sigue
     al sol (ver `engine.climate.plane_of_array`)."""
     poa_kwh = _poa_global_kwh_series(weather, tilt_deg, azimuth_deg, mounting_type, gcr)

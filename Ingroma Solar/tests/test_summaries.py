@@ -8,7 +8,11 @@ from engine.reports.summaries import (
     monthly_hourly_matrix,
     system_summary_rows,
 )
-from engine.simulation import LossParameters, simulate_system, summarize_annual_production
+from engine.simulation import (
+    LossParameters,
+    simulate_system,
+    summarize_annual_production,
+)
 from engine.sizing import size_system
 
 TZ = "America/Argentina/Buenos_Aires"

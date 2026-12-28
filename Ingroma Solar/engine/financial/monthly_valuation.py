@@ -43,11 +43,6 @@ class TariffStructure:
             energy = first * self.variable_price_per_kwh + (kwh - first) * self.tier2_price_per_kwh
         return (energy + self.fixed_charge_per_month) * (1 + self.tax_rate)
 
-    def marginal_price(self, kwh: float) -> float:
-        """Precio del próximo kWh (con impuestos) cuando el consumo mensual es `kwh`."""
-        if self.tier1_limit_kwh_per_month is not None and kwh >= self.tier1_limit_kwh_per_month:
-            return self.tier2_price_per_kwh * (1 + self.tax_rate)
-        return self.variable_price_per_kwh * (1 + self.tax_rate)
 
     def escalated(self, factor: float) -> TariffStructure:
         return TariffStructure(
@@ -96,24 +91,25 @@ def make_monthly_value_fn(
     """Devuelve `fn(año, producción_kWh) -> valor anual` para el flujo de caja.
 
     Parte del balance mensual del año 1 (columnas production, consumption,
-    self_consumed). Cada año escala la producción por la degradación (relación
-    con la del año 1), mantiene la fracción autoconsumida de cada mes y hace
-    crecer el consumo; tarifa y precio de inyección escalan con `annual_escalation`."""
+    self_consumed y exported; con batería, lo exportado no incluye sus pérdidas).
+    Cada año escala la producción por la degradación (relación con la del año 1),
+    mantiene la fracción autoconsumida de cada mes y hace crecer el consumo;
+    tarifa y precio de inyección escalan con `annual_escalation`."""
     base_production = float(monthly_balance["production"].sum())
-    production = monthly_balance["production"].to_numpy()
     consumption = monthly_balance["consumption"].to_numpy()
     self_consumed = monthly_balance["self_consumed"].to_numpy()
+    exported = monthly_balance["exported"].to_numpy()
 
     def value_at(year: int, production_kwh: float) -> float:
         factor = production_kwh / base_production if base_production > 0 else 0.0
         growth = (1 + consumption_growth_rate) ** (year - 1)
         price_factor = (1 + annual_escalation) ** (year - 1)
         cons_y = consumption * growth
-        prod_y = production * factor
         # La fracción autoconsumida de la producción se mantiene; nunca más que el consumo.
         self_y = pd.Series(self_consumed * factor).clip(upper=cons_y).to_numpy()
+        exported_y = exported * factor + (self_consumed * factor - self_y)
         return monthly_energy_savings(
-            cons_y, cons_y - self_y, prod_y - self_y, tariff.escalated(price_factor), scheme,
+            cons_y, cons_y - self_y, exported_y, tariff.escalated(price_factor), scheme,
             export_price_per_kwh * price_factor,
         )
 

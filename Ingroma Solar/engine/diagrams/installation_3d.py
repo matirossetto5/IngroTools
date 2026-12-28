@@ -8,7 +8,12 @@ from __future__ import annotations
 import math
 from xml.sax.saxutils import escape
 
-from engine.diagrams.array_geometry import FLUSH_ROW_GAP_M, PANEL_GAP_M, ArrayLayout, DrawingMount
+from engine.diagrams.array_geometry import (
+    FLUSH_ROW_GAP_M,
+    PANEL_GAP_M,
+    ArrayLayout,
+    DrawingMount,
+)
 from engine.formatting import num
 
 WIDTH, HEIGHT = 760, 440

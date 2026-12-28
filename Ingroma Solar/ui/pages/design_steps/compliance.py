@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFormLayout,
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from engine.electrical import recommend_reference_protections
 from engine.electrical.system_design import WiringInputs, design_electrical_system
-from engine.formatting import num
+from engine.formatting import num, num_trim
 from engine.regulations import DesignContext, get_regulation_package
 from engine.reports.summaries import (
     CABLE_HEADERS,
@@ -33,7 +34,6 @@ from ui.pages.design_steps.common import (
     _wrap_scroll,
 )
 from ui.widgets.data_table import ResultsTable
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 
 
 class ComplianceMixin:
@@ -55,7 +55,6 @@ class ComplianceMixin:
 
     def _build_electrical_group(self) -> QGroupBox:
         group = QGroupBox("Cables y protecciones")
-        self.electrical_group = group
         outer = QVBoxLayout(group)
         outer.addWidget(_step_intro(
             "Se calculan solos al dimensionar y se actualizan al cambiar estos datos: sección del cable DC de cada "
@@ -74,7 +73,7 @@ class ComplianceMixin:
         form.addRow("Caída de tensión admitida DC", self.dc_drop_spin)
         self.ac_drop_spin = _percent_spin(defaults.ac_max_drop_pct, minimum=0.5, maximum=5.0)
         form.addRow("Caída de tensión admitida AC", self.ac_drop_spin)
-        self.derating_spin = NoScrollDoubleSpinBox()
+        self.derating_spin = CampoDecimal()
         self.derating_spin.setRange(0.3, 1.0)
         self.derating_spin.setSingleStep(0.05)
         self.derating_spin.setDecimals(2)
@@ -152,9 +151,9 @@ class ComplianceMixin:
             widget.setVisible(True)
         dc, ac = electrical.groups[0].dc_cable, electrical.groups[0].ac_cable
         status = (
-            f"Cable DC {num(dc.section_mm2, 1).removesuffix(',0')} mm² ({num(dc.voltage_drop_pct, 2)} % de caída) · "
-            f"cable AC {num(ac.section_mm2, 1).removesuffix(',0')} mm² ({num(ac.voltage_drop_pct, 2)} %) · "
-            f"PE {num(electrical.pe_section_mm2, 1).removesuffix(',0')} mm²"
+            f"Cable DC {num_trim(dc.section_mm2)} mm² ({num(dc.voltage_drop_pct, 2)} % de caída) · "
+            f"cable AC {num_trim(ac.section_mm2)} mm² ({num(ac.voltage_drop_pct, 2)} %) · "
+            f"PE {num_trim(electrical.pe_section_mm2)} mm²"
         )
         if electrical.warnings:
             status += "\nATENCIÓN: " + " · ".join(electrical.warnings)
@@ -196,7 +195,7 @@ class ComplianceMixin:
         if not issues:
             self.compliance_list.addItem("Sin observaciones con los datos de diseño disponibles.")
         for issue in issues:
-            item = QListWidgetItem(f"[{issue.severity.upper()}] {issue.code}: {issue.message}")
+            item = QListWidgetItem(f"{issue.severity_label}: {issue.message}")
             item.setForeground(QColor("#b91c1c" if issue.severity == "error" else "#b45309"))
             self.compliance_list.addItem(item)
         if design.electrical is None:
@@ -219,13 +218,13 @@ class ComplianceMixin:
             ref = recommend_reference_protections(
                 panel.i_sc_ref, cfg.max_strings_per_mppt, inverter.pac_max_w, inverter.vac_nominal_v,
                 module_max_series_fuse_a=panel.max_series_fuse_a)
-            fusible = (f"fusible de string {ref.string_fuse_a:g} A" if ref.string_fuse_a is not None
+            fusible = (f"fusible de string {num_trim(ref.string_fuse_a)} A" if ref.string_fuse_a is not None
                        else "sin fusible de string (≤ 2 strings en paralelo)")
             if ref.string_fuse_exceeds_module:
-                fusible += f" (¡supera el fusible serie máximo del panel, {ref.module_max_series_fuse_a:g} A!)"
+                fusible += f" (¡supera el fusible serie máximo del panel, {num_trim(ref.module_max_series_fuse_a)} A!)"
             lineas.append(
-                f"[REFERENCIA] {cfg.max_strings_per_mppt} string(s) en paralelo por MPPT: {fusible}; Isc DC máx. "
-                f"{num(ref.max_dc_short_circuit_a, 1)} A; interruptor AC {ref.ac_breaker_a:g} A "
+                f"Referencia: {cfg.max_strings_per_mppt} string(s) en paralelo por MPPT: {fusible}; Isc DC máx. "
+                f"{num(ref.max_dc_short_circuit_a, 1)} A; interruptor AC {num_trim(ref.ac_breaker_a)} A "
                 f"({num(ref.ac_nominal_current_a, 1)} A nominales, {'trifásico' if ref.ac_phases == 3 else 'monofásico'})."
             )
         return lineas

@@ -23,6 +23,7 @@ from engine.electrical.protections import (
     string_fuse_conflict_message,
     string_fuse_exceeds_module_rating,
 )
+from engine.formatting import num, num_trim
 from engine.models.enums import CountryCode
 from engine.regulations.base import ComplianceIssue, RegulationPackage, register
 from engine.regulations.design_context import DesignContext
@@ -64,9 +65,9 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 ComplianceIssue(
                     code="ar_grounding_undersized",
                     message=(
-                        f"El conductor de puesta a tierra ({context.grounding_cable.cross_section_mm2} "
-                        f"mm2) es menor al mínimo requerido ({required} mm2) para un conductor de fase "
-                        f"de {context.dc_cable.cross_section_mm2} mm2 (regla simplificada IEC 60364-5-54)"
+                        f"El conductor de puesta a tierra ({num_trim(context.grounding_cable.cross_section_mm2)} "
+                        f"mm²) es menor al mínimo requerido ({num_trim(required)} mm²) para un conductor de fase "
+                        f"de {num_trim(context.dc_cable.cross_section_mm2)} mm² (regla simplificada IEC 60364-5-54)"
                     ),
                     severity="error",
                 )
@@ -93,9 +94,9 @@ class ArgentinaRegulationPackage(RegulationPackage):
                     issues.append(ComplianceIssue(
                         code="ar_voltage_drop_exceeds_limit",
                         message=(
-                            f"Caída de tensión {tramo}{where}: {cable.voltage_drop_pct:.2f} % con "
-                            f"{cable.section_mm2:g} mm² y {cable.length_m:g} m, supera el límite elegido "
-                            f"({limit:g} %): acortá el tendido, subí la tensión del circuito (más paneles "
+                            f"Caída de tensión {tramo}{where}: {num(cable.voltage_drop_pct, 2)} % con "
+                            f"{num_trim(cable.section_mm2)} mm² y {num_trim(cable.length_m)} m, supera el límite elegido "
+                            f"({num_trim(limit)} %): acortá el tendido, subí la tensión del circuito (más paneles "
                             "por string) o aceptá un límite mayor"
                         ),
                         severity="warning",
@@ -128,8 +129,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 issues.append(ComplianceIssue(
                     code="ar_string_overvoltage",
                     message=(
-                        f"{label}: Voc a {t_min:.0f} °C = {voc_cold * n:.0f} V supera la tensión DC máxima del "
-                        f"inversor ({inverter.vdc_max_v:.0f} V) (AEA 90364-7-712): acortá el string"
+                        f"{label}: Voc a {num(t_min)} °C = {num(voc_cold * n)} V supera la tensión DC máxima del "
+                        f"inversor ({num(inverter.vdc_max_v)} V) (AEA 90364-7-712): acortá el string"
                     ),
                     severity="error",
                 ))
@@ -142,8 +143,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 issues.append(ComplianceIssue(
                     code="ar_string_exceeds_module_voltage",
                     message=(
-                        f"{label}: Voc a {t_min:.0f} °C = {voc_cold * n:.0f} V supera la tensión máxima del sistema "
-                        f"del panel ({module_v:.0f} V, {origen}) (AEA 90364-7-712 / IEC 61730): acortá el string"
+                        f"{label}: Voc a {num(t_min)} °C = {num(voc_cold * n)} V supera la tensión máxima del sistema "
+                        f"del panel ({num(module_v)} V, {origen}) (AEA 90364-7-712 / IEC 61730): acortá el string"
                     ),
                     severity="error",
                 ))
@@ -151,8 +152,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 issues.append(ComplianceIssue(
                     code="ar_string_below_mppt",
                     message=(
-                        f"{label}: Vmp a {t_max:.0f} °C = {vmp_hot * n:.0f} V queda por debajo del rango MPPT "
-                        f"({inverter.mppt_low_v:.0f} V): el inversor pierde el punto de máxima potencia en verano"
+                        f"{label}: Vmp a {num(t_max)} °C = {num(vmp_hot * n)} V queda por debajo del rango MPPT "
+                        f"({num(inverter.mppt_low_v)} V): el inversor pierde el punto de máxima potencia en verano"
                     ),
                     severity="warning",
                 ))
@@ -160,8 +161,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 issues.append(ComplianceIssue(
                     code="ar_string_above_mppt",
                     message=(
-                        f"{label}: Vmp a {t_min:.0f} °C = {vmp_cold * n:.0f} V supera el rango MPPT "
-                        f"({inverter.mppt_high_v:.0f} V): el inversor recorta en días fríos"
+                        f"{label}: Vmp a {num(t_min)} °C = {num(vmp_cold * n)} V supera el rango MPPT "
+                        f"({num(inverter.mppt_high_v)} V): el inversor recorta en días fríos"
                     ),
                     severity="warning",
                 ))
@@ -170,9 +171,9 @@ class ArgentinaRegulationPackage(RegulationPackage):
                 issues.append(ComplianceIssue(
                     code="ar_dc_current_exceeds_inverter",
                     message=(
-                        f"{label}: corriente de cortocircuito de diseño por MPPT {isc_max:.1f} A "
+                        f"{label}: corriente de cortocircuito de diseño por MPPT {num(isc_max, 1)} A "
                         f"(1,25 × Isc × {cfg.max_strings_per_mppt} strings) supera la corriente por MPPT del "
-                        f"inversor ({inverter.mppt_current_limit_a:.1f} A): "
+                        f"inversor ({num(inverter.mppt_current_limit_a, 1)} A): "
                         "verificá la corriente de cortocircuito admisible en la ficha del inversor"
                     ),
                     severity="warning",
@@ -181,9 +182,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
 
     def _check_protections_not_specified(self, context: DesignContext) -> list[ComplianceIssue]:
         """Si el diseño todavía no tiene lista de protecciones (`protections_specified=False`,
-        como la interfaz) no se puede verificar fusible de string, seccionador ni DPS. Antes
-        se marcaba un ERROR falso ("falta fusible") aunque nadie hubiera tenido dónde cargarlos.
-        Ahora es UNA advertencia que lo dice y recuerda qué corresponde."""
+        porque los cables no se pudieron dimensionar) no se puede verificar fusible de string,
+        seccionador ni DPS: es una sola advertencia, que recuerda qué corresponde."""
         if context.protections_specified:
             return []
         parallel = max((cfg.max_strings_per_mppt for cfg in context.all_string_configurations()), default=0)
@@ -191,7 +191,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
         if requires_string_overcurrent_protection(parallel):
             partes.insert(0, f"fusible por string ({parallel} strings en paralelo por MPPT)")
         if context.array_kwp >= RECOMMENDED_SURGE_PROTECTION_MIN_KWP:
-            partes.append(f"DPS (arreglo de {context.array_kwp:.1f} kWp)")
+            partes.append(f"DPS (arreglo de {num(context.array_kwp, 1)} kWp)")
         return [ComplianceIssue(
             code="ar_protections_not_specified",
             message=(
@@ -279,7 +279,7 @@ class ArgentinaRegulationPackage(RegulationPackage):
                     code="ar_missing_surge_protection",
                     message=(
                         f"Se recomienda protección contra sobretensiones (DPS) para arreglos de "
-                        f"{context.array_kwp:.1f} kWp o mayores"
+                        f"{num(context.array_kwp, 1)} kWp o mayores"
                     ),
                     severity="warning",
                 )
@@ -293,8 +293,8 @@ class ArgentinaRegulationPackage(RegulationPackage):
             ComplianceIssue(
                 code="ar_exceeds_simplified_regime",
                 message=(
-                    f"La potencia instalada ({context.array_kwp:.1f} kWp) supera el umbral de referencia de "
-                    f"{SIMPLIFIED_REGIME_MAX_KWP:.0f} kWp del régimen simplificado de generación distribuida "
+                    f"La potencia instalada ({num(context.array_kwp, 1)} kWp) supera el umbral de referencia de "
+                    f"{num(SIMPLIFIED_REGIME_MAX_KWP)} kWp del régimen simplificado de generación distribuida "
                     "(Ley 27.424): probablemente se requiera el procedimiento general y habilitaciones "
                     "adicionales. Confirmá el tope vigente con el ente regulador provincial y la distribuidora"
                 ),

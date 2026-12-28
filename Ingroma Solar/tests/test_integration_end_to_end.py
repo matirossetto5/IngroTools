@@ -1,11 +1,7 @@
-"""Pruebas de integración de punta a punta para los tipos de instalación
-que la UI de escritorio todavía no tiene como pantalla propia (Etapa 12):
-comercial/industrial, utility-scale y aislado/off-grid.
-
-El caso residencial ya se ejercita de punta a punta en
-`tests/test_ui_smoke.py::test_design_page_full_pipeline`; estos tests
-cubren que el resto del motor (Etapas 3, 6, 7, 8, 9, 10) también se puede
-encadenar sin fricción para los demás modos de dimensionamiento."""
+"""Pruebas de integración de punta a punta, sin interfaz, de los tipos de
+instalación comercial/industrial, utility-scale y aislado: dimensionamiento,
+simulación, economía, normativa, diagramas, memoria y guardado. (Los mismos
+tipos se prueban por pantalla en `tests/test_ui_smoke.py`.)"""
 
 import pytest
 
@@ -25,15 +21,20 @@ from engine.financial import (
 )
 from engine.models import CountryCode, InstallationType, Project
 from engine.regulations import DesignContext, get_regulation_package
-from engine.reports import CompanyProfile, TechnicalReportData, generate_technical_report_html
+from engine.reports import (
+    CompanyProfile,
+    TechnicalReportData,
+    generate_technical_report_html,
+)
 from engine.simulation import (
+    net_hourly_production_kwh,
     project_multi_year_production,
-    run_hourly_simulation,
+    simulate_system,
     summarize_annual_production,
 )
 from engine.sizing import (
-    size_commercial_industrial,
     size_off_grid,
+    size_system,
     size_utility_scale,
 )
 
@@ -48,21 +49,15 @@ def _project(site, installation_type, name) -> Project:
 def test_commercial_industrial_end_to_end(
     site_rosario, representative_year_weather, sample_panel, sample_inverter
 ):
-    sizing = size_commercial_industrial(
-        target_kwp=50, weather=representative_year_weather, panel=sample_panel,
-        inverter=sample_inverter,
-    )
+    sizing = size_system(InstallationType.COMMERCIAL_INDUSTRIAL, representative_year_weather, sample_panel,
+                         sample_inverter, annual_consumption_kwh=0, target_kwp=50)
     assert sizing.n_inverters > 1
 
-    total_ac_kwh = 0.0
-    for group in sizing.inverter_groups:
-        result = run_hourly_simulation(
-            weather=representative_year_weather, tilt_deg=sizing.tilt_deg,
-            azimuth_deg=sizing.azimuth_deg, panel=sample_panel, inverter=sample_inverter,
-            string_configuration=group.string_configuration, n_inverters=1,
-        )
-        total_ac_kwh += summarize_annual_production(result).total_ac_energy_kwh
+    result = simulate_system(representative_year_weather, sizing, sample_panel, sample_inverter)
+    total_ac_kwh = summarize_annual_production(result).total_ac_energy_kwh
     assert total_ac_kwh > 0
+    # el balance hora a hora parte del mismo total que se informa (con el consumo nocturno del inversor descontado)
+    assert net_hourly_production_kwh(result).sum() == pytest.approx(total_ac_kwh)
 
     capex = CapexBreakdown(
         modules=sizing.n_panels * 180, inverters=sizing.n_inverters * 4000,
@@ -90,8 +85,7 @@ def test_commercial_industrial_end_to_end(
         SingleLineDiagramData(
             array_kwp=sizing.array_kwp, n_strings=first_group.string_configuration.strings_per_inverter,
             panels_per_string=first_group.string_configuration.panels_per_string,
-            panel_name=sample_panel.name, panel_voc_v=sample_panel.v_oc_ref,
-            panel_isc_a=sample_panel.i_sc_ref, inverter_name=sample_inverter.name,
+            panel_name=sample_panel.name, inverter_name=sample_inverter.name,
             n_inverters=sizing.n_inverters,
         )
     )
@@ -150,7 +144,7 @@ def test_utility_scale_end_to_end(site_rosario, representative_year_weather, sam
     )
     html = generate_technical_report_html(report_data)
     assert "<!DOCTYPE html>" in html
-    assert "ar_exceeds_simplified_regime" in html
+    assert "régimen simplificado" in html
 
 
 # --- aislado / off-grid ----------------------------------------------------
@@ -208,7 +202,7 @@ def test_off_grid_end_to_end(site_rosario, representative_year_weather, sample_p
 
 
 def test_all_installation_types_produce_serializable_project(site_rosario):
-    """Un Project de cada tipo se puede guardar y recuperar tal cual (Etapa 11)."""
+    """Un Project de cada tipo se puede guardar y recuperar tal cual."""
     from engine.storage import ProjectRepository
 
     with ProjectRepository(":memory:") as repo:

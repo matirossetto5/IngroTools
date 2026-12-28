@@ -13,10 +13,14 @@ class ComplianceIssue(BaseModel):
     message: str
     severity: str = "error"  # "error" | "warning"
 
+    @property
+    def severity_label(self) -> str:
+        return "No cumple" if self.severity == "error" else "Advertencia"
+
 
 class RegulationPackage(ABC):
-    """Paquete normativo de un país. Cada país agrega uno nuevo sin tocar el core
-    del motor (Etapa 8). Reúne las constantes y reglas de verificación que dependen
+    """Paquete normativo de un país. Cada país agrega uno nuevo sin tocar el
+    resto del motor. Reúne las constantes y reglas de verificación que dependen
     de la normativa local (eléctrica, de conexión a red)."""
 
     country: CountryCode

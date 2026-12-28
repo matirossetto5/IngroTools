@@ -15,9 +15,9 @@ import re
 import unicodedata
 from datetime import date
 
-from pydantic import ValidationError
-
-from engine.consumption.bills import ElectricBill
+from engine.consumption.bills import FIELD_LABELS, ElectricBill
+from engine.errors import describe_error
+from engine.formatting import parse_number
 
 TEMPLATE_CSV = (
     "desde;hasta;kwh;importe;kwh_inyectados\n"
@@ -38,29 +38,6 @@ _COLUMN_ALIASES = {
 def _normalize(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.strip().lower())
     return "".join(c for c in text if not unicodedata.combining(c)).replace("_", " ")
-
-
-def parse_number(text: str) -> float:
-    """Acepta `1234.56`, `1.234,56`, `1,234.56` y símbolos de moneda."""
-    cleaned = re.sub(r"[^\d,.\-]", "", text)
-    if not cleaned or cleaned in {"-", ",", "."}:
-        raise ValueError(f"'{text}' no es un número")
-    if "," in cleaned and "." in cleaned:
-        decimal = "," if cleaned.rfind(",") > cleaned.rfind(".") else "."
-        thousands = "." if decimal == "," else ","
-        cleaned = cleaned.replace(thousands, "").replace(decimal, ".")
-    elif "," in cleaned:
-        head, _, tail = cleaned.rpartition(",")
-        # "1,234" con 3 dígitos tras la coma y un solo separador es miles; el resto, decimal.
-        cleaned = head.replace(",", "") + tail if cleaned.count(",") > 1 or len(tail) == 3 else head + "." + tail
-    elif cleaned.count(".") > 1:
-        cleaned = cleaned.replace(".", "")
-    elif "." in cleaned:
-        head, _, tail = cleaned.partition(".")
-        # "98.500" (3 dígitos tras el punto, parte entera no nula) es miles en formato es-AR.
-        if len(tail) == 3 and head.lstrip("-") not in {"", "0"}:
-            cleaned = head + tail
-    return float(cleaned)
 
 
 def parse_date(text: str) -> date:
@@ -148,7 +125,6 @@ def parse_bills_csv(text: str) -> tuple[list[ElectricBill], list[str]]:
                     injected_kwh=parse_number(injected_text) if injected_text else 0.0,
                 )
             )
-        except (ValueError, ValidationError) as exc:
-            detail = exc.errors()[0]["msg"] if isinstance(exc, ValidationError) else str(exc)
-            errors.append(f"Línea {line_no}: {detail}")
+        except ValueError as exc:
+            errors.append(f"Línea {line_no}: {describe_error(exc, FIELD_LABELS)}")
     return bills, errors

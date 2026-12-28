@@ -1,5 +1,5 @@
 """Helpers HTML mínimos para armar el reporte sin depender de un motor de
-plantillas externo (mismo criterio que `engine.diagrams.svg_primitives`)."""
+plantillas externo."""
 
 from __future__ import annotations
 

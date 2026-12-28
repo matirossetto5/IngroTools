@@ -275,18 +275,25 @@ def sizing_calculation_steps(
         daily = annual_consumption_kwh / 365
         if sizing.installation_type == InstallationType.OFF_GRID and autonomy_days:
             need = daily * autonomy_days
-            formula, subst = "E_útil = E_diaria · días", f"{num(daily, 2)} kWh × {num(autonomy_days, 1)} días"
+            formula, subst = "E = E_diaria · días", f"{num(daily, 2)} kWh × {num(autonomy_days, 1)} días"
         elif autonomy_hours:
             need = daily * autonomy_hours / 24
-            formula, subst = "E_útil = E_diaria · horas / 24", f"{num(daily, 2)} kWh × {num(autonomy_hours, 0)} h / 24"
+            formula, subst = "E = E_diaria · horas / 24", f"{num(daily, 2)} kWh × {num(autonomy_hours, 0)} h / 24"
         else:
             need = None
         if need is not None:
-            steps.append(CalcStep("Energía útil del banco de baterías", formula, subst, f"{num(need, 2)} kWh"))
+            steps.append(CalcStep("Energía que tiene que entregar el banco", formula, subst, f"{num(need, 2)} kWh"))
+            steps.append(CalcStep(
+                "Energía que entrega una batería",
+                "E_bat = E_útil · √η (E_útil = capacidad · descarga máxima)",
+                f"{num(battery.usable_capacity_kwh, 2)} kWh × √{num(battery.round_trip_efficiency, 2)}",
+                f"{num(battery.deliverable_energy_kwh, 2)} kWh",
+                "η: eficiencia de ida y vuelta; la mitad de la pérdida ocurre al descargar.",
+            ))
             steps.append(CalcStep(
                 "Cantidad de baterías",
-                "N_bat = ⌈ E_útil / E_útil,batería ⌉",
-                f"⌈ {num(need, 2)} / {num(battery.usable_capacity_kwh, 2)} kWh ⌉",
+                "N_bat = ⌈ E / E_bat ⌉",
+                f"⌈ {num(need, 2)} / {num(battery.deliverable_energy_kwh, 2)} kWh ⌉",
                 f"{sizing.n_batteries} × {battery.name} ({num(sizing.battery_bank_usable_kwh, 1)} kWh útiles)",
             ))
     return steps

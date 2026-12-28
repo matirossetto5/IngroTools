@@ -15,7 +15,6 @@ PALETTE = ["#3d5a80", "#e0a526", "#2e9e6b", "#c8553d", "#7a5195", "#5b8c99"]
 _TEXT = "#212a35"
 _MUTED = "#64738a"
 _GRID = "#dde2e8"
-MONTH_LABELS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 
 def _svg(width: int, height: int, body: str, title: str) -> str:

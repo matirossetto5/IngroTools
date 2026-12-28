@@ -16,6 +16,7 @@ from engine.catalog.panel import PVModule
 from engine.diagrams.charts import cashflow_chart_svg
 from engine.financial.cash_flow import EconomicResult
 from engine.formatting import num
+from engine.models.enums import InstallationType
 from engine.models.project import Project
 from engine.reports.company import CompanyProfile
 from engine.reports.html_builder import esc
@@ -39,6 +40,17 @@ DEFAULT_EXCLUDES = (
     "Trámite y medidor bidireccional ante la distribuidora (se cotiza aparte)",
     "Refuerzos estructurales del techo, si hicieran falta",
 )
+
+
+def default_terms(installation_type: InstallationType) -> tuple[list[str], list[str]]:
+    """(qué incluye, qué no incluye) para empezar: con baterías si las lleva, y sin trámites ante la
+    distribuidora en un sistema aislado."""
+    includes, excludes = list(DEFAULT_INCLUDES), list(DEFAULT_EXCLUDES)
+    if installation_type in (InstallationType.OFF_GRID, InstallationType.HYBRID):
+        includes[0] = "Paneles, inversor, baterías y estructura de montaje"
+    if installation_type == InstallationType.OFF_GRID:
+        del excludes[0]
+    return includes, excludes
 
 
 @dataclass
@@ -78,6 +90,8 @@ class ProposalData:
     terms: ProposalTerms
     annual_consumption_kwh: float | None = None
     """Consumo anual del cliente, para decir qué parte genera el sistema."""
+    self_sufficiency: float | None = None
+    """Parte del consumo que cubre el sistema hora a hora (0 a 1); en un aislado es la que vale."""
     battery: Battery | None = None
     issue_date: dt.date = field(default_factory=dt.date.today)
     climate_is_estimate: bool = False
@@ -104,16 +118,6 @@ class ProposalData:
     @property
     def lifetime_benefit(self) -> float:
         return float(self.economics.cash_flows.iloc[1:].sum())
-
-
-def _money(value: float) -> str:
-    """Importe sin decimales con separador de miles argentino (1.234.567)."""
-    return f"{num(value)}".replace(",", ".")
-
-
-def _dec(value: float, decimals: int) -> str:
-    """Número con coma decimal y punto de miles (1.234,5)."""
-    return f"{value:,.{decimals}f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 def _pretty(name: str) -> str:
@@ -192,16 +196,18 @@ def _title(data: ProposalData) -> str:
 def _tiles(data: ProposalData) -> str:
     payback = data.economics.simple_payback_years
     tiles = [
-        (f"{_dec(data.sizing.array_kwp, 2)} kWp", f"{data.sizing.n_panels} paneles solares"),
-        (f"{_money(data.annual_production_kwh)} kWh", "energía generada por año"),
+        (f"{num(data.sizing.array_kwp, 2)} kWp", f"{data.sizing.n_panels} paneles solares"),
+        (f"{num(data.annual_production_kwh)} kWh", "energía generada por año"),
     ]
-    if data.annual_consumption_kwh:
+    if data.project.installation_type == InstallationType.OFF_GRID and data.self_sufficiency is not None:
+        tiles.append((f"{num(data.self_sufficiency * 100)} %", "de tu consumo anual, abastecido por el sistema"))
+    elif data.annual_consumption_kwh:
         share = min(1.0, data.annual_production_kwh / data.annual_consumption_kwh)
         tiles.append((f"{num(share * 100)} %", "de tu consumo anual, generado por el sol"))
     else:
-        tiles.append((f"{_money(data.annual_production_kwh / 12)} kWh", "por mes, en promedio"))
+        tiles.append((f"{num(data.annual_production_kwh / 12)} kWh", "por mes, en promedio"))
     tiles.append((
-        f"{_dec(payback, 1)} años" if payback is not None else "—",
+        f"{num(payback, 1)} años" if payback is not None else "—",
         "para recuperar la inversión" if payback is not None else "no se recupera en el período analizado",
     ))
     body = "".join(f'<div class="tile"><div class="v">{esc(v)}</div><div class="l">{esc(lbl)}</div></div>' for v, lbl in tiles)
@@ -218,11 +224,25 @@ def _price(data: ProposalData) -> str:
     return (
         "<section><h2>Inversión</h2>"
         '<div class="price">'
-        f'<span class="usd">US$ {_money(data.price_usd)}</span>'
-        f'<span class="ars">≈ $ {_money(data.price_local)}</span>'
+        f'<span class="usd">US$ {num(data.price_usd)}</span>'
+        f'<span class="ars">≈ $ {num(data.price_local)}</span>'
         f'<span class="note">Precio final de la instalación llave en mano. Equivalente en pesos al tipo de cambio de '
-        f"$ {_money(data.exchange_rate)} por dólar del {data.issue_date:%d/%m/%Y}.</span>"
+        f"$ {num(data.exchange_rate)} por dólar del {data.issue_date:%d/%m/%Y}.</span>"
         "</div></section>"
+    )
+
+
+def _savings_note(data: ProposalData) -> str:
+    if data.project.installation_type == InstallationType.OFF_GRID:
+        saving = "El ahorro es lo que dejás de gastar en generar esa energía de otra forma"
+    else:
+        saving = (
+            "El ahorro es lo que dejás de pagar en la factura de luz (y lo que te paguen por la energía que inyectes, "
+            "si corresponde)"
+        )
+    return (
+        f"{saving}, menos el mantenimiento. Se calcula con el precio actual de la energía y su actualización anual "
+        "estimada, para una compra al contado."
     )
 
 
@@ -236,18 +256,18 @@ def _savings(data: ProposalData) -> str:
         cumulative.append(acc)
     payback = econ.simple_payback_years
     rows = [
-        ("Ahorro neto el primer año", f"$ {_money(data.first_year_benefit)}"),
-        ("Por mes, en promedio", f"$ {_money(data.first_year_benefit / 12)}"),
-        (f"Ahorro neto en {_years(data.lifetime_years)}", f"$ {_money(data.lifetime_benefit)}"),
-        ("Recupero de la inversión", f"{_dec(payback, 1)} años" if payback is not None else "no se recupera"),
+        ("Ahorro neto el primer año", f"$ {num(data.first_year_benefit)}"),
+        ("Por mes, en promedio", f"$ {num(data.first_year_benefit / 12)}"),
+        (f"Ahorro neto en {_years(data.lifetime_years)}", f"$ {num(data.lifetime_benefit)}"),
+        ("Recupero de la inversión", f"{num(payback, 1)} años" if payback is not None else "no se recupera"),
     ]
     kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span class="good">{esc(b)}</span></div>' for a, b in rows)
+    if payback is None:
+        kv = kv.replace('<span class="good">no se recupera', "<span>no se recupera")
     chart = cashflow_chart_svg(years, flows, cumulative, title="Ahorro acumulado (la línea cruza el cero al recuperar la inversión)")
     return (
         "<section><h2>Tu ahorro</h2>"
-        f'<div class="two"><div>{kv}</div><div class="small">El ahorro es lo que dejás de pagar en la factura de luz '
-        "(y lo que te paguen por la energía que inyectes, si corresponde), menos el mantenimiento. Se calcula con la "
-        "tarifa actual y su actualización anual estimada, para una compra al contado.</div></div>"
+        f'<div class="two"><div>{kv}</div><div class="small">{_savings_note(data)}</div></div>'
         f'<div class="chart">{chart}</div></section>'
     )
 
@@ -262,11 +282,11 @@ def _equipment(data: ProposalData) -> str:
         ("Paneles solares", _pretty(data.panel.manufacturer + " " + data.panel.name),
          f"{data.sizing.n_panels} × {num(data.panel.stc_power_w)} W", panel_warranty),
         ("Inversor", _pretty(data.inverter.manufacturer + " " + data.inverter.name),
-         f"{data.sizing.n_inverters} × {_dec(data.inverter.pac_max_w / 1000, 1)} kW", _years(t.warranty_inverter_years)),
+         f"{data.sizing.n_inverters} × {num(data.inverter.pac_max_w / 1000, 1)} kW", _years(t.warranty_inverter_years)),
     ]
     if data.battery is not None and data.sizing.n_batteries:
         rows.append(("Baterías", _pretty(data.battery.manufacturer + " " + data.battery.name),
-                     f"{data.sizing.n_batteries} × {_dec(data.battery.nominal_capacity_kwh, 1)} kWh",
+                     f"{data.sizing.n_batteries} × {num(data.battery.nominal_capacity_kwh, 1)} kWh",
                      _years(t.warranty_battery_years)))
     rows.append(("Instalación", "Mano de obra, estructura, cableado y protecciones", "—",
                  _years(t.warranty_installation_years)))
@@ -283,16 +303,16 @@ def _environment(data: ProposalData) -> str:
     co2_year_kg = data.annual_production_kwh * GRID_EMISSION_FACTOR_KG_PER_KWH
     co2_life_t = data.lifetime_production_kwh * GRID_EMISSION_FACTOR_KG_PER_KWH / 1000
     rows = [
-        ("CO₂ evitado por año", f"{_dec(co2_year_kg / 1000, 1)} t"),
-        (f"CO₂ evitado en {_years(data.lifetime_years)}", f"{_money(co2_life_t)} t"),
-        ("Equivale a plantar", f"{_money(co2_year_kg / CO2_PER_TREE_KG_YEAR)} árboles"),
-        ("O a dejar de recorrer en auto", f"{_money(co2_year_kg / CO2_PER_CAR_KM_KG)} km por año"),
+        ("CO₂ evitado por año", f"{num(co2_year_kg / 1000, 1)} t"),
+        (f"CO₂ evitado en {_years(data.lifetime_years)}", f"{num(co2_life_t)} t"),
+        ("Equivale a plantar", f"{num(co2_year_kg / CO2_PER_TREE_KG_YEAR)} árboles"),
+        ("O a dejar de recorrer en auto", f"{num(co2_year_kg / CO2_PER_CAR_KM_KG)} km por año"),
     ]
     kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span>{esc(b)}</span></div>' for a, b in rows)
     return (
         f'<section><h2>Impacto ambiental</h2><div class="two">{kv}</div>'
-        f'<p class="small">Estimado con un factor de emisión de la red de {_dec(GRID_EMISSION_FACTOR_KG_PER_KWH, 1)} kg '
-        f"de CO₂ por kWh, {num(CO2_PER_TREE_KG_YEAR)} kg de CO₂ por árbol por año y {_dec(CO2_PER_CAR_KM_KG, 2)} kg por "
+        f'<p class="small">Estimado con un factor de emisión de la red de {num(GRID_EMISSION_FACTOR_KG_PER_KWH, 1)} kg '
+        f"de CO₂ por kWh, {num(CO2_PER_TREE_KG_YEAR)} kg de CO₂ por árbol por año y {num(CO2_PER_CAR_KM_KG, 2)} kg por "
         "km en auto. Valores orientativos.</p></section>"
     )
 

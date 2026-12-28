@@ -2,7 +2,7 @@ from enum import StrEnum
 
 
 class InstallationType(StrEnum):
-    """Tipo de instalación fotovoltaica cubierto por el motor de dimensionamiento (Etapa 3)."""
+    """Tipo de instalación fotovoltaica que sabe dimensionar el motor."""
 
     RESIDENTIAL = "residential"
     COMMERCIAL_INDUSTRIAL = "commercial_industrial"
@@ -12,6 +12,10 @@ class InstallationType(StrEnum):
 
 
 class CountryCode(StrEnum):
-    """Países soportados por el motor de normativa (Etapa 8). Se amplía sin tocar el core."""
+    """Países con paquete normativo (`engine.regulations`)."""
 
     ARGENTINA = "AR"
+
+    @property
+    def label(self) -> str:
+        return {"AR": "Argentina"}[self.value]

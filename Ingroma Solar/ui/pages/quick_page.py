@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from ingro_brand.flow_layout import FlowLayout
+from ingro_brand.numeros import CampoDecimal
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
@@ -37,13 +38,19 @@ from PySide6.QtWidgets import (
 )
 
 from engine.climate.weather import WeatherSeries, load_pvgis_tmy
-from engine.consumption.bill_extract import IMAGE_SUFFIXES, DetectedBill, detect_bill_in_file
-from engine.consumption.bills import ElectricBill
-from engine.consumption.csv_import import parse_date, parse_number
-from engine.diagrams.charts import MONTH_LABELS, line_chart_svg
-from engine.formatting import num
+from engine.consumption.bill_extract import (
+    IMAGE_SUFFIXES,
+    DetectedBill,
+    detect_bill_in_file,
+)
+from engine.consumption.bills import FIELD_LABELS, ElectricBill
+from engine.consumption.csv_import import parse_date
+from engine.diagrams.charts import line_chart_svg
+from engine.errors import describe_error
+from engine.formatting import num, parse_number
 from engine.models import InstallationType, Project
 from engine.models.site import Site
+from engine.months import MONTH_LABELS
 from engine.quick import (
     ARGENTINE_CITIES,
     QuickAssumptions,
@@ -55,16 +62,17 @@ from engine.quick import (
     find_city,
 )
 from engine.reports.company import CompanyProfile
-from engine.reports.quick_proposal import QuickProposalData, generate_quick_proposal_html
-from engine.storage.client import Client
+from engine.reports.quick_proposal import (
+    QuickProposalData,
+    generate_quick_proposal_html,
+)
 from ui.branding import logo_data_uri
 from ui.dialogs.company_dialog import CompanyDialog
 from ui.pages.design_page import _synthetic_clearsky_weather
 from ui.pages.design_steps.common import _wrap_scroll
-from ui.state import AppState
+from ui.state import AppState, climate_key
 from ui.widgets import background
 from ui.widgets.guided import CURRENT, DONE, STALE, TODO, StepBar, help_field
-from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
 
 _GLOSSARY = (
@@ -88,7 +96,7 @@ _BILL_PERIODS = {"Mensual": 30, "Bimestral": 61, "Trimestral": 91}
 class _WeatherThread(QThread):
     """Baja el clima de PVGIS sin congelar la pantalla; si falla, entrega una estimación de cielo despejado."""
 
-    ready = Signal(object, str)
+    ready = Signal(object, object, str)  # (sitio pedido, clima, error)
 
     def __init__(self, site: Site, parent=None):
         super().__init__(parent)
@@ -96,9 +104,9 @@ class _WeatherThread(QThread):
 
     def run(self) -> None:
         try:
-            self.ready.emit(load_pvgis_tmy(self._site), "")
+            self.ready.emit(self._site, load_pvgis_tmy(self._site), "")
         except Exception as exc:  # noqa: BLE001 - red, timeout o HTTP: se informa y se sigue con la estimación
-            self.ready.emit(_synthetic_clearsky_weather(self._site), str(exc))
+            self.ready.emit(self._site, _synthetic_clearsky_weather(self._site), str(exc))
 
 
 def _step_box(number: int, title: str, hint: str) -> tuple[QGroupBox, QFormLayout]:
@@ -184,18 +192,18 @@ class QuickPage(QWidget):
             "o copiá los datos de una.",
         )
         self._bill_form = bill
-        self.bill_kwh_spin = NoScrollDoubleSpinBox()
+        self.bill_kwh_spin = CampoDecimal()
         self.bill_kwh_spin.setRange(0, 1_000_000)
         self.bill_kwh_spin.setDecimals(0)
         self.bill_kwh_spin.setSuffix(" kWh")
         self.bill_period_combo = QComboBox()
         self.bill_period_combo.addItems(list(_BILL_PERIODS))
-        self.bill_amount_spin = NoScrollDoubleSpinBox()
+        self.bill_amount_spin = CampoDecimal()
         self.bill_amount_spin.setRange(0, 1_000_000_000)
         self.bill_amount_spin.setDecimals(0)
         self.bill_amount_spin.setPrefix("$ ")
         self.bill_amount_spin.setSpecialValueText("(opcional)")
-        self.price_spin = NoScrollDoubleSpinBox()
+        self.price_spin = CampoDecimal()
         self.price_spin.setRange(0, 100_000)
         self.price_spin.setDecimals(2)
         self.price_spin.setPrefix("$ ")
@@ -250,7 +258,7 @@ class QuickPage(QWidget):
         roof_box, roof = _step_box(
             3, "¿Cuánto techo hay disponible?", "Si no lo sabés, dejalo en «No sé»: calculamos sin límite de superficie."
         )
-        self.roof_spin = NoScrollDoubleSpinBox()
+        self.roof_spin = CampoDecimal()
         self.roof_spin.setRange(0, 100_000)
         self.roof_spin.setDecimals(0)
         self.roof_spin.setSuffix(" m²")
@@ -267,23 +275,23 @@ class QuickPage(QWidget):
         self.advanced_group.setCheckable(True)
         self.advanced_group.setChecked(False)
         adv = QFormLayout(self.advanced_group)
-        self.cost_spin = NoScrollDoubleSpinBox()
+        self.cost_spin = CampoDecimal()
         self.cost_spin.setRange(0.1, 10)
         self.cost_spin.setDecimals(2)
         self.cost_spin.setValue(defaults.cost_per_wp_usd)
         self.cost_spin.setSuffix(" US$/Wp")
-        self.usd_spin = NoScrollDoubleSpinBox()
+        self.usd_spin = CampoDecimal()
         self.usd_spin.setRange(1, 1_000_000)
         self.usd_spin.setDecimals(0)
         self.usd_spin.setValue(defaults.usd_rate)
         self.usd_spin.setSuffix(" $ por US$")
-        self.selfuse_spin = NoScrollDoubleSpinBox()
+        self.selfuse_spin = CampoDecimal()
         self.selfuse_spin.setRange(10, 100)
         self.selfuse_spin.setDecimals(0)
         self.selfuse_spin.setValue(defaults.self_consumption_ratio * 100)
         self.selfuse_spin.setSuffix(" %")
         self.selfuse_spin.setToolTip("Parte de tu consumo que ocurre mientras hay sol. Lo que sobra se inyecta a la red.")
-        self.export_spin = NoScrollDoubleSpinBox()
+        self.export_spin = CampoDecimal()
         self.export_spin.setRange(0, 100)
         self.export_spin.setDecimals(0)
         self.export_spin.setValue(defaults.export_price_fraction * 100)
@@ -657,7 +665,7 @@ class QuickPage(QWidget):
                 update = {"amount": parse_number(text.replace("$", "")) or None}
             corrected = ElectricBill.model_validate({**bill.model_dump(), **update})
         except (ValueError, TypeError) as exc:
-            self._say(f"No se pudo aplicar el cambio: {exc}")
+            self._say(f"No se pudo aplicar el cambio: {describe_error(exc, FIELD_LABELS)}")
             self._refresh_bills_table()
             return
         self._pdf_bills[row] = (name, corrected, "✓ Corregida")
@@ -798,12 +806,21 @@ class QuickPage(QWidget):
         self.calc_button.setEnabled(False)
         self.calc_button.setText("Buscando datos del sol de tu zona…")
         thread = _WeatherThread(site)
-        thread.ready.connect(self._finish)
+        thread.ready.connect(self._on_weather_ready)
         background.start(thread)
 
-    def _finish(self, weather: WeatherSeries, error: str) -> None:
+    def _on_weather_ready(self, requested: Site, weather: WeatherSeries, error: str) -> None:
         self.calc_button.setEnabled(True)
         self.calc_button.setText("Ver mi propuesta")
+        current = self._site()
+        if current is not None and climate_key(current) != climate_key(requested):
+            # Se cambió la ciudad mientras se bajaba el clima de la anterior: se guarda y se pide el de la nueva.
+            self._state.remember_weather(weather)
+            self.calculate()
+            return
+        self._finish(weather, error)
+
+    def _finish(self, weather: WeatherSeries, error: str) -> None:
         self._state.remember_weather(weather)
         bill_warnings: list[str] = []
         internal: list[str] = []  # avisos para el vendedor: no van al PDF del cliente
@@ -1024,14 +1041,6 @@ class QuickPage(QWidget):
 
     # --- guardar como proyecto ----------------------------------------------------
 
-    def _client_id_for(self, name: str):
-        """Reusa el cliente si ya existe con ese nombre; si no, lo crea."""
-        repo = self._state.repository
-        for client in repo.list_clients():
-            if client.name.strip().lower() == name.lower():
-                return client.id
-        return repo.add_client(Client(name=name)).id
-
     def save_as_project(self) -> tuple[Project, object] | None:
         """Crea (o actualiza, si ya se guardó esta cotización) el proyecto con la
         opción elegida, y lo deja listo para abrir en la pestaña Diseño."""
@@ -1041,7 +1050,7 @@ class QuickPage(QWidget):
         if offer is None or quote is None or site is None:
             return None
         client_name = self.client_edit.text().strip()
-        client_id = self._client_id_for(client_name) if client_name else None
+        client_id = self._state.repository.client_named(client_name).id if client_name else None
         previous = self._saved_project
         project = Project(
             name=f"{client_name or site.name} — {num(offer.array_kwp, 1)} kWp",
