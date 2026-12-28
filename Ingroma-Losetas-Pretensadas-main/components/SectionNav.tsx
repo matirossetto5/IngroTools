@@ -2,7 +2,7 @@ import React from 'react';
 
 // Índice fijo de la columna de resultados: salta a cada sección sin recorrer toda la página
 export const SectionNav: React.FC<{ sections: { id: string; label: string }[] }> = ({ sections }) => (
-  <nav className="sticky top-16 z-20 -mx-1 px-1 py-2 bg-slate-50/95 backdrop-blur-sm flex flex-wrap gap-1.5 print-hidden">
+  <nav className="sticky top-0 z-20 -mx-1 px-1 py-2 bg-slate-50/95 backdrop-blur-sm flex flex-wrap gap-1.5 print-hidden">
     {sections.map(s => (
       <button
         key={s.id}
@@ -17,5 +17,5 @@ export const SectionNav: React.FC<{ sections: { id: string; label: string }[] }>
 
 // Destino de un enlace del índice (deja lugar para el encabezado y el índice fijos)
 export const Anchor: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => (
-  <div id={id} className="scroll-mt-32 space-y-6">{children}</div>
+  <div id={id} className="scroll-mt-14 space-y-6">{children}</div>
 );

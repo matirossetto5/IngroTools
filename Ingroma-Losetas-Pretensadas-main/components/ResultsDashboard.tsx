@@ -22,9 +22,16 @@ interface Props {
   onTakeoffSettings?: (s: TakeoffSettings) => void;
 }
 
-const StatCard = ({ label, value, sub, color = "blue" }: any) => (
-  <div className={`p-4 rounded-xl bg-${color}-50 border border-${color}-100`}>
-    <p className={`text-xs font-semibold uppercase tracking-wide text-${color}-600`}>{label}</p>
+// Clases escritas enteras: Tailwind no genera las que se arman con texto («bg-${color}-50»)
+const STAT_COLORS = {
+  indigo: ['bg-indigo-50 border-indigo-100', 'text-indigo-600'],
+  emerald: ['bg-emerald-50 border-emerald-100', 'text-emerald-600'],
+  red: ['bg-red-50 border-red-100', 'text-red-600'],
+} as const;
+
+const StatCard: React.FC<{ label: string; value: React.ReactNode; sub?: React.ReactNode; color?: keyof typeof STAT_COLORS }> = ({ label, value, sub, color = 'indigo' }) => (
+  <div className={`p-4 rounded-xl border ${STAT_COLORS[color][0]}`}>
+    <p className={`text-xs font-semibold uppercase tracking-wide ${STAT_COLORS[color][1]}`}>{label}</p>
     <p className="text-2xl font-bold text-slate-800 mt-1">{value}</p>
     {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
   </div>
@@ -138,7 +145,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
       ]} />
 
       {/* Verification List */}
-      <div id="shap-verificaciones" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div id="shap-verificaciones" className="scroll-mt-14 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
           <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">{inputs ? designation(inputs.selection.line, results.slabProperties) : results.slabProperties.type}</span>
@@ -216,7 +223,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
           </div>
       )}
 
-      <div id="shap-graficos" className="scroll-mt-32 grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div id="shap-graficos" className="scroll-mt-14 grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Shear Verification Chart */}
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
              <div className="flex items-center gap-2 mb-4 border-b pb-2">
@@ -304,7 +311,7 @@ const ResultsDashboard: React.FC<Props> = ({ results, inputs, project, takeoffSe
       </div>
 
       {/* Diagrams (Moment & Shear) */}
-      <div id="shap-diagramas" className="scroll-mt-32 grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="shap-diagramas" className="scroll-mt-14 grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 h-80">
           <h4 className="text-sm font-semibold text-slate-600 mb-4">Diagrama de Momentos (kgm)</h4>
           <ResponsiveContainer width="100%" height="100%">

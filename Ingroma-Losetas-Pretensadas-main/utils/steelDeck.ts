@@ -1,6 +1,6 @@
 import { VerificationCheck } from "../types";
 import {
-  CONCRETE_BY_TOPPING, DECK, DECK_SECTIONS, DeckSection, Gauge, LOAD_NO_CONNECTORS, LOAD_SPANS, LOAD_TABLE_CAP,
+  CONCRETE_BY_TOPPING, DECK, DECK_SECTIONS, DeckSection, Gauge, LOAD_NO_CONNECTORS, LOAD_SPANS,
   LOAD_WITH_CONNECTORS, SpanCount, UNSHORED_LENGTH, UNSHORED_TOPPINGS,
 } from "../steelDeck/alcor75";
 import { CantileverDesign, CantileverInputs, designCantilever } from "./cantilever";

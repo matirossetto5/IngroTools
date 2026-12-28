@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Boton } from '../ui';
-import { descargar } from '../memoriaArchivo';
-import type { EstadoCalculo } from '../hook';
+import type { EstadoCalculo } from '@comun/calculo';
+import { descargar } from '@comun/memoriaArchivo';
+import { ErrorCalculo, SinResultado } from '@comun/resultado';
+import { Boton } from '@comun/ui';
 import type { Grafico, Oferta, Resultado } from '../types';
 
 const miles = (v: number) => Math.round(v).toLocaleString('es-AR');
@@ -50,12 +51,12 @@ const GraficosClima: React.FC<{ graficos: Grafico[]; etiqueta: string }> = ({ gr
   );
 };
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; archivo: string; climaTexto: string }> = ({ calculo, archivo, climaTexto }) => {
-  const r: Resultado | null = calculo.resultado;
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; archivo: string; climaTexto: string }> = ({ calculo, archivo, climaTexto }) => {
+  const r = calculo.resultado;
   const [elegida, setElegida] = useState<string | null>(null);
   const marco = useRef<HTMLIFrameElement>(null);
-  if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
-  if (!r.ok) return <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{r.error}</div>;
+  if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
+  if (!r.ok) return <ErrorCalculo>{r.error}</ErrorCalculo>;
   const ofertas = r.ofertas ?? [];
   const oferta = ofertas.find((o) => o.nombre === elegida) ?? ofertas.find((o) => o.recomendada) ?? ofertas[0];
   const imprimir = () => { marco.current?.contentWindow?.focus(); marco.current?.contentWindow?.print(); };

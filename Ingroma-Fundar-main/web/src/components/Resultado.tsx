@@ -1,36 +1,15 @@
 import React from 'react';
-import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoriaDiferida } from '../memoriaArchivo';
+import type { EstadoCalculo } from '@comun/calculo';
+import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
+import type { Hipotesis } from '@comun/tipologias';
 import { Esquemas, svgsParaImprimir } from './Esquemas';
-import type { EstadoCalculo } from '../hook';
-import type { Hipotesis, Resultado } from '../types';
+import type { Resultado } from '../types';
 
-const Insignia: React.FC<{ ok: boolean }> = ({ ok }) => (
-  <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded text-white ${ok ? 'bg-green-700' : 'bg-red-700'}`}>{ok ? 'VERIFICA' : 'NO VERIFICA'}</span>
-);
-
-const Informe: React.FC<{ r: Resultado; titulo: string; archivo: string; encabezado: string; figuras: () => Promise<string> }> = ({ r, titulo, archivo, encabezado, figuras }) => (
-  <section className="bg-white rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <h2 className="text-sm font-semibold text-slate-700">Informe de cálculo</h2>
-      <div className="flex gap-2">
-        <Boton onClick={() => imprimirMemoriaDiferida(titulo, figuras().then((f) => encabezado + (r.informe_html ?? '') + f))}>Imprimir / guardar PDF</Boton>
-        <Boton onClick={() => descargarTexto(`${archivo}.txt`, r.informe_txt ?? '')}>Descargar texto</Boton>
-      </div>
-    </div>
-    <div className="overflow-x-auto memoria" dangerouslySetInnerHTML={{ __html: r.informe_html ?? '' }} />
-  </section>
-);
-
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[] }> =
-  ({ calculo, titulo, archivo, encabezado, tipo, datos, hipotesis }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[] }> =
+  ({ calculo, titulo, archivo, obra, encabezado, tipo, datos, hipotesis }) => {
     const r = calculo.resultado;
-    if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
-    if (!r.ok) {
-      return (
-        <div className={`rounded-xl border text-sm p-3 ${r.incompleto ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-red-200 bg-red-50 text-red-700'}`}>{r.error}</div>
-      );
-    }
+    if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
+    if (!r.ok) return <ErrorCalculo incompleto={r.incompleto}>{r.error}</ErrorCalculo>;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
         <section className={`rounded-xl border p-4 ${r.verifica ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
@@ -101,7 +80,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
           </details>
         )}
 
-        <Informe r={r} titulo={`Informe — ${titulo}`} archivo={archivo} encabezado={encabezado}
+        <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} encabezado={encabezado} html={r.informe_html ?? ''} txt={r.informe_txt ?? ''}
           figuras={() => svgsParaImprimir(tipo, datos, hipotesis, r.vistas ?? [])} />
       </div>
     );

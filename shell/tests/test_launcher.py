@@ -9,7 +9,7 @@ from ingro_shell.modules import MODULES, ModuleInfo
 
 def _modulo(command, requires=(), id="modulo_de_prueba"):
     return ModuleInfo(id=id, name="Prueba", description="", cwd=Path.cwd(),
-                      command=command, ready=True, requires=requires)
+                      command=command, requires=requires)
 
 
 def test_faltantes_detecta_solo_lo_que_no_esta():

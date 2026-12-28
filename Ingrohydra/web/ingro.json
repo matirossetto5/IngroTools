@@ -1,0 +1,8 @@
+{
+  "id": "ingrohydra",
+  "nombre": "Ingrohydra",
+  "python": {
+    "zip": "ingrohydra.zip",
+    "modulo": "ingrohydra.web_api"
+  }
+}

@@ -1,30 +1,10 @@
+import { IDENT_VACIA } from '@comun/obra';
+import type { EstadoTipologias, Hipotesis, Tipologia as TipologiaComun } from '@comun/tipologias';
+
 // Tipos de lo que intercambian la interfaz y el puente de Python (`web_api.py`).
 
-export type Condicion = Record<string, string[]>;
-
-type Base = { etiqueta: string; si?: Condicion; ayuda?: string };
-export type Campo =
-  | (Base & { tipo: 'num'; k: string; unidad?: string })
-  | (Base & { tipo: 'combo'; k: string; opciones: [string, string][]; unidad?: string })
-  | (Base & { tipo: 'check'; k: string })
-  | (Base & { tipo: 'nota' });
-
-export type Seccion = { titulo: string; abierta: boolean; campos: Campo[]; si?: Condicion };
-
-// Una hipótesis de carga: tipo de acción, nombre y las componentes (Rx, Ry, Rz, Mx, My, Mz; en la base combinada con
-// sufijo de columna: Rx_1, …). Todo son textos, como en el escritorio.
-export type Hipotesis = Record<string, string>;
-
-export type Tipologia = {
-  id: string;
-  titulo: string;
-  secciones: Seccion[];
-  defectos: Record<string, string>;
-  hipotesis: Hipotesis[];
-  por_columna: boolean;
-  columnas_hip: string[];
-  n_max: number;
-};
+// En las hipótesis de carga, las componentes son Rx, Ry, Rz, Mx, My y Mz (en la base combinada con sufijo de columna: Rx_1, …).
+export type Tipologia = TipologiaComun & { hipotesis: Hipotesis[]; por_columna: boolean; columnas_hip: string[]; n_max: number };
 
 export type Catalogos = { tipologias: Tipologia[]; tipos_accion: string[] };
 
@@ -47,19 +27,6 @@ export type Resultado = {
   vistas?: { clave: string; etiqueta: string }[];
 };
 
-export const CAMPOS_IDENT = ['Obra', 'Comitente', 'Ubicación', 'Profesional', 'Revisión'] as const;
-export type Identificacion = Record<(typeof CAMPOS_IDENT)[number], string>;
+export type Estado = EstadoTipologias;
 
-export type Estado = {
-  tipologia: string;
-  ident: Identificacion;
-  datos: Record<string, Record<string, string>>; // solo lo que difiere de los valores iniciales
-  hipotesis: Record<string, Hipotesis[]>; // si falta, se usan las hipótesis iniciales
-};
-
-export const ESTADO_INICIAL: Estado = {
-  tipologia: 'aislada',
-  ident: { Obra: '', Comitente: '', Ubicación: '', Profesional: '', Revisión: '' },
-  datos: {},
-  hipotesis: {},
-};
+export const ESTADO_INICIAL: Estado = { tipologia: 'aislada', ident: IDENT_VACIA, datos: {}, hipotesis: {} };

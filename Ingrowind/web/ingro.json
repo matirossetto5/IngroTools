@@ -1,0 +1,13 @@
+{
+  "id": "ingrowind",
+  "nombre": "Ingrowind",
+  "python": {
+    "zip": "ingrowind.zip",
+    "modulo": "web_api",
+    "diferidos": {
+      "esquema": [
+        "matplotlib"
+      ]
+    }
+  }
+}

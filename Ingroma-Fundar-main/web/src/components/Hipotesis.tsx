@@ -1,6 +1,7 @@
 import React from 'react';
-import { Boton } from '../ui';
-import type { Hipotesis, Tipologia } from '../types';
+import type { Hipotesis } from '@comun/tipologias';
+import { Boton } from '@comun/ui';
+import type { Tipologia } from '../types';
 
 type Props = {
   tipo: Tipologia;

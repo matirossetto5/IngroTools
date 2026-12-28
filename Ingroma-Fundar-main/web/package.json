@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "preparar": "node scripts/preparar.mjs && python3 scripts/empaquetar_python.py",
+    "preparar": "node ../../shared/web/preparar.mjs && python3 scripts/empaquetar_python.py",
     "dev": "npm run preparar && vite",
     "build": "npm run preparar && vite build",
     "build:web": "npm run preparar && vite build --mode firebase --outDir dist-web",

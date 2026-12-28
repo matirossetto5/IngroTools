@@ -25,7 +25,6 @@ class ModuleCard(QFrame):
         super().__init__(parent)
         self.module = module
         self.setObjectName("moduleCard")
-        self.setProperty("disponible", str(module.ready).lower())
         self.setFixedSize(240, 160)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
@@ -36,11 +35,6 @@ class ModuleCard(QFrame):
         description = QLabel(module.description)
         description.setObjectName("moduleCardDescription")
         description.setWordWrap(True)
-
-        status_badge = QLabel("Disponible" if module.ready else "Vista clásica")
-        status_badge.setObjectName("moduleCardStatusBadge")
-        status_badge.setProperty("ready", str(module.ready).lower())
-        status_badge.setFixedWidth(110)
 
         self._running_label = QLabel("● En ejecución")
         self._running_label.setObjectName("moduleCardRunning")
@@ -66,7 +60,6 @@ class ModuleCard(QFrame):
         layout.addStretch()
         status_row = QHBoxLayout()
         status_row.setSpacing(8)
-        status_row.addWidget(status_badge)
         status_row.addWidget(self._running_label)
         status_row.addStretch()
         status_row.addWidget(self._log_button)

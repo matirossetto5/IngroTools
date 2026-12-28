@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dos, Grupo, Numero, Seleccion, Texto } from '../ui';
+import { Dos, Grupo, Numero, Seleccion, Texto } from '@comun/ui';
 import type { Catalogos, DatosPresion } from '../types';
 
 export const Presion: React.FC<{ d: DatosPresion; onChange: (d: DatosPresion) => void; cat: Catalogos }> = ({ d, onChange, cat }) => {

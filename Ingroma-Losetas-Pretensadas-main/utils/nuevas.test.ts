@@ -3,7 +3,7 @@ import { chooseBars, designCantilever, shapCantileverLimit, barsLabel } from "./
 import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, SteelDeckInputs } from "./steelDeck";
 import { DEFAULT_SEARCH, axisSpan, deckCandidates, rankCandidates, searchAll, shapCandidates } from "./optimizer";
-import { CASE_APP, EMPTY_PROJECT, caseFileName, parseCase, serializeCase } from "./projectFile";
+import { EMPTY_CASE, EMPTY_PROJECT, normalizeCase } from "./projectFile";
 import { fmt } from "./format";
 import { DEFAULT_TAKEOFF_SETTINGS, deckTakeoff, shapTakeoff, totalQty, totalUnit, withWaste } from "./takeoff";
 import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
@@ -200,40 +200,26 @@ describe("casos guardados", () => {
   };
 
   it("guardar y abrir devuelve el mismo estado", () => {
-    const r = parseCase(serializeCase(state));
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.state).toEqual(state);
+    expect(normalizeCase(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    expect(normalizeCase(null)).toEqual(EMPTY_CASE);
   });
 
   it("los campos que faltan o tienen tipo incorrecto toman el valor por defecto", () => {
-    const r = parseCase(JSON.stringify({
-      app: CASE_APP, version: 1, system: "losetas",
+    const s = normalizeCase({
+      system: "losetas",
       losetas: { geometry: { span: 6 }, loads: { liveLoad: "mucho" } },
       steelDeck: { gauge: 19, spans: 7, topping: 70 },
-    }));
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.state.losetas.geometry.span).toBe(6);
-    expect(r.state.losetas.loads.liveLoad).toBe(DEFAULT_INPUTS.loads.liveLoad);
-    expect(r.state.losetas.selection).toEqual(DEFAULT_INPUTS.selection);
-    expect(r.state.losetas.cantilever).toBeUndefined();
-    expect(r.state.steelDeck.gauge).toBe(DEFAULT_STEEL_DECK.gauge);
-    expect(r.state.steelDeck.spans).toBe(DEFAULT_STEEL_DECK.spans);
-    expect(r.state.steelDeck.topping).toBe(DEFAULT_STEEL_DECK.topping);
-    expect(r.state.project).toEqual(EMPTY_PROJECT);
-    expect(r.state.takeoff).toEqual(DEFAULT_TAKEOFF_SETTINGS); // casos guardados antes de tener superficie y desperdicio
-    expect(calculateSteelDeck(r.state.steelDeck).valid).toBe(true);
-  });
-
-  it("rechaza archivos que no son casos o de una versión más nueva", () => {
-    expect(parseCase("no es json").ok).toBe(false);
-    expect(parseCase(JSON.stringify({ app: "otra" })).ok).toBe(false);
-    expect(parseCase(JSON.stringify({ app: CASE_APP, version: 99 })).ok).toBe(false);
-  });
-
-  it("nombre de archivo a partir de la obra", () => {
-    expect(caseFileName({ ...EMPTY_PROJECT, obra: "Edificio Mitre 1234 / PB" })).toBe("Edificio_Mitre_1234_PB.entrepiso.json");
-    expect(caseFileName(EMPTY_PROJECT)).toBe("entrepiso.entrepiso.json");
+    });
+    expect(s.losetas.geometry.span).toBe(6);
+    expect(s.losetas.loads.liveLoad).toBe(DEFAULT_INPUTS.loads.liveLoad);
+    expect(s.losetas.selection).toEqual(DEFAULT_INPUTS.selection);
+    expect(s.losetas.cantilever).toBeUndefined();
+    expect(s.steelDeck.gauge).toBe(DEFAULT_STEEL_DECK.gauge);
+    expect(s.steelDeck.spans).toBe(DEFAULT_STEEL_DECK.spans);
+    expect(s.steelDeck.topping).toBe(DEFAULT_STEEL_DECK.topping);
+    expect(s.project).toEqual(EMPTY_PROJECT);
+    expect(s.takeoff).toEqual(DEFAULT_TAKEOFF_SETTINGS); // casos guardados antes de tener superficie y desperdicio
+    expect(calculateSteelDeck(s.steelDeck).valid).toBe(true);
   });
 });
 

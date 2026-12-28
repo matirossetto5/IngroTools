@@ -1,6 +1,6 @@
 import React from 'react';
-import { Boton } from '../ui';
-import type { Hipotesis } from '../types';
+import type { Hipotesis } from '@comun/tipologias';
+import { Boton } from '@comun/ui';
 
 type Props = { tiposAccion: string[]; filas: Hipotesis[]; onChange: (filas: Hipotesis[]) => void };
 

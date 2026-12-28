@@ -14,7 +14,7 @@ sys.path.insert(0, str(RAIZ))
 import memoria_web  # noqa: E402
 
 JSON = json.dumps({
-    "app": "INGROMA Entrepisos", "nombreBase": "memoria_entrepiso_shap",
+    "app": "INGROMA Entrepisos",
     "titulo": "Verificación de losa", "subtitulo": "CIRSOC 201", "producto": "INGROMA Entrepisos",
     "datos": [["Luz", "4,50 m"]], "resultados": [["Conclusión", "VERIFICA"]],
     "proyecto": {"obra": "Nave", "comitente": "ACME", "ubicacion": "Rosario", "profesional": "Ing. Pérez",
@@ -34,7 +34,7 @@ def test_convierte_los_bloques_y_el_proyecto():
     assert [b.tipo for b in m.bloques] == ["seccion", "texto", "dato", "tabla", "ok"]
     assert m.bloques[3].filas == (("A", "B"), ("1", "2"))
     assert m.proyecto.obra == "Nave" and m.proyecto.calculista == "Ing. Pérez — Mat. 1234"
-    assert memoria_web.nombre_base(JSON) == "memoria_entrepiso_shap"
+    assert m.proyecto.revision == "0"  # sin revisión cargada
 
 
 def test_rechaza_lo_que_no_es_una_memoria():

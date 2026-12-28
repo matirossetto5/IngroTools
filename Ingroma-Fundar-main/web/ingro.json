@@ -1,0 +1,16 @@
+{
+  "id": "fundar",
+  "nombre": "Fundar",
+  "python": {
+    "zip": "fundar.zip",
+    "modulo": "web_api",
+    "paquetes": [
+      "numpy"
+    ],
+    "diferidos": {
+      "esquema": [
+        "matplotlib"
+      ]
+    }
+  }
+}

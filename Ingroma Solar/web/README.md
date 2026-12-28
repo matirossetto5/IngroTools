@@ -22,20 +22,23 @@ clima se pide al intermediario y queda guardado en el dispositivo.
 
 ```
 web/
-├── src/                 interfaz (React + Tailwind): formulario genérico, clima (PVGIS), ofertas y propuesta, login
+├── src/                 interfaz (React + Tailwind): clima (PVGIS), ofertas y propuesta
 ├── public/clima/        TMY de PVGIS por ciudad (lo genera scripts/bajar_clima.py)
-├── public/py-worker.js  worker que arranca Pyodide, carga numpy/pandas/scipy/h5py/pydantic y pvlib, y llama a web_api
+├── ingro.json           nombre y qué carga el motor de Python (numpy, pandas, scipy, h5py, pydantic y pvlib)
 ├── vendor/              ruedas para Pyodide 0.29 (~47 MB; se copian a public/pyodide): sin depender de ningún CDN
-├── scripts/             preparar.mjs y empaquetar_python.py (zip con `engine` sin Qt)
+├── scripts/             bajar_clima.py y empaquetar_python.py (zip con `engine` sin Qt)
 └── ../web_api.py        puente Python <-> JavaScript (JSON): formulario, clima PVGIS, ofertas y propuesta HTML;
                          tests en ../tests/test_web_api.py
 ```
+
+Lo común a todas las webs (barra de arriba, guardar y abrir, login, motor de Python, uso sin conexión) está en
+`../../shared/web` (ver su README); acá queda solo lo propio de la herramienta.
 
 ## Desarrollo
 
 ```bash
 npm install
-npm run dev          # http://localhost:3003
+npm run dev          # http://localhost:3005
 npm test && npm run typecheck
 ```
 
@@ -51,3 +54,9 @@ La primera carga baja unos 60 MB (Pyodide + librerías científicas); después q
 - Incluye también, a diferencia del escritorio: cotizar en coordenadas propias con el clima de PVGIS.
 - No incluye: el diseño completo (strings, protecciones, simulación horaria, baterías), lectura de facturas con OCR/PDF,
   exportación a Excel ni memoria técnica. Eso sigue en la aplicación de escritorio.
+
+## Publicar
+
+Se publica junto con las demás en el sitio unificado: ver `../../portal/README.md`. La cuenta de Authentication y los
+mails autorizados (`.env.firebase`) se explican en el README de Entrepisos. El service worker cambia de versión solo:
+`npm run preparar` la calcula a partir de lo que se publica.

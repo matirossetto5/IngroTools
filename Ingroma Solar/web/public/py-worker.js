@@ -1,26 +1,40 @@
-// Worker que corre el cálculo de Ingroma Solar (Python, vía Pyodide) sin trabar la pantalla.
+// Worker que corre el cálculo de Solar (Python, vía Pyodide) sin trabar la pantalla.
+// Generado por shared/web/preparar.mjs a partir de shared/web/plantillas/py-worker.js: no editar acá.
 // Mensajes: {id, fn, args} -> {id, resultado} | {id, error}. Al arrancar avisa {listo: true} o {falloArranque}.
 /* global importScripts, loadPyodide */
+const CONFIG = {"paquetes":["numpy","pandas","scipy","h5py","pydantic","requests","tzdata"],"ruedas":["pvlib-0.16.1-py3-none-any.whl"],"diferidos":{},"zip":"solar.zip","modulo":"web_api"};
 importScripts('pyodide/pyodide.js');
 
+const bajar = async (ruta) => {
+  const r = await fetch(ruta);
+  if (!r.ok) throw new Error(`no se pudo bajar ${ruta} (${r.status})`);
+  return r.arrayBuffer();
+};
+
 let api = null;
+let pyodide = null;
+const diferidos = {}; // paquetes que se cargan recién la primera vez que los pide una función (p. ej. matplotlib)
 const arranque = (async () => {
-  const pyodide = await loadPyodide({ indexURL: 'pyodide/' });
-  // Ruedas propias (public/pyodide, copiadas de vendor/): sin salir a internet. pvlib es Python puro y no viene con Pyodide.
-  await pyodide.loadPackage(['numpy', 'pandas', 'scipy', 'h5py', 'pydantic', 'requests', 'tzdata']);
-  const pvlib = await (await fetch('pyodide/pvlib-0.16.1-py3-none-any.whl')).arrayBuffer();
-  pyodide.unpackArchive(pvlib, 'wheel');
-  const zip = await (await fetch('py/solar.zip')).arrayBuffer();
-  pyodide.unpackArchive(zip, 'zip', { extractDir: '/home/pyodide/lib' });
+  pyodide = await loadPyodide({ indexURL: 'pyodide/' });
+  // Ruedas propias (public/pyodide, copiadas de vendor/), sin salir a internet.
+  if (CONFIG.paquetes.length) await pyodide.loadPackage(CONFIG.paquetes);
+  for (const r of CONFIG.ruedas) pyodide.unpackArchive(await bajar(`pyodide/${r}`), 'wheel');
+  pyodide.unpackArchive(await bajar(`py/${CONFIG.zip}`), 'zip', { extractDir: '/home/pyodide/lib' });
   pyodide.runPython("import sys; sys.path.insert(0, '/home/pyodide/lib')");
-  api = pyodide.pyimport('web_api');
+  api = pyodide.pyimport(CONFIG.modulo);
   postMessage({ listo: true });
-})().catch((e) => { postMessage({ falloArranque: String(e && e.message || e) }); throw e; });
+})().catch((e) => { postMessage({ falloArranque: String((e && e.message) || e) }); throw e; });
+
+const cargarDiferidos = (fn) => {
+  const paquetes = CONFIG.diferidos[fn];
+  return paquetes && (diferidos[fn] ??= pyodide.loadPackage(paquetes).catch((e) => { diferidos[fn] = null; throw e; }));
+};
 
 self.onmessage = async (ev) => {
   const { id, fn, args } = ev.data;
   try {
     await arranque;
+    await cargarDiferidos(fn);
     postMessage({ id, resultado: api[fn](...args) });
   } catch (e) {
     postMessage({ id, error: String((e && e.message) || e) });

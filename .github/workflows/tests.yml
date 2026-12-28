@@ -341,5 +341,7 @@ jobs:
         run: |
           npm run build
           git diff --exit-code -- www || (echo "www/ no coincide con el código fuente: correr 'npm run build' y commitear" && exit 1)
-      - name: Servidor local y manejo de la clave
-        run: pip install pytest numpy matplotlib pillow python-docx && python -m pytest -q tests
+      - name: Librerías de sistema para Qt
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libglib2.0-0 libnss3 libasound2t64 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1
+      - name: Ventana de escritorio, servidor local y memoria
+        run: pip install pytest PySide6 numpy matplotlib pillow python-docx && python -m pytest -q tests

@@ -109,6 +109,7 @@ export const ProjectBlock = ({ project }: { project?: ProjectInfo }) => {
     const rows: [string, string][] = ([
         ['Obra', project.obra], ['Comitente', project.comitente], ['Ubicación', project.ubicacion],
         ['Profesional', project.profesional], ['Matrícula', project.matricula],
+        ['Revisión', project.revision],
     ] as [string, string][]).filter(([, v]) => v.trim() !== '');
     if (rows.length === 0) return null;
     return (

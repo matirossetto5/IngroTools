@@ -1,9 +1,5 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { configWeb } from '../../shared/web/vite';
 
-export default defineConfig({
-  base: './',
-  server: { port: 3001, host: '0.0.0.0' },
-  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
-  plugins: [react()],
-});
+export default defineConfig(configWeb(3001, [react()], { navegador: true }));

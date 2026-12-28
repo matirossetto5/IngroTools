@@ -17,7 +17,7 @@ def qapp():
 
 def _modulo(id, codigo):
     return ModuleInfo(id=id, name=id, description="d", cwd=Path.cwd(),
-                      command=["python", "-c", codigo], ready=True)
+                      command=["python", "-c", codigo])
 
 
 @pytest.fixture

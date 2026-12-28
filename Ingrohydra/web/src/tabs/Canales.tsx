@@ -1,5 +1,5 @@
 import React from 'react';
-import { Casilla, Dos, Grupo, Numero, Seleccion, Texto } from '../ui';
+import { Casilla, Dos, Grupo, Numero, Seleccion, Texto } from '@comun/ui';
 import { PERSONALIZADO, type Catalogos, type DatosCanales } from '../types';
 
 type P = { d: DatosCanales; onChange: (d: DatosCanales) => void; cat: Catalogos };
@@ -47,7 +47,7 @@ export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
               <Numero etiqueta="Pestaña derecha" unidad="m" valor={d.rectangular.pestanaDer} onChange={(v) => rect({ pestanaDer: v })} />
             </Dos>
             <Numero etiqueta="Factor de capacidad" unidad="%" valor={d.rectangular.factorPct} onChange={(v) => rect({ factorPct: v })}
-              ayuda="Hasta qué fracción de la altura llega el agua en diseño." />
+              nota="Hasta qué fracción de la altura llega el agua en diseño." />
           </>
         )}
         {d.tipo === 'trapezoidal' && (
@@ -69,7 +69,7 @@ export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
               <Numero etiqueta="Grado de llenado y/D" valor={d.circular.llenado} onChange={(v) => circ({ llenado: v })} />
             </Dos>
             <Numero etiqueta="Factor de capacidad" unidad="%" valor={d.circular.factorPct} onChange={(v) => circ({ factorPct: v })}
-              ayuda="Reduce el caudal por seguridad (100 % = sin reducción)." />
+              nota="Reduce el caudal por seguridad (100 % = sin reducción)." />
           </>
         )}
       </Grupo>
@@ -79,7 +79,7 @@ export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
         <Seleccion etiqueta="Material" valor={d.material} onChange={elegirMaterial}
           opciones={[...cat.manning.map((m) => m.nombre), PERSONALIZADO]} />
         <Numero etiqueta="Coef. de Manning n" valor={d.n} soloLectura={!personalizadoN} onChange={(v) => set({ n: v })}
-          ayuda={personalizadoN ? undefined : 'Tomado de la tabla del material; elegí «Personalizado» para editarlo.'} />
+          nota={personalizadoN ? undefined : 'Tomado de la tabla del material; elegí «Personalizado» para editarlo.'} />
       </Grupo>
 
       <Grupo titulo="Aporte pluvial">
@@ -96,7 +96,7 @@ export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
         <datalist id="localidades">{[...cat.localidades.map((l) => l.nombre), PERSONALIZADO].map((n) => <option key={n} value={n} />)}</datalist>
         {loc?.estimada && <p className="text-xs text-amber-700">Valor estimado por analogía regional: verificar contra la curva IDF local.</p>}
         <Numero etiqueta="Intensidad de diseño I" unidad="mm/h" valor={d.aporte.intensidad} soloLectura={!!loc} onChange={(v) => ap({ intensidad: v })}
-          ayuda={loc ? 'Tomada de la localidad; escribí «Personalizado» para cargarla a mano.' : undefined} />
+          nota={loc ? 'Tomada de la localidad; escribí «Personalizado» para cargarla a mano.' : undefined} />
         <Numero etiqueta="Coef. de escurrimiento C" valor={d.aporte.coef} onChange={(v) => ap({ coef: v })} />
       </Grupo>
     </div>

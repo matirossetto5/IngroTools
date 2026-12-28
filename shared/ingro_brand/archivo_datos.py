@@ -135,12 +135,15 @@ class GestorDatos:
 
     def guardar_como(self, ventana: QWidget) -> bool:
         ruta, _ = QFileDialog.getSaveFileName(
-            ventana, "Guardar datos", self.ruta or f"{self.herramienta.lower()}{self.extension}", self._filtro())
+            ventana, "Guardar datos", self.ruta or self._nombre_propuesto(), self._filtro())
         if not ruta:
             return False
         if not os.path.splitext(ruta)[1]:
             ruta += self.extension
         return self._escribir(ventana, ruta)
+
+    def _nombre_propuesto(self) -> str:
+        return f"{self.herramienta.lower()}{self.extension}"
 
     def _escribir(self, ventana: QWidget, ruta: str) -> bool:
         try:

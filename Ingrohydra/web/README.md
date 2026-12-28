@@ -8,11 +8,14 @@ servidor de cálculo: funciona sin conexión después de la primera visita, y en
 
 ```
 web/
-├── src/                 interfaz (React + Tailwind): formularios, resultados, memoria, login
-├── public/py-worker.js  worker que arranca Pyodide y llama a ingrohydra.web_api
-├── scripts/             preparar.mjs (copia Pyodide) y empaquetar_python.py (zip con ingrohydra + motor de memorias)
+├── src/                 interfaz (React + Tailwind): formularios, resultados y memoria
+├── ingro.json           nombre de la herramienta y qué carga el motor de Python (lo lee shared/web/preparar.mjs)
+├── scripts/             empaquetar_python.py (zip con ingrohydra + motor de memorias)
 └── ../ingrohydra/web_api.py   puerta de entrada Python <-> JavaScript (JSON), con sus tests en ../tests/test_web_api.py
 ```
+
+Lo común a todas las webs (barra de arriba, guardar y abrir, login, motor de Python, uso sin conexión) está en
+`../../shared/web` (ver su README); acá queda solo lo propio de la herramienta.
 
 ## Desarrollo
 
@@ -34,19 +37,14 @@ cd .. && PYTHONPATH=../shared python -m pytest -q tests/test_web_api.py
 
 ## Qué incluye y qué no (todavía)
 
-- Incluye: las 4 pestañas con cálculo en vivo, memoria de cálculo (pantalla, imprimir / guardar PDF, texto), memoria
-  completa, guardar y abrir datos (`.json`), datos de la obra, y uso sin conexión.
-- No incluye todavía: los esquemas dibujados de canal, captación y perfil de la red, ni la exportación a Word.
+- Incluye: las 4 pestañas con cálculo en vivo, los esquemas de canal, captación y perfil de la red, memoria de cálculo
+  (pantalla, imprimir / guardar PDF, texto), memoria completa, guardar y abrir datos (`.json`), deshacer, datos de la
+  obra y uso sin conexión.
+- No incluye todavía: la exportación a Word.
   El PDF sale del diálogo de impresión del navegador (no del motor de escritorio, así que la paginación difiere).
 
-## Publicar en Firebase
+## Publicar
 
-Sitio de Hosting propio (`ingrotools-hydra`), así no pisa a Entrepisos (que usa el sitio principal del proyecto).
-
-1. Una sola vez: `firebase hosting:sites:create ingrotools-hydra`.
-2. Authentication: activar **Correo electrónico/contraseña** (y Google, opcional) y crear el usuario; los mails
-   autorizados están en `.env.firebase` (`VITE_ALLOWED_EMAILS`). Ver el README de Entrepisos.
-3. `npm run build:web` (genera `dist-web/` con login; necesita Python 3 para empaquetar) y `firebase deploy`.
-   La URL queda `https://ingrotools-hydra.web.app`.
-
-Al cambiar la app, subir `VERSION` en `public/sw.js`.
+Se publica junto con las demás en el sitio unificado: ver `../../portal/README.md`. La cuenta de Authentication y los
+mails autorizados (`.env.firebase`) se explican en el README de Entrepisos. El service worker cambia de versión solo:
+`npm run preparar` la calcula a partir de lo que se publica.

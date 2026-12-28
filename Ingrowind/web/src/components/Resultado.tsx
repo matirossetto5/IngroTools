@@ -1,9 +1,8 @@
 import React from 'react';
-import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoria, imprimirMemoriaDiferida } from '../memoriaArchivo';
+import type { EstadoCalculo } from '@comun/calculo';
+import { Avisos, ErrorCalculo, Memoria, SinResultado } from '@comun/resultado';
 import { pedirEsquema } from '../python';
-import type { Vistas } from '../types';
-import type { EstadoCalculo } from '../hook';
+import type { Resultado, Vistas } from '../types';
 import { PanelVistas, limpiarSvg } from './Vistas';
 
 // Todos los esquemas 2D de la tipología (con las opciones por defecto), para que vayan al final de la memoria impresa
@@ -21,29 +20,13 @@ const esquemasParaImprimir = async (tipo: string, datos: Record<string, string>,
   return partes.length ? `<h2 style="break-before:page">Esquemas</h2>${partes.join('')}` : '';
 };
 
-export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; encabezado: string; figuras?: () => Promise<string> }> =
-  ({ titulo, archivo, html, txt, encabezado, figuras }) => (
-    <section className="bg-white rounded-xl border border-slate-200 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <h2 className="text-sm font-semibold text-slate-700">{titulo}</h2>
-        <div className="flex gap-2">
-          <Boton onClick={() => (figuras
-            ? imprimirMemoriaDiferida(titulo, figuras().then((f) => encabezado + html + f))
-            : imprimirMemoria(titulo, encabezado + html))}>Imprimir / guardar PDF</Boton>
-          <Boton onClick={() => descargarTexto(`${archivo}.txt`, txt)}>Descargar texto</Boton>
-        </div>
-      </div>
-      <div className="overflow-x-auto memoria" dangerouslySetInnerHTML={{ __html: html }} />
-    </section>
-  );
-
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; tipo: string; datos: Record<string, string>; titulo: string; archivo: string; encabezado: string }> =
-  ({ calculo, tipo, datos, titulo, archivo, encabezado }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; tipo: string; datos: Record<string, string>; titulo: string; archivo: string; obra: string; encabezado: string }> =
+  ({ calculo, tipo, datos, titulo, archivo, obra, encabezado }) => {
     const r = calculo.resultado;
-    if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
+    if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
-        {!r.ok && <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{r.error}</div>}
+        {!r.ok && <ErrorCalculo>{r.error}</ErrorCalculo>}
         {r.ok && r.tarjetas && (
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             {r.tarjetas.map((t, i) => (
@@ -55,22 +38,18 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; tipo: string; da
             ))}
           </div>
         )}
-        {r.ok && r.avisos && r.avisos.length > 0 && (
-          <ul className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs p-3 space-y-1">
-            {r.avisos.map((a, i) => <li key={i}>⚠ {a}</li>)}
-          </ul>
-        )}
+        {r.ok && <Avisos avisos={r.avisos} />}
         {r.ok && r.vistas && r.vistas.casos3d.length > 0 && (
           <PanelVistas tipo={tipo} datos={datos} vistas={r.vistas} activo={calculo.estado === 'listo'} />
         )}
         {r.ok && r.comparacion_html && (
           <details className="bg-white rounded-xl border border-slate-200 p-4">
             <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Comparación 2005 / 2025</summary>
-            <div className="overflow-x-auto mt-3 memoria" dangerouslySetInnerHTML={{ __html: r.comparacion_html }} />
+            <div className="overflow-x-auto mt-3" dangerouslySetInnerHTML={{ __html: r.comparacion_html }} />
           </details>
         )}
         {r.ok && r.memoria_html && r.memoria_txt && (
-          <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado}
+          <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado}
             figuras={r.vistas?.esquemas.length ? () => esquemasParaImprimir(tipo, datos, r.vistas!) : undefined} />
         )}
       </div>

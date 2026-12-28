@@ -78,7 +78,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         { id: 'deck-detalles', label: 'Detalles Alcor 75' },
       ]} />
 
-      <div id="deck-verificaciones" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div id="deck-verificaciones" className="scroll-mt-14 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
           <h3 className="font-semibold text-slate-800">Verificaciones de Diseño</h3>
           <span className="text-xs bg-slate-200 text-slate-600 px-2 py-1 rounded">Alcor 75 cal. {inputs.gauge} — {r.totalThickness} mm</span>
@@ -111,7 +111,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         </div>
       )}
 
-      <div id="deck-montaje" className="scroll-mt-32 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+      <div id="deck-montaje" className="scroll-mt-14 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
         <div className="flex items-center gap-2 mb-4 border-b pb-2">
           <Layers size={18} className="text-slate-600" />
           <h3 className="font-semibold text-slate-800">Detalles Constructivos</h3>
@@ -170,7 +170,7 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, project, takeof
         </div>
       )}
 
-      <div id="deck-tabla" className="scroll-mt-32 bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+      <div id="deck-tabla" className="scroll-mt-14 bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200">
           <h3 className="font-semibold text-slate-800 text-sm">{r.table.name} — cal. {inputs.gauge}, losa de {r.totalThickness} mm (kg/m²)</h3>
         </div>

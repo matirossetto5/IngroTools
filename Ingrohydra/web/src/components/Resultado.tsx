@@ -1,9 +1,7 @@
 import React from 'react';
-import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
+import type { EstadoCalculo } from '@comun/calculo';
+import { Avisos, ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
 import type { Esquema, Resultado } from '../types';
-
-export type EstadoCalculo = { estado: 'calculando' | 'listo'; resultado: Resultado | null };
 
 // Los esquemas en la memoria impresa (cada uno sin cortarse entre páginas).
 export const esquemasHtml = (esquemas: Esquema[] = []): string => esquemas.map((e) =>
@@ -22,39 +20,20 @@ const Esquemas: React.FC<{ esquemas: Esquema[] }> = ({ esquemas }) => (
   </details>
 );
 
-export const Memoria: React.FC<{ titulo: string; archivo: string; html: string; txt: string; figuras?: string }> = ({ titulo, archivo, html, txt, figuras = '' }) => (
-  <section className="bg-white rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-      <h2 className="text-sm font-semibold text-slate-700">{titulo}</h2>
-      <div className="flex gap-2">
-        <Boton onClick={() => imprimirMemoria(titulo, html + figuras)}>Imprimir / guardar PDF</Boton>
-        <Boton onClick={() => descargarTexto(`${archivo}.txt`, txt)}>Descargar texto</Boton>
-      </div>
-    </div>
-    <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: html }} />
-  </section>
-);
-
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string }> = ({ calculo, titulo, archivo }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string }> = ({ calculo, titulo, archivo, obra }) => {
   const r = calculo.resultado;
-  if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
+  if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
   return (
-    <div className={`space-y-4 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
-      {!r.ok && <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{r.error}</div>}
+    <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
+      {!r.ok && <ErrorCalculo>{r.error}</ErrorCalculo>}
       {r.ok && r.resumen && (
         <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className={`rounded-md px-2 py-0.5 text-xs font-bold text-white ${r.resumen.verifica ? 'bg-green-700' : 'bg-red-700'}`}>
-            {r.resumen.verifica ? 'VERIFICA' : 'NO VERIFICA'}
-          </span>
+          <Insignia ok={r.resumen.verifica} />
           <span className="text-slate-700">{r.resumen.texto}</span>
         </div>
       )}
       {r.ok && r.derivados && <p className="text-xs text-slate-500 italic">{r.derivados}</p>}
-      {r.ok && r.avisos && r.avisos.length > 0 && (
-        <ul className="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs p-3 space-y-1">
-          {r.avisos.map((a, i) => <li key={i}>⚠ {a}</li>)}
-        </ul>
-      )}
+      {r.ok && <Avisos avisos={r.avisos} />}
       {r.ok && !!r.esquemas?.length && <Esquemas esquemas={r.esquemas} />}
       {r.ok && r.filas && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -78,7 +57,9 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
           </table>
         </div>
       )}
-      {r.ok && r.memoria_html && r.memoria_txt && <Memoria titulo={`Memoria de cálculo — ${titulo}`} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} figuras={esquemasHtml(r.esquemas)} />}
+      {r.ok && r.memoria_html && r.memoria_txt && (
+        <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} figuras={() => esquemasHtml(r.esquemas)} />
+      )}
     </div>
   );
 };

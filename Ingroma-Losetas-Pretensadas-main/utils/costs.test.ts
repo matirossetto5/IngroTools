@@ -5,7 +5,7 @@ import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK } from "./steelDeck";
 import { DEFAULT_SEARCH, rankByCost, searchAll } from "./optimizer";
 import { DEFAULT_INPUTS } from "../constants";
-import { parseCase, serializeCase, EMPTY_PROJECT } from "./projectFile";
+import { normalizeCase, EMPTY_PROJECT } from "./projectFile";
 import { shapSectionGeometry, stadiumArea, voidWidth } from "../components/Schemes";
 import { SHAP_CATALOG } from "../constants";
 
@@ -79,10 +79,8 @@ describe("análisis económico", () => {
       system: "losetas" as const, project: EMPTY_PROJECT, losetas: DEFAULT_INPUTS, steelDeck: DEFAULT_STEEL_DECK,
       search: DEFAULT_SEARCH, takeoff: { ...DEFAULT_TAKEOFF_SETTINGS, currency: "US$", prices },
     };
-    const r = parseCase(serializeCase(state));
-    expect(r.ok && r.state.takeoff).toEqual(state.takeoff);
-    const raro = parseCase(serializeCase({ ...state, takeoff: { ...state.takeoff, prices: { a: -2, b: 5 } } }));
-    expect(raro.ok && raro.state.takeoff.prices).toEqual({ b: 5 });
+    expect(normalizeCase(state).takeoff).toEqual(state.takeoff);
+    expect(normalizeCase({ ...state, takeoff: { ...state.takeoff, prices: { a: -2, b: 5 } } }).takeoff.prices).toEqual({ b: 5 });
   });
 
   it("buscador por costo: primero las que verifican con todos los precios, de la más barata a la más cara", () => {

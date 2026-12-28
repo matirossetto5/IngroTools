@@ -5,3 +5,6 @@ dist-web/
 public/pyodide/
 .env*.local
 public/py/
+# Generados por shared/web/preparar.mjs
+public/sw.js
+public/py-worker.js

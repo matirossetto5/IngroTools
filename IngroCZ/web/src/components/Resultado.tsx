@@ -1,13 +1,8 @@
 import React, { useRef } from 'react';
+import type { EstadoCalculo } from '@comun/calculo';
+import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
 import { Esquemas, GraficosCombinacion, SelectorDiagrama, useSeleccionDiagrama } from './Diagramas';
-import { Boton } from '../ui';
-import { descargarTexto, imprimirMemoria } from '../memoriaArchivo';
-import type { EstadoCalculo } from '../hook';
 import type { Resultado, Tramo } from '../types';
-
-const Insignia: React.FC<{ ok: boolean }> = ({ ok }) => (
-  <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded text-white ${ok ? 'bg-green-700' : 'bg-red-700'}`}>{ok ? 'VERIFICA' : 'NO VERIFICA'}</span>
-);
 
 const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
   <section className="space-y-3">
@@ -50,9 +45,9 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
   </section>
 );
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; archivo: string; encabezado: string }> =
-  ({ calculo, titulo, archivo, encabezado }) => {
-    const r: Resultado | null = calculo.resultado;
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string }> =
+  ({ calculo, titulo, archivo, obra, encabezado }) => {
+    const r = calculo.resultado;
     const { sel, setSel } = useSeleccionDiagrama(r?.diagramas);
     const figuras = useRef<HTMLDivElement>(null);
     // La memoria impresa lleva los esquemas y los diagramas tal como se ven (combinación y plano elegidos).
@@ -60,8 +55,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
       const svgs = [...(figuras.current?.querySelectorAll('svg') ?? [])].map((s) => `<div style="break-inside:avoid;margin:6px 0">${s.outerHTML}</div>`);
       return svgs.length ? `<h3>Esquemas y diagramas</h3>${svgs.join('')}` : '';
     };
-    if (!r) return <p className="text-sm text-slate-500 p-4">{calculo.estado === 'calculando' ? 'Calculando…' : 'Completá los datos.'}</p>;
-    if (!r.ok) return <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{r.error}</div>;
+    if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
+    if (!r.ok) return <ErrorCalculo>{r.error}</ErrorCalculo>;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
         {r.tramos?.map((t) => <TarjetaTramo key={t.clave} t={t} />)}
@@ -83,16 +78,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo; titulo: string; 
             </details>
           </div>
         )}
-        <section className="bg-white rounded-xl border border-slate-200 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="text-sm font-semibold text-slate-700">Memoria de cálculo</h2>
-            <div className="flex gap-2">
-              <Boton onClick={() => imprimirMemoria(`Memoria — ${titulo}`, encabezado + (r.informe_html ?? '') + figurasHtml())}>Imprimir / guardar PDF</Boton>
-              <Boton onClick={() => descargarTexto(`${archivo}.txt`, r.informe_txt ?? '')}>Descargar texto</Boton>
-            </div>
-          </div>
-          <div className="overflow-x-auto memoria" dangerouslySetInnerHTML={{ __html: r.informe_html ?? '' }} />
-        </section>
+        <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} encabezado={encabezado}
+          html={r.informe_html ?? ''} txt={r.informe_txt ?? ''} figuras={figurasHtml} />
       </div>
     );
   };

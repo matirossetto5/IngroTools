@@ -74,6 +74,33 @@ def barra_marca(producto: str, subtitulo: str = "", volver: QPushButton | None =
 _ACTIVA: weakref.ref | None = None
 
 
+def leer_identificacion() -> dict[str, str]:
+    """Datos de la obra con los que arranca una herramienta: los de la obra del tablero desde la que se abrió o, si se
+    abrió suelta, los últimos que se cargaron en cualquiera de las herramientas."""
+    from ingro_brand import obras
+    obra = obras.obra_activa()
+    if obra is not None:
+        return {campo: obra.datos.get(campo, "") for campo in obras.CAMPOS}
+    ajustes = QSettings("INGROMA", "proyecto")
+    return {campo: str(ajustes.value(campo, "") or "") for campo in obras.CAMPOS}
+
+
+def guardar_identificacion(datos: dict[str, str]) -> None:
+    """Recuerda los datos de la obra: en la propia obra si se abrió desde una, y si no para la próxima sesión."""
+    from ingro_brand import obras
+    obra = obras.obra_activa()
+    if obra is not None:
+        obra.datos.update(datos)
+        try:
+            obra.guardar()
+        except OSError:
+            pass  # carpeta de la obra sin permiso o movida: los datos siguen en pantalla
+        return
+    ajustes = QSettings("INGROMA", "proyecto")
+    for campo, valor in datos.items():
+        ajustes.setValue(campo, valor)
+
+
 class IdentificacionBar(QWidget):
     """Datos de la obra, comunes a todas las pestañas y a todas las memorias de la herramienta."""
 
@@ -85,7 +112,6 @@ class IdentificacionBar(QWidget):
         super().__init__(parent)
         self.setObjectName("identificacionBar")
         self._edits: dict[str, QLineEdit] = {}
-        self._recordar = recordar
         fila = QHBoxLayout(self)
         fila.setContentsMargins(16, 6, 16, 6)
         fila.setSpacing(8)
@@ -99,28 +125,12 @@ class IdentificacionBar(QWidget):
             fila.addWidget(edit, 0 if etiqueta == "Revisión" else 1)
             if recordar:
                 edit.editingFinished.connect(self._guardar)
-        # Abierta desde una obra del tablero: los datos son los de la obra (y lo que se edite vuelve a la obra).
-        from ingro_brand import obras
-        self._obra = obras.obra_activa() if recordar else None
-        if self._obra is not None:
-            self.establecer(self._obra.datos)
-        elif recordar:
-            ajustes = QSettings("INGROMA", "proyecto")
-            for etiqueta, edit in self._edits.items():
-                edit.setText(str(ajustes.value(etiqueta, "") or ""))
+        if recordar:  # si se abrió desde una obra del tablero son los de la obra, y lo que se edite vuelve a la obra
+            self.establecer(leer_identificacion())
         _ACTIVA = weakref.ref(self)
 
     def _guardar(self) -> None:
-        if self._obra is not None:
-            self._obra.datos.update(self.datos())
-            try:
-                self._obra.guardar()
-            except OSError:
-                pass  # carpeta de la obra sin permiso o movida: los datos siguen en pantalla
-            return
-        ajustes = QSettings("INGROMA", "proyecto")
-        for etiqueta, edit in self._edits.items():
-            ajustes.setValue(etiqueta, edit.text().strip())
+        guardar_identificacion(self.datos())
 
     def datos(self) -> dict[str, str]:
         """Etiqueta -> texto ingresado (las memorias omiten los vacíos)."""

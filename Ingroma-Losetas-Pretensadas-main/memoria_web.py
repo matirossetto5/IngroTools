@@ -81,13 +81,7 @@ def memoria_desde_json(texto: str, rasterizar: Callable[[str], object] | None = 
         datos=_pares(datos.get("datos")),
         resultados=_pares(datos.get("resultados")),
         proyecto=DatosProyecto(obra=p.get("obra", ""), comitente=p.get("comitente", ""),
-                               ubicacion=p.get("ubicacion", ""), calculista=calculista),
+                               ubicacion=p.get("ubicacion", ""), calculista=calculista,
+                               revision=p.get("revision", "").strip() or "0"),
         alcance=ALCANCE,
     )
-
-
-def nombre_base(texto: str, defecto: str = "memoria_entrepiso") -> str:
-    try:
-        return str(json.loads(texto).get("nombreBase") or defecto)
-    except (ValueError, AttributeError):
-        return defecto

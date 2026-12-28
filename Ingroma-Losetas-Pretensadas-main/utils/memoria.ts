@@ -33,7 +33,6 @@ export interface BloqueNeutro {
 
 export interface MemoriaNeutra {
   app: "INGROMA Entrepisos";
-  nombreBase: string;
   titulo: string;
   subtitulo: string;
   producto: string;
@@ -316,7 +315,7 @@ export const memoriaShap = (
   detalles(b, "10. Detalles Constructivos (Ficha SHAP)", shapFigureSet(geometry.hasTopping, !!results.cantilever));
 
   return {
-    app: PRODUCTO, nombreBase: "memoria_entrepiso_shap",
+    app: PRODUCTO,
     titulo: "Verificación de losa hueca pretensada SHAP",
     subtitulo: "Ficha técnica SHAP LHP rev. 0.7 — CIRSOC 201",
     producto: PRODUCTO,
@@ -535,7 +534,7 @@ export const memoriaSteelDeck = (
   detalles(b, "11. Detalles Constructivos (Alcor 75)", alcorFigureSet({ connectors: inputs.connectors, shored: un.required, cantilever: !!r.cantilever }));
 
   return {
-    app: PRODUCTO, nombreBase: "memoria_entrepiso_steeldeck",
+    app: PRODUCTO,
     titulo: "Verificación de losa con placa colaborante",
     subtitulo: "Alcor 75 — SDI C-2017 / CIRSOC 201",
     producto: PRODUCTO,

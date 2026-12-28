@@ -1,0 +1,11 @@
+{
+  "id": "ingrocz",
+  "nombre": "IngroCZ",
+  "python": {
+    "zip": "ingrocz.zip",
+    "modulo": "web_api",
+    "paquetes": [
+      "numpy"
+    ]
+  }
+}

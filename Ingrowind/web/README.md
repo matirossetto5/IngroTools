@@ -10,20 +10,22 @@ falta servidor de cálculo: funciona sin conexión después de la primera visita
 
 ```
 web/
-├── src/                 interfaz (React + Tailwind): formulario genérico, resultados, memoria, login y el visor 3D
+├── src/                 interfaz (React + Tailwind): campos propios del viento, resultados y el visor 3D
 │                        (visor3d.ts + components/Visor3D.tsx, traducción del visor de escritorio a un canvas)
-├── public/py-worker.js  worker que arranca Pyodide y llama a web_api (carga matplotlib con el primer esquema 2D)
+├── ingro.json           nombre y qué carga el motor de Python (matplotlib, recién con el primer esquema 2D)
 ├── vendor/              ruedas de Pyodide para los esquemas 2D (matplotlib y sus dependencias)
-├── scripts/             preparar.mjs (copia Pyodide y vendor/) y empaquetar_python.py (zip con viento102,
-│                        ejecutores, escenas 3D y esquemas)
+├── scripts/             empaquetar_python.py (zip con viento102, ejecutores, escenas 3D y esquemas)
 └── ../web_api.py        puente Python <-> JavaScript (JSON): especificación de los formularios, lectura de datos
                          y tarjetas; sus tests (con paridad contra las páginas de escritorio) están en
                          ../gui/test_web_api.py
 ```
 
 Los formularios **no están escritos a mano en la web**: `web_api.py` describe secciones, campos, opciones y
-condiciones («este campo solo se ve con la norma 2005») y `src/components/Formulario.tsx` los dibuja. Para agregar o
+condiciones («este campo solo se ve con la norma 2005») y el formulario común (`shared/web/tipologias.tsx`) los dibuja. Para agregar o
 mover un campo se toca solo `web_api.py` (y el test de paridad avisa si deja de coincidir con el escritorio).
+
+Lo común a todas las webs (barra de arriba, guardar y abrir, login, motor de Python, uso sin conexión) está en
+`../../shared/web` (ver su README); acá queda solo lo propio de la herramienta.
 
 ## Desarrollo
 
@@ -54,20 +56,14 @@ cd .. && PYTHONPATH=../shared python -m pytest -q gui/test_web_api.py
   (`reportes/escena_3d.py`, `reportes/escenas_tipologias.py`) y el navegador solo las pinta: girar, desplazar,
   acercar (también con dos dedos), vistas planta / frente / lateral y la presión de cada cara al tocarla.
 - **Esquemas 2D** (los mismos dibujos de matplotlib del escritorio, en SVG): zonas en planta de la nave, mapa de zonas
-  de C&R, cartel (elevación y Caso C) y corte de la cubierta curva. matplotlib (unos 13 MB) se descarga recién con el
+  de C&R, cartel (elevación y Caso C) y corte de la cubierta curva. matplotlib (unos 9 MB) se descarga recién con el
   primer esquema y después queda guardado para usar sin conexión; el modelo 3D no lo necesita.
 - No incluye todavía: la animación del viento del visor 3D, el asistente de Kzt, el mapa de viento y las citas con
   enlace al reglamento (son de la interfaz de escritorio), ni la exportación a PDF del motor de escritorio (el PDF
   sale del diálogo de impresión del navegador, así que la paginación difiere).
 
-## Publicar en Firebase
+## Publicar
 
-Sitio de Hosting propio (`ingrotools-wind`), así no pisa a Entrepisos (sitio principal) ni a Ingrohydra.
-
-1. Una sola vez: `firebase hosting:sites:create ingrotools-wind`.
-2. Authentication: activar **Correo electrónico/contraseña** (y Google, opcional) y crear el usuario; los mails
-   autorizados están en `.env.firebase` (`VITE_ALLOWED_EMAILS`). Ver el README de Entrepisos.
-3. `npm run build:web` (genera `dist-web/` con login; necesita Python 3 para empaquetar) y `firebase deploy`.
-   La URL queda `https://ingrotools-wind.web.app`.
-
-Al cambiar la app, subir `VERSION` en `public/sw.js`.
+Se publica junto con las demás en el sitio unificado: ver `../../portal/README.md`. La cuenta de Authentication y los
+mails autorizados (`.env.firebase`) se explican en el README de Entrepisos. El service worker cambia de versión solo:
+`npm run preparar` la calcula a partir de lo que se publica.

@@ -452,10 +452,6 @@ QScrollBar::handle:horizontal {
     border: 1px solid #3d5a80;
 }
 
-#moduleCard[disponible="false"] {
-    background-color: #f6f7f9;
-}
-
 #moduleCardTitle {
     font-size: 15px;
     font-weight: 700;
@@ -465,24 +461,6 @@ QScrollBar::handle:horizontal {
 #moduleCardDescription {
     color: #64738a;
     font-size: 12px;
-}
-
-#moduleCardStatusBadge[ready="true"] {
-    color: #3f7d63;
-    background-color: #e8f2ec;
-    border-radius: 4px;
-    padding: 2px 8px;
-    font-size: 11px;
-    font-weight: 600;
-}
-
-#moduleCardStatusBadge[ready="false"] {
-    color: #9c7a3c;
-    background-color: #f5efe4;
-    border-radius: 4px;
-    padding: 2px 8px;
-    font-size: 11px;
-    font-weight: 600;
 }
 
 #shellSidebar {

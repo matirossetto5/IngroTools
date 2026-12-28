@@ -1,3 +1,5 @@
+import { IDENT_VACIA, type Identificacion } from '@comun/obra';
+
 export type Pestana = 'canales' | 'bajantes' | 'conductales' | 'presion';
 export const PESTANAS: { id: Pestana; nombre: string; memoria: string }[] = [
   { id: 'canales', nombre: 'Canales', memoria: 'Canal' },
@@ -35,8 +37,6 @@ export type Resultado = {
   esquemas?: Esquema[];
 };
 
-export type Identificacion = { Obra: string; Comitente: string; Ubicación: string; Profesional: string; Revisión: string };
-export const IDENT_VACIA: Identificacion = { Obra: '', Comitente: '', Ubicación: '', Profesional: '', Revisión: '' };
 
 // Los campos numéricos se guardan como texto para poder escribir «0,5» o dejar el campo vacío mientras se edita;
 // Python acepta coma o punto decimal.

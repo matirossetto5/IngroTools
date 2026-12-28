@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { Hipotesis } from '@comun/tipologias';
 import { pedirEsquema } from '../python';
-import type { Hipotesis } from '../types';
 
 // Esquemas de la fundación: las mismas figuras de matplotlib que la pestaña «Esquemas» del escritorio (planta, cortes,
 // tronco, cargas pésimas, 3D y diagramas V/M de la base combinada). Python las arma como SVG con los datos del último

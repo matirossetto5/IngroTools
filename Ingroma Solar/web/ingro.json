@@ -1,0 +1,20 @@
+{
+  "id": "solar",
+  "nombre": "Solar",
+  "python": {
+    "zip": "solar.zip",
+    "modulo": "web_api",
+    "paquetes": [
+      "numpy",
+      "pandas",
+      "scipy",
+      "h5py",
+      "pydantic",
+      "requests",
+      "tzdata"
+    ],
+    "ruedas": [
+      "pvlib-0.16.1-py3-none-any.whl"
+    ]
+  }
+}

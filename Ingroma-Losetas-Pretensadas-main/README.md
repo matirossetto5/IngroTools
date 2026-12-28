@@ -19,7 +19,8 @@
 - **Esquemas y dibujos**: corte transversal y esquema longitudinal de cada sistema dibujados con los datos del caso, y los
   detalles constructivos de los fabricantes (ficha SHAP LHP rev. 0.7; detalles constructivos Alcor 75 rev. 22 y su guía
   rápida de instalación), en el panel y en la memoria.
-- **Proyecto y casos**: datos de la obra y del profesional en las memorias (con firma) y guardar/abrir el caso en un archivo.
+- **Datos de la obra y archivos**: obra y profesional en las memorias (con firma); abrir, guardar y deshacer, con aviso si
+  quedan cambios sin guardar. Los archivos `.entrepiso.json` sirven en el escritorio y en la web.
 
 La carpeta conserva el nombre `Ingroma-Losetas-Pretensadas-main` para no romper el shell ni los accesos existentes.
 
@@ -30,7 +31,7 @@ internet para calcular.
 ## Usarla
 
 ```bash
-python -m pip install PySide6
+python -m pip install PySide6 numpy matplotlib pillow python-docx
 python run_local.py          # abre la ventana (también se lanza desde el shell INGROMA)
 ```
 
@@ -41,7 +42,7 @@ npm install
 npm run dev                  # servidor de desarrollo (http://localhost:3000)
 npm run build                # regenera www/ (se versiona: el escritorio usa esa carpeta)
 npm test                     # tests de la lógica de cálculo (vitest)
-python -m pytest tests       # tests del lanzador: servidor local y manejo de la clave
+python -m pytest tests       # tests de escritorio: servidor local, ventana y memoria
 ```
 
 **Después de tocar el código de `components/`, `utils/` o `constants.ts`, correr `npm run build` y commitear `www/`.**
@@ -59,7 +60,8 @@ La integración continua lo verifica: falla si `www/` no coincide con lo que gen
 | `utils/steelDeck.ts` | Verificación del steel deck: tablas del fabricante + verificaciones teóricas complementarias. |
 | `types.ts` | Tipos de entrada y resultado. |
 | `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo) |
-| `run_local.py` | Lanzador de escritorio: servidor local + ventana Qt. |
+| `run_local.py`, `ventana.py` | Escritorio: servidor local y ventana Qt (menú Archivo, guardar, aviso al cerrar, precios recordados). |
+| `utils/documento.ts`, `utils/projectFile.ts` | El caso: qué se guarda y cómo se completa al abrirlo. Lo demás (autoguardado, archivos, login) está en `../shared/web`. |
 | `NOTAS_TECNICAS.md` | Supuestos y puntos a revisar del cálculo (**leer antes de usar los resultados en un proyecto**). |
 
 ## Servidor local
@@ -80,9 +82,9 @@ reevaluarlo si se quiere embeber el módulo en el shell.
 ## Versión web instalable (PWA)
 
 `npm run build` deja en `www/` una web instalable: `manifest.webmanifest`, `sw.js` (service worker) e `icons/`.
-Se publica `www/` en cualquier hosting estático con HTTPS (Vercel, Netlify…); en el celular se instala con
-«Agregar a pantalla de inicio» (Safari) o «Instalar app» (Chrome) y funciona sin conexión tras la primera visita.
-El service worker no se registra en la ventana Qt de escritorio. Al cambiar la app, subir `VERSION` en `public/sw.js`.
+Publicada con HTTPS, en el celular se instala con «Agregar a pantalla de inicio» (Safari) o «Instalar app» (Chrome) y
+funciona sin conexión tras la primera visita.
+El service worker no se registra en la ventana Qt de escritorio y cambia de versión solo (`npm run preparar`).
 
 ### Publicar en Firebase
 

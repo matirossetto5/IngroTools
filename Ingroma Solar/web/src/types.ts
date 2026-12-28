@@ -1,17 +1,8 @@
+import { IDENT_VACIA } from '@comun/obra';
+import type { EstadoTipologias, Tipologia } from '@comun/tipologias';
+
 // Tipos de lo que intercambian la interfaz y el puente de Python (`web_api.py`).
 
-export type Condicion = Record<string, string[]>;
-
-type Base = { etiqueta: string; si?: Condicion; ayuda?: string };
-export type Campo =
-  | (Base & { tipo: 'num'; k: string; unidad?: string })
-  | (Base & { tipo: 'texto'; k: string })
-  | (Base & { tipo: 'combo'; k: string; opciones: [string, string][]; unidad?: string })
-  | (Base & { tipo: 'check'; k: string })
-  | (Base & { tipo: 'nota' });
-
-export type Seccion = { titulo: string; abierta: boolean; campos: Campo[]; si?: Condicion };
-export type Tipologia = { id: string; titulo: string; secciones: Seccion[]; defectos: Record<string, string> };
 export type Ciudad = { etiqueta: string; lat: number; lon: number; alt: number; clima: string };
 export type Catalogos = { tipologias: Tipologia[]; ciudades: Ciudad[] };
 
@@ -30,9 +21,7 @@ export type Resultado = {
   advertencias?: string[]; avisos_internos?: string[]; ofertas?: Oferta[]; graficos_clima?: Grafico[];
 };
 
-export type Estado = {
-  tipologia: string;
-  datos: Record<string, Record<string, string>>; // solo lo que difiere de los valores iniciales
-};
+// Solar no usa los datos de obra ni hipótesis: el nombre del cliente es un campo más del formulario.
+export type Estado = EstadoTipologias;
 
-export const ESTADO_INICIAL: Estado = { tipologia: 'rapida', datos: {} };
+export const ESTADO_INICIAL: Estado = { tipologia: 'rapida', ident: IDENT_VACIA, datos: {}, hipotesis: {} };

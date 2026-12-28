@@ -4,10 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "build:web": "vite build --mode firebase --outDir dist-web",
-    "preview": "vite preview",
+    "preparar": "node ../shared/web/preparar.mjs",
+    "dev": "npm run preparar && vite",
+    "build": "npm run preparar && vite build",
+    "build:web": "npm run preparar && vite build --mode firebase --outDir dist-web",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

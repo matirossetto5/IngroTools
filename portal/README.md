@@ -13,7 +13,7 @@ Un solo link (`https://ingrotools.web.app`) con un menú y las herramientas en c
 | `/solar/` | Ingroma Solar, cotización rápida (`Ingroma Solar/web`) |
 
 Todas comparten dominio, así que **se inicia sesión una sola vez**. Cada herramienta conserva su service worker,
-su caché sin conexión y sus datos guardados; no se modificó su código (todas se compilan con rutas relativas).
+su caché sin conexión y sus datos guardados. Desde cada una se vuelve con «← Menú», que avisa si hay cambios sin guardar.
 
 ## Armar y publicar
 

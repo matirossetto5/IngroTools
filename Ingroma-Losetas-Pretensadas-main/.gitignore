@@ -1,2 +1,4 @@
 dist-web/
 .firebase/
+# Generado por shared/web/preparar.mjs (la copia de www/ sí se versiona)
+public/sw.js

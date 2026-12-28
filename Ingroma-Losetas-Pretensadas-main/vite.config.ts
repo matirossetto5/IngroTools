@@ -1,20 +1,6 @@
-import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { configWeb } from '../shared/web/vite';
 
-export default defineConfig(() => {
-    return {
-      server: {
-        port: 3000,
-        host: '127.0.0.1', // solo esta PC: el servidor de desarrollo no debe quedar abierto a la red
-      },
-      base: './',
-      build: { outDir: 'www', emptyOutDir: true },
-      plugins: [react()],
-      resolve: {
-        alias: {
-          '@': path.resolve(__dirname, '.'),
-        }
-      }
-    };
-});
+// `www/` se versiona: es la interfaz que abre la ventana de escritorio (run_local.py).
+export default defineConfig(configWeb(3000, [react()], { salida: 'www' }));

@@ -1,4 +1,4 @@
-import { InputState, CalculationResult, VerificationCheck, DeflectionData, ShearResultPoint, CalculationDetails } from "../types";
+import { InputState, CalculationResult, VerificationCheck, ShearResultPoint, CalculationDetails } from "../types";
 import { SHAP_CATALOG, SHAP_TOPPING, CONCRETE_DENSITY, GRAVITY } from "../constants";
 import { designCantilever, shapCantileverLimit } from "./cantilever";
 

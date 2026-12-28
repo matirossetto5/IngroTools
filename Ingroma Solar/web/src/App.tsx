@@ -1,37 +1,37 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Boton } from './ui';
-import { Formulario } from './components/Formulario';
+import { useEffect, useMemo, useState } from 'react';
+import { AvisoArchivo, Cabecera } from '@comun/Cabecera';
+import { useCalculo } from '@comun/calculo';
+import { useDocumento } from '@comun/documento';
+import { useCatalogos } from '@comun/python';
+import { BarraTipologia, conValores, Formulario, numero, valoresDe, type Valores } from '@comun/tipologias';
+import { EstadoMotor } from '@comun/ui';
 import { PanelResultado } from './components/Resultado';
-import { useCalculo } from './hook';
-import { cargarCatalogos, python } from './python';
 import { pedirClima, type OrigenClima, type Tmy } from './clima';
-import { descargar } from './memoriaArchivo';
-import { guardarEstado, leerEstado, normalizarEstado } from './storage';
-import type { Catalogos, Estado } from './types';
+import { calcular } from './python';
+import { DOCUMENTO } from './storage';
+import type { Catalogos, Resultado } from './types';
+
+const ORIGEN: Record<OrigenClima, string> = {
+  red: 'descargado ahora', incluido: 'incluido en la app', guardado: 'guardado en este dispositivo', ninguno: 'sin conexión a PVGIS',
+};
 
 export default function App() {
-  const [estado, setEstado] = useState<Estado>(leerEstado);
-  const [cat, setCat] = useState<Catalogos | null>(null);
-  const [errorPython, setErrorPython] = useState('');
+  const doc = useDocumento(DOCUMENTO);
+  const { estado, cambiar } = doc;
+  const { cat, error } = useCatalogos<Catalogos>();
   const [clima, setClima] = useState<{ tmy: Tmy | null; origen: OrigenClima; id: string; buscando: boolean }>({ tmy: null, origen: 'ninguno', id: '', buscando: true });
-  const archivo = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    python.iniciar();
-    python.listo.then(() => cargarCatalogos()).then(setCat).catch((e) => setErrorPython(String(e.message ?? e)));
-  }, []);
-  useEffect(() => guardarEstado(estado), [estado]);
+  const [intento, setIntento] = useState(0);
 
   const tipo = cat?.tipologias.find((t) => t.id === estado.tipologia) ?? cat?.tipologias[0];
-  const valores = useMemo(() => ({ ...(tipo?.defectos ?? {}), ...(tipo ? estado.datos[tipo.id] : {}) }), [tipo, estado.datos]);
+  const valores = useMemo<Valores>(() => (tipo ? valoresDe(estado, tipo) : {}), [tipo, estado]);
   // Ubicación: una ciudad de la lista (con su clima incluido) o coordenadas propias (clima pedido en el momento).
   const ubicacion = useMemo(() => {
     if (!cat) return undefined;
     if (valores.ciudad === 'coordenadas') {
-      const lat = Number((valores.lat ?? '').replace(',', '.'));
-      const lon = Number((valores.lon ?? '').replace(',', '.'));
-      const valida = valores.lat?.trim() && valores.lon?.trim() && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
-      return valida ? { clave: `${lat.toFixed(3)},${lon.toFixed(3)}`, lat, lon, archivo: undefined as string | undefined } : undefined;
+      const lat = numero(valores.lat);
+      const lon = numero(valores.lon);
+      return lat !== null && lon !== null && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+        ? { clave: `${lat.toFixed(3)},${lon.toFixed(3)}`, lat, lon, archivo: undefined } : undefined;
     }
     const c = cat.ciudades.find((x) => x.etiqueta === valores.ciudad);
     return c ? { clave: c.etiqueta, lat: c.lat, lon: c.lon, archivo: c.clima } : undefined;
@@ -50,58 +50,31 @@ export default function App() {
     }, ubicacion.archivo ? 0 : 800);
     return () => { vigente = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cat, ubicacion?.clave]);
+  }, [cat, ubicacion?.clave, intento]);
 
-  const calculo = useCalculo(tipo?.id ?? '', valores, clima.tmy, clima.id, !!tipo && !clima.buscando);
+  // Sin conexión se calculó con cielo despejado: al volver internet se pide el clima de nuevo.
+  useEffect(() => {
+    if (clima.buscando || clima.origen !== 'ninguno' || !ubicacion) return;
+    const reintentar = () => setIntento((n) => n + 1);
+    window.addEventListener('online', reintentar);
+    return () => window.removeEventListener('online', reintentar);
+  }, [clima, ubicacion]);
 
-  const cambiar = (k: string, v: string) => {
-    if (!tipo) return;
-    const nuevos = { ...valores, [k]: v };
-    const propios = Object.fromEntries(Object.entries(nuevos).filter(([c, x]) => x !== tipo.defectos[c]));
-    setEstado((e) => ({ ...e, datos: { ...e.datos, [tipo.id]: propios } }));
-  };
-  const restablecer = () => {
-    if (tipo && confirm(`¿Volver a los valores iniciales de «${tipo.titulo}»?`)) {
-      setEstado((e) => { const { [tipo.id]: _d, ...datos } = e.datos; return { ...e, datos }; });
-    }
-  };
-
-  const guardarDatos = () => descargar('solar.datos.json', new Blob([JSON.stringify({ app: 'solar', version: 1, ...estado }, null, 2)], { type: 'application/json' }));
-  const abrirDatos = async (f: File | undefined) => {
-    if (!f) return;
-    try { setEstado(normalizarEstado(JSON.parse(await f.text()))); } catch { alert('El archivo no es un archivo de datos de Ingroma Solar.'); }
-    if (archivo.current) archivo.current.value = '';
-  };
-
-  const climaTexto = clima.buscando ? 'buscando el clima del lugar…' : clima.origen === 'red' ? 'descargado ahora' : clima.origen === 'incluido' ? 'incluido en la app' : clima.origen === 'guardado' ? 'guardado en este dispositivo' : 'sin conexión a PVGIS';
+  const calculo = useCalculo<Resultado>(JSON.stringify([tipo?.id, valores, clima.id]), !!tipo && !clima.buscando,
+    () => calcular(tipo!.id, valores, clima.tmy), 350);
 
   return (
     <div className="min-h-screen">
-      <header className="bg-[#4b5532] text-white border-b-4 border-[#d1c033]">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
-          <img src="./icons/icon-192.png" alt="" className="h-8 w-8 rounded bg-white p-0.5" />
-          <h1 className="text-lg font-semibold mr-auto">Solar <span className="text-white/70 font-normal text-sm">· cotización rápida</span></h1>
-          <Boton className="!bg-transparent !text-white !border-white/40" onClick={guardarDatos}>Guardar datos</Boton>
-          <Boton className="!bg-transparent !text-white !border-white/40" onClick={() => archivo.current?.click()}>Abrir datos</Boton>
-          <input ref={archivo} type="file" accept=".json,application/json" hidden onChange={(e) => abrirDatos(e.target.files?.[0])} />
-        </div>
-      </header>
-
+      <Cabecera nombre="Solar" detalle="cotización rápida" fondo="bg-[#4b5532] border-b-4 border-[#d1c033]" doc={doc} />
       <main className="max-w-7xl mx-auto px-4 py-4 space-y-4">
-        {errorPython && <div className="rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm p-3">{errorPython}</div>}
-        {!cat && !errorPython && <p className="text-sm text-slate-500">Iniciando el motor de cálculo… (la primera vez baja unos 60 MB; después queda guardado y funciona sin conexión)</p>}
-
+        <AvisoArchivo doc={doc} />
+        <EstadoMotor listo={!!cat} error={error} megas={60} />
         {cat && tipo && (
           <>
-            <div className="flex flex-wrap items-start gap-2">
-              <p className="text-xs text-slate-500 mr-auto">Se recalcula al editar. El clima de cada ciudad es el año típico de PVGIS y queda guardado para usarlo sin conexión.</p>
-              <Boton onClick={restablecer}>Valores iniciales</Boton>
-            </div>
+            <BarraTipologia tipo={tipo} doc={doc} />
             <div className="grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] gap-4 items-start">
-              <div className="space-y-3 min-w-0">
-                <Formulario tipo={tipo} valores={valores} onChange={cambiar} />
-              </div>
-              <PanelResultado calculo={calculo} archivo="propuesta_solar" climaTexto={climaTexto} />
+              <Formulario tipo={tipo} valores={valores} onChange={(k, v) => cambiar((e) => conValores(e, tipo, { ...valoresDe(e, tipo), [k]: v }))} />
+              <PanelResultado calculo={calculo} archivo="propuesta_solar" climaTexto={clima.buscando ? 'buscando el clima del lugar…' : ORIGEN[clima.origen]} />
             </div>
           </>
         )}

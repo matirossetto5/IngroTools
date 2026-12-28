@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "preparar": "node scripts/preparar.mjs && python3 scripts/empaquetar_python.py",
+    "preparar": "node ../../shared/web/preparar.mjs && python3 scripts/empaquetar_python.py",
     "dev": "npm run preparar && vite",
     "build": "npm run preparar && vite build",
     "build:web": "npm run preparar && vite build --mode firebase --outDir dist-web",
@@ -22,6 +22,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.0",
     "autoprefixer": "^10.6.1",
+    "jsdom": "^26.1.0",
     "postcss": "^8.5.29",
     "tailwindcss": "^3.4.19",
     "typescript": "~5.8.2",

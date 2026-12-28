@@ -33,7 +33,6 @@ class ModuleInfo:
     description: str
     cwd: Path
     command: list[str]
-    ready: bool  # True = ya migrado al look de la plataforma (PySide6 + tema INGROMA)
     # Dependencias de terceros imprescindibles: pares (nombre de import, nombre
     # en pip). El shell las verifica con el intérprete del módulo ANTES de
     # lanzarlo, para avisar qué falta en vez de dejar que el módulo muera mudo.
@@ -48,7 +47,6 @@ MODULES: list[ModuleInfo] = [
         description="Diseño y cálculo de instalaciones fotovoltaicas.",
         cwd=ROOT_DIR / "Ingroma Solar",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
-        ready=True,
         requires=(("PySide6", "PySide6"), ("pvlib", "pvlib"), ("numpy", "numpy"),
                   ("pandas", "pandas"), ("scipy", "scipy"), ("pydantic", "pydantic"),
                   ("matplotlib", "matplotlib"), ("PIL", "pillow")),
@@ -59,7 +57,6 @@ MODULES: list[ModuleInfo] = [
         description="Cálculo de instalaciones pluviales e hidráulicas.",
         cwd=ROOT_DIR / "Ingrohydra",
         command=[PYTHON_PLACEHOLDER, "-m", "ui.app"],
-        ready=True,
         requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("PIL", "pillow"), ("numpy", "numpy")),
     ),
     ModuleInfo(
@@ -68,7 +65,6 @@ MODULES: list[ModuleInfo] = [
         description="Acción del viento sobre construcciones (CIRSOC 102).",
         cwd=ROOT_DIR / "Ingrowind",
         command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
-        ready=True,
         requires=(("PySide6", "PySide6"), ("matplotlib", "matplotlib"), ("pymupdf|fitz", "PyMuPDF")),
     ),
     ModuleInfo(
@@ -77,7 +73,6 @@ MODULES: list[ModuleInfo] = [
         description="Diseño y cálculo de fundaciones.",
         cwd=ROOT_DIR / "Ingroma-Fundar-main",
         command=[PYTHON_PLACEHOLDER, "run_ui_qt.py"],
-        ready=True,
         requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
                   ("PIL", "pillow")),
     ),
@@ -87,7 +82,6 @@ MODULES: list[ModuleInfo] = [
         description="Verificación de correas C y Z (CIRSOC 303).",
         cwd=ROOT_DIR / "IngroCZ",
         command=[PYTHON_PLACEHOLDER, "app.py"],
-        ready=True,
         requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"),
                   ("openpyxl", "openpyxl"), ("PIL", "pillow")),
     ),
@@ -97,7 +91,6 @@ MODULES: list[ModuleInfo] = [
         description="Losas huecas pretensadas SHAP y steel deck Alcor 75.",
         cwd=ROOT_DIR / "Ingroma-Losetas-Pretensadas-main",
         command=[PYTHON_PLACEHOLDER, "run_local.py"],
-        ready=False,
-        requires=(("PySide6", "PySide6"),),
+        requires=(("PySide6", "PySide6"), ("numpy", "numpy"), ("matplotlib", "matplotlib"), ("PIL", "pillow")),
     ),
 ]

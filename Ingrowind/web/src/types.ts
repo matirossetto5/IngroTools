@@ -1,7 +1,9 @@
+import { IDENT_VACIA } from '@comun/obra';
+import type { Condicion, EstadoTipologias, Tipologia } from '@comun/tipologias';
+
 // Tipos de lo que intercambian la interfaz y el puente de Python (`web_api.py`).
 
-export type Condicion = Record<string, string[]>;
-
+// Además de los campos comunes: valores que calcula Python (`calculado`, `derivado`) y la ciudad.
 export type Campo =
   | { tipo: 'num'; k: string; etiqueta: string; si?: Condicion; calculado?: Condicion }
   | { tipo: 'combo'; k: string; etiqueta: string; opciones: [string, string][]; si?: Condicion }
@@ -10,13 +12,9 @@ export type Campo =
   | { tipo: 'derivado'; k: string; etiqueta: string; boton?: { etiqueta: string; destino: string }; si?: Condicion }
   | { tipo: 'nota'; etiqueta: string; si?: Condicion };
 
-export type Seccion = { titulo: string; abierta: boolean; campos: Campo[]; si?: Condicion; si_altura?: { min?: number; max?: number } };
-
-export type Tipologia = { id: string; titulo: string; subtitulo: string; secciones: Seccion[]; defectos: Record<string, string> };
-
 export type Ciudad = { v: Record<string, number>; v2005: number | null };
 
-export type Catalogos = { tipologias: Tipologia[]; ciudades: Record<string, Ciudad>; personalizado: string; unidades: string[] };
+export type Catalogos = { tipologias: Tipologia<Campo>[]; ciudades: Record<string, Ciudad>; personalizado: string; unidades: string[] };
 
 export type OpcionVista = { k: string; etiqueta: string; valores: string[] };
 
@@ -39,19 +37,6 @@ export type Resultado = {
   vistas?: Vistas;
 };
 
-export const CAMPOS_IDENT = ['Obra', 'Comitente', 'Ubicación', 'Profesional', 'Revisión'] as const;
-export type Identificacion = Record<(typeof CAMPOS_IDENT)[number], string>;
+export type Estado = EstadoTipologias & { unidad: string };
 
-export type Estado = {
-  tipologia: string;
-  unidad: string;
-  ident: Identificacion;
-  datos: Record<string, Record<string, string>>;
-};
-
-export const ESTADO_INICIAL: Estado = {
-  tipologia: 'edificio_sprfv',
-  unidad: 'kN/m²',
-  ident: { Obra: '', Comitente: '', Ubicación: '', Profesional: '', Revisión: '' },
-  datos: {},
-};
+export const ESTADO_INICIAL: Estado = { tipologia: 'edificio_sprfv', unidad: 'kN/m²', ident: IDENT_VACIA, datos: {}, hipotesis: {} };
