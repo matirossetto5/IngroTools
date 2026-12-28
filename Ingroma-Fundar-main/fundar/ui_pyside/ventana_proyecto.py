@@ -6,9 +6,10 @@ Migración de `VentanaProyecto` de `fundar/ui/proyectos.py`."""
 
 from __future__ import annotations
 
+import json
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -26,12 +27,13 @@ from PySide6.QtWidgets import (
 )
 
 from ingro_brand import app_icon
+from ingro_brand.cierre import boton_volver, puede_cerrarse
+from ingro_brand.ventana import barra_marca
 
 from ..core.proyecto import Fundacion, Proyecto, TipoFundacion, carpeta_por_defecto, guardar
 from ..reporte.memoria import memoria_docx_proyecto, memoria_pdf_proyecto, memoria_txt_proyecto
 from .. import controlador as ctrl
 from .dialogos import exportar_docx_con_autoinstall
-from .marca import barra_marca
 from .pages.combinada_page import CombinadaPage
 from .pages.grilla_page import GrillaPage
 from .proyecto_dialogos import DialogoProyecto, DialogoTipoFundacion
@@ -67,8 +69,9 @@ class VentanaProyecto(QMainWindow):
         self._panel_grilla: GrillaPage | None = None
         self.panel: QWidget | None = None
         self._cambiando_lista = False
+        self._cerrado = False          # True: ya se preguntó por los cambios, closeEvent no vuelve a preguntar
 
-        self.setWindowTitle(f"Ingroma Fundar — {proyecto.nombre}")
+        self.setWindowTitle(f"Ingroma Fundar — {proyecto.nombre}[*]")
         self.setWindowIcon(app_icon())
         self.resize(1320, 880)
         if not proyecto.fundaciones:
@@ -77,7 +80,21 @@ class VentanaProyecto(QMainWindow):
                 hipotesis=ctrl.hipotesis_por_defecto()))
         self._construir()
         self._refrescar_lista()
+        self._referencia = self._foto()
         self._seleccionar(0)
+        self._reloj = QTimer(self)     # asterisco del título
+        self._reloj.setInterval(1500)
+        self._reloj.timeout.connect(lambda: self.setWindowModified(self.hay_cambios()))
+        self._reloj.start()
+
+    # ==== Cambios sin guardar ===========================================
+    def _foto(self) -> str:
+        return json.dumps(self.proyecto.to_dict(), sort_keys=True)
+
+    def hay_cambios(self) -> bool:
+        """¿Hay algo distinto de lo que está en el archivo? (comparación, no bandera: deshacer un cambio no cuenta)"""
+        self._sincronizar_actual()
+        return self._foto() != self._referencia
 
     # ==== Construcción ==================================================
     def _construir(self) -> None:
@@ -91,7 +108,7 @@ class VentanaProyecto(QMainWindow):
             menu.addAction(a)
             return a
         accion("Guardar", self._guardar, "Ctrl+S")
-        accion("Guardar como…", self._guardar_como)
+        accion("Guardar como…", self._guardar_como, "Ctrl+Shift+S")
         menu.addSeparator()
         accion("Datos del proyecto…", self._editar_datos)
         accion("Exportar informe del proyecto (PDF)", self._exportar_proyecto_pdf)
@@ -142,7 +159,8 @@ class VentanaProyecto(QMainWindow):
         lay = QVBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(barra_marca(self.proyecto.nombre, "Proyecto de fundaciones"))
+        lay.addWidget(barra_marca(self.proyecto.nombre, "Proyecto de fundaciones", boton_volver(
+            "Proyectos", self._volver, "Cerrar este proyecto y volver a la lista (si hay cambios, pregunta antes)")))
         lay.addWidget(cuerpo, 1)
         self.setCentralWidget(central)
 
@@ -206,7 +224,7 @@ class VentanaProyecto(QMainWindow):
         f.campos, f.hipotesis = datos["campos"], datos["hipotesis"]
 
     def _seleccionar(self, idx: int) -> None:
-        self._sincronizar_actual()
+        sin_cambios = not self.hay_cambios()
         self._idx_actual = idx
         self._cambiando_lista = True
         self._lista.setCurrentRow(idx)
@@ -214,6 +232,9 @@ class VentanaProyecto(QMainWindow):
         f = self.proyecto.fundaciones[idx]
         self._mostrar_panel(f.tipo)
         self.panel.cargar_datos(f.campos, f.hipotesis, nombre_fundacion=f.nombre)
+        self._sincronizar_actual()
+        if sin_cambios:                # los campos que el panel completa solo no son cambios del usuario
+            self._referencia = self._foto()
 
     def _on_seleccion(self, fila: int) -> None:
         if self._cambiando_lista or fila < 0:
@@ -290,17 +311,22 @@ class VentanaProyecto(QMainWindow):
 
     # ==== Proyecto: guardar / datos / exportar ==========================
     def _guardar(self) -> bool:
+        return self._escribir(self.ruta)
+
+    def _escribir(self, ruta: str) -> bool:
         self._sincronizar_actual()
         try:
-            guardar(self.proyecto, self.ruta)
+            guardar(self.proyecto, ruta)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "Proyecto", f"No se pudo guardar:\n{exc}")
             return False
-        QMessageBox.information(self, "Proyecto", f"Proyecto guardado en:\n{self.ruta}")
+        self.ruta = ruta
+        self._referencia = self._foto()
+        self.setWindowModified(False)
+        self.statusBar().showMessage(f"Proyecto guardado en {os.path.normpath(ruta)}", 6000)
         return True
 
     def _guardar_como(self) -> None:
-        self._sincronizar_actual()
         inicial = os.path.join(os.path.dirname(self.ruta) or carpeta_por_defecto(),
                                sanear_nombre_archivo(self.proyecto.nombre) + ".json")
         ruta, _ = QFileDialog.getSaveFileName(
@@ -310,13 +336,7 @@ class VentanaProyecto(QMainWindow):
             return
         if not os.path.splitext(ruta)[1]:
             ruta += ".json"
-        try:
-            guardar(self.proyecto, ruta)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Proyecto", f"No se pudo guardar:\n{exc}")
-            return
-        self.ruta = ruta
-        QMessageBox.information(self, "Proyecto", f"Proyecto guardado en:\n{self.ruta}")
+        self._escribir(ruta)
 
     def _editar_datos(self) -> None:
         p = self.proyecto
@@ -406,11 +426,13 @@ class VentanaProyecto(QMainWindow):
             exito=lambda: QMessageBox.information(self, "Word", self._mensaje_exito(ruta, errores)))
 
     # ==== Cierre =========================================================
+    def _confirmar(self) -> bool:
+        return puede_cerrarse(self, self.hay_cambios(), self._guardar,
+                              f"El proyecto «{self.proyecto.nombre}» tiene cambios sin guardar.")
+
     def _volver(self) -> None:
-        self._sincronizar_actual()
-        if QMessageBox.question(self, "Guardar",
-                                "¿Guardar los cambios antes de volver?") == QMessageBox.Yes:
-            self._guardar()
+        if not self._confirmar():
+            return
         self._cerrado = True
         # Primero se muestra la pantalla de inicio: si no, cerrar esta ventana dejaría a la
         # aplicación sin ventanas visibles y Qt la terminaría.
@@ -419,17 +441,7 @@ class VentanaProyecto(QMainWindow):
         self.close()
 
     def closeEvent(self, event) -> None:
-        if getattr(self, "_cerrado", False):
-            event.accept()
-            return
-        self._sincronizar_actual()
-        r = QMessageBox.question(
-            self, "Salir", "¿Guardar los cambios antes de salir?",
-            QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
-        if r == QMessageBox.Cancel:
-            event.ignore()
-            return
-        if r == QMessageBox.Yes and not self._guardar():
-            event.ignore()
-            return
-        event.accept()
+        event.setAccepted(self._cerrado or self._confirmar())
+        if event.isAccepted():
+            self._cerrado = True
+            self._reloj.stop()

@@ -12,7 +12,7 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QLibraryInfo, QObject, Qt, QTranslator
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -95,10 +95,21 @@ def install_wheel_guard(app: QApplication) -> None:
         app._ingro_wheel_guard = guard
 
 
+def install_spanish(app: QApplication) -> None:
+    """Textos propios de Qt en español (botones Sí/No/Cancelar, menú contextual de los campos, diálogos). Solo
+    traduce: el formato de los números no cambia. Idempotente."""
+    if getattr(app, "_ingro_traductor", None) is None:
+        traductor = QTranslator(app)
+        if traductor.load("qtbase_es", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+            app.installTranslator(traductor)
+        app._ingro_traductor = traductor
+
+
 def apply_theme(app: QApplication) -> None:
     """Aplica el estilo visual de la plataforma (Fusion + QSS + ícono) a una
     QApplication recién creada. Llamar una sola vez, al arrancar."""
     install_wheel_guard(app)
+    install_spanish(app)
     # La marca es de tema claro (el QSS fija sus colores): si el sistema está en modo oscuro, Fusion
     # pintaría los widgets sin estilo con la paleta oscura y quedarían letras oscuras sobre fondo oscuro.
     set_scheme = getattr(app.styleHints(), "setColorScheme", None)  # Qt >= 6.8

@@ -17,6 +17,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -285,16 +286,34 @@ def carpeta_por_defecto() -> str:
 
 
 def guardar(proyecto: Proyecto, ruta: str) -> None:
-    """Guarda `proyecto` como JSON en `ruta` (crea la carpeta si hace falta)."""
-    os.makedirs(os.path.dirname(os.path.abspath(ruta)), exist_ok=True)
-    with open(ruta, "w", encoding="utf-8") as f:
-        json.dump(proyecto.to_dict(), f, ensure_ascii=False, indent=2)
+    """Guarda `proyecto` como JSON en `ruta` (crea la carpeta si hace falta). Escritura atómica (archivo temporal +
+    `os.replace`): si se corta a mitad de camino, el archivo anterior queda intacto."""
+    carpeta = os.path.dirname(os.path.abspath(ruta))
+    os.makedirs(carpeta, exist_ok=True)
+    fd, temporal = tempfile.mkstemp(dir=carpeta, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(proyecto.to_dict(), f, ensure_ascii=False, indent=2)
+        os.replace(temporal, ruta)
+    except BaseException:
+        try:
+            os.remove(temporal)
+        except OSError:
+            pass            # no tapar el error original con uno de limpieza
+        raise
 
 
 def cargar(ruta: str) -> Proyecto:
-    """Carga un `Proyecto` desde un archivo JSON."""
+    """Carga un `Proyecto` desde un archivo JSON. Lanza `ValueError` si el archivo no es un proyecto de Fundar (si no,
+    un JSON de otra herramienta abriría como un proyecto vacío y al guardar se lo pisaría)."""
     with open(ruta, "r", encoding="utf-8") as f:
-        return Proyecto.from_dict(json.load(f))
+        try:
+            datos = json.load(f)
+        except ValueError as exc:
+            raise ValueError(f"El archivo está dañado o no es un proyecto ({exc}).") from exc
+    if not isinstance(datos, dict) or not isinstance(datos.get("fundaciones"), list):
+        raise ValueError("El archivo no es un proyecto de Ingroma Fundar.")
+    return Proyecto.from_dict(datos)
 
 
 def listar_proyectos(carpeta: str | None = None) -> list[str]:

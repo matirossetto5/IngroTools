@@ -53,7 +53,7 @@ def test_guardar_y_abrir_restaura_las_cuatro_pestañas(qapp, tmp_path):
 def test_el_menu_archivo_tiene_guardar_y_abrir(qapp):
     a = MainWindow()
     textos = [acc.text() for acc in a.menuBar().actions()[0].menu().actions()]
-    assert "Guardar datos…" in textos and "Abrir datos…" in textos
+    assert "Guardar datos" in textos and "Abrir datos…" in textos
 
 
 def test_aviso_de_llenado_por_encima_del_recomendado(qapp):

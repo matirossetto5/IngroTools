@@ -51,16 +51,21 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._build_menu()
 
-    # ------------------------------------------------- memoria completa (3 pestañas)
+    def closeEvent(self, event) -> None:
+        event.setAccepted(self.gestor_datos.confirmar_cierre(self))
+
+    # ------------------------------------------------- memoria completa (4 pestañas)
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("Archivo")
-        # Guardar/abrir los datos de entrada de las 4 pestañas (antes solo se exportaba la memoria).
+        # Guardar/abrir los datos de entrada de las 4 pestañas.
         self.gestor_datos = GestorDatos(
             "Ingrohydra",
             lambda: {self.tabs.tabText(i): self.tabs.widget(i) for i in range(self.tabs.count())},
             self.identificacion)
         self.gestor_datos.instalar(self, menu)
         instalar_exportar_en_menu(self, menu, self.memoria_completa, "memoria_ingrohydra")
+        menu.addSeparator()
+        menu.addAction("Salir", self.close)
 
     def _memorias_calculadas(self) -> list[tuple[str, list]]:
         """(nombre, segmentos) de cada pestaña que ya tiene un cálculo."""

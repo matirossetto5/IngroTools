@@ -148,7 +148,7 @@ def test_pantalla_inicio_abre_proyecto_y_vuelve(qapp, sin_dialogos, tmp_path, mo
     ruta = str(tmp_path / "q.json")
     guardar(Proyecto(nombre="Q"), ruta)
     inicio = PantallaInicio()
-    inicio._abrir_ruta(ruta)
+    inicio.abrir_ruta(ruta)
     w = inicio.ventana_proyecto
     assert w is not None and w.proyecto.nombre == "Q"
     assert inicio.isHidden()
@@ -183,3 +183,98 @@ def test_abierta_desde_una_obra_propone_su_carpeta_y_sus_datos(qapp, sin_dialogo
     inicio.close()
     assert vistos["valores"] == {"nombre": "Nave Pérez", "obra": "Nave Pérez", "cliente": "Pérez SA",
                                  "ingeniero": "Ing. X"}
+
+
+# ---------------------------------------------------------------- volver y cerrar sin perder datos
+@pytest.fixture
+def inicio_con_proyecto(qapp, sin_dialogos, tmp_path):
+    from fundar.ui_pyside.inicio import PantallaInicio
+    ruta = str(tmp_path / "obra.json")
+    guardar(Proyecto(nombre="Obra Z"), ruta)
+    inicio = PantallaInicio()
+    inicio.abrir_ruta(ruta)
+    yield inicio, inicio.ventana_proyecto, ruta
+    inicio.close()
+
+
+def _responder(monkeypatch, *respuestas):
+    from ingro_brand import cierre
+    cola = [cierre.Respuesta(r) for r in respuestas]
+    monkeypatch.setattr(cierre, "preguntar_guardar", lambda *a: cola.pop(0) if cola else pytest.fail("no preguntes"))
+    return cola
+
+
+def test_sin_cambios_se_vuelve_y_se_cierra_sin_preguntar(inicio_con_proyecto, monkeypatch):
+    inicio, w, _ruta = inicio_con_proyecto
+    _responder(monkeypatch)
+    w._mostrar_grilla()
+    w._on_seleccion(0)
+    assert not w.hay_cambios()
+    w._volver()
+    assert inicio.isVisible() and not w.isVisible()
+
+
+def test_recorrer_un_proyecto_viejo_con_campos_faltantes_no_es_un_cambio(qapp, sin_dialogos, tmp_path, monkeypatch):
+    from fundar import controlador as ctrl
+    from fundar.core.proyecto import Fundacion
+    campos = ctrl.campos_por_defecto()
+    campos.pop(next(iter(campos)))                      # como un archivo de una versión anterior
+    proy = Proyecto(nombre="Vieja", fundaciones=[
+        Fundacion(nombre="F1", campos=dict(campos), hipotesis=ctrl.hipotesis_por_defecto()),
+        Fundacion(nombre="F2", tipo=TipoFundacion.BASE_COMBINADA, campos=ctrl.campos_por_defecto_combinada(),
+                  hipotesis=ctrl.hipotesis_por_defecto_combinada())])
+    ruta = str(tmp_path / "vieja.json")
+    guardar(proy, ruta)
+    _responder(monkeypatch)
+    w = VentanaProyecto(cargar(ruta), ruta)
+    w._seleccionar(1)
+    w._seleccionar(0)
+    assert not w.hay_cambios()
+    w.panel.estado.set_campo("L", "9.9")
+    assert w.hay_cambios()
+    w._cerrado = True
+    w.close()
+
+
+def test_volver_con_cambios_cancelar_guardar_y_error(inicio_con_proyecto, monkeypatch):
+    inicio, w, ruta = inicio_con_proyecto
+    w.panel.estado.set_campo("L", "4.4")
+    _responder(monkeypatch, "cancelar", "guardar", "guardar")
+    w._volver()
+    assert w.isVisible() and not inicio.isVisible()      # cancelar: sigue en el proyecto
+    monkeypatch.setattr(vp, "guardar", lambda *a: (_ for _ in ()).throw(OSError("disco lleno")))
+    w._volver()
+    assert w.isVisible() and w.hay_cambios()             # no se pudo guardar: no se cierra ni se pierde nada
+    monkeypatch.setattr(vp, "guardar", guardar)
+    w._volver()
+    assert inicio.isVisible() and cargar(ruta).fundaciones[0].campos["L"] == "4.4"
+
+
+def test_cerrar_con_la_x_pregunta(inicio_con_proyecto, monkeypatch):
+    _inicio, w, ruta = inicio_con_proyecto
+    w.panel.estado.set_campo("L", "4.6")
+    _responder(monkeypatch, "cancelar", "no_guardar")
+    assert w.close() is False
+    assert w.close() is True
+    assert not cargar(ruta).fundaciones                  # «No guardar»: el archivo quedó como estaba
+
+
+def test_no_abre_un_archivo_que_no_es_de_fundar(tmp_path):
+    ajeno = tmp_path / "hydra.json"
+    ajeno.write_text('{"tipo": "ingro-datos", "herramienta": "Ingrohydra", "paginas": {}}', encoding="utf-8")
+    roto = tmp_path / "roto.json"
+    roto.write_text("{", encoding="utf-8")
+    for archivo in (ajeno, roto):
+        with pytest.raises(ValueError):
+            cargar(str(archivo))
+
+
+def test_guardar_es_atomico(tmp_path, monkeypatch):
+    import json
+    ruta = str(tmp_path / "p.json")
+    guardar(Proyecto(nombre="Buena"), ruta)
+    monkeypatch.setattr(json, "dump", lambda *a, **k: (_ for _ in ()).throw(OSError("disco lleno")))
+    with pytest.raises(OSError):
+        guardar(Proyecto(nombre="Mala"), ruta)
+    monkeypatch.undo()
+    assert cargar(ruta).nombre == "Buena" and [p.name for p in tmp_path.iterdir()] == ["p.json"]

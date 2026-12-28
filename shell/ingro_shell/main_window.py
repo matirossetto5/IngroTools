@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -16,7 +17,9 @@ from PySide6.QtWidgets import (
 )
 
 from ingro_brand import app_icon, wordmark_pixmap
+from ingro_brand.cierre import COD_VOLVER
 from ingro_brand.flow_layout import FlowLayout
+from ingro_brand.obras import nombre_carpeta
 from ingro_shell.launcher import launch, log_path_for, read_log_tail
 from ingro_shell.module_card import ModuleCard
 from ingro_shell.obras_panel import PanelObras
@@ -40,13 +43,15 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         layout.addWidget(self._build_brand_bar())
         self.obras = PanelObras()
+        self.obras.archivo_pedido.connect(self._abrir_archivo)
         layout.addWidget(self.obras)
         layout.addWidget(self._build_board(), 1)
         self.setCentralWidget(central)
 
-        # Refresca el estado "En ejecución" de las tarjetas cuando un módulo se cierra.
+        # Refresca el estado "En ejecución" de las tarjetas cuando un módulo se cierra, y se muestra si el módulo se
+        # cerró con «← Tablero» (por eso el intervalo corto: es lo que tarda en volver).
         self._poll_timer = QTimer(self)
-        self._poll_timer.setInterval(1000)
+        self._poll_timer.setInterval(300)
         self._poll_timer.timeout.connect(self._refresh_running)
         self._poll_timer.start()
 
@@ -94,7 +99,13 @@ class MainWindow(QMainWindow):
         scroll.setWidget(content)
         return scroll
 
-    def _open_module(self, module: ModuleInfo) -> None:
+    def _abrir_archivo(self, herramienta: str, ruta: Path) -> None:
+        """Doble clic en un archivo de datos de la obra: lo abre la herramienta que lo guardó."""
+        module = next((m for m in MODULES if nombre_carpeta(m.name) == herramienta), None)
+        if module is not None:
+            self._open_module(module, ruta)
+
+    def _open_module(self, module: ModuleInfo, archivo: Path | None = None) -> None:
         running = self._processes.get(module.id)
         if running is not None and running.poll() is None:
             QMessageBox.information(
@@ -102,7 +113,7 @@ class MainWindow(QMainWindow):
                 f"{module.name} ya está en ejecución. Buscá su ventana en la barra de tareas.")
             return
         try:
-            process = launch(module, self.obras.obra())
+            process = launch(module, self.obras.obra(), archivo)
         except (FileNotFoundError, OSError) as exc:
             QMessageBox.critical(self, "No se pudo abrir", f"{module.name}: {exc}")
             return
@@ -121,10 +132,20 @@ class MainWindow(QMainWindow):
     def _refresh_running(self) -> None:
         # Descarta los procesos que ya terminaron (sin acumular referencias muertas).
         for module_id, process in list(self._processes.items()):
-            if process.poll() is not None:
+            codigo = process.poll()
+            if codigo is not None:
                 del self._processes[module_id]
                 self._cards[module_id].set_running(False)
                 self.obras.actualizar_archivos()  # lo que haya guardado la herramienta al cerrarse
+                if codigo == COD_VOLVER:
+                    self._mostrarse()
+
+    def _mostrarse(self) -> None:
+        """Trae el tablero al frente (se pidió «← Tablero» desde una herramienta)."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def changeEvent(self, event) -> None:
         # Al volver al tablero (desde una herramienta) se ven los archivos nuevos de la obra.
@@ -139,7 +160,7 @@ class MainWindow(QMainWindow):
 
     def _check_started(self, module: ModuleInfo, process) -> None:
         code = process.poll()
-        if code is None or code == 0:
+        if code in (None, 0, COD_VOLVER):
             return
         tail = read_log_tail(process.log_path) if hasattr(process, "log_path") else ""
         QMessageBox.critical(

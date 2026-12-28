@@ -66,9 +66,11 @@ class DialogoObra(QDialog):
 
 
 class PanelObras(QFrame):
-    """Selector de obra + archivos de la obra. Emite `obra_cambiada` con la obra elegida (o None)."""
+    """Selector de obra + archivos de la obra. Emite `obra_cambiada` con la obra elegida (o None) y `archivo_pedido`
+    (carpeta de la herramienta, ruta) al hacer doble clic en un archivo de datos (.json)."""
 
     obra_cambiada = Signal(object)
+    archivo_pedido = Signal(str, object)
 
     def __init__(self, parent: QWidget | None = None, settings: QSettings | None = None) -> None:
         super().__init__(parent)
@@ -106,7 +108,8 @@ class PanelObras(QFrame):
         self.archivos.header().setSectionResizeMode(0, self.archivos.header().ResizeMode.Stretch)
         self.archivos.header().setSectionResizeMode(1, self.archivos.header().ResizeMode.ResizeToContents)
         self.archivos.itemDoubleClicked.connect(self._abrir_item)
-        self.archivos.setToolTip("Doble clic para abrir el archivo")
+        self.archivos.setToolTip("Doble clic: los datos (.json) se abren en su herramienta; el resto, con el programa "
+                                 "de siempre")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 16, 24, 4)
@@ -209,9 +212,14 @@ class PanelObras(QFrame):
             _abrir(obra.carpeta)
 
     def _abrir_item(self, item: QTreeWidgetItem, _columna: int = 0) -> None:
-        ruta = item.data(0, Qt.UserRole)
-        if ruta:
-            _abrir(Path(ruta))
+        texto = item.data(0, Qt.UserRole)
+        if not texto:
+            return
+        ruta, grupo = Path(texto), item.parent()
+        if grupo is not None and ruta.suffix.lower() == ".json":
+            self.archivo_pedido.emit(Path(grupo.data(0, Qt.UserRole)).name, ruta)
+        else:
+            _abrir(ruta)
 
 
 def _abrir(ruta: Path) -> bool:

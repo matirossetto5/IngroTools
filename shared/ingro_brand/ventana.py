@@ -39,10 +39,12 @@ _FORMATOS = {
 
 
 # ------------------------------------------------------------------------- marca
-def barra_marca(producto: str, subtitulo: str = "") -> QWidget:
-    """Franja superior estándar: isologo, nombre de la herramienta y (opcional) su alcance. Quien la use puede
-    agregar controles propios a la derecha con ``barra.layout().addWidget(...)``."""
+def barra_marca(producto: str, subtitulo: str = "", volver: QPushButton | None = None) -> QWidget:
+    """Franja superior estándar: «← Tablero» (si se abrió desde el tablero), isologo, nombre de la herramienta y
+    (opcional) su alcance. ``volver`` suma otro botón «← …» (`cierre.boton_volver`) para volver a una pantalla anterior
+    de la propia herramienta. Quien la use puede agregar controles a la derecha con ``barra.layout().addWidget(...)``."""
     from ingro_brand import wordmark_pixmap
+    from ingro_brand.cierre import boton_tablero
     barra = QWidget()
     barra.setObjectName("brandBar")
     logo = QLabel()
@@ -53,6 +55,11 @@ def barra_marca(producto: str, subtitulo: str = "") -> QWidget:
     nombre.setStyleSheet("color: #64738a; font-weight: 600; padding-left: 10px;")
     fila = QHBoxLayout(barra)
     fila.setContentsMargins(16, 10, 16, 10)
+    volver_a = [b for b in (boton_tablero(), volver) if b is not None]
+    for boton in volver_a:
+        fila.addWidget(boton)
+    if volver_a:
+        fila.addSpacing(10)
     fila.addWidget(logo)
     fila.addWidget(nombre)
     if subtitulo:

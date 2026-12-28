@@ -113,6 +113,12 @@ QPushButton#primaryButton:disabled {
     color: #ffffff;
 }
 
+/* «← Tablero» y «← Proyectos» de la barra de marca */
+QPushButton#volverButton {
+    padding: 5px 12px;
+    color: #3d5a80;
+}
+
 QPushButton#dangerButton {
     background-color: #ffffff;
     border: 1px solid #dcbcb8;

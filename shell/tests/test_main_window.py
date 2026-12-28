@@ -68,3 +68,20 @@ def test_modulo_que_muere_al_iniciar_avisa_con_el_error(qapp, cajas, monkeypatch
     ventana._check_started(roto, proceso)
     assert cajas[-1][0] == "critical"
     assert "modulo_que_no_existe" in cajas[-1][2]
+
+
+def test_volver_desde_una_herramienta_muestra_el_tablero_y_no_es_un_error(qapp, cajas, monkeypatch):
+    codigo = "import json, os, sys; sys.exit(76 if json.loads(os.environ['INGRO_TABLERO'])['pid'] else 1)"
+    modulo = _modulo("prueba_volver", codigo)
+    monkeypatch.setattr(mw, "MODULES", [modulo])
+    ventana = mw.MainWindow()
+    ventana._poll_timer.stop()
+    ventana.showMinimized()
+    ventana._open_module(modulo)
+    proceso = ventana._processes["prueba_volver"]
+    assert proceso.wait(timeout=20) == mw.COD_VOLVER
+    ventana._refresh_running()
+    assert not ventana.isMinimized() and ventana.isVisible()
+    ventana._check_started(modulo, proceso)
+    assert cajas == []
+    ventana.close()

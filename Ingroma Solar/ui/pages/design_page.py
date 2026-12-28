@@ -48,6 +48,7 @@ from ui.pages.design_steps.scenarios import ScenariosMixin
 from ui.pages.design_steps.simulation import SimulationMixin
 from ui.pages.design_steps.sizing import SizingMixin
 from ui.state import AppState
+from ui.widgets import background
 from ui.widgets.status_banner import PENDING, KpiRow, StatusBanner
 from ui.widgets.stepper import Stepper
 
@@ -325,7 +326,7 @@ class DesignPage(
         self.prelim_button.setText("Descargando clima…")
 
         request_project_id = project.id
-        thread = _WeatherFetchWorker(project.site, self)
+        thread = _WeatherFetchWorker(project.site)
         thread.succeeded.connect(
             lambda weather: self._on_prelim_weather_ready(request_project_id, consumption, coverage, weather, None)
         )
@@ -336,7 +337,7 @@ class DesignPage(
         )
         thread.finished.connect(lambda t=thread: self._cleanup_weather_thread(t))
         self._weather_thread = thread
-        thread.start()
+        background.start(thread)
 
     def _run_sizing(self) -> None:
         project = self._require_project()
@@ -358,7 +359,7 @@ class DesignPage(
         self._append_result("Descargando clima de PVGIS…")
 
         request_project_id = project.id
-        thread = _WeatherFetchWorker(project.site, self)
+        thread = _WeatherFetchWorker(project.site)
         thread.succeeded.connect(
             lambda weather: self._on_weather_ready(request_project_id, panel_name, inverter_name, weather, None)
         )
@@ -369,7 +370,7 @@ class DesignPage(
         )
         thread.finished.connect(lambda t=thread: self._cleanup_weather_thread(t))
         self._weather_thread = thread
-        thread.start()
+        background.start(thread)
 
     def _cleanup_weather_thread(self, thread: _WeatherFetchWorker) -> None:
         if self._weather_thread is thread:

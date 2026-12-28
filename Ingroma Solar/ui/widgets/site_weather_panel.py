@@ -12,12 +12,9 @@ from engine.climate.weather import load_pvgis_tmy, summarize_climate
 from engine.formatting import num
 from engine.models.site import Site
 from ui.state import climate_key
+from ui.widgets import background
 
 _DEBOUNCE_MS = 900
-
-_RUNNING: set[QThread] = set()
-"""Descargas en curso: se mantienen vivas hasta terminar aunque el diálogo que
-las pidió ya se haya cerrado (destruir un QThread corriendo cierra la app)."""
 
 
 class _WeatherFetchThread(QThread):
@@ -102,11 +99,9 @@ class SiteWeatherPanel(QWidget):
         thread.failed.connect(lambda message, g=generation: self._on_failed(message, g))
         thread.finished.connect(lambda t=thread: self._cleanup(t))
         self._threads.append(thread)
-        _RUNNING.add(thread)
-        thread.start()
+        background.start(thread)
 
     def _cleanup(self, thread: _WeatherFetchThread) -> None:
-        _RUNNING.discard(thread)
         if thread in self._threads:
             self._threads.remove(thread)
 

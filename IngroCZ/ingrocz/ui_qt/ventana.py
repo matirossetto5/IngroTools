@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ingro_brand import app_icon
+from ingro_brand.cierre import puede_cerrarse
 from ingro_brand.ventana import IdentificacionBar, barra_marca, instalar_exportar_en_menu
 
 from ..entrada import caso_por_defecto_para_tipo
@@ -184,22 +185,11 @@ class VentanaProyecto(QMainWindow):
         """Antes de Salir/Nuevo/Abrir: vuelca las correas abiertas y, si hay cambios sin guardar, pregunta."""
         if not self.volcar_editores_abiertos():
             return False
-        if not self._modificado:
-            return True
-        r = QMessageBox.question(
-            self, "Cambios sin guardar",
-            f"El proyecto «{self.proyecto.nombre_proyecto}» tiene cambios sin guardar.\n\n¿Guardarlos antes de "
-            "continuar?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-            | QMessageBox.StandardButton.Cancel)
-        if r == QMessageBox.StandardButton.Cancel:
-            return False
-        return self.guardar_proyecto() if r == QMessageBox.StandardButton.Yes else True
+        return puede_cerrarse(self, self._modificado, self.guardar_proyecto,
+                              f"El proyecto «{self.proyecto.nombre_proyecto}» tiene cambios sin guardar.")
 
     def closeEvent(self, ev: QCloseEvent) -> None:
-        if self.confirmar_descartar():
-            ev.accept()
-        else:
-            ev.ignore()
+        ev.setAccepted(self.confirmar_descartar())
 
     # -- menú
     def _construir_menu(self) -> None:

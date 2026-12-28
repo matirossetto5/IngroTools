@@ -1513,6 +1513,54 @@ def test_closing_the_window_saves_pending_inputs(qapp, state, rosario_project):
     assert state.repository.get_project(rosario_project.id).project.design_inputs["opex_spin"] == 123
 
 
+def _window_with_quote(state, monkeypatch, weather):
+    window = MainWindow(state)
+    page = window.quick_page
+    page.city_combo.setCurrentText("Rosario")
+    page.bill_kwh_spin.setValue(400)
+    page.price_spin.setValue(150)
+    monkeypatch.setattr(state, "cached_weather", lambda _site: weather)
+    page.calculate()
+    assert page.quote() is not None
+    return window
+
+
+def test_closing_with_an_unsaved_proposal_offers_to_save_it(qapp, state, representative_year_weather, monkeypatch):
+    from ingro_brand import cierre
+
+    window = _window_with_quote(state, monkeypatch, representative_year_weather)
+    answers = [cierre.Respuesta.CANCELAR, cierre.Respuesta.GUARDAR]
+    monkeypatch.setattr(cierre, "preguntar_guardar", lambda *_a: answers.pop(0))
+    assert window.close() is False and state.repository.list_projects() == []
+    assert window.close() is True and len(state.repository.list_projects()) == 1
+    assert not window.quick_page.has_unsaved_proposal()
+    assert window.close() is True and answers == []  # ya guardada: no vuelve a preguntar
+
+
+def test_edited_data_is_recalculated_before_saving_or_sending(qapp, state, representative_year_weather, monkeypatch):
+    window = _window_with_quote(state, monkeypatch, representative_year_weather)
+    page = window.quick_page
+    page._choose(0)
+    before = page.quote().annual_consumption_kwh
+    page.bill_kwh_spin.setValue(800)
+    project, _client = page.save_as_project()
+    assert project.annual_consumption_kwh == pytest.approx(2 * before, rel=0.01)
+    assert page.chosen_offer() is page.quote().offers[0]  # se conserva la opción elegida
+    page.price_spin.setValue(0)
+    assert page.build_proposal_html() is None and page.summary_text() is None  # falta un dato: no sale nada viejo
+
+
+def test_design_downloads_do_not_block_or_crash_the_exit(monkeypatch):
+    from ui.widgets import background
+
+    codes = []
+    monkeypatch.setattr(background.os, "_exit", codes.append)
+    monkeypatch.setattr(background, "_RUNNING", {type("T", (), {"isRunning": lambda self: True})()})
+    background.leave(76)
+    monkeypatch.setattr(background, "_RUNNING", set())
+    assert codes == [76] and background.leave(0) == 0
+
+
 def test_rooftop_panels_run_hotter_and_produce_less_than_open_rack(qapp, state, rosario_project, ui_test_inverter, monkeypatch):
     page = _prepared_page(state, rosario_project, ui_test_inverter, monkeypatch, battery=False)
     # Residencial: por defecto, sobre techo con cámara de aire.

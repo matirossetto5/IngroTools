@@ -121,3 +121,22 @@ def test_pestana_inexistente_y_campo_que_ya_no_existe_se_avisan(ventana, tmp_pat
     avisos = ventana.gestor_datos.abrir_desde(ruta)
     assert any("Pestaña que se eliminó" in a for a in avisos)
     assert any("campo_viejo" in a for a in avisos)
+
+
+def test_cerrar_pregunta_solo_si_hay_cambios(qapp, tmp_path, monkeypatch):
+    from ingro_brand import cierre
+    from PySide6.QtWidgets import QFileDialog
+    v = MainWindow()
+    monkeypatch.setattr(cierre, "preguntar_guardar", lambda *a: pytest.fail("no había cambios"))
+    for i in range(v.tabs.count()):                               # recorrer las pestañas no es un cambio
+        v.tabs.setCurrentIndex(i)
+        qapp.processEvents()
+    assert not v.gestor_datos.hay_cambios()
+    campo = next(w for w in v.edificio._campos.values() if isinstance(w, QLineEdit))
+    campo.setText("17")
+    respuestas = [cierre.Respuesta.CANCELAR, cierre.Respuesta.GUARDAR]
+    monkeypatch.setattr(cierre, "preguntar_guardar", lambda *a: respuestas.pop(0))
+    destino = tmp_path / "caso.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(destino), "")))
+    assert v.close() is False and not destino.exists()
+    assert v.close() is True and destino.exists() and respuestas == []

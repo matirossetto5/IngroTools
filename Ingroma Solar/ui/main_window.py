@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMainWindow, QTabWidget, QVBoxLayout, QWidget
+from ingro_brand.cierre import puede_cerrarse
+from ingro_brand.ventana import barra_marca
+from PySide6.QtWidgets import QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
-from ui.branding import app_icon, wordmark_pixmap
+from ui.branding import app_icon
 from ui.pages.catalog_page import CatalogPage
 from ui.pages.climate_page import ClimatePage
 from ui.pages.design_page import DesignPage
@@ -46,28 +48,17 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self._build_brand_bar())
+        layout.addWidget(barra_marca("Ingroma Solar", "Instalaciones fotovoltaicas"))
         layout.addWidget(self.tabs)
         self.setCentralWidget(central)
 
-    def _build_brand_bar(self) -> QWidget:
-        bar = QWidget()
-        bar.setObjectName("brandBar")
-        logo = QLabel()
-        pixmap = wordmark_pixmap(26)
-        if not pixmap.isNull():
-            logo.setPixmap(pixmap)
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.addWidget(logo)
-        row.addStretch()
-        return bar
-
     def closeEvent(self, event) -> None:
-        # Los datos de Diseño se guardan con una pequeña demora después de cada
-        # cambio: lo último que se tocó no se pierde al cerrar la ventana.
+        # Diseño se guarda solo, con una pequeña demora después de cada cambio: lo último que se tocó no se pierde al
+        # cerrar la ventana. Lo único que se puede perder es una propuesta del asistente sin guardar como proyecto.
         self.design_page.flush_design_inputs()
-        super().closeEvent(event)
+        event.setAccepted(puede_cerrarse(
+            self, self.quick_page.has_unsaved_proposal(), lambda: self.quick_page.save_as_project() is not None,
+            "La propuesta del asistente rápido no está guardada.", "¿Guardarla como proyecto antes de cerrar?"))
 
     def _on_project_opened(self, project, client_id) -> None:
         self._state.select_project(project, client_id)

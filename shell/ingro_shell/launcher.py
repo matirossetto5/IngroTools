@@ -15,8 +15,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ingro_brand.cierre import VAR_ABRIR, entorno_tablero
 from ingro_brand.obras import VAR_HERRAMIENTA, VAR_OBRA, Obra, entorno_para
-from ingro_shell.modules import PYTHON_PLACEHOLDER, ModuleInfo
+from ingro_shell.modules import PYTHON_PLACEHOLDER, ROOT_DIR, ModuleInfo
 
 
 def _module_python(module_name: str, cwd: Path) -> str:
@@ -113,9 +114,10 @@ def _mensaje_faltantes(module: ModuleInfo, python_exe: str, faltan: list[tuple[s
     return "\n\n".join(lineas)
 
 
-def launch(module: ModuleInfo, obra: Obra | None = None) -> subprocess.Popen:
+def launch(module: ModuleInfo, obra: Obra | None = None, archivo: Path | None = None) -> subprocess.Popen:
     """Abre el módulo. Con `obra`, la herramienta arranca dentro de esa obra (ver `ingro_brand.obras`):
-    datos de identificación precargados y Guardar/Exportar en la carpeta de la obra."""
+    datos de identificación precargados y Guardar/Exportar en la carpeta de la obra. Con `archivo`, arranca con
+    ese archivo de datos abierto."""
     if not module.cwd.exists():
         raise FileNotFoundError(f"No se encontró la carpeta del módulo: {module.cwd}")
     command = list(module.command)
@@ -138,7 +140,7 @@ def launch(module: ModuleInfo, obra: Obra | None = None) -> subprocess.Popen:
         process = subprocess.Popen(
             command,
             cwd=str(module.cwd),
-            env=_entorno(module, obra),
+            env=_entorno(module, obra, archivo),
             stdout=log_file if log_file else None,
             stderr=subprocess.STDOUT if log_file else None,
         )
@@ -154,12 +156,15 @@ def launch(module: ModuleInfo, obra: Obra | None = None) -> subprocess.Popen:
     return process
 
 
-def _entorno(module: ModuleInfo, obra: Obra | None) -> dict[str, str]:
-    """Entorno del proceso hijo: el del tablero, más la obra si se abre desde una (sin obra se quitan las variables,
-    por si el tablero mismo se lanzó con ellas)."""
-    entorno = {k: v for k, v in os.environ.items() if k not in (VAR_OBRA, VAR_HERRAMIENTA)}
+def _entorno(module: ModuleInfo, obra: Obra | None, archivo: Path | None = None) -> dict[str, str]:
+    """Entorno del proceso hijo: el del tablero, más cómo volver a él y la obra y el archivo si se abre con ellos (si
+    no, se quitan las variables, por si el tablero mismo se lanzó con ellas)."""
+    entorno = {k: v for k, v in os.environ.items() if k not in (VAR_OBRA, VAR_HERRAMIENTA, VAR_ABRIR)}
+    entorno.update(entorno_tablero([_python_del_shell(), str(ROOT_DIR / "shell" / "main.py")]))
     if obra is not None:
         entorno.update(entorno_para(obra, module.name))
+    if archivo is not None:
+        entorno[VAR_ABRIR] = str(archivo)
     return entorno
 
 

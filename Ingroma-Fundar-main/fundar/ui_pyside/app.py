@@ -27,6 +27,7 @@ if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
 from PySide6.QtWidgets import QApplication
 
 from ingro_brand import apply_theme
+from ingro_brand.cierre import archivo_inicial
 
 from .inicio import PantallaInicio
 
@@ -34,9 +35,11 @@ from .inicio import PantallaInicio
 def main() -> int:
     app = QApplication(sys.argv)
     apply_theme(app)
-    app.setQuitOnLastWindowClosed(True)
     window = PantallaInicio()
     window.show()
+    ruta = archivo_inicial()
+    if ruta is not None:
+        window.abrir_ruta(ruta)
     return app.exec()
 
 

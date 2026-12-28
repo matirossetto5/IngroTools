@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication
 
 from ui.main_window import MainWindow
 from ui.state import AppState
+from ui.widgets.background import leave
 
 
 def main() -> int:
@@ -24,7 +25,7 @@ def main() -> int:
     state = AppState.create()
     window = MainWindow(state)
     window.show()
-    return app.exec()
+    return leave(app.exec())
 
 
 if __name__ == "__main__":

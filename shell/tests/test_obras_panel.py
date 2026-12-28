@@ -84,7 +84,7 @@ def test_el_tablero_abre_las_herramientas_dentro_de_la_obra_elegida(qapp, monkey
         def poll(self):
             return None
 
-    def launch(module, obra=None):
+    def launch(module, obra=None, archivo=None):
         lanzados.append((module.id, obra.carpeta if obra else None))
         return Proceso()
     monkeypatch.setattr(mw, "launch", launch)
@@ -99,3 +99,25 @@ def test_el_tablero_abre_las_herramientas_dentro_de_la_obra_elegida(qapp, monkey
         ventana._poll_timer.stop()
         ventana.close()
     assert lanzados == [(mw.MODULES[0].id, obra.carpeta), (mw.MODULES[1].id, None)]
+
+
+def test_doble_clic_en_un_archivo_de_datos_lo_abre_en_su_herramienta(qapp, monkeypatch):
+    obra = obras.crear({"Obra": "Depósito"})
+    caso = obra.carpeta_de("Ingrohydra") / "caso.json"
+    caso.write_text("{}")
+    lanzados = []
+
+    class Proceso:
+        def poll(self):
+            return None
+    monkeypatch.setattr(mw, "launch", lambda module, obra=None, archivo=None: lanzados.append((module.id, archivo)) or Proceso())
+    monkeypatch.setattr(mw.QTimer, "singleShot", staticmethod(lambda *a: None))
+    ventana = mw.MainWindow()
+    try:
+        ventana.obras.recargar(seleccionar=str(obra.carpeta))
+        ventana.obras._abrir_item(ventana.obras.archivos.topLevelItem(0).child(0))
+        ventana._abrir_archivo("carpeta ajena", caso)
+    finally:
+        ventana._poll_timer.stop()
+        ventana.close()
+    assert lanzados == [("ingrohydra", caso)]

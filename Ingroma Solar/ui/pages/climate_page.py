@@ -41,6 +41,7 @@ from engine.diagrams.charts import MONTH_LABELS, bar_chart_svg, heatmap_svg, lin
 from engine.formatting import num
 from engine.models.site import Site
 from ui.state import AppState, climate_key
+from ui.widgets import background
 from ui.widgets.data_table import ResultsTable
 from ui.widgets.svg_chart import SvgChart
 
@@ -242,12 +243,12 @@ class ClimatePage(QWidget):
         self.reload_button.setEnabled(False)
         self.source_combo.setEnabled(False)
         loader = self._nasa_loader if self.source_key == "nasa" else self._loader
-        thread = _ClimateFetchThread(site, loader, self)
+        thread = _ClimateFetchThread(site, loader)
         thread.succeeded.connect(lambda weather, optimal: self._on_fetched(generation, key, weather, optimal))
         thread.failed.connect(lambda message: self._on_failed(generation, message))
         thread.finished.connect(lambda t=thread: self._threads.remove(t) if t in self._threads else None)
         self._threads.append(thread)
-        thread.start()
+        background.start(thread)
 
     def show_weather(self, weather: WeatherSeries, optimal) -> None:
         """Dibuja todos los gráficos y tablas para una serie de clima ya cargada."""
@@ -320,11 +321,6 @@ class ClimatePage(QWidget):
         project = self._state.current_project
         if project is not None and self._shown_key != climate_key(project.site) and not self._threads:
             self.load()
-
-    def closeEvent(self, event) -> None:
-        for thread in list(self._threads):
-            thread.wait(2000)
-        super().closeEvent(event)
 
     # --- internos -------------------------------------------------------
 
@@ -447,12 +443,12 @@ class ClimatePage(QWidget):
         def both(site: Site):
             return self._loader(site)[0], self._nasa_loader(site)[0]
 
-        thread = _ClimateFetchThread(project.site, both, self)
+        thread = _ClimateFetchThread(project.site, both)
         thread.succeeded.connect(lambda pvgis, nasa: self._on_compared(generation, pvgis, nasa))
         thread.failed.connect(lambda message: self._on_compare_failed(generation, message))
         thread.finished.connect(lambda t=thread: self._threads.remove(t) if t in self._threads else None)
         self._threads.append(thread)
-        thread.start()
+        background.start(thread)
 
     def _on_compare_failed(self, generation: int, message: str) -> None:
         self.compare_button.setEnabled(True)

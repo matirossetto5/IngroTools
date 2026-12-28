@@ -61,6 +61,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self._build_menu()
 
+    def closeEvent(self, event) -> None:
+        event.setAccepted(self.gestor_datos.confirmar_cierre(self))
+
     def _build_menu(self) -> None:
         """Archivo > Guardar/Abrir datos: los datos de entrada de las 8 pestañas en un solo archivo
         (los resultados no se guardan: se recalculan con «Calcular»)."""
@@ -74,6 +77,8 @@ class MainWindow(QMainWindow):
         pdf.triggered.connect(self._exportar_pdf)
         menu.addAction(pdf)
         instalar_exportar_en_menu(self, menu, self.memoria_actual, "memoria_ingrowind", ("docx", "txt"))
+        menu.addSeparator()
+        menu.addAction("Salir", self.close)
 
     def _exportar_pdf(self) -> None:
         """PDF de la pestaña abierta, por el motor común (pide los datos de obra, como el botón de la pestaña)."""

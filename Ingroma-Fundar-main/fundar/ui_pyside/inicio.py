@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 from ingro_brand import app_icon
+from ingro_brand.obras import obra_activa
+from ingro_brand.ventana import barra_marca
 
 from ..core.proyecto import Proyecto, cargar, carpeta_por_defecto, guardar, listar_proyectos
-from .marca import barra_marca
 from .proyecto_dialogos import DialogoProyecto
 from .ventana_proyecto import VentanaProyecto, sanear_nombre_archivo
 
@@ -73,7 +74,7 @@ class PantallaInicio(QMainWindow):
         col = QVBoxLayout(central)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
-        col.addWidget(barra_marca(subtitulo="Proyectos de fundaciones"))
+        col.addWidget(barra_marca("Ingroma Fundar", "Proyectos de fundaciones"))
         col.addWidget(cuerpo, 1)
         self.setCentralWidget(central)
 
@@ -86,11 +87,7 @@ class PantallaInicio(QMainWindow):
             self._lista.addItem("  (todavía no hay proyectos guardados)")
 
     def _nuevo(self) -> None:
-        try:
-            from ingro_brand.obras import obra_activa
-            obra = obra_activa()  # abierta desde una obra del tablero: los datos vienen cargados
-        except ImportError:
-            obra = None
+        obra = obra_activa()  # abierta desde una obra del tablero: los datos vienen cargados
         valores = ({"nombre": obra.datos["Obra"], "obra": obra.datos["Obra"], "cliente": obra.datos["Comitente"],
                     "ingeniero": obra.datos["Profesional"]} if obra is not None else None)
         dlg = DialogoProyecto(self, "Nuevo proyecto", valores, pedir_nombre=True)
@@ -117,14 +114,14 @@ class PantallaInicio(QMainWindow):
         ruta, _ = QFileDialog.getOpenFileName(
             self, "Abrir proyecto", carpeta_por_defecto(), _FILTRO)
         if ruta:
-            self._abrir_ruta(ruta)
+            self.abrir_ruta(ruta)
 
     def _abrir_seleccion(self) -> None:
         fila = self._lista.currentRow()
         if 0 <= fila < len(self._rutas):
-            self._abrir_ruta(self._rutas[fila])
+            self.abrir_ruta(self._rutas[fila])
 
-    def _abrir_ruta(self, ruta: str) -> None:
+    def abrir_ruta(self, ruta: str) -> None:
         try:
             proy = cargar(ruta)
         except Exception as exc:  # noqa: BLE001

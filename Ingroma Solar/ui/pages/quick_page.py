@@ -62,6 +62,7 @@ from ui.dialogs.company_dialog import CompanyDialog
 from ui.pages.design_page import _synthetic_clearsky_weather
 from ui.pages.design_steps.common import _wrap_scroll
 from ui.state import AppState
+from ui.widgets import background
 from ui.widgets.guided import CURRENT, DONE, STALE, TODO, StepBar, help_field
 from ui.widgets.spinboxes import NoScrollDoubleSpinBox
 from ui.widgets.svg_chart import SvgChart
@@ -82,8 +83,6 @@ QUICK_INPUTS_KEY = "quick_wizard"
 """Clave de `Project.design_inputs` donde el asistente guarda lo cargado, para retomarlo."""
 
 _BILL_PERIODS = {"Mensual": 30, "Bimestral": 61, "Trimestral": 91}
-_RUNNING: set[QThread] = set()
-"""Descargas en curso: se mantienen vivas hasta terminar aunque se cierre la ventana."""
 
 
 class _WeatherThread(QThread):
@@ -131,6 +130,7 @@ class QuickPage(QWidget):
         """Facturas leídas de PDF: (archivo, factura, estado)."""
         self.setAcceptDrops(True)
         self._saved_project: Project | None = None
+        self._saved_snapshot: tuple | None = None
         self._resume: tuple[Project, object, int] | None = None
         """Proyecto retomado desde el tablero: se vuelve a enlazar al recalcular (proyecto, cliente, opción elegida)."""
         self._saved_client_id = None
@@ -799,9 +799,7 @@ class QuickPage(QWidget):
         self.calc_button.setText("Buscando datos del sol de tu zona…")
         thread = _WeatherThread(site)
         thread.ready.connect(self._finish)
-        thread.finished.connect(lambda t=thread: _RUNNING.discard(t))
-        _RUNNING.add(thread)
-        thread.start()
+        background.start(thread)
 
     def _finish(self, weather: WeatherSeries, error: str) -> None:
         self.calc_button.setEnabled(True)
@@ -839,6 +837,29 @@ class QuickPage(QWidget):
     def quote(self) -> QuickQuote | None:
         return self._quote
 
+    def _up_to_date(self) -> bool:
+        """Antes de mandar, imprimir o guardar: si se tocó algún dato después de calcular, recalcula con la misma opción
+        elegida (si no, la ciudad o el cliente nuevos saldrían con los números viejos). False si todavía no se puede."""
+        if not self._stale:
+            return True
+        chosen = self._chosen
+        self.calculate()
+        if self._stale:  # falta un dato, o hay que bajar el clima de la ciudad nueva
+            if self._missing_message() is None:
+                self._say("Actualizando la propuesta con los datos nuevos: probá de nuevo en un momento.")
+            return False
+        if self._quote is not None and chosen < len(self._quote.offers):
+            self._choice_group.buttons()[chosen].setChecked(True)
+            self._choose(chosen)
+        return True
+
+    def _snapshot(self) -> tuple:
+        """Lo que se guarda con el proyecto (para saber si la propuesta en pantalla ya está guardada)."""
+        return self._wizard_inputs(), self.client_edit.text().strip(), [bill for _, bill, _ in self._pdf_bills]
+
+    def has_unsaved_proposal(self) -> bool:
+        return self._quote is not None and self._snapshot() != self._saved_snapshot
+
     def _show(self, quote: QuickQuote) -> None:
         self._quote = quote
         self._stale = False
@@ -852,6 +873,7 @@ class QuickPage(QWidget):
             self.open_design_button.setVisible(True)
             if 0 <= chosen < len(quote.offers):
                 self._chosen = chosen
+            self._saved_snapshot = self._snapshot()
         self.summary_label.setText(
             f"Con {rec.n_panels} paneles ({num(rec.array_kwp, 1)} kWp) generás cerca del {num(rec.coverage * 100)} % "
             f"de lo que consumís y ahorrás alrededor de $ {num(rec.monthly_saving_ars)} por mes."
@@ -904,6 +926,8 @@ class QuickPage(QWidget):
 
     def summary_text(self) -> str | None:
         """Resumen corto de la opción elegida, listo para mandar por WhatsApp o mail."""
+        if not self._up_to_date():
+            return None
         offer, quote, site = self.chosen_offer(), self._quote, self._site()
         if offer is None or quote is None:
             return None
@@ -945,17 +969,21 @@ class QuickPage(QWidget):
             return
         url = self.whatsapp_url()
         if url is None:
-            self._say("Primero calculá la propuesta.")
+            self._say_not_ready()
             return
         if QDesktopServices.openUrl(url):
             self._say("Se abrió WhatsApp con el resumen: revisalo y mandalo.", ok=True)
         else:
             self._say("No se pudo abrir WhatsApp. Usá «Copiar resumen» y pegalo en el chat.")
 
+    def _say_not_ready(self) -> None:
+        if self._quote is None:  # si no, `_up_to_date` ya explicó qué falta
+            self._say("Primero calculá la propuesta.")
+
     def copy_summary(self) -> None:
         text = self.summary_text()
         if text is None:
-            self._say("Primero calculá la propuesta.")
+            self._say_not_ready()
             return
         QGuiApplication.clipboard().setText(text)
         self._say("Resumen copiado: pegalo en WhatsApp o en un mail.", ok=True)
@@ -1007,6 +1035,8 @@ class QuickPage(QWidget):
     def save_as_project(self) -> tuple[Project, object] | None:
         """Crea (o actualiza, si ya se guardó esta cotización) el proyecto con la
         opción elegida, y lo deja listo para abrir en la pestaña Diseño."""
+        if not self._up_to_date():
+            return None
         offer, quote, site = self.chosen_offer(), self._quote, self._site()
         if offer is None or quote is None or site is None:
             return None
@@ -1039,6 +1069,7 @@ class QuickPage(QWidget):
             QMessageBox.critical(self, "No se pudo guardar el proyecto", str(exc))
             return None
         self._saved_project, self._saved_client_id = project, client_id
+        self._saved_snapshot = self._snapshot()
         self.open_design_button.setVisible(True)
         self._say(f"Proyecto «{project.name}» guardado. Lo ves en la pestaña Proyectos.", ok=True)
         self.refresh_recent()
@@ -1157,6 +1188,8 @@ class QuickPage(QWidget):
                 QMessageBox.critical(self, "No se pudieron guardar los datos", str(exc))
 
     def build_proposal_html(self) -> str | None:
+        if not self._up_to_date():
+            return None
         offer, quote, site = self.chosen_offer(), self._quote, self._site()
         if offer is None or quote is None or site is None:
             return None
