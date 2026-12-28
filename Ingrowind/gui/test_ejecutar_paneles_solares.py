@@ -120,3 +120,19 @@ def test_modo_invalido_y_reporte_de_cada_modo():
     assert "Ec. 4.5-5" in generar_reporte_paneles(_techo())
     assert "Ec. 4.5-7" in generar_reporte_paneles(_techo(modo="techo_paralelo", omega=1, altura_panel_h2=0.15))
     assert "Ec. 4.5-8" in generar_reporte_paneles(_terreno(frecuencia=3.0))
+
+
+def test_gamma_c_avisa_la_posible_errata_de_unidades():
+    """El valor sigue siendo el impreso en el reglamento (0,8); el aviso dice cuánto daría con Lp en pies (ASCE 7)."""
+    r = calcular_resultados_paneles(_techo(cuerda=2.0))
+    assert r.factores["γc"] == 0.8
+    aviso = next(a for a in r.avisos if "γc" in a)
+    assert "0.99" in aviso or "0,99" in aviso
+    assert not any("ASCE 7" in a for a in calcular_resultados_paneles(_techo(cuerda=1.0)).avisos)
+
+
+def test_avisa_si_el_panel_esta_demasiado_cerca_del_borde():
+    aviso = lambda **k: any("no son aplicables" in a for a in calcular_resultados_paneles(_techo(**k)).avisos)  # noqa: E731
+    assert not aviso(d0=1.25)
+    assert aviso(d0=1.0)
+    assert aviso(d0=1.5, parapeto=0.0) and not aviso(d0=1.6, parapeto=0.0)      # 2·(0,8 − 0) = 1,60 m

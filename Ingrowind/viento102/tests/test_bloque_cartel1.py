@@ -16,10 +16,11 @@ from viento102.cartel.coeficientes_fuerza_cartel import (
     cf_caso_c_banda_baja,
     excentricidad_caso_b_dos_caras_cerradas,
     excentricidad_caso_b_estandar,
+    factor_esquina_de_retorno,
     factor_reduccion_caras_cerradas,
     factor_reduccion_caso_c_s_h_mayor_08,
-    factor_reduccion_esquina_retorno,
     factor_reduccion_porosidad,
+    lleva_reduccion_por_esquina,
     requiere_caso_c,
 )
 from viento102.cartel.ensamblado_cartel import calcular_fuerza_cartel
@@ -158,14 +159,14 @@ def test_factor_reduccion_porosidad():
     assert factor_reduccion_porosidad(0.0) == pytest.approx(0.0)
 
 
-def test_factor_reduccion_esquina_retorno_puntos_tabulados():
-    assert factor_reduccion_esquina_retorno(0.3) == pytest.approx(0.9)
-    assert factor_reduccion_esquina_retorno(1.0) == pytest.approx(0.75)
-    assert factor_reduccion_esquina_retorno(2.0) == pytest.approx(0.6)
+def test_factor_esquina_de_retorno_puntos_tabulados():
+    assert factor_esquina_de_retorno(0.3) == pytest.approx(0.9)
+    assert factor_esquina_de_retorno(1.0) == pytest.approx(0.75)
+    assert factor_esquina_de_retorno(2.0) == pytest.approx(0.6)
 
 
-def test_factor_reduccion_esquina_retorno_interpola():
-    assert factor_reduccion_esquina_retorno(0.65) == pytest.approx((0.9 + 0.75) / 2)
+def test_factor_esquina_de_retorno_interpola():
+    assert factor_esquina_de_retorno(0.65) == pytest.approx((0.9 + 0.75) / 2)
 
 
 def test_factor_reduccion_caras_cerradas():
@@ -207,3 +208,16 @@ def test_calcular_fuerza_cartel_valores_invalidos():
         calcular_fuerza_cartel(qh=0.0, g=0.85, cf=1.5, area_m2=10.0)
     with pytest.raises(ValueError):
         calcular_fuerza_cartel(qh=600.0, g=0.85, cf=1.5, area_m2=0.0)
+
+
+def test_factor_esquina_de_retorno_no_reduce_por_debajo_de_la_tabla():
+    """La tabla empieza en Lr/s = 0,3: extrapolar el 0,9 hacia cero reduciría sin respaldo."""
+    assert factor_esquina_de_retorno(0.29) == 1.0
+    assert factor_esquina_de_retorno(5.0) == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("b_s, region, esperado", [
+    (4.9, R0S, False), (5.0, R0S, True), (20.0, R0S, True), (5.0, RS2S, False), (20.0, RMAYOR10S, False),
+])
+def test_celdas_con_asterisco(b_s, region, esperado):
+    assert lleva_reduccion_por_esquina(b_s, region) is esperado

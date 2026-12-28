@@ -63,11 +63,6 @@ class ZonaCubiertaVertienteUnica(Enum):
     ZONA_3_PRIMA = "3'"
 
 
-class FormaCubierta(Enum):
-    DOS_AGUAS = "dos_aguas"
-    CUATRO_AGUAS = "cuatro_aguas"
-
-
 class ModuloDienteSierra(Enum):
     """Fuente: Fig. 5.3-6, elevación del edificio (2 o más módulos),
     rotulada A, B, C, D. El comentario C 5.3 aclara que "los
@@ -360,7 +355,6 @@ _DOS_AGUAS_MULTIPLE_30_45: dict[str, object] = {
         ZonaCubierta.ZONA_3: [(1.0, -2.6), (10.0, -1.7)],
     },
 }
-
 
 
 # --- Cubierta de vertiente única: Fig. 5.3-5A/B -----------------------------

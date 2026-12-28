@@ -1,8 +1,7 @@
 """Tests del Bloque PS-2: cierre de la tipología "Paneles solares" —
 Art. 4.5.4 (paneles paralelos al techo, Fig. 4.5-8), Art. 4.5.5
 (paneles montados en el terreno, Figs. 4.5-9/4.5-10, sin la parte
-dinámica de la Fig. 4.5-11) y Art. 5.12 (solados no adheridos de
-cubierta, dispatch a C&R ya implementado), CIRSOC 102-25.
+dinámica de la Fig. 4.5-11), CIRSOC 102-25.
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ from viento102.paneles_solares.terreno_inclinacion_fija import (
     gcgn_estatico,
     requiere_zona_2_en_todo_el_conjunto,
 )
-from viento102.solados_cubierta.solados import calcular_presion_solado
 
 Z1, Z2 = ZonaPanelTerreno.ZONA_1, ZonaPanelTerreno.ZONA_2
 
@@ -204,13 +202,3 @@ def test_fuerza_horizontal_minima():
     assert fuerza_horizontal_minima(-1000.0) == pytest.approx(100.0)
 
 
-# --- Art. 5.12: solados de cubierta -----------------------------------------
-
-
-def test_calcular_presion_solado_ecuacion_5_12_1():
-    assert calcular_presion_solado(qh=500.0, cl_net=-0.9) == pytest.approx(-450.0)
-
-
-def test_calcular_presion_solado_invalido():
-    with pytest.raises(ValueError):
-        calcular_presion_solado(qh=0.0, cl_net=-0.9)

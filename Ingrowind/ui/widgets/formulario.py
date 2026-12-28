@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from ingro_brand.buscable import hacer_buscable
 
 from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
+from gui.numeros import a_numero
 from viento102.edificio_sprfv_2005.constantes import VELOCIDADES_CIUDADES_2005
 from viento102.edificio_sprfv.ciudades_viento import ciudades_disponibles, v_por_ciudad
 from viento102.edificio_sprfv.tipos import CategoriaRiesgo
@@ -51,7 +52,6 @@ class ComboClaves(QComboBox):
 
     def __init__(self, etiquetas: dict[str, str]) -> None:
         super().__init__()
-        self._etiquetas = etiquetas
         for clave, etiqueta in etiquetas.items():
             self.addItem(etiqueta, clave)
 
@@ -61,13 +61,6 @@ class ComboClaves(QComboBox):
     def findText(self, texto: str, *args) -> int:  # noqa: N802 -- API de Qt
         i = self.findData(texto)
         return i if i >= 0 else super().findText(texto, *args)
-
-
-def a_float(texto: str) -> float | None:
-    try:
-        return float(texto.strip().replace(",", "."))
-    except ValueError:
-        return None
 
 
 class FormularioBase(QWidget):
@@ -158,11 +151,10 @@ class FormularioBase(QWidget):
         return v, None
 
     def _leer_float(self, clave: str, etiqueta: str) -> float:
-        texto = self.valor(clave).strip().replace(",", ".")
-        try:
-            return float(texto)
-        except ValueError:
-            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {texto!r}") from None
+        numero = a_numero(self.valor(clave))
+        if numero is None:
+            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {self.valor(clave).strip()!r}")
+        return numero
 
     def _leer_float_opcional(self, clave: str, etiqueta: str) -> float | None:
         if not self.valor(clave).strip():
@@ -170,14 +162,6 @@ class FormularioBase(QWidget):
         return self._leer_float(clave, etiqueta)
 
     # ------------------------------------------------------------ bloque de viento
-    def agregar_bloque_viento(self, form: QFormLayout, con_abertura: bool = True,
-                              con_cerramiento: bool = True) -> None:
-        """`con_cerramiento=False` omite la clasificación de cerramiento en las tipologías que no la usan
-        (cartel, cubierta aislada —abierta por definición—, silos —con su propio GCpi— y paneles)."""
-        self.agregar_campos_sitio(form, con_cerramiento=False)
-        if con_cerramiento:
-            self.agregar_campos_cerramiento(form, con_abertura)
-
     def agregar_campos_sitio(self, form: QFormLayout, con_cerramiento: bool = False) -> None:
         """V (con ciudad y categoría de riesgo), exposición, Kzt y altitud."""
         form.addRow("Velocidad básica del viento V [m/s]", self._texto("v"))
@@ -222,7 +206,7 @@ class FormularioBase(QWidget):
         except ValueError:
             return
         if z_sugerida is None and "altura" in self._campos:
-            z_sugerida = a_float(self.valor("altura"))
+            z_sugerida = a_numero(self.valor("altura"))
         memoria = self.__dict__.setdefault("_datos_asistente_kzt_por_destino", {})
         previos = memoria.get(destino)
         if previos is None and destino != "kzt":
@@ -252,13 +236,6 @@ class FormularioBase(QWidget):
             nota.setWordWrap(True)
             nota.setStyleSheet("color: #6b7280;")
             form.addRow(nota)
-
-    def restablecer_viento(self) -> None:
-        for clave, valor in DEFECTOS_VIENTO.items():
-            if clave in self._campos:
-                self.poner(clave, valor)
-        if "altura_abertura" in self._campos:
-            self._on_clasificacion()
 
     def _on_clasificacion(self) -> None:
         requiere = self.valor("clasificacion") in CLASIFICACIONES_CON_ABERTURA

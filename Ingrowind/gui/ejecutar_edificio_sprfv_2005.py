@@ -65,7 +65,6 @@ except AttributeError:
     pass
 
 NORMA_2005 = "CIRSOC 102-2005"
-NORMA_2025 = "CIRSOC 102-25"
 V_2005_MAX_AVISO = 70.0
 
 
@@ -171,21 +170,7 @@ def calcular_resultados_2005(args: argparse.Namespace) -> ResultadoCalculo:
         norma="2005", importancia=i)
 
 
-def calcular_resultados_norma(args: argparse.Namespace, norma: str) -> ResultadoCalculo:
-    """Despacha según la edición: ``"2005"`` o ``"2025"``."""
-    if norma == "2005":
-        return calcular_resultados_2005(args)
-    if args.exposicion == "A":
-        raise ErrorEntrada("La exposición A no existe en CIRSOC 102-25 (Art. 1.7.3: solo B, C y D).",
-                           "Elegí B, C o D, o calculá con la norma CIRSOC 102-2005.")
-    return calcular_resultados(args)
-
-
 # ---------------------------------------------------------------- memoria 2005
-def _tabla_pa_kn(zonas) -> list[str]:
-    return _tabla_resumen(zonas)
-
-
 def generar_reporte_2005(args: argparse.Namespace) -> str:
     r = calcular_resultados_2005(args)
     c = TABLA_4[r.exposicion]

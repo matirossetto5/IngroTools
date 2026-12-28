@@ -18,7 +18,6 @@ from viento102.edificio_sprfv.coeficientes_presion import (
     cp_pared_lateral,
     cp_pared_sotavento,
     factor_reduccion_area,
-    zona_baja_pendiente_es_reducible_por_area,
 )
 
 
@@ -126,12 +125,6 @@ def test_cp_zona_baja_pendiente_puntos_tabulados(h, L, distancia_borde, succion,
     resultado = cp_cubierta_zona_baja_pendiente(h, L, distancia_borde)
     assert resultado.succion == pytest.approx(succion)
     assert resultado.presion == pytest.approx(presion)
-
-
-def test_zona_reducible_por_area_solo_en_h_l_mayor_igual_1_y_zona_0_h2():
-    assert zona_baja_pendiente_es_reducible_por_area(h=20, L=20, distancia_borde=5.0)  # h/L=1, [0,h/2)
-    assert not zona_baja_pendiente_es_reducible_por_area(h=20, L=20, distancia_borde=15.0)  # [h/2, inf)
-    assert not zona_baja_pendiente_es_reducible_por_area(h=10, L=20, distancia_borde=2.0)  # h/L=0,5
 
 
 # --- Factor de reducción por área (Nota **) --------------------------------

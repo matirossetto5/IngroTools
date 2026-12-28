@@ -1,4 +1,4 @@
-"""Pestaña «Edificio — SPRFV» (PySide6): migrada de la ventana Tkinter anterior (retirada, ver el historial de git).
+"""Pestaña «Edificio — SPRFV» (PySide6).
 
 Formulario a la izquierda; a la derecha la vista de la nave, el esquema de presiones y el
 reporte / memoria de cálculo. Las vistas se redibujan solas al editar (con retardo), el
@@ -52,7 +52,7 @@ from viento102.orientacion import eje_viento
 
 from reportes import unidades as un
 from ..widgets.datos_proyecto import pedir_datos_proyecto
-from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_float
+from ..widgets.formulario import DEFECTOS_VIENTO, ETIQUETAS_CLASIFICACION, FormularioBase, a_numero
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import ANCHO_PANEL_FORMULARIO
 from ..widgets.reporte import ResaltadorMemoria, MemoriaGuiada
@@ -315,8 +315,8 @@ class EdificioSprfvPage(FormularioBase):
                 calculado = clave not in editables
                 self._campos[clave].setReadOnly(calculado)
                 self._campos[clave].setStyleSheet(ESTILO_CALCULADO if calculado else "")
-            entradas = [a_float(self.valor(c)) for c in editables]
-            b = a_float(self.valor("normal_cumbrera"))
+            entradas = [a_numero(self.valor(c)) for c in editables]
+            b = a_numero(self.valor("normal_cumbrera"))
             self._error_alturas = ""
             resultado = None
             if b is not None and None not in entradas:
@@ -444,12 +444,12 @@ class EdificioSprfvPage(FormularioBase):
 
     def _asistente_kzt_extra(self, destino: str, contexto: str) -> None:
         """Asistente de Kzt para un campo variable: a h (paralelo) o a la altura de la abertura."""
-        z = a_float(self.valor("altura_abertura")) if "abertura" in destino else None
+        z = a_numero(self.valor("altura_abertura")) if "abertura" in destino else None
         self.abrir_asistente_kzt(destino, z, contexto)
 
     def rumbo_cumbrera(self) -> float | None:
         """Rumbo de la cumbrera ingresado (° desde el Norte), o None si está vacío o no es un número finito."""
-        valor = a_float(self.valor("rumbo_cumbrera"))
+        valor = a_numero(self.valor("rumbo_cumbrera"))
         return valor if valor is not None and math.isfinite(valor) else None
 
     def _rotular_orientacion(self) -> None:
@@ -553,7 +553,7 @@ class EdificioSprfvPage(FormularioBase):
         «Calcular». Ante datos incompletos deja un aviso en vez de lanzar una excepción."""
         self._timer.stop()
         self._rotular_orientacion()
-        valores = {c: a_float(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
+        valores = {c: a_numero(self.valor(c)) for c in CAMPOS_GEOMETRICOS}
         geo = None
         if all(v is not None for v in valores.values()):
             geo = visual_edificio.geometria_valida(

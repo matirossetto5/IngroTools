@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import pytest
 
-from viento102.edificio_sprfv.carga_minima import verificar_carga_minima
 from viento102.edificio_sprfv.coeficientes_presion import cp_pared_sotavento
 from viento102.edificio_sprfv.ensamblado import (
     calcular_presion_neta,
@@ -245,56 +244,6 @@ def test_ensamblar_edificio_da_las_dos_direcciones():
     assert len(resultado[DireccionViento.NORMAL_A_CUMBRERA]) == 12
     # paralela: 6 pared + 16 cubierta = 22
     assert len(resultado[DireccionViento.PARALELA_A_CUMBRERA]) == 22
-
-
-# --- Art. 2.1.5: carga mínima (advertencia) -------------------------------
-
-
-def test_carga_minima_advierte_si_fuerza_calculada_es_menor():
-    advertencias = verificar_carga_minima(
-        ClasificacionCerramiento.CERRADO,
-        fuerza_horizontal_paredes_kn=10.0,
-        area_pared_proyectada_m2=100.0,  # mínimo = 75 kN
-        fuerza_horizontal_cubierta_kn=50.0,
-        area_cubierta_proyectada_m2=50.0,  # mínimo = 20 kN, no debería advertir
-    )
-    assert len(advertencias) == 1
-    assert "paredes" in advertencias[0].mensaje
-
-
-def test_carga_minima_no_advierte_si_fuerza_calculada_alcanza_el_minimo():
-    advertencias = verificar_carga_minima(
-        ClasificacionCerramiento.CERRADO,
-        fuerza_horizontal_paredes_kn=100.0,
-        area_pared_proyectada_m2=100.0,  # mínimo = 75 kN
-        fuerza_horizontal_cubierta_kn=50.0,
-        area_cubierta_proyectada_m2=50.0,  # mínimo = 20 kN
-    )
-    assert advertencias == []
-
-
-def test_carga_minima_edificio_abierto():
-    advertencias = verificar_carga_minima(
-        ClasificacionCerramiento.ABIERTO,
-        fuerza_horizontal_paredes_kn=0.0,
-        area_pared_proyectada_m2=0.0,
-        fuerza_horizontal_cubierta_kn=0.0,
-        area_cubierta_proyectada_m2=0.0,
-        area_frontal_abierto_m2=40.0,  # mínimo = 30 kN
-        fuerza_horizontal_abierto_kn=10.0,
-    )
-    assert len(advertencias) == 1
-
-
-def test_carga_minima_abierto_requiere_parametros():
-    with pytest.raises(ValueError):
-        verificar_carga_minima(
-            ClasificacionCerramiento.ABIERTO,
-            fuerza_horizontal_paredes_kn=0.0,
-            area_pared_proyectada_m2=0.0,
-            fuerza_horizontal_cubierta_kn=0.0,
-            area_cubierta_proyectada_m2=0.0,
-        )
 
 
 def test_ensamblar_cubierta_omite_franjas_que_no_caen_sobre_la_cubierta():

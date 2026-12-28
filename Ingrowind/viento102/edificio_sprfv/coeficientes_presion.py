@@ -352,24 +352,6 @@ _ZONAS_BAJA_PENDIENTE_POR_H_L: dict[float, list[_ZonaBajaPendiente]] = {
 }
 
 
-def zona_baja_pendiente_es_reducible_por_area(h: float, L: float, distancia_borde: float) -> bool:
-    """True si la zona correspondiente a ``distancia_borde`` está
-    marcada con la Nota ** (reducible por área, ver
-    ``factor_reduccion_area``). Solo ocurre en la zona [0, h/2) cuando
-    h/L >= 1 (valor tabulado -1,3).
-    """
-
-    h_sobre_l = h / L
-    if h_sobre_l < 1.0:
-        return False
-    zonas = _ZONAS_BAJA_PENDIENTE_POR_H_L[1.0]
-    distancia_en_h = distancia_borde / h
-    return any(
-        zona.reducible_por_area and zona.distancia_desde <= distancia_en_h < zona.distancia_hasta
-        for zona in zonas
-    )
-
-
 def cp_cubierta_zona_baja_pendiente(h: float, L: float, distancia_borde: float) -> CasosCp:
     """Cp de cubierta por zona de distancia horizontal desde el borde a
     barlovento. Aplica para viento normal a la cumbrera con theta<10°,
@@ -384,9 +366,8 @@ def cp_cubierta_zona_baja_pendiente(h: float, L: float, distancia_borde: float) 
     Internamente se trabaja en múltiplos de h (0 a h/2, h/2 a h, h a
     2h, >2h) tal como define la tabla.
 
-    Nota **: si ``zona_baja_pendiente_es_reducible_por_area`` da True
-    para el mismo punto, el valor de succión devuelto acá (-1,3) es
-    reducible multiplicándolo por ``factor_reduccion_area(area)``;
+    Nota **: la succión -1,3 de la zona [0, h/2) con h/L >= 1 es
+    reducible multiplicándola por ``factor_reduccion_area(area)``;
     esta función NO aplica esa reducción (ver flag de alcance al
     inicio del módulo).
     """

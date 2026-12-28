@@ -36,7 +36,7 @@ nada de esta tipología). Tests en `test_bloque_cartel1.py` (46).
   de `cf_caso_ab`/`cf_caso_c_*` (mismo criterio que
   `factor_reduccion_area` del Bloque 1e — queda a cargo del ensamblado
   decidir cuándo corresponde cada una): `factor_reduccion_porosidad`
-  (Nota 1, carteles con aberturas <30%), `factor_reduccion_esquina_
+  (Nota 1, carteles con aberturas <30%), `factor_esquina_de_
   retorno` (marca `*`, tabla Lr/s), `factor_reduccion_caras_cerradas`
   (Nota 2, carteles de 2 caras todo cerrado), `excentricidad_caso_b_
   dos_caras_cerradas` (excentricidad alternativa, misma condición) y
@@ -65,5 +65,7 @@ nada de esta tipología). Tests en `test_bloque_cartel1.py` (46).
   (elevación + planta de franjas) y reporte de texto.
 - **Supuesto a confirmar con el reglamento**: h = altura del borde superior del cartel sobre el
   terreno (consistente con s/h ≤ 1); el docstring del núcleo solo dice «altura h del cartel».
-- Sin cubrir: reducción por esquina de retorno (celdas «*»), 10 < B/s < 13 en el Caso C, y
+- Desde el 2026-12-28: esquina de retorno Lr (celdas «*» del Caso C, opcional), resultante a 0,05·h sobre el centro cuando
+  s/h = 1 (Nota 2) y momentos de vuelco y torsor.
+- Sin cubrir: 10 < B/s < 13 en el Caso C (la figura no lo define) y
   carteles adosados a pared (Art. 4.4.2, se resuelven con las paredes de C&R con GCpi = 0).

@@ -239,21 +239,6 @@ def gcp_cubierta_aislada(zona: ZonaCubiertaSiloAislada, area_m2: float, theta: f
     return CasosCpCR(positivo=positivo, negativo=negativo)
 
 
-def dimension_b_zona1_techo_aislado(h_d: float, h: float, d: float) -> float:
-    """b: ancho de la Zona 1 en techos con theta<10° (Fig. 5.10-2,
-    tabla H/D -> b).
-
-    Fórmula IDÉNTICA a la de la Fig. 4.5-5 (SPRFV de silos aislados,
-    Art. 4.5.2.2): se reutiliza directamente
-    ``sprfv_silos.dimension_b_zona1_techo`` en vez de duplicar la
-    tabla -- ver ese módulo para el detalle de la interpolación.
-    """
-
-    from .sprfv_silos import dimension_b_zona1_techo
-
-    return dimension_b_zona1_techo(h_d, h, d)
-
-
 # --- Art. 5.10.6 / Fig. 5.10-3: cubiertas, AGRUPADAS --------------------
 
 

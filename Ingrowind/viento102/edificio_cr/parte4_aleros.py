@@ -161,11 +161,9 @@ def gcp_alero_adosado_por_superficie_interpolado(h: float, superficie: Superfici
     directamente la Fig. 5.9-2A -- interpolar linealmente en h entre el
     valor a h=20 m (Fig. 5.9-1A) y el valor a h=30 m (Fig. 5.9-2A).
 
-    Esta función implementa esa alternativa explícitamente opcional
-    (el reglamento dice "como alternativa al uso de..."); el método
-    principal, sin excepción, es usar directamente
-    ``gcp_alero_adosado_por_superficie_h20`` o
-    ``gcp_alero_adosado_por_superficie_h_mayor_20`` según corresponda.
+    Es una alternativa optativa (el reglamento dice "como alternativa
+    al uso de..."): el cálculo principal usa la figura que corresponde a
+    la altura y la memoria informa este valor aparte.
     """
 
     if not (20.0 < h < 30.0):

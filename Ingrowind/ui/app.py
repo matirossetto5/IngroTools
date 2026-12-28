@@ -1,7 +1,7 @@
 """Punto de entrada de la interfaz de escritorio de Ingrowind (PySide6).
 
 Ejecutar con:
-    python -m ui.app        (o  python run_ui_qt.py)
+    python -m ui.app        (o  python main.py)
 """
 
 from __future__ import annotations

@@ -127,9 +127,15 @@ _TABLA_CASO_C_BAJA: dict[RegionCasoC, list[float | None]] = {
 """Celdas ``None``: la banda no existe para ese B/s (el cartel no llega
 a esa distancia). Ver Fig. 4.4-1, CASO C -- celdas sombreadas."""
 
-_CELDAS_CON_REDUCCION_ESQUINA_BAJA = {RegionCasoC.DE_0_A_S: 5.0}
-"""B/s a partir del cual la banda '0 a s' está marcada con '*' (admite
-el factor de reducción por esquina de retorno, ver Nota */Lr-s)."""
+_B_S_DESDE_REDUCCION_ESQUINA = 5.0
+"""B/s a partir del cual la banda '0 a s' está marcada con '*' en las dos
+tablas del Caso C (ver ``factor_esquina_de_retorno``)."""
+
+
+def lleva_reduccion_por_esquina(b_s: float, region: RegionCasoC) -> bool:
+    """True si la celda del Caso C lleva '*' en la Fig. 4.4-1."""
+
+    return region is RegionCasoC.DE_0_A_S and b_s >= _B_S_DESDE_REDUCCION_ESQUINA
 
 _B_S_COLUMNAS_C_ALTA: list[float] = [13.0, 45.0]
 """45.0 representa la columna '>=45' (última columna tabulada; para
@@ -232,16 +238,18 @@ _LR_S_PUNTOS = [0.3, 1.0, 2.0]
 _FACTOR_ESQUINA_PUNTOS = [0.9, 0.75, 0.6]
 
 
-def factor_reduccion_esquina_retorno(lr_s: float) -> float:
+def factor_esquina_de_retorno(lr_s: float) -> float:
     """Nota */Tabla de Lr/s (Fig. 4.4-1): factor de reducción para las
-    celdas marcadas con '*' del Caso C (banda '0 a s' con B/s>=5, y las
-    dos columnas B/s en {13,>=45}), cuando el cartel tiene una esquina
-    de retorno. Interpolación lineal en Lr/s (Nota 4); fuera de
-    [0,3; 2] se usa el valor del extremo.
+    celdas marcadas con '*' del Caso C, cuando el cartel tiene una
+    esquina de retorno. Interpolación lineal en Lr/s (Nota 4). La tabla
+    empieza en Lr/s = 0,3: por debajo no se reduce nada (1,0); desde
+    Lr/s = 2 vale 0,6.
     """
 
     if lr_s < 0:
         raise ValueError("lr_s debe ser >= 0.")
+    if lr_s < _LR_S_PUNTOS[0]:
+        return 1.0
     return _interpolar_1d(lr_s, _LR_S_PUNTOS, _FACTOR_ESQUINA_PUNTOS)
 
 

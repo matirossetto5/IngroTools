@@ -21,7 +21,6 @@ from viento102.silos_tanques.cr_silos import (
     calcular_fuerza_empuje_total,
     calcular_presion_cr,
     cp_pared_aislada,
-    dimension_b_zona1_techo_aislado,
     gcp_cubierta_agrupada,
     gcp_cubierta_aislada,
     gcp_pared_agrupada,
@@ -234,12 +233,6 @@ def test_gcp_cubierta_aislada_interpola_log_area():
 def test_gcp_cubierta_aislada_invalido():
     with pytest.raises(ValueError):
         gcp_cubierta_aislada(ZonaCubiertaSiloAislada.ZONA_1, area_m2=0.0, theta=5.0)
-
-
-def test_dimension_b_zona1_techo_aislado_reusa_sprfv():
-    assert dimension_b_zona1_techo_aislado(h_d=0.25, h=10.0, d=20.0) == pytest.approx(
-        dimension_b_zona1_techo(h_d=0.25, h=10.0, d=20.0)
-    )
 
 
 # --- C&R: Art. 5.10.6 / Fig. 5.10-3, cubiertas AGRUPADAS -------------------

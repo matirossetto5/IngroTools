@@ -13,7 +13,6 @@ import pytest
 from viento102.cubierta_aislada.coeficientes_presion_sprfv_ca import (
     BandaDistanciaParalelo,
     DireccionGamma,
-    banda_distancia_paralela,
     cn_dos_aguas,
     cn_dos_aguas_diedro_negativo,
     cn_paralelo_generatriz,
@@ -51,11 +50,6 @@ def test_cn_vertiente_unica_interpola_linealmente_entre_7_5_y_45():
     casos = cn_vertiente_unica(theta=11.25, gamma=G0)
     assert casos.caso_a.cnw == pytest.approx((-0.6 + -0.9) / 2)
     assert casos.caso_a.cnl == pytest.approx((-1.0 + -1.3) / 2)
-
-
-def test_cn_vertiente_unica_gamma_invalido():
-    with pytest.raises(ValueError):
-        cn_vertiente_unica(theta=10.0, gamma=DireccionGamma.GAMMA_90)
 
 
 def test_cn_vertiente_unica_theta_fuera_de_rango():
@@ -102,12 +96,6 @@ def test_cn_dos_aguas_diedro_negativo_theta_menor_7_5_delega():
 # --- Fig. 2.4-7: viento paralelo a la generatriz ---------------------------
 
 
-def test_banda_distancia_paralela():
-    assert banda_distancia_paralela(x=1.0, h=2.0) == BandaDistanciaParalelo.X_MENOR_IGUAL_H
-    assert banda_distancia_paralela(x=3.0, h=2.0) == BandaDistanciaParalelo.H_A_2H
-    assert banda_distancia_paralela(x=5.0, h=2.0) == BandaDistanciaParalelo.MAYOR_2H
-
-
 def test_cn_paralelo_generatriz_puntos_tabulados():
     casos = cn_paralelo_generatriz(BandaDistanciaParalelo.X_MENOR_IGUAL_H)
     assert (casos.caso_a, casos.caso_b) == (-0.8, 0.8)
@@ -117,13 +105,6 @@ def test_cn_paralelo_generatriz_puntos_tabulados():
 
     casos_lejos = cn_paralelo_generatriz(BandaDistanciaParalelo.MAYOR_2H, bloqueo=True)
     assert (casos_lejos.caso_a, casos_lejos.caso_b) == (-0.6, 0.3)
-
-
-def test_banda_distancia_paralela_valores_invalidos():
-    with pytest.raises(ValueError):
-        banda_distancia_paralela(x=-1.0, h=2.0)
-    with pytest.raises(ValueError):
-        banda_distancia_paralela(x=1.0, h=0.0)
 
 
 # --- Ensamblado: Ec. (2.4-3) -------------------------------------------------

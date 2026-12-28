@@ -204,8 +204,12 @@ def _alero(r: ResultadoOE, exposicion, clasificacion) -> None:
                        f"Ec. 5.9-1, {ref} (estructura del alero)"),
                 FilaOE("C&R", f"Neto, hc/he = {a.hc_he:g}: (GCpn) positivo", c.positivo, p.positivo, "N/m²",
                        f"Ec. 5.9-1, {ref}")]
-    if alto:
-        r.avisos.append("Entre 20 m y 30 m el artículo permite interpolar linealmente en h (excepciones 1 y 2): no se aplica.")
+    if H_MAX_M < a.altura < 30.0:
+        i = al.gcp_alero_adosado_neto_interpolado(a.altura, a.hc_he, a.area)
+        pi = al.calcular_presion_alero_adosado(r.qh, i)
+        r.avisos.append(f"Entre 20 m y 30 m el Art. 5.9 (excepciones 1 y 2) permite interpolar en h: el neto daría (GCpn) = "
+                        f"{i.negativo:+.2f} / {i.positivo:+.2f}, es decir {pi.negativo:+.0f} / {pi.positivo:+.0f} N/m². "
+                        "La tabla no lo aplica: usa la figura de h > 20 m.")
     r.avisos.append("p = qh·(GCp) sin GCpi: el (GCp) ya es neto. qh es el del edificio, no el del alero.")
 
 

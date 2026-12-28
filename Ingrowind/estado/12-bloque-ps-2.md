@@ -4,11 +4,8 @@
 
 Continuación del Bloque PS-1 en la misma sesión. Nuevos módulos
 `viento102/paneles_solares/techo_paralelo.py` (Art. 4.5.4),
-`viento102/paneles_solares/terreno_inclinacion_fija.py` (Art. 4.5.5) y
-paquete nuevo `viento102/solados_cubierta/solados.py` (Art. 5.12, no
-es parte de "Paneles solares" pero se resolvió de paso por ser trivial
-y estar en el mismo tramo del roadmap). Tests en `test_bloque_ps2.py`
-(30).
+`viento102/paneles_solares/terreno_inclinacion_fija.py` (Art. 4.5.5).
+Tests en `test_bloque_ps2.py`.
 
 - **Art. 4.5.4** (paneles paralelos al techo, Fig. 4.5-8): a
   diferencia del Art. 4.5.3, NO trae coeficientes de presión propios
@@ -43,12 +40,11 @@ y estar en el mismo tramo del roadmap). Tests en `test_bloque_ps2.py`
   una sola ecuación (p=qh*CLnet) que remite 100% a coeficientes ya
   implementados (Fig. 5.3-2A / Fig. 5.4-1 de C&R, según altura del
   edificio) o a ensayos/literatura (fuera de alcance) -- mismo patrón
-  de dispatch puro que el Art. 4.4.2 y el Art. 5.11.
+  de dispatch puro que el Art. 4.4.2 y el Art. 5.11. No tiene módulo ni
+  pestaña: ver la sección 8 de `ESTADO_PROYECTO.md`.
 
 Con esto, la tipología **"Paneles solares" del roadmap general queda
-completa salvo la parte dinámica del Art. 4.5.5** (Fig. 4.5-11), y el
-**Art. 5.12 (solados) también queda cerrado**, adelantando ese punto
-del roadmap.
+completa salvo la parte dinámica del Art. 4.5.5** (Fig. 4.5-11).
 
 **Total del proyecto: 561 tests, todos pasando** (`python -m pytest viento102/ -v`).
 

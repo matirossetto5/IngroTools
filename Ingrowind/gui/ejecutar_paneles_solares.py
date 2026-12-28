@@ -81,10 +81,6 @@ def _qh(args, z: float) -> tuple[float, float, float]:
         raise ErrorEntrada(f"Error: {exc}") from exc
 
 
-def _distancias(args) -> tuple[float, float | None, float | None]:
-    return args.d0, args.d1, args.d2
-
-
 # ----------------------------------------------------------------------------- Art. 4.5.3
 def _techo_inclinado(r: ResultadoPaneles) -> None:
     a = r.args
@@ -103,10 +99,19 @@ def _techo_inclinado(r: ResultadoPaneles) -> None:
     gp, gc = tb.factor_altura_parapeto(a.parapeto, a.altura), tb.factor_longitud_cuerda(a.cuerda)
     r.expuesto = expuesto
     r.factores.update({"An": an, "γp": gp, "γc": gc, "γE (levantamiento)": 1.5 if expuesto else 1.0})
+    borde_minimo = max(2 * (a.altura_panel_h2 - a.parapeto), 1.25)
+    if a.d0 < borde_minimo:
+        r.avisos.append(f"El Art. 4.5.3 exige que los paneles queden a no menos de máx(2·(h2 − hpt); 1,25 m) = "
+                        f"{borde_minimo:.2f} m del borde del techo, y d0 = {a.d0:g} m: estas presiones no son aplicables a ese panel.")
     if primero and not a.cerca_del_borde:
         r.avisos.append("El panel cumple d0/d1/d2 pero no está a ≤ 1,5·Lp del borde expuesto: γE = 1,0.")
-    if gc == 0.8 and a.cuerda <= 2.10:
-        r.avisos.append("γc = 0,8 en todo el campo de aplicación (Lp ≤ 2,10 m): el máx(0,6+0,06Lp; 0,8) transcripto del reglamento.")
+    gc_pies = tb.factor_longitud_cuerda_en_pies(a.cuerda)
+    if gc_pies > gc + 1e-9:
+        r.avisos.append(
+            f"γc se calculó como está impreso en la Ec. 4.5-6, máx(0,6 + 0,06·Lp; 0,8) con Lp en metros: da {gc:.2f}. "
+            f"En ASCE 7 (Sec. 29.4.3), de donde sale el artículo, ese 0,06 va con Lp en pies; convertido daría "
+            f"γc = {gc_pies:.2f}, o sea presiones un {100 * (gc_pies / gc - 1):.0f} % mayores. Puede ser una errata de "
+            "conversión: conviene mayorar por ese factor o consultarlo.")
     for zona in tb.ZonaPanelTecho:
         try:
             c = tb.calcular_gcrn(zona, an, a.omega, a.parapeto, a.altura, a.cuerda, expuesto)

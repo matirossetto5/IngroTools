@@ -745,8 +745,6 @@ class _Conversor:
 
     def _render_seccion(self, numero: str, titulo_completo: str, contenido: list[_Linea]) -> str:
         titulo, _, extra = titulo_completo.partition("  —  ") if "  —  " in titulo_completo else (titulo_completo, "", "")
-        if not extra and " — " in titulo_completo and titulo_completo.count("=") == 0 and False:
-            titulo, _, extra = titulo_completo.partition(" — ")
         es_obs = bool(_RE_PIE_OBSERVACIONES.match(titulo))
         ancla = f"paso{numero}" if numero.isdigit() else f"seccion{len(self.indice)}"
         self.indice.append((ancla, numero, _titulo_legible(titulo), False))

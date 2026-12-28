@@ -144,11 +144,28 @@ def factor_longitud_cuerda(lp: float) -> float:
     artículo (Lp<=2,10 m), 0,6+0,06*Lp no supera 0,726, por lo que
     gamma_c resulta 0,8 para cualquier Lp válido -- se implementa la
     fórmula completa igual (sin asumir el resultado) por si se usa
-    con un Lp fuera de ese límite a criterio del usuario."""
+    con un Lp fuera de ese límite a criterio del usuario.
+
+    Que el primer término nunca gobierne hace pensar en una errata de
+    unidades, ver ``factor_longitud_cuerda_en_pies``."""
 
     if lp < 0:
         raise ValueError("lp debe ser >= 0.")
     return max(0.6 + 0.06 * lp, 0.8)
+
+
+_PIES_POR_METRO = 1 / 0.3048
+
+
+def factor_longitud_cuerda_en_pies(lp: float) -> float:
+    """El mismo gamma_c con el 0,06 aplicado a Lp en PIES, como lo define
+    ASCE 7-16 (Sec. 29.4.3), norma de origen del Art. 4.5.3. En metros
+    equivale a 0,6 + 0,197*Lp y sí supera 0,8 para Lp > 1,02 m.
+
+    NO es el valor del reglamento argentino: se usa solo para avisar
+    cuánto cambiaría el resultado."""
+
+    return factor_longitud_cuerda(lp * _PIES_POR_METRO)
 
 
 def panel_expuesto(d0: float, h: float, h2: float, d1: float | None = None, d2: float | None = None) -> bool:

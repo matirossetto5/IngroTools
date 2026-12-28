@@ -174,21 +174,16 @@ class DireccionGamma(Enum):
     """Fuente: Figs. 2.4-4/2.4-7, Notación gamma (dirección del
     viento). GAMMA_0/GAMMA_180 son las direcciones normales de la Fig.
     2.4-4 (vertiente única, asimétrica -- CNW/CNL cambian con la
-    dirección). GAMMA_90/GAMMA_270 son las de la Fig. 2.4-7 (viento
-    paralelo a la generatriz/cumbrera)."""
+    dirección). El viento paralelo a la generatriz (gamma = 90°/270°,
+    Fig. 2.4-7) va aparte, en ``cn_paralelo_generatriz``."""
 
     GAMMA_0 = 0.0
     GAMMA_180 = 180.0
-    GAMMA_90 = 90.0
-    GAMMA_270 = 270.0
 
 
 def cn_vertiente_unica(theta: float, gamma: DireccionGamma, bloqueo: bool = False) -> CasosCargaSPRFV:
     """CN de cubierta aislada de vertiente única, viento normal a la
     generatriz (Fig. 2.4-4, gamma=0°/180°)."""
-
-    if gamma not in (DireccionGamma.GAMMA_0, DireccionGamma.GAMMA_180):
-        raise ValueError("gamma debe ser GAMMA_0 o GAMMA_180 para esta figura (usar cn_paralelo_generatriz para 90°/270°).")
 
     if gamma == DireccionGamma.GAMMA_0:
         tabla_a, tabla_b = (_VU_GAMMA_0_CON, _VU_GAMMA_0_CON_B) if bloqueo else (_VU_GAMMA_0_SIN, _VU_GAMMA_0_SIN_B)
@@ -362,19 +357,6 @@ _PARALELO: dict[BandaDistanciaParalelo, dict[str, CasosCargaParalelo]] = {
         "con": CasosCargaParalelo(caso_a=-0.6, caso_b=0.3),
     },
 }
-
-
-def banda_distancia_paralela(x: float, h: float) -> BandaDistanciaParalelo:
-    """Selecciona la banda de distancia de la Fig. 2.4-7 a partir de
-    la distancia x desde el borde de barlovento y la altura h."""
-
-    if x < 0 or h <= 0:
-        raise ValueError("x debe ser >= 0 y h debe ser positiva.")
-    if x <= h:
-        return BandaDistanciaParalelo.X_MENOR_IGUAL_H
-    if x <= 2.0 * h:
-        return BandaDistanciaParalelo.H_A_2H
-    return BandaDistanciaParalelo.MAYOR_2H
 
 
 def cn_paralelo_generatriz(banda: BandaDistanciaParalelo, bloqueo: bool = False) -> CasosCargaParalelo:

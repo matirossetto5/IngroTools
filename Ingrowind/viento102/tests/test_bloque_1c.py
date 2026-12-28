@@ -15,14 +15,12 @@ from __future__ import annotations
 import pytest
 
 from viento102.edificio_sprfv.factor_rafaga import (
-    BETA_CONSERVADOR_POR_DEFECTO,
     DatosDinamicos,
     SistemaEstructuralAproximado,
     altura_equivalente,
     calcular_g_rigido,
     calcular_g_rigido_completo,
     calcular_gf_flexible,
-    datos_dinamicos_conservadores,
     es_aplicable_frecuencia_aproximada,
     estimar_frecuencia_natural_aproximada,
     intensidad_turbulencia,
@@ -168,16 +166,6 @@ def test_estimar_frecuencia_natural_aproximada_rechaza_geometria_no_aplicable():
         estimar_frecuencia_natural_aproximada(
             SistemaEstructuralAproximado.OTROS_SISTEMAS_RESISTENTES, _GEOMETRIA_EJEMPLO
         )
-
-
-def test_datos_dinamicos_conservadores_usa_beta_por_defecto_y_marca_supuesto():
-    geometria = GeometriaEdificio(B=20, L=20, h=40)
-    datos = datos_dinamicos_conservadores(
-        SistemaEstructuralAproximado.OTROS_SISTEMAS_RESISTENTES, geometria
-    )
-    assert datos.es_supuesto_conservador is True
-    assert datos.relacion_amortiguamiento == BETA_CONSERVADOR_POR_DEFECTO
-    assert datos.frecuencia_natural == pytest.approx(22.86 / 40.0)
 
 
 def test_menor_beta_produce_mayor_gf_lado_conservador():

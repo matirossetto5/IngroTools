@@ -4,7 +4,7 @@ la interfaz de ``ui/`` como referencia visual mientras se cargan los
 datos.
 
 **No es un "director geométrico"** de los que prevé el roadmap del
-proyecto (ESTADO_PROYECTO.md, sección 9, ítem 9): no deriva zonas de
+proyecto (ESTADO_PROYECTO.md, sección 8): no deriva zonas de
 presión ni se usa para ningún cálculo, es puramente ilustrativo. Dibuja
 una nave a dos aguas simétrica (planta rectangular, cumbrera centrada)
 a partir de los 4 datos geométricos que ya pide el formulario:
@@ -787,104 +787,3 @@ def flecha_presion(
     largo = largo_max * min(1.0, abs(p_neta) / p_max_abs)
     afuera = (c[0] + n[0] * largo, c[1] + n[1] * largo, c[2] + n[2] * largo)
     return FlechaPresion(afuera, c, p_neta) if p_neta > 0 else FlechaPresion(c, afuera, p_neta)
-
-
-def dibujar_presiones_3d(
-    fig: Figure,
-    geo: GeometriaValida | None,
-    zonas: list[ZonaPresion] | None,
-    direccion: DireccionViento,
-    caso_gcpi_positivo: bool,
-    caso_techo_succion: bool,
-    con_valores: bool = True,
-) -> None:
-    """Vista 3D grande del caso de carga elegido: caras coloreadas, flechas proporcionales a |p|, flecha de
-    viento y barra de colores en kN/m². Conserva el ángulo de cámara si la figura ya tenía un eje 3D."""
-
-    vista_3d = _vista_3d_previa(fig)
-    fig.clear()
-    if geo is None or not zonas:
-        eje = fig.add_subplot(111)
-        eje.axis("off")
-        eje.text(0.5, 0.5, "Completá los datos para ver las presiones en 3D.", ha="center", va="center",
-                 fontsize=10, color="#666666")
-        return
-
-    datos = _recolectar_datos_presion(geo, zonas, direccion, caso_gcpi_positivo, caso_techo_succion)
-    L, W, hc, he = geo.cumbrera, geo.normal_cumbrera, geo.altura_cumbrera, geo.altura_alero
-    centro = (L / 2, W / 2, (he + hc) / 4)
-    largo_max = 0.22 * max(L, W, hc)
-
-    # computed_zorder=False: las caras van en UNA colección (matplotlib las ordena por profundidad entre sí) y
-    # las flechas y los valores se dibujan siempre encima, para que no queden tapados por la pared.
-    eje = fig.add_axes((0.0, 0.14, 1.0, 0.8), projection="3d", computed_zorder=False)
-    caras = _caras_presion_3d(geo, datos)
-    colores = [
-        color_presion_3d(c.zona.p_neta, datos.p_max_abs) if c.zona is not None else (_COLOR_TECHO if c.es_techo else _COLOR_PARED)
-        for c in caras
-    ]
-    eje.add_collection3d(_poly3d([c.poligono for c in caras], facecolor=colores, edgecolor=_COLOR_BORDE,
-                                          linewidths=0.7, alpha=0.88, zorder=1))
-    puntos = [p for c in caras for p in c.poligono]
-
-    # Flechas: una por cara (las paredes laterales y las franjas repetidas en los 2 faldones llevan la suya), pero
-    # el valor se rotula una sola vez por zona para no repetir el mismo número.
-    rotuladas: set[int] = set()
-    for cara in caras:
-        if cara.zona is None:
-            continue
-        f = flecha_presion(cara.poligono, centro, cara.zona.p_neta, datos.p_max_abs, largo_max)
-        if f is None:
-            continue
-        color = _COLOR_FLECHA_PRESION if f.p_neta > 0 else _COLOR_FLECHA_SUCCION
-        d = [f.hasta[i] - f.desde[i] for i in range(3)]
-        eje.quiver(*f.desde, *d, color=color, linewidth=1.8, arrow_length_ratio=0.25, zorder=5)
-        puntos += [f.desde, f.hasta]
-        if con_valores and id(cara.zona) not in rotuladas:
-            rotuladas.add(id(cara.zona))
-            # El valor va en el extremo exterior de la flecha (cola en presión, punta en succión).
-            ext = f.desde if f.p_neta > 0 else f.hasta
-            eje.text(*ext, f"{un.fmt(f.p_neta, 2)}", fontsize=8, color=color, ha="center", va="bottom",
-                     fontweight="bold", zorder=6)
-
-    # Flecha de viento frente a la cara de barlovento, a media altura del alero.
-    sep = 0.25 * max(L, W)
-    if datos.eje_viento_y:
-        inicio, vector = (L / 2, -sep - 0.5 * largo_max, he / 2), (0, sep * 0.8, 0)
-    else:
-        inicio, vector = (-sep - 0.5 * largo_max, W / 2, he / 2), (sep * 0.8, 0, 0)
-    eje.quiver(*inicio, *vector, color="#4b5563", linewidth=2.8, arrow_length_ratio=0.3, zorder=5)
-    eje.text(*inicio, "Viento", fontsize=10, color="#374151", ha="center", va="top", fontweight="bold", zorder=6)
-    puntos.append(inicio)
-
-    eje.plot([0, L], [W / 2, W / 2], [hc, hc], color=_COLOR_CUMBRERA, linewidth=1.2, zorder=4)
-    # Límites ajustados a lo dibujado (nave + flechas), con la misma escala en los 3 ejes.
-    minimos = [min(p[i] for p in puntos) for i in range(3)]
-    maximos = [max(p[i] for p in puntos) for i in range(3)]
-    minimos[2] = 0.0
-    eje.set_xlim(minimos[0], maximos[0])
-    eje.set_ylim(minimos[1], maximos[1])
-    eje.set_zlim(minimos[2], maximos[2])
-    rangos = tuple(max(maximos[i] - minimos[i], 1e-6) for i in range(3))
-    try:
-        eje.set_box_aspect(rangos, zoom=1.05)
-    except TypeError:
-        eje.set_box_aspect(rangos)  # matplotlib < 3.6: sin zoom
-    eje.view_init(elev=vista_3d[0], azim=vista_3d[1])
-    eje.set_axis_off()
-
-    fig.suptitle(
-        f"Presiones netas en 3D — viento {'normal' if datos.eje_viento_y else 'paralelo'} a la cumbrera, "
-        f"GCpi{'+' if caso_gcpi_positivo else '−'}, cubierta en {'succión' if caso_techo_succion else 'presión'}",
-        fontsize=10,
-    )
-    # Barra de colores simétrica, en kN/m².
-    from matplotlib.cm import ScalarMappable
-    from matplotlib.colors import Normalize
-
-    p_kn = un.valor(datos.p_max_abs)
-    barra = fig.add_axes((0.2, 0.1, 0.6, 0.025))
-    cb = fig.colorbar(ScalarMappable(Normalize(-p_kn, p_kn), _cmap()), cax=barra, orientation="horizontal")
-    cb.set_label(f"p neta [{un.actual()}]   ·   azul: succión (la flecha sale de la cara)   ·   rojo: presión (la flecha empuja la cara)",
-                 fontsize=7)
-    cb.ax.tick_params(labelsize=7)

@@ -36,9 +36,3 @@ def vector_norte(rumbo_cumbrera: float) -> tuple[float, float]:
     desde +x): con la cumbrera hacia el Norte (0°) el Norte es +x; con la cumbrera E–O (90°) es +y."""
     a = math.radians(rumbo_cumbrera)
     return math.cos(a), math.sin(a)
-
-
-def validar_rumbo(valor: float) -> float:
-    if not math.isfinite(valor):
-        raise ValueError("El rumbo debe ser un número finito.")
-    return valor % 360.0

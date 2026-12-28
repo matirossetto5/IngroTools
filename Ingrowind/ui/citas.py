@@ -77,7 +77,6 @@ def encontrar_citas(texto: str) -> list[Cita]:
                 break
             citas.append(Cita(tipo, id_, s.end(), fin))
             previo, pos = id_, fin
-    return citas
 
 
 def cita_en(texto: str, posicion: int) -> Cita | None:

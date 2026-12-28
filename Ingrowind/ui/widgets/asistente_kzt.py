@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui.numeros import a_numero
 from viento102.edificio_sprfv.tipos import CategoriaExposicion
 from viento102.edificio_sprfv.topografia import (
     DatosTopograficos,
@@ -35,13 +36,6 @@ FORMAS = {
 }
 POSICIONES = {PosicionCresta.BARLOVENTO: "A barlovento de la cresta", PosicionCresta.SOTAVENTO: "A sotavento de la cresta"}
 DEFECTOS = {"H": "", "Lh": "", "x": "0", "z": "0"}
-
-
-def _a_float(texto: str) -> float | None:
-    try:
-        return float(texto.strip().replace(",", "."))
-    except ValueError:
-        return None
 
 
 class AsistenteKzt(QDialog):
@@ -124,7 +118,7 @@ class AsistenteKzt(QDialog):
     def _recalcular(self) -> None:
         self.evaluacion = None
         self.kzt = None
-        valores = {clave: _a_float(w.text()) for clave, w in self.campos.items()}
+        valores = {clave: a_numero(w.text()) for clave, w in self.campos.items()}
         ok = self.botones.button(QDialogButtonBox.Ok)
         if any(v is None for v in valores.values()):
             self._mostrar("Completá H, Lh, x y z con números.", error=True)

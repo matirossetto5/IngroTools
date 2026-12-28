@@ -536,7 +536,7 @@ def test_cr_sierra_habilita_solo_los_campos_de_su_forma(cr):
     assert cr._campos["r_flecha"].isEnabled() and not cr._campos["modulo_sierra"].isEnabled()
 
 
-# ------------------------------------------------------------------ retiro de la Tkinter
+# ------------------------------------------------------------------ arranque y registro de errores
 def test_configurar_log_escribe_en_el_archivo_y_registra_excepciones(tmp_path, monkeypatch):
     import logging
     import sys as _sys
@@ -578,23 +578,6 @@ def test_main_py_lanza_la_interfaz_pyside():
     spec.loader.exec_module(mod)
     from ui.app import main
     assert mod.main is main
-
-
-def test_ingrowind_no_necesita_tkinter():
-    """Importar y construir toda la interfaz con tkinter bloqueado: sin dependencias de la ventana vieja."""
-    import subprocess
-    codigo = (
-        "import sys; sys.modules['tkinter'] = None; sys.modules['matplotlib.backends.backend_tkagg'] = None\n"
-        "sys.path.insert(0, '../shared')\n"
-        "from PySide6.QtWidgets import QApplication\n"
-        "app = QApplication([])\n"
-        "from ui.main_window import MainWindow\n"
-        "w = MainWindow(); print('ok', w.tabs.count())\n"
-    )
-    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, timeout=120,
-                       cwd=Path(__file__).resolve().parent.parent,
-                       env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "MPLBACKEND": "Agg"})
-    assert r.returncode == 0 and "ok 8" in r.stdout, r.stderr[-800:]
 
 
 def test_cerramiento_solo_en_las_pestanas_que_lo_usan(qapp):
@@ -1192,5 +1175,3 @@ def test_ca_2005_diedro_negativo_y_pdf(ca, monkeypatch):
     assert ca._ultimo is not None and ca._ultimo.args.theta == -10 and len(ca._ultimo.locales) == 4
     ca.exportar_pdf()
     assert avisos and "solo para CIRSOC 102-25" in avisos[0]
-
-

@@ -45,7 +45,7 @@ from reportes.mapa_zonas_cr import dibujar_mapa_zonas_cr
 from viento102.edificio_cr.area_efectiva import TIPO_TRAMO, TIPO_TRIBUTARIA, area_efectiva_viento
 
 from reportes import unidades as un
-from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_float
+from ..widgets.formulario import DEFECTOS_VIENTO, FormularioBase, a_numero
 from ..widgets.mpl_canvas import MplCanvas
 from ..widgets.pagina import PaginaTipologia
 from ..widgets.reporte import conectar_citas_en_tabla, rotular_encabezados, MemoriaGuiada
@@ -152,7 +152,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
     def _mostrar_grupos(self) -> None:
         """Muestra solo los datos que la forma y la altura elegidas necesitan."""
         forma = next((k for k, v in ETIQUETA_FORMA.items() if v == self.valor("forma")), "dos_aguas")
-        altura = a_float(self.valor("altura"))
+        altura = a_numero(self.valor("altura"))
         self._campos["modulo_sierra"].setEnabled(forma == "diente_sierra")
         self._campos["modulo_menor_dim"].setEnabled(forma in ("diente_sierra", "dos_aguas_multiple"))
         self._campos["r_flecha"].setEnabled(forma == "abovedada")
@@ -285,7 +285,7 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
     # ------------------------------------------------------- área efectiva y mapa
     def _area_calculada(self):
         """AreaEfectiva del asistente, None si faltan datos, o el texto del error si son inválidos."""
-        luz, ancho = a_float(self.valor("luz_comp")), a_float(self.valor("ancho_comp"))
+        luz, ancho = a_numero(self.valor("luz_comp")), a_numero(self.valor("ancho_comp"))
         if luz is None or ancho is None:
             return None
         tipo = next(k for k, v in ETIQUETA_TIPO_COMP.items() if v == self.valor("tipo_comp"))
@@ -321,8 +321,8 @@ class EdificioCrPage(PaginaTipologia, FormularioBase):
         v25, v05 = self.velocidades()
         forma = next(k for k, v in ETIQUETA_FORMA.items() if v == self.valor("forma"))
         modulo = next(k for k, v in ETIQUETA_SIERRA.items() if v == self.valor("modulo_sierra"))
-        elevado = self.marcado("elevado") and a_float(self.valor("altura")) is not None \
-            and a_float(self.valor("altura")) <= H_MAXIMA_PARTE_1_M
+        elevado = self.marcado("elevado") and a_numero(self.valor("altura")) is not None \
+            and a_numero(self.valor("altura")) <= H_MAXIMA_PARTE_1_M
         return argparse.Namespace(
             cumbrera=self._leer_float("cumbrera", "Dimensión paralela a la cumbrera"),
             normal_cumbrera=self._leer_float("normal_cumbrera", "Dimensión normal a la cumbrera"),

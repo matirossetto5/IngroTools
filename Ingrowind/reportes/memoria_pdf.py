@@ -26,7 +26,7 @@ from reportes.documento_pdf import DatosProyecto, Documento
 
 PRODUCTO = "Ingrowind — CIRSOC 102-25"
 PALABRAS_CLAVE = ("CIRSOC 102-25", "viento")
-from gui.ejecutar_edificio_sprfv import ResultadoCalculo, generar_reporte
+from gui.ejecutar_edificio_sprfv import ResultadoCalculo
 from viento102.edificio_sprfv.tipos import DireccionViento
 
 # Convierte una escena 3D en una imagen RGB(A) (arreglo alto x ancho x 3|4). La interfaz pasa el visor de Qt
@@ -183,37 +183,6 @@ def _paginas_direccion(doc: Documento, geo, r: ResultadoCalculo, direccion: Dire
         visual_edificio.dibujar_esquema_presiones(fig3d, geo, r.resultados[direccion], direccion, gcpi_positivo,
                                                   techo_succion, rect=(x0, y0, x1, y1 - 0.06), solo_3d=True)
         doc.encabezado(fig3d, f"{nombre} — vista 3D", 2)
-
-
-def generar_memoria_pdf(
-    ruta: str,
-    args: argparse.Namespace,
-    r: ResultadoCalculo,
-    direccion_esquema: DireccionViento,
-    caso_gcpi_positivo: bool,
-    caso_techo_succion: bool,
-    renderizar: Renderizador | None = None,
-    proyecto: DatosProyecto | None = None,
-    resultados: Sequence[tuple[str, str]] = (),
-) -> None:
-    """Arma el PDF completo en ``ruta``: carátula, índice, geometría, presiones por dirección (planta de zonas y
-    vista 3D), memoria de cálculo en texto (mismo contenido que ``generar_reporte``) y alcance/limitaciones.
-    ``direccion_esquema`` se conserva por compatibilidad: el PDF trae las dos direcciones."""
-    del direccion_esquema
-    geo = visual_edificio.geometria_valida(args.cumbrera, args.normal_cumbrera, args.altura, args.theta)
-    doc = Documento("SPRFV de Edificio", "CIRSOC 102-25 — Capítulos 1 y 2, Procedimiento Direccional", proyecto,
-                    producto=PRODUCTO, palabras_clave=PALABRAS_CLAVE)
-    doc.portada(_datos_sprfv(args, r), resultados)
-    insertos: list[tuple[str, Callable[[], object]]] = []
-    if geo is not None:  # cada dibujo va a continuación del paso de la memoria al que corresponde
-        insertos.append(("Datos de entrada", lambda: _pagina_geometria(doc, geo, renderizar)))
-        for direccion in DireccionViento:
-            clave = ("viento normal" if direccion == DireccionViento.NORMAL_A_CUMBRERA else "viento paralelo")
-            insertos.append((clave, lambda d=direccion: _paginas_direccion(
-                doc, geo, r, d, caso_gcpi_positivo, caso_techo_succion, renderizar)))
-    doc.paginas_texto(generar_reporte(args), insertos=insertos)
-    doc.pagina_lista("Alcance y limitaciones", _CONSIDERACIONES)
-    doc.guardar(ruta)
 
 
 def generar_memoria_generica(

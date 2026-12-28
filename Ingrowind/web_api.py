@@ -63,6 +63,7 @@ from gui.ejecutar_otras_estructuras import calcular_resultados_oe, generar_repor
 from gui.ejecutar_paneles_solares import MODOS as MODOS_PANELES
 from gui.ejecutar_paneles_solares import calcular_resultados_paneles, generar_reporte_paneles
 from gui.ejecutar_silos import CASOS_AGRUPADO, calcular_resultados_silo, generar_reporte_silo
+from gui.numeros import a_numero
 from reportes import escena_3d as e3d
 from reportes import escenas_tipologias as et
 from reportes import unidades as un
@@ -295,6 +296,7 @@ SPEC_CARTEL = [
         _num("altura", "Altura h del borde superior [m]"),
         _num("solidez", "Solidez ε (vacío = lleno)"),
         _num("espesor", "Espesor t, 2 caras (vacío = no)"),
+        _num("retorno", "Esquina de retorno Lr [m] (vacío = no)", si={"norma": ["2025"]}),
         _combo("tipo", "Tipo de estructura (solo 2005)", TIPOS_2005, si={"norma": ["2005"]}),
         _combo("elementos", "Elementos (abiertos / torres, 2005)", {"planos": "Caras planas", "circulares": "Circulares"},
                si={"norma": ["2005"]}),
@@ -303,14 +305,14 @@ SPEC_CARTEL = [
         _nota("2005, abiertos y torres: la solidez ε es obligatoria (Tabla 12: 0 a 0,70) y B × s es el área de una cara; "
               "en carteles llenos (Tabla 11) solo se usa si hay aberturas < 30 %.", si={"norma": ["2005"]}),
         _nota("Solidez entre 0,70 y 1,00 (Nota 1 de la Fig. 4.4-1); el espesor solo para carteles de dos caras "
-              "cerradas (Nota 2)."),
+              "cerradas (Nota 2). Lr es el largo del tramo que dobla en el borde: reduce la franja 0-s del Caso C (B/s ≥ 5)."),
     ]),
     _sitio(True, "«CIRSOC 102-2005» usa la Tabla 11 y qz al baricentro (Art. 5.13, Ec. 20); la sección «Comparación "
                  "2005 / 2025» muestra las dos. La categoría de riesgo fija I (2005)."),
     _rafaga(),
 ]
 DEFECTOS_CARTEL = {
-    "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "g": "", "norma": "2025", "v_2005": "",
+    "ancho": "12", "alto": "3", "altura": "8", "solidez": "", "espesor": "", "retorno": "", "g": "", "norma": "2025", "v_2005": "",
     "tipo": "lleno", "elementos": "planos", "diametro": "", "diagonal": "",
     **_sin(("altura_abertura", "clasificacion")),
 }
@@ -507,11 +509,10 @@ class Formulario:
         return self.valor(clave) in ("1", "true", "True")
 
     def _leer_float(self, clave: str, etiqueta: str) -> float:
-        texto = self.valor(clave).strip().replace(",", ".")
-        try:
-            return float(texto)
-        except ValueError:
-            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {texto!r}") from None
+        numero = a_numero(self.valor(clave))
+        if numero is None:
+            raise ErrorEntrada(f"«{etiqueta}» no es un número válido: {self.valor(clave).strip()!r}")
+        return numero
 
     def _leer_float_opcional(self, clave: str, etiqueta: str) -> float | None:
         if not self.valor(clave).strip():
@@ -747,6 +748,7 @@ def armar_cartel(f: Formulario) -> argparse.Namespace:
         altura=f._leer_float("altura", "Altura h"),
         solidez=f._leer_float_opcional("solidez", "Solidez ε"),
         espesor=f._leer_float_opcional("espesor", "Espesor t"),
+        retorno=f._leer_float_opcional("retorno", "Esquina de retorno Lr"),
         tipo=f.valor("tipo") if f.valor("tipo") in TIPOS_2005 else "lleno",
         elementos="circulares" if f.valor("elementos") == "circulares" else "planos",
         diametro=f._leer_float_opcional("diametro", "Diámetro D"),

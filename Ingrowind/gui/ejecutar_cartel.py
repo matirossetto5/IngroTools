@@ -6,12 +6,11 @@ Pipeline puro, sin UI: F = qh·G·Cf·As (Ec. 4.4-1) con el Cf de la Fig. 4.4-1.
     e = 0,2·B hacia barlovento (B).
   · Caso C (obligatorio además de A/B si B/s ≥ 2): una fuerza por franja de ancho s desde el
     borde de barlovento.
-Reducciones que se aplican si el usuario las pide (Nota 1: porosidad; Nota 2: dos caras cerradas)
-o que son obligatorias (Nota 3: Caso C con 0,8 < s/h ≤ 1).
+Reducciones que se aplican si el usuario las pide (Nota 1: porosidad; Nota 2: dos caras cerradas; celdas «*»:
+esquina de retorno) o que son obligatorias (Nota 3: Caso C con 0,8 < s/h ≤ 1).
 
 Fuera de alcance (ver estado/06-bloque-cartel-1.md): carteles adosados a pared (Art. 4.4.2, se
-resuelven con las paredes del Cap. 5 con GCpi = 0), reducción por esquina de retorno (marca «*»)
-y 10 < B/s < 13 en el Caso C (el reglamento no define ese tramo).
+resuelven con las paredes del Cap. 5 con GCpi = 0) y 10 < B/s < 13 en el Caso C (el reglamento no define ese tramo).
 """
 
 from __future__ import annotations
@@ -28,9 +27,11 @@ from viento102.cartel.coeficientes_fuerza_cartel import (
     cf_caso_c_banda_baja,
     excentricidad_caso_b_dos_caras_cerradas,
     excentricidad_caso_b_estandar,
+    factor_esquina_de_retorno,
     factor_reduccion_caras_cerradas,
     factor_reduccion_caso_c_s_h_mayor_08,
     factor_reduccion_porosidad,
+    lleva_reduccion_por_esquina,
     requiere_caso_c,
 )
 from viento102.cartel.ensamblado_cartel import calcular_fuerza_cartel
@@ -86,10 +87,22 @@ class ResultadoCartel:
     caso_c_obligatorio: bool = False
     caso_c_nota: str = ""
     factor_nota_3: float = 1.0
+    factor_esquina: float = 1.0
+    altura_resultante_m: float = 0.0       # sobre el terreno (Nota 2)
     avisos: list[str] = field(default_factory=list)
 
+    @property
+    def momento_base_nm(self) -> float:
+        """Momento de vuelco en el terreno de la fuerza de los Casos A y B."""
+        return self.fuerza_ab_n * self.altura_resultante_m
 
-def _bandas_caso_c(b_s: float, B: float, s: float, factor_nota_3: float, qh: float, g: float,
+    @property
+    def momento_torsor_nm(self) -> float:
+        """Momento torsor respecto del eje vertical central (Caso B)."""
+        return self.fuerza_ab_n * self.excentricidad_m
+
+
+def _bandas_caso_c(b_s: float, B: float, s: float, factor: float, factor_esquina: float, qh: float, g: float,
                    avisos: list[str]) -> list[FranjaCasoC]:
     baja = b_s <= 10.0
     tabla, f = (_BANDAS_BAJA, cf_caso_c_banda_baja) if baja else (_BANDAS_ALTA, cf_caso_c_banda_alta)
@@ -111,7 +124,7 @@ def _bandas_caso_c(b_s: float, B: float, s: float, factor_nota_3: float, qh: flo
             avisos.append(f"Caso C, franja {region.value}: B/s = {b_s:.2f} cae en una celda sombreada de la "
                           f"Fig. 4.4-1; se adopta el Cf de B/s = {b_s_ref:g} ({cf:.2f}) para el tramo "
                           f"{x0:.2f}–{x1:.2f} m.")
-        cf *= factor_nota_3
+        cf *= factor * (factor_esquina if lleva_reduccion_por_esquina(b_s, region) else 1.0)
         area = (x1 - x0) * s
         franjas.append(FranjaCasoC(region.value, x0, x1, area, cf, calcular_fuerza_cartel(qh, g, cf, area)))
     return franjas
@@ -170,6 +183,18 @@ def calcular_resultados_cartel(args: argparse.Namespace) -> ResultadoCartel:
     area = B * s
     fuerza = calcular_fuerza_cartel(qh, g, cf, area)
 
+    # Nota 2: con s/h = 1 (cartel o pared apoyados en el suelo) la resultante sube 0,05·h sobre el centro geométrico.
+    z = h - s / 2 + (0.05 * h if s_h >= 1.0 - 1e-6 else 0.0)
+    lr = getattr(args, "retorno", None)
+    if lr is not None and lr <= 0:
+        raise ErrorEntrada("La longitud Lr de la esquina de retorno debe ser positiva (vacío = sin esquina).")
+    f_esquina = 1.0 if lr is None else factor_esquina_de_retorno(lr / s)
+    if lr is not None:
+        if f_esquina == 1.0:
+            avisos.append(f"Lr/s = {lr / s:.2f} < 0,3: la tabla de la Fig. 4.4-1 no da reducción por esquina de retorno.")
+        elif b_s < 5.0:
+            avisos.append("La esquina de retorno solo reduce las celdas «*» del Caso C (B/s ≥ 5): no se aplica.")
+
     obligatorio = requiere_caso_c(b_s)
     caso_c, nota_c, f3 = [], "", 1.0
     if obligatorio:
@@ -179,9 +204,9 @@ def calcular_resultados_cartel(args: argparse.Namespace) -> ResultadoCartel:
         else:
             if 0.8 < s_h <= 1.0:
                 f3 = factor_reduccion_caso_c_s_h_mayor_08(s_h)
-            caso_c = _bandas_caso_c(b_s, B, s, f3 * f_poro, qh, g, avisos)
+            caso_c = _bandas_caso_c(b_s, B, s, f3 * f_poro, f_esquina, qh, g, avisos)
     return ResultadoCartel(args, exposicion, kd, ke, qh, g, area, s_h, b_s, cf_tabla, f_poro, f_caras, cf,
-                           fuerza, e, e_alt, caso_c, obligatorio, nota_c, f3, avisos)
+                           fuerza, e, e_alt, caso_c, obligatorio, nota_c, f3, f_esquina, z, avisos)
 
 
 # ----------------------------------------------------------------------------- reporte
@@ -209,9 +234,13 @@ def generar_reporte_cartel(args: argparse.Namespace) -> str:
         L.append(f"  × factor por dos caras cerradas (Nota 2) = {r.factor_caras:.3f}")
     L += [f"  Cf de diseño = {r.cf_diseno:.3f}",
           f"  F = {r.qh:.1f} · {r.g:g} · {r.cf_diseno:.3f} · {r.area_m2:.2f} = {r.fuerza_ab_n:.0f} N  ({kn(r.fuerza_ab_n)})",
-          "  · Caso A: resultante en el centro geométrico del cartel.",
+          "  · Caso A: resultante en el centro geométrico del cartel" + (
+              f", desplazada 0,05·h hacia arriba por ser s/h = 1 (Nota 2): z = {r.altura_resultante_m:.2f} m."
+              if r.s_h >= 1.0 - 1e-6 else f", a z = {r.altura_resultante_m:.2f} m del terreno."),
           f"  · Caso B: misma fuerza con excentricidad e = {r.excentricidad_m:.2f} m hacia barlovento "
-          f"({'alternativa, Nota 2' if r.excentricidad_alternativa else '0,2·B'}).", ""]
+          f"({'alternativa, Nota 2' if r.excentricidad_alternativa else '0,2·B'}).",
+          f"  Momento de vuelco en el terreno: M = F·z = {r.momento_base_nm / 1000:.2f} kN·m",
+          f"  Momento torsor del Caso B: T = F·e = {r.momento_torsor_nm / 1000:.2f} kN·m", ""]
     L.append("4. Caso C  —  fuerzas por franja desde el borde de barlovento")
     if not r.caso_c_obligatorio:
         L.append(f"  No aplica (B/s = {r.b_s:.2f} < 2).")
@@ -220,14 +249,21 @@ def generar_reporte_cartel(args: argparse.Namespace) -> str:
     else:
         L.append("  Obligatorio además de A/B (B/s ≥ 2)."
                  + (f"  Cf × (1,8 − s/h) = × {r.factor_nota_3:.3f} (Nota 3)." if r.factor_nota_3 != 1.0 else ""))
+        if r.factor_esquina != 1.0 and any(lleva_reduccion_por_esquina(r.b_s, RegionCasoC(f.region)) for f in r.caso_c):
+            L.append(f"  Franja 0-s con esquina de retorno Lr = {a.retorno:g} m (Lr/s = {a.retorno / a.alto:.2f}): "
+                     f"Cf × {r.factor_esquina:.3f} (celdas «*» de la Fig. 4.4-1).")
         L += [f"  {'Franja':<8} {'x [m]':>14} {'A [m²]':>9} {'Cf':>7} {'F [N]':>10} {'F [kN]':>9}",
               "  " + "─" * (_ANCHO - 2)]
         for f in r.caso_c:
             L.append(f"  {f.region:<8} {f.x_desde_m:>6.2f}–{f.x_hasta_m:<6.2f} {f.area_m2:>9.2f} {f.cf:>7.3f} "
                      f"{f.fuerza_n:>10.0f} {f.fuerza_n / 1000:>9.2f}")
+        total = sum(f.fuerza_n for f in r.caso_c)
+        L += ["  " + "─" * (_ANCHO - 2),
+              f"  {'Total':<8} {'':>14} {sum(f.area_m2 for f in r.caso_c):>9.2f} {'':>7} {total:>10.0f} {total / 1000:>9.2f}",
+              f"  Cada fuerza actúa en el centro de su franja, a z = {r.altura_resultante_m:.2f} m del terreno: "
+              f"M = {total * r.altura_resultante_m / 1000:.2f} kN·m"]
     L += ["", "5. Observaciones"]
     L += [f"  · {x}" for x in r.avisos]
     L += ["  · Carteles adosados a una pared (Art. 4.4.2): se calculan como paredes del Cap. 5 con GCpi = 0.",
-          "  · No se aplica la reducción por esquina de retorno (celdas «*» de la Fig. 4.4-1).",
           "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
     return "\n".join(L)

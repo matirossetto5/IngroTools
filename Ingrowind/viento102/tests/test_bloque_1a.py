@@ -11,7 +11,6 @@ import pytest
 
 from viento102.edificio_sprfv.constantes_terreno import obtener_constantes_exposicion
 from viento102.edificio_sprfv.direccionalidad import obtener_kd_edificio
-from viento102.edificio_sprfv.exposicion import clasificar_exposicion
 from viento102.edificio_sprfv.tipos import CategoriaExposicion, CategoriaRiesgo
 from viento102.edificio_sprfv.velocidad_basica import (
     figura_mapa_viento,
@@ -81,11 +80,6 @@ def test_constantes_exposicion_tabla_1_9_1(categoria, alpha, zg, c, l_bar, zmin)
     assert constantes.c == c
     assert constantes.l_bar == l_bar
     assert constantes.zmin == zmin
-
-
-def test_clasificar_exposicion_delega_en_tabla_1_9_1():
-    esperado = obtener_constantes_exposicion(CategoriaExposicion.C)
-    assert clasificar_exposicion(CategoriaExposicion.C) == esperado
 
 
 def test_no_existe_categoria_exposicion_a():

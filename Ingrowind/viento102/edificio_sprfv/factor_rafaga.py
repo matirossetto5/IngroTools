@@ -31,20 +31,18 @@ valor "típico" independiente de la estructura). En su lugar:
 
 1. Si el usuario puede dar n1 y beta reales (de un análisis estructural),
    se usan tal cual.
-2. Si no, se ofrece ``datos_dinamicos_conservadores()``, que:
-   - Estima n1 mediante la fórmula de LÍMITE INFERIOR na del Art. 1.9.3
+2. Si no, se puede estimar del lado seguro (es lo que ofrece la
+   interfaz al elegir el sistema estructural):
+   - n1 mediante la fórmula de LÍMITE INFERIOR na del Art. 1.9.3
      (Ecs. 1.9-2 a 1.9-4 según el sistema estructural). El propio
      comentario C 1.9.2.1 explica por qué el límite inferior es la
      opción conservadora para viento: una frecuencia sobreestimada
      produce un Gf subestimado (no conservador).
-   - Adopta beta = 0,01 (1 %), el valor más bajo de amortiguamiento
+   - beta = 0,01 (1 %), el valor más bajo de amortiguamiento
      estructural habitual (también el usado en el ejemplo resuelto del
      propio reglamento, Tabla C 1.9-1) -- menor amortiguamiento implica
      mayor respuesta resonante R y por lo tanto mayor Gf, del lado
      seguro.
-   - Marca el resultado con ``es_supuesto=True`` para que quede
-     trazado en el futuro reporte que estos NO son datos de un análisis
-     estructural real, sino una simplificación conservadora.
 
 La fórmula Cw para na de edificios con paredes de corte (parte final
 del Art. 1.9.3, Ec. bajo 1.9-5) requiere geometría detallada de cada
@@ -185,12 +183,6 @@ class DatosDinamicos:
     relacion_amortiguamiento: float
     """beta: relación de amortiguamiento crítico (p. ej. 0,01 para 1 %)."""
 
-    es_supuesto_conservador: bool = False
-    """True si estos valores provienen de ``datos_dinamicos_conservadores``
-    (estimación de límite inferior + amortiguamiento mínimo habitual) y
-    no de un análisis estructural real. Debe propagarse como advertencia
-    en el futuro reporte de cálculo."""
-
     def __post_init__(self) -> None:
         if self.frecuencia_natural <= 0:
             raise ValueError("La frecuencia natural n1 debe ser positiva.")
@@ -258,25 +250,6 @@ def estimar_frecuencia_natural_aproximada(
     if sistema == SistemaEstructuralAproximado.OTROS_SISTEMAS_RESISTENTES:
         return 22.86 / h  # Ec. 1.9-4
     raise AssertionError(f"Sistema estructural no contemplado: {sistema}")
-
-
-def datos_dinamicos_conservadores(
-    sistema: SistemaEstructuralAproximado, geometria: GeometriaEdificio
-) -> DatosDinamicos:
-    """Estimación conservadora de (n1, beta) cuando no se dispone de un
-    análisis dinámico real (ver flag explícito al inicio del módulo).
-
-    Fuente: n1 vía Art. 1.9.3 (límite inferior), beta = 0,01 (ver
-    ``BETA_CONSERVADOR_POR_DEFECTO``). Resultado marcado con
-    ``es_supuesto_conservador=True``.
-    """
-
-    n1 = estimar_frecuencia_natural_aproximada(sistema, geometria)
-    return DatosDinamicos(
-        frecuencia_natural=n1,
-        relacion_amortiguamiento=BETA_CONSERVADOR_POR_DEFECTO,
-        es_supuesto_conservador=True,
-    )
 
 
 def _factor_reduccion(eta: float) -> float:

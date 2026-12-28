@@ -34,13 +34,10 @@ RGB = tuple[int, int, int]
 
 COLOR_PARED: RGB = (214, 223, 233)
 COLOR_TECHO: RGB = (226, 190, 150)
-COLOR_BORDE: RGB = (51, 71, 91)
 COLOR_CUMBRERA: RGB = (192, 57, 43)
 COLOR_FLECHA_PRESION: RGB = (163, 58, 41)
 COLOR_FLECHA_SUCCION: RGB = (40, 90, 155)
 COLOR_VIENTO: RGB = (75, 85, 99)
-COLOR_COTA: RGB = (71, 85, 105)
-
 # Largo mínimo de una flecha, como fracción del máximo: una presión chica sigue siendo legible (el rótulo lleva el
 # valor real, así que el largo no se lee como medida exacta).
 _FRACCION_MINIMA_FLECHA = 0.18

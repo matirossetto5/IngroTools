@@ -1,10 +1,9 @@
 """Orientación con brújula: rótulos cardinales de los ejes del edificio (solo presentación)."""
 
-import math
 
 import pytest
 
-from viento102.orientacion import eje_cardinal, eje_viento, rumbo_cardinal, rumbo_normal, validar_rumbo, vector_norte
+from viento102.orientacion import eje_cardinal, eje_viento, rumbo_cardinal, rumbo_normal, vector_norte
 
 
 @pytest.mark.parametrize("grados,esperado", [(0, "N"), (90, "E"), (180, "S"), (270, "O"), (45, "NE"), (360, "N"),
@@ -36,9 +35,3 @@ def test_vector_norte_en_la_planta():
     assert (x, y) == pytest.approx((1, 0))
     x, y = vector_norte(90)   # cumbrera E–O: el Norte es +y
     assert (x, y) == pytest.approx((0, 1))
-
-
-def test_validar_rumbo():
-    assert validar_rumbo(-90) == 270
-    with pytest.raises(ValueError):
-        validar_rumbo(math.nan)

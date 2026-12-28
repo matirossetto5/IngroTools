@@ -17,7 +17,7 @@ from viento102.cubierta_aislada.coeficientes_presion_ca import (
     cn_dos_aguas_diedro_negativo,
     cn_vertiente_unica,
 )
-from viento102.cubierta_aislada.ensamblado_ca import calcular_presion_cn, es_aplicable
+from viento102.cubierta_aislada.ensamblado_ca import es_aplicable
 from viento102.cubierta_aislada.zonificacion_ca import calcular_a_cubierta_aislada
 
 Z1, Z2, Z3 = ZonaCubiertaAislada.ZONA_1, ZonaCubiertaAislada.ZONA_2, ZonaCubiertaAislada.ZONA_3
@@ -126,16 +126,3 @@ def test_es_aplicable_fuera_de_rango_h_l():
 
 def test_es_aplicable_fuera_de_rango_theta():
     assert es_aplicable(h=10.0, l=20.0, theta=50.0) is False
-
-
-def test_calcular_presion_cn_ecuacion_5_5_1():
-    caso = cn_vertiente_unica(theta=0.0, area_efectiva_m2=0.5, a=1.0, zona=Z3)  # 2.4 / -3.3
-    presiones = calcular_presion_cn(qh=500.0, g=0.85, cn=caso)
-    assert presiones.positiva == pytest.approx(500.0 * 0.85 * 2.4)
-    assert presiones.negativa == pytest.approx(500.0 * 0.85 * -3.3)
-
-
-def test_calcular_presion_cn_qh_invalido():
-    caso = cn_vertiente_unica(theta=0.0, area_efectiva_m2=0.5, a=1.0, zona=Z1)
-    with pytest.raises(ValueError):
-        calcular_presion_cn(qh=0.0, g=0.85, cn=caso)

@@ -27,12 +27,4 @@ fórmulas explícitas en el texto (no hubo que leer gráficos). Cubre:
   de GCpi (a diferencia del resto del capítulo: el GCp de estas tablas
   ya es una presión neta que incluye ambas caras del alero).
 
-Con esto, el Art. 5.9 queda completo. Dentro de la misma Parte 4 quedan
-pendientes (no pedidos en esta sesión): Art. 5.11 (paneles solares, remite
-al Art. 4.5.3 del Cap. 4, no implementado) y Art. 5.12 (solados no
-adheridos).
-
-Al retomar: leer este archivo, y decidir con el usuario el siguiente tramo
-del roadmap -- candidatos razonables: Art. 5.11/5.12 (resto de la Parte 4),
-Parte 5 (silos/tanques) o Parte 6 (método simplificado), o saltar a otro
-punto de la sección 9 (Cartel, GUI, etc.).
+Con esto, el Art. 5.9 queda completo.

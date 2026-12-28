@@ -94,3 +94,31 @@ def test_caso_c_franja_parcial_usa_cf_de_la_columna_siguiente():
     r = calcular_resultados_cartel(_args(ancho=12.5, alto=5, altura=10))
     assert r.caso_c[-1].region == "2s-3s"
     assert r.caso_c[-1].cf == pytest.approx(1.15)       # Fig. 4.4-1, B/s = 3, franja 2s-3s
+
+
+def test_resultante_y_momento_de_vuelco():
+    r = calcular_resultados_cartel(_args())                                # s/h < 1: centro geométrico
+    assert r.altura_resultante_m == pytest.approx(8 - 1.5)
+    assert r.momento_base_nm == pytest.approx(r.fuerza_ab_n * 6.5)
+    assert r.momento_torsor_nm == pytest.approx(r.fuerza_ab_n * 2.4)
+
+
+def test_pared_apoyada_en_el_suelo_sube_la_resultante_5_por_ciento_de_h():
+    """Nota 2 de la Fig. 4.4-1: con s/h = 1 la resultante actúa 0,05·h por encima del centro geométrico."""
+    args = _args(ancho=30, alto=4, altura=4)
+    r = calcular_resultados_cartel(args)
+    assert r.altura_resultante_m == pytest.approx(2.0 + 0.2)
+    assert "0,05·h" in generar_reporte_cartel(args)
+
+
+def test_esquina_de_retorno_reduce_solo_la_primera_franja():
+    base = calcular_resultados_cartel(_args(ancho=24))                     # B/s = 8
+    con = calcular_resultados_cartel(_args(ancho=24, retorno=3.0))         # Lr/s = 1 → 0,75
+    assert con.caso_c[0].cf == pytest.approx(0.75 * base.caso_c[0].cf)
+    assert [f.cf for f in con.caso_c[1:]] == [f.cf for f in base.caso_c[1:]]
+    assert con.fuerza_ab_n == base.fuerza_ab_n
+    assert "esquina de retorno" in generar_reporte_cartel(_args(ancho=24, retorno=3.0))
+    corto = calcular_resultados_cartel(_args(ancho=24, retorno=0.6))       # Lr/s = 0,2: fuera de la tabla
+    assert corto.caso_c[0].cf == base.caso_c[0].cf and any("no da reducción" in a for a in corto.avisos)
+    with pytest.raises(ErrorEntrada):
+        calcular_resultados_cartel(_args(retorno=0))
