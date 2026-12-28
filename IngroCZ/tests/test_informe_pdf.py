@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from ingrocz.entrada import caso_por_defecto as _caso_por_defecto
+from ingrocz.entrada import calcular_caso, caso_por_defecto as _caso_por_defecto
 from ingrocz.proyecto import Proyecto, CorreaProyecto
 from ingrocz.informe_pdf import generar_informe_proyecto
 
@@ -28,11 +28,8 @@ def test_genera_pdf_con_todas_las_correas(tmp_path):
 def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
     """El informe debe traer el desarrollo completo del análisis de cargas
     (PASO 1 por hipótesis + PASO 2 por CADA combinación), no solo el
-    resumen de verificaciones — ver `informe_pdf._paginas_analisis_cargas`."""
+    resumen de verificaciones — ver `informe_pdf._analisis_cargas`."""
     from pypdf import PdfReader
-    from ingrocz.entrada import construir_entrada as _construir_entrada
-    from ingrocz.main import calcular_correa
-    from ingrocz.cargas import generar_todas
 
     proyecto = Proyecto(nombre_proyecto="Proyecto de prueba", correas=[
         CorreaProyecto(id=1, tipo_correa="cubierta", nombre="Correa 1", caso=_caso_por_defecto()),
@@ -41,10 +38,8 @@ def test_pdf_incluye_paginas_de_analisis_de_cargas(tmp_path):
     saltadas = generar_informe_proyecto(proyecto, str(ruta))
     assert saltadas == []
 
-    perfil, geo, hipotesis, opciones, config, _, _, _ = _construir_entrada(_caso_por_defecto())
-    n_hipotesis = len(hipotesis)
-    n_combinaciones = len(generar_todas(hipotesis, geo, opciones))
-    r = calcular_correa(perfil, geo, hipotesis, opciones, config)
+    r = calcular_caso(_caso_por_defecto())["extremo"]
+    n_hipotesis, n_combinaciones = len(r.hipotesis), len(r.combinaciones)
 
     lector = PdfReader(str(ruta))
     textos = [pg.extract_text() for pg in lector.pages]
@@ -85,6 +80,22 @@ def test_correa_invalida_se_salta_sin_abortar_el_informe(tmp_path):
     assert ruta.stat().st_size > 0
 
 
+def test_un_error_de_programa_en_una_correa_no_tumba_el_informe(tmp_path, monkeypatch):
+    from ingrocz.entrada import EntradaCorrea
+    original = EntradaCorrea.calcular
+
+    def falla_en_la_lateral(self):
+        if self.geo.separacion_correas == 9.0:
+            raise TypeError("algo inesperado")
+        return original(self)
+
+    monkeypatch.setattr(EntradaCorrea, "calcular", falla_en_la_lateral)
+    proyecto = _proyecto_de_prueba()
+    proyecto.correas[1].caso["geometria"]["separacion_correas_m"] = 9.0
+    saltadas = generar_informe_proyecto(proyecto, str(tmp_path / "informe.pdf"))
+    assert [n for n, _ in saltadas] == ["Correa 2"] and "Error interno (TypeError)" in saltadas[0][1]
+
+
 def test_correa_z_armada_se_saltea_en_vez_de_calcularse_como_simple(tmp_path):
     """La interfaz no deja calcular una sección armada con empalme (Z siempre
     lo lleva): el PDF tiene que aplicar la misma regla, no calcular en
@@ -98,4 +109,4 @@ def test_correa_z_armada_se_saltea_en_vez_de_calcularse_como_simple(tmp_path):
     ])
     saltadas = generar_informe_proyecto(proyecto, str(tmp_path / "informe.pdf"))
     assert [n for n, _ in saltadas] == ["Z armada"]
-    assert "ARMADA" in saltadas[0][1]
+    assert "armada" in saltadas[0][1]

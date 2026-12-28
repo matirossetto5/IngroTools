@@ -4,17 +4,17 @@ Ejercita: cálculo de los 4 tipos de correa, armados, apoyo, el nivel de viento 
 decimal y que un campo inválido se nombre en el error.
 """
 
+import copy
 import os
-import sys
 
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 pytest.importorskip("PySide6")
 pytest.importorskip("matplotlib.backends.backend_qtagg")
 
+from ingrocz.entrada import caso_por_defecto  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 
@@ -42,8 +42,7 @@ def _editor(qapp, caso, tipo="cubierta"):
 
 @pytest.mark.parametrize("tipo", ["cubierta", "lateral", "frente_posterior", "entrepiso"])
 def test_calcula_el_caso_por_defecto_de_cada_tipo(qapp, mensajes, tipo):
-    from ingrocz.entrada import caso_por_defecto_para_tipo
-    ed = _editor(qapp, caso_por_defecto_para_tipo(tipo), tipo)
+    ed = _editor(qapp, caso_por_defecto(tipo), tipo)
     ed.calcular()
     assert not mensajes, mensajes
     assert "Calculado" in ed.status.text()
@@ -52,7 +51,6 @@ def test_calcula_el_caso_por_defecto_de_cada_tipo(qapp, mensajes, tipo):
 
 @pytest.mark.parametrize("armado", ["espalda_espalda", "tubo"])
 def test_calcula_secciones_armadas(qapp, mensajes, armado):
-    from ingrocz.entrada import caso_por_defecto
     caso = caso_por_defecto()
     caso["perfil"]["armado_tipo"] = armado
     caso["perfil"]["armado_separacion_almas_mm"] = 10
@@ -63,7 +61,6 @@ def test_calcula_secciones_armadas(qapp, mensajes, armado):
 
 
 def test_calcula_con_apoyo(qapp, mensajes):
-    from ingrocz.entrada import caso_por_defecto
     caso = caso_por_defecto()
     caso["configuracion"]["apoyo_incluir"] = True
     ed = _editor(qapp, caso)
@@ -73,7 +70,6 @@ def test_calcula_con_apoyo(qapp, mensajes):
 
 
 def test_coma_decimal_en_un_campo_numerico(qapp, mensajes):
-    from ingrocz.entrada import caso_por_defecto
     ed = _editor(qapp, caso_por_defecto())
     ed.ent_sep_porticos.setText("6,5")
     assert ed.ent_sep_porticos.valor() == 6.5
@@ -84,7 +80,6 @@ def test_coma_decimal_en_un_campo_numerico(qapp, mensajes):
 
 
 def test_campo_invalido_nombra_el_campo(qapp, mensajes):
-    from ingrocz.entrada import caso_por_defecto
     ed = _editor(qapp, caso_por_defecto())
     ed.ent_sep_porticos.setText("abc")
     ed.calcular()
@@ -94,7 +89,6 @@ def test_campo_invalido_nombra_el_campo(qapp, mensajes):
 
 
 def test_nivel_de_viento_se_guarda_y_se_recarga(qapp, mensajes):
-    from ingrocz.entrada import caso_por_defecto
     ed = _editor(qapp, caso_por_defecto())
     assert ed.obtener_caso()["opciones"]["factor_viento"] == 1.6
     i = next(i for i in range(ed.combo_viento.count()) if ed.combo_viento.itemText(i).startswith("1,0"))
@@ -107,6 +101,41 @@ def test_nivel_de_viento_se_guarda_y_se_recarga(qapp, mensajes):
     ed2 = _editor(qapp, guardado)
     assert ed2.obtener_caso()["opciones"]["factor_viento"] == 1.0
     ed2.close()
+
+
+def test_avisa_que_los_resultados_son_de_otros_datos(qapp, mensajes):
+    ed = _editor(qapp, caso_por_defecto())
+    ed.calcular()
+    assert not ed.lbl_desactualizado.isVisible()
+    ed.ent_n_tillas.setText("0")
+    qapp.processEvents()
+    assert ed.lbl_desactualizado.isVisible()
+    ed.calcular()
+    assert not ed.lbl_desactualizado.isVisible()
+    assert not mensajes, mensajes
+    ed.close()
+
+
+def test_abrir_y_leer_un_caso_no_lo_cambia(qapp):
+    """Cargar un caso en el formulario y volver a leerlo tiene que dar el mismo cálculo."""
+    from ingrocz.entrada import construir_entrada
+    caso = caso_por_defecto("lateral")
+    caso["configuracion"].update(denominador_flecha="200", apoyo_incluir=True, apoyo_posicion="interior")
+    ed = _editor(qapp, copy.deepcopy(caso), "lateral")
+    leido = ed.obtener_caso()
+    assert construir_entrada(leido) == construir_entrada(caso)
+    ed.close()
+
+
+def test_caso_guardado_por_una_version_anterior(qapp, mensajes):
+    caso = caso_por_defecto()
+    del caso["opciones"], caso["perfil"]["armado_tipo"], caso["perfil"]["armado_separacion_almas_mm"]
+    del caso["configuracion"]["denominador_flecha"], caso["configuracion"]["ltb_Cb_calculado"]
+    ed = _editor(qapp, caso)
+    ed.calcular()
+    assert not mensajes, mensajes
+    assert ed.obtener_caso()["opciones"]["factor_viento"] == 1.6
+    ed.close()
 
 
 def test_ventana_de_proyecto_abre_con_una_correa(qapp):

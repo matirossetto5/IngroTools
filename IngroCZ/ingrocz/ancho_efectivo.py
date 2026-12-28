@@ -1,5 +1,5 @@
 """
-Anchos efectivos — Bloque 2 (CIRSOC 303-2009 Cap. B).
+Anchos efectivos (CIRSOC 303-2009 Cap. B).
 
 Implementa:
   - B.2.1: elementos RIGIDIZADOS uniformemente comprimidos (p.ej. el alma
@@ -12,15 +12,13 @@ Implementa:
   - B.3.2: elementos no rigidizados y rigidizadores de borde con tensión
     variable (usado acá solo como paso intermedio del labio, d's).
   - B.4.2: elementos uniformemente comprimidos con UN RIGIDIZADOR DE
-    BORDE (el labio de la C/Z — el artículo más importante del proyecto,
-    ver ARQUITECTURA_FASE0.md: es el único control indirecto de pandeo
-    distorsional ala-labio que tiene CIRSOC 303).
+    BORDE (el labio de la C/Z): es el único control indirecto del pandeo
+    distorsional ala-labio que tiene CIRSOC 303.
 
-NO incluye B.4.1 (rigidizador intermedio): decisión de usuario, las
-secciones de este proyecto son de labio simple, sin rigidizador intermedio
-en el alma o el ala.
+NO incluye B.4.1 (rigidizador intermedio): las secciones son de labio
+simple, sin rigidizador intermedio en el alma ni en el ala.
 
-Nota geométrica (perfiles C vs Z, confirmado por el usuario): en la C los
+Nota geométrica (perfiles C y Z): en la C los
 dos labios se pliegan hacia el MISMO lado ("hacia adentro"); en la Z están
 "espejados" (simetría puntual). B.4.2 se aplica IGUAL en ambos casos —a
 cada ala con su propio labio— porque la fórmula solo depende de b, d, D, t

@@ -62,7 +62,7 @@ def cargar_predefinido(nombre: str) -> Proyecto:
             continue
         if proyecto.nombre_proyecto == nombre:
             return proyecto
-    raise KeyError(f"No existe el proyecto predefinido {nombre!r}.")
+    raise ValueError(f"No existe el proyecto predefinido {nombre!r}.")
 
 
 def guardar_como_predefinido(proyecto: Proyecto, nombre: str) -> Path:

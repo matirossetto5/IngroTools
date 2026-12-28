@@ -1,5 +1,5 @@
 """
-Validación del Bloque 1 — propiedades de sección brutas (método lineal).
+Propiedades de sección brutas (método lineal).
 
 Estrategia de validación (no hay ejemplos oficiales CIRSOC disponibles):
   1. Cálculo ANALÍTICO independiente hecho a mano (línea media con esquinas
@@ -10,21 +10,15 @@ Estrategia de validación (no hay ejemplos oficiales CIRSOC disponibles):
        - C: producto de inercia Ixy ≈ 0 (simétrica respecto del eje horizontal).
        - C: distancia al borde superior ≈ distancia al borde inferior.
        - Z: Ixy ≠ 0 (ejes principales rotados), misma área que la C equivalente.
-
-Para correr:  python -m pytest tests/  -v      (o)   python tests/test_bloque1_propiedades.py
 """
 
-import os
-import sys
 import math
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
 from ingrocz.dominio import Acero, PerfilCZ
 from ingrocz.geometria_seccion import (
-    propiedades_brutas, _anchos_planos, _linea_media,
+    propiedades_brutas, anchos_planos, polilineas_seccion,
     verificar_limites_capitulo_b,
 )
 
@@ -108,12 +102,11 @@ def test_Z_pestanas_hacia_adentro():
     Regresión: con los giros de trazado incorrectos, las pestañas (labios) de
     la Z quedaban plegadas hacia AFUERA del perfil (extendiendo la altura
     total en vez de replegarse sobre el ala), dando una altura total de
-    línea media ≈ H + 2·D en vez de ≈ H. Ver ARQUITECTURA_FASE0.md / feedback
-    de usuario: "las pestañas del Z tienen que ir hacia adentro".
+    línea media ≈ H + 2·D en vez de ≈ H.
     """
     H, D = 20.0, 2.0
     perfil = PerfilCZ(tipo="Z", H=H, B=7.0, D=D, t=0.2, R=0.4, acero=ACERO)
-    nodos = _linea_media(perfil)
+    (nodos,) = polilineas_seccion(perfil)
     ys = [n[1] for n in nodos]
     altura_total = max(ys) - min(ys)
     # Con las pestañas hacia adentro, la altura total de línea media queda
@@ -125,7 +118,7 @@ def test_Z_pestanas_hacia_adentro():
 
 def test_anchos_planos_B11():
     perfil = PerfilCZ(tipo="C", H=20.0, B=7.0, D=2.0, t=0.2, R=0.4, acero=ACERO)
-    b = _anchos_planos(perfil)
+    b = anchos_planos(perfil)
     assert math.isclose(b["alma"], 20.0 - 2 * (0.4 + 0.2))
     assert math.isclose(b["ala"], 7.0 - 2 * (0.4 + 0.2))
     assert math.isclose(b["labio"], 2.0 - (0.4 + 0.2))
@@ -138,7 +131,7 @@ def test_anchos_planos_geometria_inconsistente_lanza_error():
     un valor negativo silenciosamente en vez de avisar."""
     perfil = PerfilCZ(tipo="C", H=2.0, B=7.0, D=2.0, t=0.2, R=2.0, acero=ACERO)
     with pytest.raises(ValueError):
-        _anchos_planos(perfil)
+        anchos_planos(perfil)
 
 
 def test_limites_capitulo_b_perfil_normal_ok():
@@ -155,11 +148,3 @@ def test_limites_capitulo_b_alma_esbelta_no_ok():
     assert not lim.esbeltez_alma_b11_ok
     assert not lim.esbeltez_alma_b12_ok
     assert not lim.todas_ok
-
-
-if __name__ == "__main__":
-    test_C_contra_referencia_analitica()
-    test_C_simetria()
-    test_Z_producto_inercia_y_area()
-    test_anchos_planos_B11()
-    print("\nOK — todas las verificaciones del Bloque 1 pasaron.")

@@ -1,61 +1,45 @@
 """
-Selección automática de perfil de catálogo — IngroCZ.
+Propuestas automáticas: el perfil de catálogo más liviano que verifica
+(`proponer_perfil_catalogo`) y el espesor de los vanos intermedios de una C continua
+(`proponer_espesor_intermedio`).
 
-Módulo de PROPUESTA, no de verificación nueva: reutiliza `main.calcular_correa()`
-tal cual, corriéndolo para TODO el catálogo (C o Z, según lo pida el llamador)
-con la misma geometría/cargas/configuración que un usuario pasaría para
-verificar un perfil elegido a mano. No inventa ninguna regla normativa nueva.
+Cada candidato se calcula igual que con el botón Calcular (`entrada.construir_entrada`
+con el mismo caso y otro perfil), así que la propuesta no puede decir VERIFICA de un
+perfil que después no verifica. Con empalme se guarda el reporte del tramo más exigido.
 
-Mismo camino de cálculo que el botón "Calcular" de la interfaz: con solapes
-(`geo.solapes`, siempre en las Z) cada perfil se verifica con
-`calcular_correa_verificacion_empalmes` (tramo con y sin empalme, se guarda
-el reporte del tramo más exigido); sin solapes, `calcular_correa` con el
-`armado` pedido. Así la propuesta no puede decir VERIFICA para un perfil
-que después, al calcularlo, no verifica.
-
-Alcance: UNA sola sección en toda la correa (no `calcular_correa_dos_secciones`)
-— barrer el catálogo para DOS secciones
-sería cuadrático en el tamaño del catálogo (combinaciones extremo x
-intermedio) y no fue pedido. Si la correa usa dos secciones, se puede
-proponer acá el perfil del vano extremo (el más solicitado) y, aparte,
-verificar a mano un perfil más liviano para el intermedio.
-
-Criterio de propuesta (decisión del usuario, 2026-08-06): entre los
-perfiles que VERIFICAN, la propuesta es el de MENOR ÁREA de la sección
-bruta (`PropiedadesBrutas.area`) — proxy directo de peso (mismo acero =
-misma densidad, a igual longitud de correa el área manda). No es "menor
-ratio de aprovechamiento" ni "listar sin elegir": se devuelve la lista
-completa ordenada igual, pero además se expone `propuesta` como la
-ganadora según este criterio.
+La propuesta de perfil busca UNA sección para toda la correa: si el caso lleva otro
+espesor en los vanos intermedios, lo ignora. Entre los que verifican se elige el de menor área
+bruta (a igual acero y largo, el de menor peso).
 """
 
 from __future__ import annotations
+
+import copy
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
-from .dominio import (
-    GeometriaPortico, HipotesisDeCarga, OpcionesCombinacion, Acero,
-    ConfiguracionArmado, TipoArmado,
-)
 from .catalogo import CATALOGO_C, CATALOGO_Z
-from .geometria_seccion import propiedades_brutas, peso_lineal_kg_m
-from .main import (
-    calcular_correa, calcular_correa_verificacion_empalmes, ConfiguracionCorrea, ReporteCorrea,
-)
-from .entrada import validar_entrada
+from .entrada import construir_entrada
+from .geometria_seccion import peso_lineal_kg_m, propiedades_brutas
+from .main import ReporteCorrea
 
 logger = logging.getLogger(__name__)
+
+# Espesores normalizados de chapa del catálogo PENTA-KA [mm], de menor a mayor.
+ESPESORES_CATALOGO_MM = (0.9, 1.25, 1.6, 2.0, 2.5, 3.2, 4.75)
 
 
 @dataclass
 class CandidatoCatalogo:
-    """Un perfil del catálogo evaluado contra la correa pedida."""
+    """Un perfil del catálogo, calculado para la correa pedida. `area` [cm²] y `peso_kg_m`
+    son de TODA la sección (dos perfiles si es armada). Si el cálculo falló, `reporte` es
+    `None` y `error` dice por qué."""
     nombre: str
-    area: float                 # cm² — sección bruta (de TODA la sección armada), proxy de peso
-    reporte: ReporteCorrea | None   # con empalme: el del tramo más exigido
-    error: str | None           # str(excepción) si el cálculo falló para este perfil
-    peso_kg_m: float = 0.0      # kg/m de TODA la sección (ver `geometria_seccion.peso_lineal_kg_m`)
+    area: float
+    peso_kg_m: float
+    reporte: ReporteCorrea | None = None
+    error: str | None = None
 
     @property
     def verifica(self) -> bool:
@@ -64,82 +48,86 @@ class CandidatoCatalogo:
 
 @dataclass
 class ResultadoSeleccionCatalogo:
-    """Resultado de `proponer_perfil_catalogo`: TODOS los candidatos
-    evaluados, ordenados de menor a mayor área (proxy de peso)."""
+    """Todos los candidatos, de menor a mayor área."""
     tipo: str  # 'C' | 'Z'
     candidatos: list[CandidatoCatalogo]
 
     @property
     def propuesta(self) -> CandidatoCatalogo | None:
-        """El de menor área que verifica, o `None` si ninguno verifica."""
-        for c in self.candidatos:
-            if c.verifica:
-                return c
-        return None
+        """El de menor área que verifica, o `None` si ninguno lo hace."""
+        return next((c for c in self.candidatos if c.verifica), None)
 
 
 def proponer_perfil_catalogo(
     tipo: str,
-    geo: GeometriaPortico,
-    hipotesis: list[HipotesisDeCarga],
-    opciones: OpcionesCombinacion,
-    config: ConfiguracionCorrea,
-    acero: Acero,
-    armado: ConfiguracionArmado = ConfiguracionArmado(),
+    caso: dict,
     progreso: Callable[[int, int, str], None] | None = None,
 ) -> ResultadoSeleccionCatalogo:
     """
-    Recorre TODO el catálogo del `tipo` pedido ('C'/'Z') y corre
-    `calcular_correa` para cada perfil con la MISMA geometría, hipótesis de
-    carga, combinaciones y configuración de detalle constructivo (LTB,
-    apoyo, flecha) que se usarían para verificar un perfil elegido a mano.
-
-    Un perfil que hace fallar `calcular_correa` (p.ej. no cumple un rango
-    geométrico que alguna verificación exige a rajatabla) NO se descarta
-    silenciosamente: queda en la lista con `error` seteado y `verifica`
-    en `False`, trazable en vez de desaparecer de la lista.
-
-    `progreso(hechos, total, nombre)` (opcional) se llama antes de evaluar
-    cada perfil — lo usa la interfaz para mostrar el avance.
+    Calcula `caso` con cada perfil del catálogo de ese `tipo` ('C'/'Z'); del caso se usa
+    todo menos el perfil. Un perfil que no se puede calcular queda en la lista con su
+    `error`. `progreso(hechos, total, nombre)` se llama antes de cada uno.
     """
-    if tipo == "C":
-        entradas = CATALOGO_C
-    elif tipo == "Z":
-        entradas = CATALOGO_Z
-    else:
+    if tipo not in ("C", "Z"):
         raise ValueError(f"tipo inválido: {tipo!r} (usar 'C'/'Z')")
-    con_empalme = bool(geo.solapes)
-    validar_entrada(armado, con_empalme, None)
-    factor_area = 1.0 if armado.tipo == TipoArmado.SIMPLE else 2.0   # dos perfiles
+    catalogo = CATALOGO_C if tipo == "C" else CATALOGO_Z
+    caso = copy.deepcopy(caso)
+    caso["perfil"].update(modo="catalogo", nombre_catalogo=catalogo[0].nombre)
+    base = replace(construir_entrada(caso), perfil_intermedio=None)
+    base.validar()
+    acero, n_perfiles = base.perfil.acero, 2 if base.armado.es_armada else 1
 
-    candidatos: list[CandidatoCatalogo] = []
-    for i, entrada in enumerate(entradas):
+    candidatos = []
+    for i, del_catalogo in enumerate(catalogo):
         if progreso:
-            progreso(i, len(entradas), entrada.nombre)
-        perfil = entrada.a_perfil_cz(acero)
-        area = factor_area * propiedades_brutas(perfil).area
+            progreso(i, len(catalogo), del_catalogo.nombre)
+        perfil = del_catalogo.a_perfil_cz(acero)
+        candidato = CandidatoCatalogo(del_catalogo.nombre, area=n_perfiles * propiedades_brutas(perfil).area,
+                                      peso_kg_m=n_perfiles * peso_lineal_kg_m(perfil))
         try:
-            if con_empalme:
-                emp = calcular_correa_verificacion_empalmes(perfil, geo, hipotesis, opciones, config)
-                reporte = max((emp.con_empalme, emp.sin_empalme), key=lambda r: r.ratio_max_global)
-            else:
-                reporte = calcular_correa(perfil, geo, hipotesis, opciones, config, armado=armado)
-            error = None
-        except (ValueError, ArithmeticError) as exc:
-            # Falla esperada de ese perfil (dato inválido, sección fuera de rango,
-            # matriz singular): se muestra junto al candidato.
-            reporte = None
-            error = str(exc)
-        except Exception as exc:  # noqa: BLE001 -- un bug no debe tumbar toda la propuesta
-            logger.exception("Error interno evaluando el perfil %s", entrada.nombre)
-            reporte = None
-            error = f"Error interno ({type(exc).__name__}): {exc}"
-        candidatos.append(CandidatoCatalogo(
-            nombre=entrada.nombre, area=area, reporte=reporte, error=error,
-            peso_kg_m=factor_area * peso_lineal_kg_m(perfil),
-        ))
-
+            reportes = replace(base, perfil=perfil).calcular()
+            candidato.reporte = max(reportes.values(), key=lambda r: r.ratio_max_global)
+        except (ValueError, ArithmeticError) as exc:       # el perfil no sirve para esta correa
+            candidato.error = str(exc)
+        except Exception as exc:  # noqa: BLE001 -- un error de programa no debe tumbar toda la propuesta
+            logger.exception("Error interno evaluando el perfil %s", del_catalogo.nombre)
+            candidato.error = f"Error interno ({type(exc).__name__}): {exc}"
+        candidatos.append(candidato)
     if progreso:
-        progreso(len(entradas), len(entradas), "")
-    candidatos.sort(key=lambda c: c.area)
-    return ResultadoSeleccionCatalogo(tipo=tipo, candidatos=candidatos)
+        progreso(len(catalogo), len(catalogo), "")
+    return ResultadoSeleccionCatalogo(tipo, sorted(candidatos, key=lambda c: c.area))
+
+
+@dataclass
+class PropuestaEspesor:
+    """Espesor propuesto para los vanos intermedios (`None` = ninguno más delgado que el de
+    los extremos verifica) y si con él verifican también los vanos extremos."""
+    t_mm: float | None
+    t_extremo_mm: float
+    extremos_verifican: bool = False
+
+
+def proponer_espesor_intermedio(
+    caso: dict, progreso: Callable[[int, int, str], None] | None = None,
+) -> PropuestaEspesor:
+    """El espesor normalizado más delgado con que verifican los vanos intermedios de una
+    C continua, dejando en los extremos el del perfil de `caso`."""
+    caso = copy.deepcopy(caso)
+    caso["geometria"]["usar_t_intermedio"] = False
+    base = construir_entrada(caso)
+    if base.geo.n_luces <= 2:
+        raise ValueError("Con dos luces o menos no hay vanos intermedios: los dos tramos son extremos.")
+    replace(base, perfil_intermedio=base.perfil).validar()
+    t_extremo = base.perfil.t * 10.0
+    espesores = [t for t in ESPESORES_CATALOGO_MM if t < t_extremo - 1e-6]
+    for i, t in enumerate(espesores):
+        if progreso:
+            progreso(i, len(espesores), f"t = {t:g} mm")
+        try:
+            tramos = replace(base, perfil_intermedio=replace(base.perfil, t=t / 10.0)).calcular()
+        except (ValueError, ArithmeticError):      # ese espesor no sirve (p. ej. fuera de límites)
+            logger.debug("Vanos intermedios con t=%g mm: no se pudo calcular", t, exc_info=True)
+            continue
+        if tramos["intermedio"].verifica_global:
+            return PropuestaEspesor(t, t_extremo, tramos["extremo"].verifica_global)
+    return PropuestaEspesor(None, t_extremo)

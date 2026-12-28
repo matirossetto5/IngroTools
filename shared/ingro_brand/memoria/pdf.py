@@ -105,16 +105,38 @@ def _tabla(doc: Documento, cur: _Cursor, b: Bloque, izq: float, ancho: float) ->
     cur.y += 3
 
 
+def _medidas_figura(b: Bloque, ancho: float) -> tuple[float, float]:
+    """(ancho, alto) en mm de una figura, ajustada al ancho de la hoja y al alto máximo."""
+    alto_px, ancho_px = b.imagen.shape[:2]
+    alto = min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px)
+    return alto * ancho_px / alto_px, alto
+
+
+def _alto_con_lo_que_sigue(bloques: list[Bloque], i: int, ancho: float) -> float:
+    """Alto [mm] que hay que reservar para que el título `i` no quede solo al pie de la hoja: el suyo, el de los
+    subtítulos o el texto corto que lo siguen y el de la figura (o el comienzo) de lo que viene después."""
+    alto = 0.0
+    for b in bloques[i:i + 5]:
+        if b.tipo == "seccion":
+            alto += 10.5
+        elif b.tipo == "sub":
+            alto += 6.7
+        elif b.tipo == "texto" and len(b.texto) <= 2 * _COLS_TEXTO:
+            alto += 4.4 * max(1, len(textwrap.wrap(b.texto, _COLS_TEXTO)))
+        elif b.tipo == "figura" and b.imagen is not None:
+            return alto + _medidas_figura(b, ancho)[1] + 12
+        else:
+            break
+    return alto + 9
+
+
 def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str = "Memoria de cálculo") -> None:
     from ingro_brand.memoria.documento_pdf import MARGEN_LATERAL_MM, A4_MM
     izq = MARGEN_LATERAL_MM
     ancho = A4_MM[0] - 2 * MARGEN_LATERAL_MM
     cur = _Cursor(doc, titulo_defecto)
-    titulo_actual = titulo_defecto
 
     def abrir(titulo: str) -> None:
-        nonlocal titulo_actual
-        titulo_actual = titulo
         cur.continuacion = titulo
         fig = cur.pagina()
         tope = doc.encabezado(fig, titulo, 0)
@@ -128,12 +150,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
         if t == "titulo":
             abrir(b.texto.strip() or titulo_defecto)
         elif t == "seccion":
-            sig = bloques[i + 1] if i + 1 < len(bloques) else None
-            if sig is not None and sig.tipo == "figura" and sig.imagen is not None:
-                # el título viaja con su gráfico: si la figura no entra, ambos pasan a la hoja siguiente
-                alto_px, ancho_px = sig.imagen.shape[:2]
-                cur.necesita(min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px) + 12 + 14)
-            cur.necesita(22)
+            cur.necesita(max(22, _alto_con_lo_que_sigue(bloques, i, ancho)))
             cur.y += 2.5
             doc._caja(cur.fig, izq, cur.y - 0.8, ancho, 6.2, "#eef1f5")
             doc._caja(cur.fig, izq, cur.y - 0.8, 1.2, 6.2, AZUL)
@@ -141,7 +158,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             doc.seccion(b.texto.strip() if len(b.texto.strip()) <= 78 else b.texto.strip()[:75] + "…", 1)
             cur.y += 8
         elif t == "sub":
-            cur.necesita(14)
+            cur.necesita(max(14, _alto_con_lo_que_sigue(bloques, i, ancho)))
             cur.y += 1.5
             cur.texto(izq, b.texto.strip(), fontsize=8.8, weight="bold", color=AZUL_MEDIO)
             cur.y += 5.2
@@ -192,9 +209,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
         elif t == "sep":
             cur.y += 3
         elif t == "figura" and b.imagen is not None:
-            alto_px, ancho_px = b.imagen.shape[:2]
-            alto_mm = min(_FIGURA_MAX_MM, ancho * alto_px / ancho_px)
-            ancho_mm = alto_mm * ancho_px / alto_px
+            ancho_mm, alto_mm = _medidas_figura(b, ancho)
             cur.necesita(alto_mm + 12)
             fig = cur.fig
             doc._imagen(fig, (doc.x(fig, izq + (ancho - ancho_mm) / 2), doc.y(fig, cur.y + alto_mm),
@@ -203,7 +218,6 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             if b.texto:
                 fig.text(0.5, doc.y(fig, cur.y), b.texto, ha="center", va="top", fontsize=8, color="#555555")
                 cur.y += 6
-    del titulo_actual
 
 
 def exportar_pdf(memoria: Memoria, ruta: str) -> str:

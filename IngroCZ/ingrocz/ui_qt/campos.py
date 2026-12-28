@@ -1,11 +1,13 @@
-"""Campos de formulario: número con coma decimal que nombra el campo en el error, y helpers de layout."""
+"""Campos de formulario: número con coma decimal que nombra el campo en el error, lista con textos legibles."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QWidget
+
+from ..entrada import entero, numero
 
 
 def texto_numero(v) -> str:
@@ -35,27 +37,41 @@ class Num(QLineEdit):
         self.setText(texto_numero(v))
 
     def valor(self) -> float | int:
-        crudo = self.text().strip().replace(",", ".")
-        campo = f" «{self.etiqueta}»" if self.etiqueta else ""
-        try:
-            x = float(crudo)
-        except ValueError:
-            tipo = "un número entero válido" if self.entero else "un número válido (ej.: 6,5 o 6.5)"
-            raise ValueError(f"El campo{campo} no es {tipo}: {self.text()!r}.") from None
-        return int(x) if self.entero else x
-
-    def opcional(self) -> float | None:
-        """Valor o None si está vacío (campos como B2, que vacío significa «igual a B»)."""
-        return None if not self.text().strip() else float(self.valor())
+        return (entero if self.entero else numero)(self.text(), self.etiqueta)
 
 
-def combo(valores: list[str], actual: str | None = None, editable: bool = False) -> QComboBox:
-    c = QComboBox()
-    c.addItems(valores)
-    c.setEditable(editable)
-    if actual is not None:
-        c.setCurrentText(actual)
-    return c
+class ComboClave(QComboBox):
+    """Lista cuyos textos en pantalla no son los valores que se guardan: `opciones` es
+    {valor guardado: texto} (ver `etiquetas.py`)."""
+
+    def __init__(self, opciones: dict[str, str], clave: str | None = None) -> None:
+        super().__init__()
+        self.poner_opciones(opciones)
+        if clave is not None:
+            self.poner_clave(clave)
+
+    def poner_opciones(self, opciones: dict[str, str]) -> None:
+        """Cambia la lista sin disparar señales, conservando la elegida si sigue estando."""
+        if [self.itemData(i) for i in range(self.count())] == list(opciones):
+            return
+        actual = self.clave()
+        self.blockSignals(True)
+        self.clear()
+        for clave, texto in opciones.items():
+            self.addItem(texto, clave)
+        self.setCurrentIndex(max(0, self.findData(actual)))
+        self.blockSignals(False)
+
+    def clave(self) -> str:
+        return self.currentData()
+
+    def poner_clave(self, clave: str) -> None:
+        """Elige esa opción sin disparar señales; una desconocida no cambia nada."""
+        i = self.findData(clave)
+        if i >= 0:
+            self.blockSignals(True)
+            self.setCurrentIndex(i)
+            self.blockSignals(False)
 
 
 def poner_combo(c: QComboBox, texto: str) -> None:
@@ -71,20 +87,33 @@ def poner_texto(e: QLineEdit, texto: str) -> None:
     e.blockSignals(False)
 
 
+class TextoAyuda(QLabel):
+    """Renglones de ayuda en gris. Pide el alto que necesita para su ancho: dentro de un formulario Qt no lo
+    recalcula solo y el texto quedaba cortado."""
+
+    def __init__(self, texto: str, ancho: int = 380) -> None:
+        super().__init__(texto)
+        self.setWordWrap(True)
+        self.setMaximumWidth(ancho)
+        self.setStyleSheet("color: #64738a;")
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 -- nombre de Qt
+        super().resizeEvent(evento)
+        self.setMinimumHeight(self.heightForWidth(self.width()))
+
+
 def ayuda(texto: str, ancho: int = 380) -> QLabel:
+    return TextoAyuda(texto, ancho)
+
+
+def aviso_en_barra(texto: str) -> QLabel:
+    """Texto de ayuda de una sola línea, para ponerlo al lado de un botón o una lista."""
     lab = QLabel(texto)
-    lab.setWordWrap(True)
-    lab.setMaximumWidth(ancho)
     lab.setStyleSheet("color: #64738a;")
     return lab
 
 
-def fila(form: QFormLayout, etiqueta: str, widget: QWidget) -> QWidget:
-    form.addRow(etiqueta, widget)
-    return widget
-
-
-def al_cambiar(widget, accion: Callable[[], None]) -> None:
+def al_cambiar(widget: QWidget, accion: Callable[[], None]) -> None:
     """Conecta la señal de cambio que corresponda a cada tipo de campo."""
     for nombre in ("textChanged", "currentTextChanged", "toggled"):
         senal = getattr(widget, nombre, None)

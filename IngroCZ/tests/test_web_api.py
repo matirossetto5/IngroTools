@@ -3,14 +3,10 @@
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import web_api as w  # noqa: E402
-from ingrocz import entrada  # noqa: E402
+import web_api as w
+from ingrocz import entrada
 
 CAT = json.loads(w.catalogos())
 TIPOS = {t["id"]: t for t in CAT["tipologias"]}
@@ -38,7 +34,7 @@ def test_todo_campo_tiene_valor_inicial_y_las_condiciones_apuntan_a_campos_reale
 @pytest.mark.parametrize("tid", list(TIPOS))
 def test_web_igual_al_motor_de_escritorio(tid):
     web = _calc(tid)
-    esc = entrada.calcular_caso(entrada.caso_por_defecto_para_tipo(tid))
+    esc = entrada.calcular_caso(entrada.caso_por_defecto(tid))
     assert web["ok"] and len(web["tramos"]) == len(esc)
     r = esc["extremo"]
     assert web["tramos"][0]["ratio"] == pytest.approx(r.ratio_max_global, abs=1e-4)
@@ -49,7 +45,7 @@ def test_web_igual_al_motor_de_escritorio(tid):
 def test_entrepiso_tiene_limite_de_flecha_mas_exigente():
     cub, ent = _calc("cubierta"), _calc("entrepiso")
     flecha = lambda r: next(v for v in r["tramos"][0]["verificaciones"] if v["nombre"] == "Flecha admisible")  # noqa: E731
-    assert float(flecha(ent)["capacidad"]) < float(flecha(cub)["capacidad"])
+    assert (flecha(ent)["capacidad"], flecha(cub)["capacidad"]) == ("13.3333 mm", "40 mm")       # 4 m / 300 y 6 m / 150
 
 
 def test_correa_z_es_continua_con_dos_tramos():
@@ -86,6 +82,29 @@ def test_datos_invalidos_dan_mensaje():
     r = _calc("cubierta", dict(TIPOS["cubierta"]["defectos"], separacion_porticos_m="abc"))
     assert not r["ok"] and "Luz entre pórticos" in r["error"]
     assert not _calc("cubierta", hip=[])["ok"]
+
+
+def test_un_campo_oculto_con_basura_no_impide_calcular():
+    """Lo que no se usa no se lee: un perfil manual a medio cargar no molesta con uno de catálogo."""
+    d = dict(TIPOS["cubierta"]["defectos"], H_mm="", longitud_solape_m="xx", apoyo_N_cm="")
+    assert _calc("cubierta", d)["ok"]
+
+
+def test_nan_e_infinito_se_rechazan():
+    for malo in ("nan", "inf"):
+        r = _calc("cubierta", dict(TIPOS["cubierta"]["defectos"], separacion_correas_m=malo))
+        assert not r["ok"] and "Separación entre correas" in r["error"]
+
+
+def test_aprovechamiento_infinito_es_json_valido():
+    """`Infinity` no es JSON: el navegador no podía leer la respuesta. Va como null."""
+    assert w._ratio(float("inf"), 3) is None and w._ratio(0.5, 3) == 0.5
+
+
+def test_limite_de_flecha_propio():
+    d = dict(TIPOS["cubierta"]["defectos"], denominador_flecha="300")
+    flecha = lambda r: next(v for v in r["tramos"][0]["verificaciones"] if v["nombre"] == "Flecha admisible")  # noqa: E731
+    assert flecha(_calc("cubierta", d))["capacidad"] == "20 mm" and flecha(_calc("cubierta"))["capacidad"] == "40 mm"
 
 
 def test_informe_html_y_texto():

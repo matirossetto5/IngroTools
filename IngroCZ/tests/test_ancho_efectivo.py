@@ -1,8 +1,7 @@
 """
-Validación de Bloque 2 (primera entrega) — anchos efectivos B.2.1/B.3.1/B.2.3.
+Anchos efectivos B.2.1/B.3.1/B.2.3.
 
-Estrategia (no hay ejemplos oficiales CIRSOC disponibles, ver memoria del
-proyecto): verificaciones de consistencia física (límites, monotonía) más
+Estrategia (no hay ejemplos oficiales CIRSOC disponibles): verificaciones de consistencia física (límites, monotonía) más
 un cruce contra un valor de referencia AMPLIAMENTE conocido de la
 bibliografía AISI/Schafer: el coeficiente de abolladura de un alma en
 FLEXIÓN PURA (ψ=1, borde comprimido = borde traccionado en magnitud) vale
@@ -10,11 +9,7 @@ k=24 — es el valor "de manual" que aparece en cualquier texto de
 conformados en frío, y sale directo de la fórmula B.2.3-2 con ψ=1.
 """
 
-import os
-import sys
 import math
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingrocz.ancho_efectivo import (
     ancho_efectivo_b21, ancho_efectivo_b31, anchos_efectivos_alma_b23,
@@ -141,11 +136,3 @@ def test_ambas_tensiones_de_compresion_b232():
     assert math.isclose(r.k, k_esperado)
     assert math.isclose(r.be1, r.bee / (3.0 - psi))
     assert math.isclose(r.be2, r.bee - r.be1)
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
-    for t in tests:
-        t()
-        print(f"OK  {t.__name__}")
-    print(f"\n{len(tests)} tests de ancho efectivo (B.2.1/B.3.1/B.2.3) pasaron.")

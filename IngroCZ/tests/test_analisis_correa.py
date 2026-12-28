@@ -7,9 +7,7 @@ from ingrocz.dominio import (
     GeometriaPortico, HipotesisDeCarga, TipoAccion, TipoCombinacion,
 )
 from ingrocz.cargas import generar_todas
-from ingrocz.analisis_correa import (
-    resolver_combinacion_correa, envolvente_correa,
-)
+from ingrocz.analisis_correa import envolvente_correa
 
 L = 6.0
 EI_NORMAL = 20000.0 * 100.0
@@ -33,7 +31,7 @@ class TestResolverUnaCombinacion:
         geo = _geo_simple()
         combos = generar_todas(_hipotesis_basicas(), geo)
         serv1 = next(c for c in combos if c.nombre.startswith("Serv-1"))
-        r = resolver_combinacion_correa(serv1, geo, EI_NORMAL, EI_SOLAPE)
+        r = envolvente_correa([serv1], geo, EI_NORMAL, EI_SOLAPE).resultados[0]
         assert r.M_max_abs == pytest.approx(serv1.q_fuerte * L ** 2 / 8, rel=1e-9)
         assert r.combinacion is serv1
 
@@ -41,7 +39,7 @@ class TestResolverUnaCombinacion:
         geo = _geo_simple()
         combos = generar_todas(_hipotesis_basicas(), geo)
         serv1 = next(c for c in combos if c.nombre.startswith("Serv-1"))
-        r = resolver_combinacion_correa(serv1, geo, EI_NORMAL, EI_SOLAPE)
+        r = envolvente_correa([serv1], geo, EI_NORMAL, EI_SOLAPE).resultados[0]
         assert r.flecha_max > 0
 
 

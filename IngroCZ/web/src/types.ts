@@ -5,11 +5,11 @@ import type { EstadoTipologias, Hipotesis, Tipologia as TipologiaComun } from '@
 
 export type Tipologia = TipologiaComun & { hipotesis: Hipotesis[] };
 
-export type Catalogos = { tipologias: Tipologia[]; tipos_accion: string[] };
+export type Catalogos = { tipologias: Tipologia[]; tipos_accion: [string, string][] };
 
-export type Verificacion = { nombre: string; articulo: string; plano: string; demanda: string; capacidad: string; ratio: number; verifica: boolean };
+export type Verificacion = { nombre: string; articulo: string; plano: string; demanda: string; capacidad: string; ratio: number | null; verifica: boolean };
 export type Tramo = {
-  clave: string; titulo: string; verifica: boolean; ratio: number; gobernante: string; articulo: string; advertencias: string[];
+  clave: string; titulo: string; verifica: boolean; ratio: number | null; gobernante: string; articulo: string; advertencias: string[];
   verificaciones: Verificacion[]; solicitaciones: { nombre: string; valor: string }[]; propiedades: { nombre: string; valor: string }[];
 };
 

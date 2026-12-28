@@ -21,6 +21,17 @@ class TestDenominadorLimite:
         with pytest.raises(ValueError):
             denominador_limite("techo")
 
+    def test_denominador_propio_reemplaza_al_del_uso(self):
+        assert denominador_limite("cubierta", 200.0) == 200.0
+        r = verificar_flecha(6.0, 0.03, "cubierta", denominador=200.0)
+        assert r.capacidad == pytest.approx(0.03) and r.ratio == pytest.approx(1.0)
+        assert "L/200" in r.notas and "indicado por el usuario" in r.notas
+
+    @pytest.mark.parametrize("malo", [0.0, -150.0, 5.0, 1e6])
+    def test_denominador_propio_sin_sentido_se_rechaza(self, malo):
+        with pytest.raises(ValueError, match="entre 50 y 2000"):
+            denominador_limite("cubierta", malo)
+
 
 class TestFlechaAdmisible:
     def test_formula_L_sobre_denominador(self):
@@ -41,7 +52,6 @@ class TestVerificarFlecha:
         assert r.verifica
         assert r.ratio == pytest.approx(0.5, rel=1e-9)
         assert r.plano == "SERVICIO"
-        assert r.metodo == "NORMATIVO"
 
     def test_flecha_mayor_que_admisible_no_verifica(self):
         L = 6.0

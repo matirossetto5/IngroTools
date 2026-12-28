@@ -1,4 +1,4 @@
-"""Tests del catálogo de aceros `ingrocz/materiales.py` (roadmap punto 6)."""
+"""Tests del catálogo de aceros `ingrocz/materiales.py`."""
 
 from __future__ import annotations
 import pytest

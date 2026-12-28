@@ -5,6 +5,7 @@ import math
 import pytest
 
 from ingrocz.dominio import Acero, PerfilCZ
+from ingrocz.seccion_calculo import SeccionCalculo
 from ingrocz.verif_aplastamiento import (
     altura_plana_alma, resistencia_nominal_aplastamiento, verificar_limites_aplastamiento,
     verificar_aplastamiento, TABLA_C33_PERFIL_C,
@@ -124,5 +125,13 @@ class TestVerificarAplastamiento:
         rv = verificar_aplastamiento(perfil, Pu=1.0, N=5.0, union_apoyo="unida",
                                       caso_carga="un_ala", posicion="extrema")
         assert rv.articulo == "CIRSOC 303 C.3.4.1"
-        assert rv.metodo == "NORMATIVO"
         assert rv.plano == "MAYORADA"
+
+    def test_en_el_empalme_resisten_dos_almas(self):
+        """Las dos secciones superpuestas, cada una con su espesor: 2·Pn(t), no Pn(2t)."""
+        perfil = _perfil()
+        datos = dict(N=5.0, union_apoyo="unida", caso_carga="un_ala", posicion="interior")
+        Pn = resistencia_nominal_aplastamiento(perfil, **datos)
+        assert resistencia_nominal_aplastamiento(SeccionCalculo(perfil, capas=2), **datos) == pytest.approx(2.0 * Pn)
+        rv = verificar_aplastamiento(SeccionCalculo(perfil, capas=2), Pu=1.0, **datos)
+        assert rv.ratio == pytest.approx(verificar_aplastamiento(perfil, Pu=1.0, **datos).ratio / 2.0)

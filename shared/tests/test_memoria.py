@@ -62,6 +62,21 @@ def test_pdf_respeta_los_margenes_y_pagina_memorias_largas(tmp_path):
             assert x0 >= margen - 3 and x1 <= pagina.rect.width - margen + 3
 
 
+def test_un_titulo_no_queda_solo_al_pie_de_la_hoja(tmp_path):
+    """El título, el subtítulo y el renglón que lo presentan pasan de hoja junto con su figura."""
+    for renglones in range(25, 50, 3):
+        m = Memoria(titulo="T", bloques=[Bloque("titulo", "Capítulo")])
+        for i in range(renglones):
+            m.agregar("texto", f"Renglón {i}")
+        m.agregar("sub", "Deformadas")
+        m.agregar("texto", "Combinación tal")
+        m.agregar("figura", "LEYENDA", imagen=np.ones((400, 900, 3)))
+        ruta = str(tmp_path / f"m{renglones}.pdf")
+        exportar_pdf(m, ruta)
+        paginas = [p.get_text() for p in pymupdf.open(ruta)]
+        assert [i for i, t in enumerate(paginas) if "Deformadas" in t] == [i for i, t in enumerate(paginas) if "LEYENDA" in t]
+
+
 def test_ecuaciones_se_dibujan_sin_huecos_en_los_numeros(tmp_path):
     ruta = tmp_path / "m.pdf"
     exportar_pdf(_memoria(1), str(ruta))

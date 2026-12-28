@@ -2,7 +2,7 @@
 Tests del motor de viga continua (ingrocz/viga_continua.py).
 
 Validación contra soluciones cerradas / coeficientes clásicos de análisis
-estructural — ver ARQUITECTURA_FASE0.md Punto 4 y el docstring del módulo.
+estructural (ver el docstring del módulo).
 """
 import numpy as np
 import pytest

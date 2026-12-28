@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-import json
+import copy
 import logging
 from pathlib import Path
 
@@ -27,7 +27,7 @@ from ingro_brand import app_icon
 from ingro_brand.cierre import puede_cerrarse
 from ingro_brand.ventana import IdentificacionBar, barra_marca, instalar_exportar_en_menu
 
-from ..entrada import caso_por_defecto_para_tipo
+from ..entrada import caso_por_defecto
 from ..proyecto import (
     CORREA_LATERAL_POR_TIPO,
     NOMBRES_TIPO_CORREA,
@@ -68,6 +68,7 @@ class VentanaCorrea(QDialog):
         self.resize(1180, 820)
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         self.editor = EditorCorrea(correa.caso, tipo_correa=correa.tipo_correa)
+        self._caso_inicial = self._caso_actual()
         col = QVBoxLayout(self)
         col.addWidget(self.editor, 1)
         fila = QHBoxLayout()
@@ -88,15 +89,21 @@ class VentanaCorrea(QDialog):
         self.setWindowTitle(self._titulo())
         self.editor.set_tipo_correa(self.correa.tipo_correa)
 
+    def _caso_actual(self) -> dict | None:
+        try:
+            return self.editor.obtener_caso()
+        except ValueError:                                # un caso guardado con un dato que hoy no se admite
+            return None
+
     def guardar_y_cerrar(self) -> bool:
-        """True si se cerró (False: dato inválido, la ventana sigue abierta)."""
+        """Pasa los cambios al proyecto. True si se cerró (False: dato inválido, la ventana sigue abierta)."""
         try:
             caso = self.editor.obtener_caso()
-        except Exception as exc:  # noqa: BLE001 -- borde de la interfaz: se informa y se loguea
-            logger.exception("Error en la interfaz")
-            QMessageBox.critical(self, "Error al guardar", str(exc))
+        except ValueError as exc:
+            QMessageBox.critical(self, "Dato inválido", str(exc))
             return False
-        self.on_guardar(caso)
+        if caso != self._caso_inicial:
+            self.on_guardar(caso)
         self.done(0)
         return True
 
@@ -241,7 +248,7 @@ class VentanaProyecto(QMainWindow):
             return
         r = d.resultado
         correa = CorreaProyecto(id=self.proyecto.siguiente_id(), tipo_correa=r["tipo_correa"], nombre=r["nombre"],
-                                caso=caso_por_defecto_para_tipo(r["tipo_correa"]), cantidad=r["cantidad"])
+                                caso=caso_por_defecto(r["tipo_correa"]), cantidad=r["cantidad"])
         self.proyecto.correas.append(correa)
         self._refrescar_lista()
         self.marcar_modificado()
@@ -259,9 +266,8 @@ class VentanaProyecto(QMainWindow):
             return
 
         def al_guardar(caso: dict) -> None:
-            if json.dumps(caso, sort_keys=True) != json.dumps(correa.caso, sort_keys=True):
-                self.marcar_modificado()
             correa.caso = caso
+            self.marcar_modificado()
             self._estado(f"Correa actualizada: {correa.nombre}")
 
         ventana = VentanaCorrea(self, correa, al_guardar)
@@ -274,7 +280,7 @@ class VentanaProyecto(QMainWindow):
         if correa is None:
             return
         copia = CorreaProyecto(id=self.proyecto.siguiente_id(), tipo_correa=correa.tipo_correa,
-                               nombre=f"{correa.nombre} (copia)", caso=json.loads(json.dumps(correa.caso)),
+                               nombre=f"{correa.nombre} (copia)", caso=copy.deepcopy(correa.caso),
                                cantidad=correa.cantidad)
         self.proyecto.correas.append(copia)
         self._refrescar_lista()
@@ -289,14 +295,12 @@ class VentanaProyecto(QMainWindow):
         d = DialogoCorrea(self, inicial={"nombre": correa.nombre, "tipo_correa": anterior, "cantidad": correa.cantidad})
         if not d.exec() or not d.resultado:
             return
-        correa.nombre = d.resultado["nombre"]
-        correa.cantidad = d.resultado["cantidad"]
         nuevo = d.resultado["tipo_correa"]
         if nuevo != anterior and QMessageBox.question(
                 self, "Tipo de correa cambiado",
                 f"Cambiaste el tipo de correa de «{NOMBRES_TIPO_CORREA[anterior]}» a «{NOMBRES_TIPO_CORREA[nuevo]}».\n\n"
-                "¿Actualizar también 'Correa lateral' (pestaña Geometría) y el límite de flecha admisible (pestaña "
-                "Configuración) para que coincidan con el tipo nuevo?\n\nElegí 'No' si esta correa ya tiene esos "
+                "¿Actualizar también 'Correa lateral' (pestaña Perfil y geometría) y el tipo de elemento para la flecha "
+                "(pestaña Configuración) para que coincidan con el tipo nuevo?\n\nElegí 'No' si esta correa ya tiene esos "
                 "campos cargados a mano a propósito y no querés pisarlos.") == QMessageBox.StandardButton.Yes:
             # si hay una ventana abierta, se vuelca primero para no perder lo que se esté editando
             abierta = self._ventanas.get(correa.id)
@@ -304,7 +308,7 @@ class VentanaProyecto(QMainWindow):
                 return
             correa.caso["geometria"]["correa_lateral"] = CORREA_LATERAL_POR_TIPO.get(nuevo, False)
             correa.caso["configuracion"]["tipo_elemento_flecha"] = TIPO_ELEMENTO_FLECHA_POR_TIPO.get(nuevo, "cubierta")
-        correa.tipo_correa = nuevo
+        correa.nombre, correa.cantidad, correa.tipo_correa = d.resultado["nombre"], d.resultado["cantidad"], nuevo
         abierta = self._ventanas.get(correa.id)
         if abierta is not None:
             abierta.actualizar_titulo()

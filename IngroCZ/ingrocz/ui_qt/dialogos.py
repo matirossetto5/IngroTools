@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -45,21 +46,22 @@ from ..predefinidos import (
     referencias_de_proyecto,
     guardar_stock_texto,
 )
-from ..proyecto import NOMBRES_TIPO_CORREA, TIPOS_CORREA, Proyecto
+from ..proyecto import NOMBRES_TIPO_CORREA, Proyecto
 from ..seleccion_catalogo import CandidatoCatalogo, ResultadoSeleccionCatalogo
-from .campos import Num, ayuda
+from .campos import ComboClave, Num, ayuda
 from .progreso import DialogoProgreso
 
 logger = logging.getLogger(__name__)
 
 VERDE = QColor("#1E7B1E")
 ROJO = QColor("#B00020")
-TIPOS_ACCION = [t.value for t in TipoAccion]
 ORIGEN_PROYECTO = "Proyecto abierto"
 
 
-def tabla(columnas: list[str], anchos: list[int] | None = None, alto_min: int = 120) -> QTableWidget:
-    """Tabla de solo lectura, con selección por fila."""
+def tabla(columnas: list[str], anchos: list[int] | None = None, alto_min: int = 120,
+          elastica: int | None = None) -> QTableWidget:
+    """Tabla de solo lectura, con selección por fila. `elastica`: la columna que toma el ancho que sobra (si no, la
+    última)."""
     t = QTableWidget(0, len(columnas))
     t.setHorizontalHeaderLabels(columnas)
     t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -70,7 +72,10 @@ def tabla(columnas: list[str], anchos: list[int] | None = None, alto_min: int = 
     t.setMinimumHeight(alto_min)
     for i, a in enumerate(anchos or []):
         t.setColumnWidth(i, a)
-    t.horizontalHeader().setStretchLastSection(True)
+    if elastica is None:
+        t.horizontalHeader().setStretchLastSection(True)
+    else:
+        t.horizontalHeader().setSectionResizeMode(elastica, QHeaderView.ResizeMode.Stretch)
     return t
 
 
@@ -113,17 +118,15 @@ class DialogoHipotesis(QDialog):
         self.setWindowTitle("Hipótesis de carga")
         self.resultado: dict | None = None
         inicial = inicial or {"tipo": "D", "nombre": "", "valor_ton": 0.0, "es_valor_lineal": False}
-        self.tipo = QComboBox()
-        self.tipo.addItems(TIPOS_ACCION)
-        self.tipo.setCurrentText(inicial["tipo"])
+        self.tipo = ComboClave({t.value: f"{t.value} — {t.etiqueta}" for t in TipoAccion}, inicial["tipo"])
         self.nombre = QLineEdit(inicial["nombre"])
         self.valor = Num(inicial["valor_ton"], "Valor de la hipótesis")
-        self.lineal = QCheckBox("Es valor lineal (Ton/m, no Ton/m²)")
+        self.lineal = QCheckBox("Es valor lineal (ton/m, no ton/m²)")
         self.lineal.setChecked(bool(inicial["es_valor_lineal"]))
         form = QFormLayout()
-        form.addRow("Tipo (D/L/Lr/W/E/S/R/H/F/T)", self.tipo)
+        form.addRow("Tipo de acción", self.tipo)
         form.addRow("Nombre", self.nombre)
-        form.addRow("Valor [Ton/m² o Ton/m]", self.valor)
+        form.addRow("Valor [ton/m² o ton/m]", self.valor)
         form.addRow("", self.lineal)
         col = QVBoxLayout(self)
         col.addLayout(form)
@@ -134,7 +137,7 @@ class DialogoHipotesis(QDialog):
 
     def _aceptar(self) -> None:
         try:
-            valor = float(self.valor.valor())
+            valor = self.valor.valor()
         except ValueError as exc:
             QMessageBox.critical(self, "Dato inválido", str(exc))
             return
@@ -142,7 +145,7 @@ class DialogoHipotesis(QDialog):
         if not nombre:
             QMessageBox.critical(self, "Dato inválido", "El nombre no puede estar vacío.")
             return
-        self.resultado = {"tipo": self.tipo.currentText(), "nombre": nombre, "valor_ton": valor,
+        self.resultado = {"tipo": self.tipo.clave(), "nombre": nombre, "valor_ton": valor,
                           "es_valor_lineal": self.lineal.isChecked()}
         self.accept()
 
@@ -163,11 +166,10 @@ class DialogoPropuestaCatalogo(QDialog):
         if propuesta is not None:
             resumen = (f"Propuesta: {propuesta.nombre}  (área {propuesta.area:.2f} cm², "
                        f"ratio {propuesta.reporte.ratio_max_global:.3f})\n"
-                       f"{n_verifica} de {n_total} perfiles {resultado.tipo} verifican — se muestra el de MENOR "
-                       "área (proxy de peso) entre los que verifican.")
+                       f"{n_verifica} de {n_total} perfiles {resultado.tipo} verifican: se propone el más liviano.")
         else:
             resumen = (f"Ningún perfil {resultado.tipo} del catálogo verifica para esta correa ({n_total} "
-                       "evaluados) — probá con Z, otro acero, u otra configuración.")
+                       "calculados): probá con más tillas, menos separación, otro acero u otro tipo de perfil.")
         col = QVBoxLayout(self)
         lab = QLabel(resumen)
         lab.setWordWrap(True)
@@ -225,10 +227,7 @@ class DialogoCorrea(QDialog):
         self.resultado: dict | None = None
         inicial = inicial or {"nombre": "", "tipo_correa": "cubierta", "cantidad": 1}
         self.nombre = QLineEdit(inicial["nombre"])
-        self.tipo = QComboBox()
-        for clave in TIPOS_CORREA:
-            self.tipo.addItem(NOMBRES_TIPO_CORREA[clave], clave)
-        self.tipo.setCurrentIndex(max(0, self.tipo.findData(inicial["tipo_correa"])))
+        self.tipo = ComboClave(NOMBRES_TIPO_CORREA, inicial["tipo_correa"])
         self.cantidad = Num(inicial.get("cantidad", 1), "Cantidad de líneas", entero=True, ancho=80)
         form = QFormLayout()
         form.addRow("Nombre", self.nombre)
@@ -246,13 +245,13 @@ class DialogoCorrea(QDialog):
             QMessageBox.critical(self, "Dato inválido", "El nombre no puede estar vacío.")
             return
         try:
-            cantidad = int(self.cantidad.valor())
+            cantidad = self.cantidad.valor()
             if cantidad < 1:
                 raise ValueError
         except ValueError:
             QMessageBox.critical(self, "Dato inválido", "La cantidad tiene que ser un entero ≥ 1.")
             return
-        self.resultado = {"nombre": nombre, "tipo_correa": self.tipo.currentData(), "cantidad": cantidad}
+        self.resultado = {"nombre": nombre, "tipo_correa": self.tipo.clave(), "cantidad": cantidad}
         self.accept()
 
 
@@ -462,7 +461,7 @@ class DialogoEstudio(QDialog):
     def _ejecutar(self) -> None:
         try:
             p, refs, titulo = self._leer_parametros()
-        except (ValueError, KeyError) as exc:
+        except ValueError as exc:
             QMessageBox.critical(self, "Parámetros inválidos", str(exc))
             return
         por_ubicacion = {r["ubicacion"]: r["caso"] for r in refs}

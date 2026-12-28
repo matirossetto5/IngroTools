@@ -4,6 +4,8 @@ import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado'
 import { Esquemas, GraficosCombinacion, SelectorDiagrama, useSeleccionDiagrama } from './Diagramas';
 import type { Resultado, Tramo } from '../types';
 
+const ratio = (r: number | null) => (r === null ? '∞' : r.toFixed(3));
+
 const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
   <section className="space-y-3">
     <div className={`rounded-xl border p-4 ${t.verifica ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
@@ -11,7 +13,7 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
         <h2 className="text-sm font-semibold text-slate-800 mr-auto">{t.titulo}</h2>
         <Insignia ok={t.verifica} />
       </div>
-      <p className="text-xs text-slate-600 mb-2">Gobernante: <b>{t.gobernante}</b> ({t.articulo}) — ratio <b>{t.ratio.toFixed(3)}</b></p>
+      <p className="text-xs text-slate-600 mb-2">Gobernante: <b>{t.gobernante}</b> ({t.articulo}) — ratio <b>{ratio(t.ratio)}</b></p>
       {t.advertencias.map((a, i) => <p key={i} className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 mb-1">⚠ {a}</p>)}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -24,7 +26,7 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
               <tr key={v.nombre} className="border-t border-black/5 text-right tabular-nums align-top">
                 <td className="text-left py-1 pr-2 text-slate-700">{v.nombre}<div className="text-[10px] text-slate-400">{v.articulo}</div></td>
                 <td className="px-2 py-1">{v.demanda}</td><td className="px-2 py-1">{v.capacidad}</td>
-                <td className={`px-2 py-1 font-semibold ${v.verifica ? 'text-green-700' : 'text-red-700'}`}>{v.ratio.toFixed(3)}</td>
+                <td className={`px-2 py-1 font-semibold ${v.verifica ? 'text-green-700' : 'text-red-700'}`}>{ratio(v.ratio)}</td>
                 <td className={`py-1 font-bold ${v.verifica ? 'text-green-700' : 'text-red-700'}`}>{v.verifica ? '✓' : '✗'}</td>
               </tr>
             ))}

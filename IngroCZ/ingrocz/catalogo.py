@@ -6,15 +6,10 @@ anidable"), planillas de dimensiones out-to-out (ht/D, bt/Bi/Bj, dt/d, t=r).
 Transcripción verbatim de esas tablas (unidades ORIGINALES en mm, tal como
 figuran en el catálogo).
 
-Principio de diseño (por qué NO se copian también las propiedades de sección
-que trae el catálogo del fabricante — a, g, Jy, Wy, Jz, etc.):
-  el Bloque 1 de este proyecto (`geometria_seccion.py`) calcula esas
-  propiedades de forma independiente por el método lineal (línea media),
-  validado contra referencia analítica y tests de simetría. Guardar además
-  los valores del fabricante crearía DOS fuentes de verdad que podrían
-  divergir (redondeo, criterio de área, etc.) sin que quede claro cuál usar.
-  Este catálogo solo aporta la GEOMETRÍA (ht, bt, dt, t=r) — las propiedades
-  se recalculan siempre acá con `geometria_seccion.propiedades_brutas`.
+Las propiedades de sección que trae el catálogo del fabricante (a, g, Jy, Wy,
+Jz…) NO se copian: `geometria_seccion.propiedades_brutas` las calcula por el
+método lineal (línea media), y tener las dos crearía dos fuentes de verdad.
+De acá sale solo la GEOMETRÍA.
 
 Convención de radio interior: el catálogo publica una sola columna "t=r"
 (el radio interior de doblado coincide con el espesor), consistente con la
@@ -176,11 +171,11 @@ def buscar_c(nombre: str) -> PerfilCatalogoC:
     for p in CATALOGO_C:
         if p.nombre == nombre:
             return p
-    raise KeyError(f"Perfil C {nombre!r} no está en el catálogo.")
+    raise ValueError(f"El perfil C {nombre!r} no está en el catálogo.")
 
 
 def buscar_z(nombre: str) -> PerfilCatalogoZ:
     for p in CATALOGO_Z:
         if p.nombre == nombre:
             return p
-    raise KeyError(f"Perfil Z {nombre!r} no está en el catálogo.")
+    raise ValueError(f"El perfil Z {nombre!r} no está en el catálogo.")

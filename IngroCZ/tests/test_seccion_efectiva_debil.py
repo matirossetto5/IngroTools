@@ -14,12 +14,8 @@ dan el mismo resultado; anidable B≠B2 -> dan distinto, igual que ya pasó
 con Mn en el eje fuerte, ver `proyecto-ingrocz-correas` memoria).
 """
 
-import os
-import sys
 import math
 import pytest
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingrocz.dominio import Acero
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
@@ -130,11 +126,3 @@ def test_lado_comprimido_invalido_lanza_error():
         assert False, "debería haber lanzado ValueError"
     except ValueError:
         pass
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
-    for t in tests:
-        t()
-        print(f"OK  {t.__name__}")
-    print(f"\n{len(tests)} tests de sección efectiva débil pasaron.")

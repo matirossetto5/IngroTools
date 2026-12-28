@@ -1,7 +1,7 @@
 """
-Sección EFECTIVA en flexión respecto del EJE DÉBIL (Iy) — orquestador
-iterativo, análogo a `seccion_efectiva.py` (Bloque 2, eje fuerte) pero con
-los roles de alma/alas/labios INVERTIDOS.
+Sección EFECTIVA de un perfil C/Z en flexión respecto del EJE DÉBIL (Iy):
+análogo a `seccion_efectiva.py` (eje fuerte) pero con los roles de
+alma/alas/labios INVERTIDOS.
 
 CIRSOC 303-2009 no da una figura ni un ejemplo explícito para este caso
 (B.2.1/B.2.3/B.3.1 están redactados y ejemplificados pensando en el eje
@@ -15,8 +15,7 @@ horizontales, x variando linealmente de punta a punta) pasan a ser los
 elementos de tensión VARIABLE (B.2.3) — el rol que tenía el alma sola en
 el eje fuerte.
 
-Diferencia real con el eje fuerte, encontrada al implementar (no es una
-generalización directa): en la C los DOS labios quedan del MISMO lado
+Diferencia con el eje fuerte: en la C los DOS labios quedan del MISMO lado
 (x máxima) y el alma sola del otro (x mínima) — la misma partición
 "un lado / el otro lado" que ala_sup+labio_sup vs. ala_inf+labio_inf en
 el eje fuerte. Pero en la Z (simetría PUNTUAL) el trazado con tortuga
@@ -52,21 +51,20 @@ depende de cómo se reduce todo lo demás).
 """
 
 from __future__ import annotations
+
 import math
 from dataclasses import dataclass
 
 from .dominio import PerfilCZ, Acero, PropiedadesBrutas
-from .geometria_seccion import (
-    tramos_perfil, propiedades_desde_segmentos, reflejo_canal_b, reflejo_canal_b_tubo,
-)
+from .geometria_seccion import propiedades_desde_segmentos, tramos_perfil
 from .ancho_efectivo import ancho_efectivo_b21, ancho_efectivo_b31, anchos_efectivos_alma_b23
-from .seccion_efectiva import _punto_a_distancia, _segmentos_arco
+from .seccion_efectiva import _punto_a_distancia, segmentos_esquinas
 
 
 @dataclass(frozen=True)
 class ResultadoSeccionEfectivaDebil:
     """Resultado de `propiedades_efectivas_flexion_debil`."""
-    propiedades: PropiedadesBrutas   # de la sección EFECTIVA (mismo formato que Bloque 1)
+    propiedades: PropiedadesBrutas   # de la sección EFECTIVA (mismo formato que la bruta)
     lado_comprimido: str             # "izquierda" (x mínima) | "derecha" (x máxima)
     iteraciones: int
     convergio: bool
@@ -92,31 +90,30 @@ def _f_en_x(x: float, x_na: float, x_extremo_comp: float, Fy: float) -> float:
     return Fy * (x - x_na) / (x_extremo_comp - x_na)
 
 
-def _reducir_elemento_uniforme(tramo, x, f, t, E, mu, rigidizado: bool):
+def _reducir_alma(tramo, f, t, E, mu):
     """
-    Reduce un elemento a tensión UNIFORME (alma: `rigidizado=True`, B.2.1
-    k=4; labio: `rigidizado=False`, B.3.1 k=0,43) si está comprimido
-    (f>0); si está traccionado (f<=0) lo devuelve 100% efectivo. Devuelve
-    (segmento_lista, be_o_None).
-
-    El alma (rigidizada) reparte be/2 en cada borde longitudinal (Figura
-    B.2-1: hueco al medio). El labio (no rigidizado, un borde libre —
-    ver `tramos_perfil`) reduce desde la punta libre hacia el borde
-    apoyado, igual que en `seccion_efectiva.py`.
+    Alma a tensión UNIFORME: si está comprimida (f>0) se reduce con B.2.1 (k=4) y se
+    reparte be/2 en cada borde (Figura B.2-1: hueco al medio); traccionada queda
+    entera.
     """
     if f <= 0.0:
-        return [(tramo[0], tramo[-1])], None
+        return [(tramo[0], tramo[-1])]
+    mitad = ancho_efectivo_b21(b=math.dist(tramo[0], tramo[-1]), t=t, f=f, k=4.0, E=E, mu=mu).be / 2.0
+    return [(tramo[0], _punto_a_distancia(tramo, desde_inicio=True, distancia=mitad)),
+            (_punto_a_distancia(tramo, desde_inicio=False, distancia=mitad), tramo[-1])]
 
-    b = math.hypot(tramo[-1][0] - tramo[0][0], tramo[-1][1] - tramo[0][1])
-    if rigidizado:
-        r = ancho_efectivo_b21(b=b, t=t, f=f, k=4.0, E=E, mu=mu)
-        mitad = r.be / 2.0
-        pt1 = _punto_a_distancia(tramo, desde_inicio=True, distancia=mitad)
-        pt2 = _punto_a_distancia(tramo, desde_inicio=False, distancia=mitad)
-        return [(tramo[0], pt1), (pt2, tramo[-1])], r.be
-    else:
-        r = ancho_efectivo_b31(b=b, t=t, f=f, E=E, mu=mu)
-        return [(tramo[0], tramo[-1])], r.be   # colocado por el llamador (borde libre conocido)
+
+def _reducir_labio(tramo, apoyo_al_inicio: bool, f, t, E, mu):
+    """
+    Labio a tensión UNIFORME, elemento no rigidizado: si está comprimido se reduce
+    con B.3.1 (k=0,43) desde la punta libre hacia la esquina con el ala, que es el
+    borde apoyado (`apoyo_al_inicio`: esa esquina es el primer punto del tramo).
+    """
+    if f <= 0.0:
+        return [(tramo[0], tramo[-1])]
+    be = ancho_efectivo_b31(b=math.dist(tramo[0], tramo[-1]), t=t, f=f, E=E, mu=mu).be
+    corte = _punto_a_distancia(tramo, desde_inicio=apoyo_al_inicio, distancia=be)
+    return [(tramo[0], corte)] if apoyo_al_inicio else [(corte, tramo[-1])]
 
 
 def _reducir_ala_b23(
@@ -195,10 +192,7 @@ def propiedades_efectivas_flexion_debil(
     tramo_ala_sup = tramos["ala_sup"]
     tramo_ala_inf = tramos["ala_inf"]
 
-    seg_arcos = (
-        _segmentos_arco(tramos["arco1"]) + _segmentos_arco(tramos["arco2"])
-        + _segmentos_arco(tramos["arco3"]) + _segmentos_arco(tramos["arco4"])
-    )
+    seg_arcos = segmentos_esquinas(tramos)
 
     x_alma = tramo_alma[0][0]
     candidatos_x = [x_alma, tramo_labio_sup[0][0], tramo_labio_sup[-1][0],
@@ -217,26 +211,9 @@ def propiedades_efectivas_flexion_debil(
         f_labio_sup = _f_en_x(tramo_labio_sup[-1][0], x_na, x_extremo_comp, Fy)   # esquina con ala
         f_labio_inf = _f_en_x(tramo_labio_inf[0][0], x_na, x_extremo_comp, Fy)    # esquina con ala
 
-        seg_alma, _ = _reducir_elemento_uniforme(tramo_alma, x_alma, f_alma, t, acero.E, acero.nu, rigidizado=True)
-
-        if f_labio_sup > 0.0:
-            b_ls = math.hypot(tramo_labio_sup[-1][0] - tramo_labio_sup[0][0],
-                               tramo_labio_sup[-1][1] - tramo_labio_sup[0][1])
-            be_ls = ancho_efectivo_b31(b=b_ls, t=t, f=f_labio_sup, E=acero.E, mu=acero.nu).be
-            # borde libre = la punta (inicio); borde apoyado = esquina con ala (fin) -> reduce desde el fin.
-            pt = _punto_a_distancia(tramo_labio_sup, desde_inicio=False, distancia=be_ls)
-            seg_labio_sup = [(pt, tramo_labio_sup[-1])]
-        else:
-            seg_labio_sup = [(tramo_labio_sup[0], tramo_labio_sup[-1])]
-
-        if f_labio_inf > 0.0:
-            b_li = math.hypot(tramo_labio_inf[-1][0] - tramo_labio_inf[0][0],
-                               tramo_labio_inf[-1][1] - tramo_labio_inf[0][1])
-            be_li = ancho_efectivo_b31(b=b_li, t=t, f=f_labio_inf, E=acero.E, mu=acero.nu).be
-            pt = _punto_a_distancia(tramo_labio_inf, desde_inicio=True, distancia=be_li)
-            seg_labio_inf = [(tramo_labio_inf[0], pt)]
-        else:
-            seg_labio_inf = [(tramo_labio_inf[0], tramo_labio_inf[-1])]
+        seg_alma = _reducir_alma(tramo_alma, f_alma, t, acero.E, acero.nu)
+        seg_labio_sup = _reducir_labio(tramo_labio_sup, False, f_labio_sup, t, acero.E, acero.nu)
+        seg_labio_inf = _reducir_labio(tramo_labio_inf, True, f_labio_inf, t, acero.E, acero.nu)
 
         seg_ala_sup, be1_sup, be2_sup, f1_sup, f2_sup = _reducir_ala_b23(
             tramo_ala_sup, x_na, x_extremo_comp, Fy,
@@ -266,69 +243,4 @@ def propiedades_efectivas_flexion_debil(
         be1_ala_inf=be1_inf, be2_ala_inf=be2_inf,
         f1_ala_sup=f1_sup, f2_ala_sup=f2_sup,
         f1_ala_inf=f1_inf, f2_ala_inf=f2_inf,
-    )
-
-
-def propiedades_efectivas_flexion_debil_espalda_espalda(
-    perfil: PerfilCZ, lado_comprimido: str, separacion_almas: float = 0.0,
-    tol: float = 1e-5, max_iter: int = 30, f_diseno: float | None = None,
-) -> ResultadoSeccionEfectivaDebil:
-    """
-    Sección EFECTIVA en flexión respecto del EJE DÉBIL de la sección
-    ARMADA "espalda con espalda" (ver `geometria_seccion.tramos_espalda_espalda`).
-    Misma estrategia que
-    `seccion_efectiva.propiedades_efectivas_flexion_espalda_espalda`: se
-    calcula la sección efectiva UNA sola vez para el canal A (aislado, con
-    su propia geometría y tensión de referencia), se reflejan sus
-    segmentos YA reducidos (misma transformación que
-    `geometria_seccion.reflejo_canal_b`) para obtener el canal B, y se
-    combinan con `propiedades_desde_segmentos`.
-    """
-    ef_A = propiedades_efectivas_flexion_debil(
-        perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
-    )
-    reflejar = reflejo_canal_b(perfil, separacion_almas)
-    segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
-    segmentos = ef_A.segmentos + segmentos_B
-    propiedades = propiedades_desde_segmentos(segmentos, perfil.t)
-
-    return ResultadoSeccionEfectivaDebil(
-        propiedades=propiedades, lado_comprimido=lado_comprimido,
-        iteraciones=ef_A.iteraciones, convergio=ef_A.convergio, segmentos=segmentos,
-        f_alma=ef_A.f_alma, f_labio_sup=ef_A.f_labio_sup, f_labio_inf=ef_A.f_labio_inf,
-        be1_ala_sup=ef_A.be1_ala_sup, be2_ala_sup=ef_A.be2_ala_sup,
-        be1_ala_inf=ef_A.be1_ala_inf, be2_ala_inf=ef_A.be2_ala_inf,
-        f1_ala_sup=ef_A.f1_ala_sup, f2_ala_sup=ef_A.f2_ala_sup,
-        f1_ala_inf=ef_A.f1_ala_inf, f2_ala_inf=ef_A.f2_ala_inf,
-    )
-
-
-def propiedades_efectivas_flexion_debil_tubo(
-    perfil: PerfilCZ, lado_comprimido: str,
-    tol: float = 1e-5, max_iter: int = 30, f_diseno: float | None = None,
-) -> ResultadoSeccionEfectivaDebil:
-    """
-    Sección EFECTIVA en flexión respecto del EJE DÉBIL de la sección ARMADA
-    "tubo" (ver `geometria_seccion.tramos_tubo`). Misma estrategia que
-    `propiedades_efectivas_flexion_debil_espalda_espalda`, reflejando con
-    `reflejo_canal_b_tubo` (unión ala-con-ala) en vez de `reflejo_canal_b`
-    (unión alma-con-alma) — ver `seccion_efectiva.propiedades_efectivas_flexion_tubo`
-    y `verif_ltb.ADVERTENCIA_TUBO` para las mismas salvedades de aproximación.
-    """
-    ef_A = propiedades_efectivas_flexion_debil(
-        perfil, lado_comprimido, tol=tol, max_iter=max_iter, f_diseno=f_diseno,
-    )
-    reflejar = reflejo_canal_b_tubo(perfil)
-    segmentos_B = [(reflejar(p1), reflejar(p2)) for p1, p2 in ef_A.segmentos]
-    segmentos = ef_A.segmentos + segmentos_B
-    propiedades = propiedades_desde_segmentos(segmentos, perfil.t)
-
-    return ResultadoSeccionEfectivaDebil(
-        propiedades=propiedades, lado_comprimido=lado_comprimido,
-        iteraciones=ef_A.iteraciones, convergio=ef_A.convergio, segmentos=segmentos,
-        f_alma=ef_A.f_alma, f_labio_sup=ef_A.f_labio_sup, f_labio_inf=ef_A.f_labio_inf,
-        be1_ala_sup=ef_A.be1_ala_sup, be2_ala_sup=ef_A.be2_ala_sup,
-        be1_ala_inf=ef_A.be1_ala_inf, be2_ala_inf=ef_A.be2_ala_inf,
-        f1_ala_sup=ef_A.f1_ala_sup, f2_ala_sup=ef_A.f2_ala_sup,
-        f1_ala_inf=ef_A.f1_ala_inf, f2_ala_inf=ef_A.f2_ala_inf,
     )

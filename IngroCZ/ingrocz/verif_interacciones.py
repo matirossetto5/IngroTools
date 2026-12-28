@@ -1,104 +1,55 @@
 """
-CIRSOC 303-2009, art. C.3.3 (Flexión y corte combinados) y art. C.3.5
-(Flexión y pandeo localizado del alma combinados). Cap.C págs.52 y 57-58.
+CIRSOC 303-2009 — Solicitaciones combinadas en una correa: flexión y corte (C.3.3),
+flexión y pandeo localizado del alma (C.3.5) y flexión en los dos planos (C.5.2).
 
-C.3.3 — Flexión y corte combinados:
-Para almas SIN rigidizadores transversales (el único caso de este proyecto,
-ver `verif_corte.py`: kv=5,34 fijo, B.4.1 descartado en Bloque 2), rige
-SIEMPRE la expresión (C.3.3-1):
+C.3.3, almas SIN rigidizadores transversales (las de estas correas):
 
     (Mu / (φb·Mnxo))² + (Vu / (φv·Vn))² <= 1                      (C.3.3-1)
 
-La expresión (C.3.3-2), para almas CON rigidizadores transversales, no se
-implementa — ninguna sección del catálogo del usuario tiene ese detalle
-constructivo (misma decisión que en `verif_corte.py`/Bloque 2).
-
-C.3.5 — Flexión y pandeo localizado del alma combinados:
-Solo se implementa el caso (a) del artículo ("perfiles que poseen almas
-simples no reforzadas"), el único que aplica a este proyecto (C/Z de alma
-simple, ver `verif_aplastamiento.py`):
+C.3.5, caso (a), "perfiles que poseen almas simples no reforzadas":
 
     1,07·(Pu / (φw·Pn)) + (Mu / (φb·Mnxo)) <= 1,42                (C.3.5-1)
 
-Los casos (b) (perfiles doble T armados con dos C espalda-espalda) y (c)
-(dos perfiles Z anidados trabajando en conjunto como par estructural) no se
-implementan: el proyecto verifica perfiles C/Z INDIVIDUALES. El catálogo
-"Z anidable" (Bi != Bj) del proyecto es compatibilidad geométrica de apilado
-para transporte/stock, no un par estructural doble-Z (ver memoria de
-decisiones) — no corresponde al caso (c).
-La excepción del artículo (apoyos interiores de tramos continuos con almas
-adyacentes arriostradas, para tableros/vigas de DOS O MÁS almas simples)
-tampoco aplica: este proyecto verifica una correa (una sola alma) por vez.
+Los casos (b) (doble T armada con dos C) y (c) (dos Z anidados sobre el apoyo) tienen
+expresiones propias que no están implementadas: esas secciones se verifican con (a), que
+trata cada alma como simple.
 
-Ambos artículos definen Mnxo como "la resistencia nominal a la flexión
-respecto al eje x baricéntrico, determinada de acuerdo con el artículo
-C.3.1.1" — TEXTUALMENTE C.3.1.1 (Procedimiento I, sección efectiva a f=Fy),
-no el Mn que gobierne el diseño a flexión simple (que puede ser menor si
-gobierna pandeo lateral-torsional, C.3.1.2.1/C.3.1.3/C.3.1.4). Por eso estas
-funciones reciben `resultado_efectiva_C311`: la sección efectiva calculada a
-f=Fy (`seccion_efectiva.propiedades_efectivas_flexion(perfil, lado,
-f_diseno=perfil.acero.Fy)`, el default de esa función), NO el resultado que
-se haya usado para la verificación de flexión que gobierne en el proyecto.
+En las dos, Mnxo es "la resistencia nominal a la flexión respecto al eje x baricéntrico,
+determinada de acuerdo con el artículo C.3.1.1": la de la sección arriostrada, no la
+reducida por pandeo lateral-torsional.
 
-C.5.2 — Combinación de compresión axil y flexión biaxial (Cap.C págs.104-106):
-la expresión completa (C.5.2.1-1) es
+C.5.2, flexión biaxial (caso Pu = 0 de C.5.2.1-1: el modelo de cargas no tiene axil):
 
-    Pu/(φc·Pn) + Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1,0
+    Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1,0
 
-Este proyecto NO modela carga axil en la correa (decisión explícita del
-usuario: el modelo de cargas — `dominio.SolicitacionCorrea` — solo tiene
-q_fuerte/q_debil, sin componente axial; agregar Pu requeriría además un
-módulo nuevo de compresión C.4, pandeo flexional/torsional/flexo-torsional,
-fuera de este alcance). `verificar_interaccion_biaxial` implementa el caso
-DEGENERADO con Pu=0:
-
-    Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1,0                             (C.5.2.1-1, Pu=0)
-
-El artículo exige además que "cada relación individual no sea mayor que
-1,0" — con Pu=0 y ambos términos no negativos, si la suma es <=1 cada
-término individual lo es automáticamente, no hace falta un chequeo aparte.
-
-A diferencia de Mnxo en C.3.3/C.3.5 (que el reglamento remite TEXTUALMENTE
-a C.3.1.1), en C.5.2 Mnx/Mny son las resistencias nominales "determinadas
-de acuerdo con la Sección C.3.1" — el artículo COMPLETO, incluido el pandeo
-lateral-torsional (C.3.1.2.1/C.3.1.3/C.3.1.4), mismo criterio que AISI S100
-C5.2.1. Por eso `verificar_interaccion_biaxial` recibe además la resistencia
-de diseño del eje fuerte que ya gobernó la verificación de flexión de ese
-lado (`Mdx_ltb`) y usa la MENOR entre esa y φb·Mnx de C.3.1.1. En el eje
-débil de un C/Z no hay pandeo lateral-torsional: Mny queda como C.3.1.1.
+Acá Mnx y Mny son las resistencias "determinadas de acuerdo con la Sección C.3.1", el
+artículo COMPLETO, incluido el pandeo lateral-torsional: en el eje fuerte se usa la menor
+entre la de C.3.1.1 y la de LTB que corresponda a esa sección de la correa. En el eje
+débil de un C o Z no hay pandeo lateral-torsional y queda C.3.1.1.
 """
 
 from __future__ import annotations
 
-from .dominio import PasoCalculo, PerfilCZ, ResultadoVerificacion
-from .seccion_efectiva import ResultadoSeccionEfectiva
-from .seccion_efectiva_debil import ResultadoSeccionEfectivaDebil
-from .verif_flexion import (
-    PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion_arriostrada,
-    resistencia_nominal_flexion_debil,
-)
-from .verif_corte import PHI_V, KV_ALMA_NO_RIGIDIZADA, resistencia_nominal_corte
+import math
 
-# Advertencia visible (Fase C del plan de auditoría, decisión 2026-09-25):
-# el ancho efectivo del EJE DÉBIL (`seccion_efectiva_debil.py`, usado en
-# `Mny` de esta interacción biaxial) es una EXTENSIÓN DE INGENIERÍA PROPIA
-# del equipo — CIRSOC 303 no da fórmula ni ejemplo explícito de ancho
-# efectivo para el eje débil de perfiles C/Z (ver docstring de
-# `seccion_efectiva_debil.py` para el detalle de la generalización). Antes
-# solo constaba en el docstring del módulo; ahora que `notas` se exporta al
-# PDF/UI (ver Fase B del plan), se agrega acá para que sea visible en el
-# informe entregable, no solo en el código.
+from .dominio import PasoCalculo, PerfilCZ, ResultadoVerificacion
+from .seccion_calculo import SeccionCalculo
+from .verif_corte import KV_ALMA_NO_RIGIDIZADA, PHI_V, resistencia_nominal_corte
+from .verif_flexion import PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion, resistencia_nominal_flexion_debil
+
 ADVERTENCIA_EJE_DEBIL = (
-    "ADVERTENCIA: el ancho efectivo del eje débil (Mny) es una extensión de "
-    "ingeniería propia (CIRSOC 303 no da fórmula/ejemplo explícito para este "
-    "caso, ver seccion_efectiva_debil.py) — no es transcripción literal del "
-    "reglamento."
+    "El ancho efectivo del eje débil (Mny) es una extensión de los artículos B.2 y B.3: "
+    "CIRSOC 303 no da fórmula ni ejemplo para ese eje en perfiles C y Z."
 )
+
+
+def _termino(demanda: float, capacidad: float) -> float:
+    return abs(demanda) / capacidad if capacidad > 0 else math.inf
 
 
 def verificar_interaccion_flexion_corte(
-    perfil: PerfilCZ,
-    resultado_efectiva_C311: ResultadoSeccionEfectiva,
+    seccion: PerfilCZ | SeccionCalculo,
+    lado_comprimido: str,
     Mu: float,
     Vu: float,
     plano: str = "MAYORADA",
@@ -107,28 +58,13 @@ def verificar_interaccion_flexion_corte(
     kv: float = KV_ALMA_NO_RIGIDIZADA,
     nombre: str = "Interacción flexión-corte",
 ) -> ResultadoVerificacion:
-    """
-    Verifica (Mu/(φb·Mnxo))² + (Vu/(φv·Vn))² <= 1 (art. C.3.3-1, alma sin
-    rigidizadores). `Mu` [kN·m] y `Vu` [kN] se toman en valor absoluto —
-    típicamente el momento y corte en la MISMA sección de la viga (el
-    artículo pide evaluar la combinación real Mu-Vu, no los máximos
-    absolutos de cada uno por separado si no ocurren en el mismo punto).
-    """
-    Mnxo = resistencia_nominal_flexion_arriostrada(perfil, resultado_efectiva_C311)
-    Vn = resistencia_nominal_corte(perfil, kv)
-    Md, Vd = phi_b * Mnxo, phi_v * Vn
-    term_M = (abs(Mu) / Md) if Md > 0 else float("inf")
-    term_V = (abs(Vu) / Vd) if Vd > 0 else float("inf")
-    ratio = term_M ** 2 + term_V ** 2
-    return ResultadoVerificacion(
-        nombre=nombre,
-        articulo="CIRSOC 303 C.3.3-1",
-        plano=plano,
-        metodo="NORMATIVO",
-        demanda=ratio,
-        capacidad=1.0,
-        ratio=ratio,
-        verifica=ratio <= 1.0,
+    """Verifica C.3.3-1. `Mu` [kN·m] y `Vu` [kN] de la MISMA sección de la correa y la
+    misma combinación; `lado_comprimido`: el que comprime ese `Mu`."""
+    Mnxo = resistencia_nominal_flexion(seccion, lado_comprimido)
+    Vn = resistencia_nominal_corte(seccion, kv)
+    term_M, term_V = _termino(Mu, phi_b * Mnxo), _termino(Vu, phi_v * Vn)
+    return ResultadoVerificacion.comparar(
+        nombre, "CIRSOC 303 C.3.3-1", plano, term_M ** 2 + term_V ** 2, 1.0,
         notas=(f"Mu/(phi_b*Mnxo)={term_M:.3f}; Vu/(phi_v*Vn)={term_V:.3f}; "
                f"Mnxo={Mnxo:.3f} kN·m; Vn={Vn:.3f} kN"),
         formula="(Mu/(φb·Mnxo))² + (Vu/(φv·Vn))² ≤ 1",
@@ -145,41 +81,23 @@ def verificar_interaccion_flexion_corte(
 
 
 def verificar_interaccion_flexion_aplastamiento(
-    perfil: PerfilCZ,
-    resultado_efectiva_C311: ResultadoSeccionEfectiva,
+    seccion: PerfilCZ | SeccionCalculo,
+    lado_comprimido: str,
     Mu: float,
     Pu: float,
-    Pn: float,
-    phi_w: float,
+    Pd: float,
     plano: str = "MAYORADA",
     phi_b: float = PHI_B_ALA_RIGIDIZADA,
     nombre: str = "Interacción flexión-aplastamiento",
 ) -> ResultadoVerificacion:
     """
-    Verifica 1,07·(Pu/(φw·Pn)) + (Mu/(φb·Mnxo)) <= 1,42 (art. C.3.5-1, alma
-    simple sin reforzar). `Mu` [kN·m] y `Pu` [kN] en valor absoluto, en la
-    misma sección (el punto de aplicación de la carga/reacción concentrada
-    Pu, o inmediatamente adyacente, art. C.3.5 texto). `Pn` [kN] y `phi_w`
-    vienen de `verif_aplastamiento.resistencia_nominal_aplastamiento` y de
-    la fila de tabla correspondiente (C.3-3/C.3-4) — no se recalculan acá
-    porque dependen del detalle constructivo del apoyo (union_apoyo,
-    caso_carga, posicion), responsabilidad del usuario (ver
-    `verif_aplastamiento.py`).
+    Verifica C.3.5-1. `Mu` [kN·m] y `Pu` [kN] en el mismo apoyo y la misma combinación;
+    `Pd` = φw·Pn [kN] de ese apoyo (la `capacidad` de `verificar_aplastamiento`).
     """
-    Mnxo = resistencia_nominal_flexion_arriostrada(perfil, resultado_efectiva_C311)
-    Md, Pd = phi_b * Mnxo, phi_w * Pn
-    term_P = 1.07 * (abs(Pu) / Pd) if Pd > 0 else float("inf")
-    term_M = (abs(Mu) / Md) if Md > 0 else float("inf")
-    ratio = (term_P + term_M) / 1.42
-    return ResultadoVerificacion(
-        nombre=nombre,
-        articulo="CIRSOC 303 C.3.5-1",
-        plano=plano,
-        metodo="NORMATIVO",
-        demanda=term_P + term_M,
-        capacidad=1.42,
-        ratio=ratio,
-        verifica=ratio <= 1.0,
+    Mnxo = resistencia_nominal_flexion(seccion, lado_comprimido)
+    term_P, term_M = 1.07 * _termino(Pu, Pd), _termino(Mu, phi_b * Mnxo)
+    return ResultadoVerificacion.comparar(
+        nombre, "CIRSOC 303 C.3.5-1", plano, term_P + term_M, 1.42,
         notas=(f"1,07*Pu/(phi_w*Pn)={term_P:.3f}; Mu/(phi_b*Mnxo)={term_M:.3f}; "
                f"suma={term_P + term_M:.3f} (límite 1,42); Mnxo={Mnxo:.3f} kN·m"),
         formula="1,07·Pu/(φw·Pn) + Mu/(φb·Mnxo) ≤ 1,42",
@@ -194,10 +112,16 @@ def verificar_interaccion_flexion_aplastamiento(
     )
 
 
+def lado_debil_critico(seccion: PerfilCZ | SeccionCalculo) -> str:
+    """Lado comprimido del eje débil con MENOR resistencia. El sentido del momento débil
+    respecto del perfil depende de hacia dónde quedan montadas las alas (pendiente
+    arriba o abajo), que no es un dato: se toma siempre el más desfavorable."""
+    return min(("izquierda", "derecha"), key=lambda lado: resistencia_nominal_flexion_debil(seccion, lado))
+
+
 def verificar_interaccion_biaxial(
-    perfil: PerfilCZ,
-    resultado_efectiva_x: ResultadoSeccionEfectiva,
-    resultado_efectiva_y: ResultadoSeccionEfectivaDebil,
+    seccion: PerfilCZ | SeccionCalculo,
+    lado_comprimido: str,
     Mux: float,
     Muy: float,
     plano: str = "MAYORADA",
@@ -207,39 +131,24 @@ def verificar_interaccion_biaxial(
     articulo_ltb: str = "",
 ) -> ResultadoVerificacion:
     """
-    Verifica Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1 — caso degenerado (Pu=0) del
-    art. C.5.2.1-1, ver encabezado del módulo. `Mux`/`Muy` [kN·m] en la
-    MISMA sección de la correa (misma combinación, mismo punto x — lo
-    resuelve el llamador, ver `main.py`).
+    Verifica Mux/(φb·Mnx) + Muy/(φb·Mny) <= 1 (C.5.2.1-1 con Pu = 0). `Mux`/`Muy`
+    [kN·m] en la MISMA sección de la correa y la misma combinación.
 
     `Mdx_ltb` [kN·m]: resistencia de DISEÑO (φ·Mn) del eje fuerte por pandeo
-    lateral-torsional para el ala comprimida de esta sección (la
-    `capacidad` de la verificación de LTB de ese lado, `articulo_ltb` su
-    artículo). Si se pasa y es menor que φb·Mnx de C.3.1.1, gobierna esa
-    (ver encabezado del módulo). `None` = solo C.3.1.1.
+    lateral-torsional en esa sección y para ese lado comprimido, y `articulo_ltb` su
+    artículo. Gobierna si es menor que φb·Mnx de C.3.1.1. `None` = solo C.3.1.1.
     """
-    Mnx = resistencia_nominal_flexion_arriostrada(perfil, resultado_efectiva_x)
-    Mny = resistencia_nominal_flexion_debil(perfil, resultado_efectiva_y)
-    Mdx, Mdy = phi_b * Mnx, phi_b * Mny
-    gobierna_ltb = Mdx_ltb is not None and Mdx_ltb < Mdx
-    if gobierna_ltb:
-        Mdx = Mdx_ltb
-    origen_x = (f"pandeo lateral-torsional, {articulo_ltb}" if gobierna_ltb
-                else "C.3.1.1, sección arriostrada")
-    term_x = (abs(Mux) / Mdx) if Mdx > 0 else float("inf")
-    term_y = (abs(Muy) / Mdy) if Mdy > 0 else float("inf")
-    ratio = term_x + term_y
-    return ResultadoVerificacion(
-        nombre=nombre,
-        articulo="CIRSOC 303 C.5.2.1-1 (Pu=0)",
-        plano=plano,
-        metodo="NORMATIVO",
-        demanda=ratio,
-        capacidad=1.0,
-        ratio=ratio,
-        verifica=ratio <= 1.0,
-        notas=(f"lado eje fuerte: {resultado_efectiva_x.lado_comprimido}; "
-               f"lado eje débil: {resultado_efectiva_y.lado_comprimido}; "
+    Mnx = resistencia_nominal_flexion(seccion, lado_comprimido)
+    lado_debil = lado_debil_critico(seccion)
+    Mny = resistencia_nominal_flexion_debil(seccion, lado_debil)
+    Mdx = phi_b * Mnx
+    origen_x = "C.3.1.1, sección arriostrada"
+    if Mdx_ltb is not None and Mdx_ltb < Mdx:
+        Mdx, origen_x = Mdx_ltb, f"pandeo lateral-torsional, {articulo_ltb}"
+    term_x, term_y = _termino(Mux, Mdx), _termino(Muy, phi_b * Mny)
+    return ResultadoVerificacion.comparar(
+        nombre, "CIRSOC 303 C.5.2.1-1 (Pu=0)", plano, term_x + term_y, 1.0,
+        notas=(f"lado eje fuerte: {lado_comprimido}; lado eje débil: {lado_debil} (el más desfavorable); "
                f"Mux/(phi_b*Mnx)={term_x:.3f}; Muy/(phi_b*Mny)={term_y:.3f}; "
                f"Mnx={Mnx:.3f} kN·m (C.3.1.1); phi_b*Mnx de diseño={Mdx:.3f} kN·m "
                f"({origen_x}); Mny={Mny:.3f} kN·m. {ADVERTENCIA_EJE_DEBIL}"),

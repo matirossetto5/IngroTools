@@ -14,11 +14,7 @@ que la fórmula transcripta los reproduzca exactos es una verificación
 independiente de que no hay un error de signo/coeficiente.
 """
 
-import os
-import sys
 import math
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingrocz.ancho_efectivo import (
     ancho_efectivo_b42, coeficiente_k_b42, valor_S, momento_inercia_rigidizador,
@@ -100,11 +96,3 @@ def test_perfil_catalogo_C_100x50x15_labio_efectivo():
     r = ancho_efectivo_b42(b=b_ala, t=t, d=d_labio, D=D, f=Fy, f3=Fy, E=E, mu=MU)
     assert r.be <= b_ala
     assert r.be > 0.0
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
-    for t in tests:
-        t()
-        print(f"OK  {t.__name__}")
-    print(f"\n{len(tests)} tests de B.4.2 (rigidizador de borde) pasaron.")

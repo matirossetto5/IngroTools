@@ -9,15 +9,16 @@ Estrategia: reusa el mismo perfil/geometría/hipótesis de `test_main.py`
   2. Las propiedades de sección (bruta) dan exactamente el doble que el
      caso simple con el mismo perfil — ver `test_geometria_espalda_espalda.py`
      para la prueba de esa propiedad a nivel de `geometria_seccion.py`.
-  3. El caso `factor_R` (Tabla C.3-1, C.3.1.3) para LTB en succión está
-     explícitamente rechazado para sección armada (no está cubierto en
-     esta fase) — ver `verif_ltb.verificar_ltb_armada` / nota en
-     `main._construir_reporte`.
+  3. El método `factor_R` (C.3.1.3) se rechaza en una sección armada: los
+     valores de R son empíricos, para un perfil C o Z solo.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+
+import pytest
 
 from ingrocz.dominio import (
     HipotesisDeCarga, TipoAccion, OpcionesCombinacion, GeometriaPortico,
@@ -41,8 +42,7 @@ HIPOTESIS = [
 ]
 
 # Ambos artículos de LTB en 'general' — 'factor_R'/'abulonada' del perfil
-# simple asumen detalle constructivo (tornillos, tabla C.3-1) que en esta
-# fase no está extendido al caso armado (ver test_factor_R_no_soportado...).
+# simple asumen detalle constructivo (tornillos, tabla C.3-1).
 CONFIG_ARMADA = ConfiguracionCorrea(
     ltb_gravedad=ConfigLTBGravedad(metodo="general"),
     ltb_succion=ConfigLTBSuccion(metodo="general"),
@@ -82,22 +82,39 @@ def test_advertencia_normativa_presente_en_notas_de_ltb():
     assert "AISI S100" in r.v_succion.notas
 
 
-def test_factor_R_no_soportado_para_seccion_armada():
+@pytest.mark.parametrize("tipo", [TipoArmado.ESPALDA_ESPALDA, TipoArmado.TUBO])
+def test_factor_R_no_soportado_para_seccion_armada(tipo):
     config = ConfiguracionCorrea(
         ltb_gravedad=ConfigLTBGravedad(metodo="general"),
         ltb_succion=ConfigLTBSuccion(metodo="factor_R"),
     )
-    try:
-        calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), config, armado=ARMADO)
-        assert False, "debía lanzar ValueError (factor_R no soportado para sección armada)"
-    except ValueError as exc:
-        assert "factor_R" in str(exc) or "ARMADAS" in str(exc)
+    with pytest.raises(ValueError, match="factor R"):
+        calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), config, armado=ConfiguracionArmado(tipo))
+
+
+def test_separar_las_almas_no_empeora_el_eje_debil():
+    """Con una planchuela entre los perfiles la sección es más ancha: sube Iy."""
+    def reporte(separacion):
+        return calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_ARMADA,
+                               armado=ConfiguracionArmado(TipoArmado.ESPALDA_ESPALDA, separacion))
+    juntas, separadas = reporte(0.0), reporte(1.0)
+    assert separadas.bruta.Iy > juntas.bruta.Iy
+    assert separadas.v_flecha_debil.ratio < juntas.v_flecha_debil.ratio
+
+
+@pytest.mark.parametrize("tipo", [TipoArmado.ESPALDA_ESPALDA, TipoArmado.TUBO])
+def test_el_corte_lo_resisten_las_dos_almas(tipo):
+    simple = calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_ARMADA)
+    armada = calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_ARMADA,
+                             armado=ConfiguracionArmado(tipo))
+    assert armada.v_corte.demanda == pytest.approx(simple.v_corte.demanda)
+    assert armada.v_corte.capacidad == pytest.approx(2.0 * simple.v_corte.capacidad)
 
 
 # ===========================================================================
 #  Sección ARMADA "tubo" (celda CERRADA, dos perfiles C enfrentados por las
-#  alas) — ver `dominio.TipoArmado.TUBO`, `geometria_seccion.tramos_tubo`,
-#  `verif_ltb.ADVERTENCIA_TUBO`.
+#  alas) — ver `dominio.TipoArmado.TUBO`, `geometria_seccion.reflejo_segundo_perfil`
+#  y `verif_ltb.ADVERTENCIAS_ARMADO`.
 # ===========================================================================
 ARMADO_TUBO = ConfiguracionArmado(tipo=TipoArmado.TUBO)
 
@@ -144,23 +161,8 @@ def test_advertencia_tubo_presente_en_notas_de_ltb():
     assert "AISI S100" in r.v_succion.notas
 
 
-def test_tubo_rechaza_perfil_Z():
-    from dataclasses import replace
-    perfil_z = replace(PERFIL, tipo="Z")
-    try:
-        calcular_correa(perfil_z, GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_ARMADA, armado=ARMADO_TUBO)
-        assert False, "debía lanzar ValueError (tubo solo para perfiles C)"
-    except ValueError as exc:
-        assert "TUBO" in str(exc) or "tubo" in str(exc)
-
-
-def test_factor_R_no_soportado_para_seccion_tubo():
-    config = ConfiguracionCorrea(
-        ltb_gravedad=ConfigLTBGravedad(metodo="general"),
-        ltb_succion=ConfigLTBSuccion(metodo="factor_R"),
-    )
-    try:
-        calcular_correa(PERFIL, GEO, HIPOTESIS, OpcionesCombinacion(), config, armado=ARMADO_TUBO)
-        assert False, "debía lanzar ValueError (factor_R no soportado para sección armada)"
-    except ValueError as exc:
-        assert "factor_R" in str(exc) or "ARMADAS" in str(exc)
+@pytest.mark.parametrize("tipo", [TipoArmado.ESPALDA_ESPALDA, TipoArmado.TUBO])
+def test_seccion_armada_solo_con_perfiles_C(tipo):
+    with pytest.raises(ValueError, match="perfiles C"):
+        calcular_correa(replace(PERFIL, tipo="Z"), GEO, HIPOTESIS, OpcionesCombinacion(), CONFIG_ARMADA,
+                        armado=ConfiguracionArmado(tipo))

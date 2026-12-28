@@ -175,7 +175,6 @@ const Carga: React.FC<{ d: Diagramas; p: Plano; plano: 'fuerte' | 'débil' }> = 
 // ---------------------------------------------------------------------------------------------- esquemas
 const Seccion: React.FC<{ s: Diagramas['seccion']; lateral: boolean }> = ({ s, lateral }) => {
   const lineas = s.lineas.map((l) => (lateral ? l.map(([x, y]) => [-y, x] as [number, number]) : l));
-  if (!lineas.length || !lineas[0].length) return <p style={{ fontSize: 12, color: GRIS }}>Sección no dibujable con este armado.</p>;
   const todos = lineas.flat();
   const xMin = Math.min(...todos.map((p) => p[0])), xMax = Math.max(...todos.map((p) => p[0]));
   const yMin = Math.min(...todos.map((p) => p[1])), yMax = Math.max(...todos.map((p) => p[1]));
@@ -257,7 +256,7 @@ const Pendiente: React.FC<{ g: Diagramas['geo'] }> = ({ g }) => {
   return (
     <Svg alto={AL} ancho={A}>
       <text x={A / 2} y={14} textAnchor="middle" fontSize={12} fontWeight={600} fill="#334155">
-        {g.lateral ? 'Correa lateral (sin proyección por pendiente)' : 'Corte — pendiente de cubierta'}
+        Corte — pendiente de cubierta
       </text>
       <line x1={x0} y1={y0} x2={x0 + base} y2={y0} stroke={GRIS} strokeDasharray="4 3" />
       <line x1={x0 + base} y1={y0} x2={x0 + base} y2={y0 - alto} stroke={GRIS} strokeDasharray="4 3" />
@@ -272,7 +271,7 @@ export const Esquemas: React.FC<{ d: Diagramas }> = ({ d }) => (
   <div style={{ display: 'grid', gap: 12 }}>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
       <Seccion s={d.seccion} lateral={d.geo.lateral} />
-      <Pendiente g={d.geo} />
+      {!d.geo.lateral && d.geo.pendiente > 0 && <Pendiente g={d.geo} />}
     </div>
     <Elevacion g={d.geo} />
   </div>

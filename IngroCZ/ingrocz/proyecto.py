@@ -1,9 +1,7 @@
 """
-Modelo de Proyecto — un proyecto agrupa varios cálculos de correa tipados
-(cubierta, lateral, frente/posterior, entrepiso). Reemplaza el viejo
-"caso" suelto (un solo cálculo) como unidad de guardado de `app.py`.
+Proyecto: las correas de una obra (cubierta, lateral, frente/posterior y entrepiso) y su
+archivo `.json`:
 
-Formato de archivo `.json`:
     {
         "nombre_proyecto": "...",
         "correas": [
@@ -12,13 +10,7 @@ Formato de archivo `.json`:
         ],
     }
 
-Cada `caso` es exactamente el mismo dict que ya arma
-`app._caso_por_defecto()` / `app._volcar_widgets_en_caso()` — no se
-rediseña el esquema del caso individual, solo se lo envuelve.
-
-Migración: un archivo viejo (un solo caso, sin "correas"/"nombre_proyecto")
-se envuelve automáticamente como proyecto de una sola correa tipo
-"cubierta", para no romper archivos ya generados (p.ej. por `demo.py`).
+`caso` son los datos de cálculo de esa correa (ver `entrada.py`).
 """
 
 from __future__ import annotations
@@ -37,21 +29,13 @@ NOMBRES_TIPO_CORREA = {
     "entrepiso": "Entrepiso",
 }
 
-# Valores esperados de `geometria.correa_lateral` (dominio.GeometriaPortico)
-# y `configuracion.tipo_elemento_flecha` (verif_flecha.py) según el tipo de
-# correa del proyecto — usados para (a) precargar una correa NUEVA con
-# valores coherentes y (b) avisar en la UI si una correa ya cargada quedó
-# con esos campos en desacuerdo con su tipo. Solo "cubierta" proyecta las
-# cargas gravitatorias con la pendiente del techo (ver
-# `GeometriaPortico.correa_lateral`); lateral, frente/posterior y entrepiso
-# son todos paramentos sin esa proyección. El límite de flecha usa L/150
-# para cubierta y lateral, L/300 (más exigente) para entrepiso — ver
-# `verif_flecha.py`.
+# Orientación y límite de flecha que corresponden a cada tipo de correa. Se cargan en una
+# correa nueva o al cambiarle el tipo, y la interfaz avisa si después quedan distintos.
 CORREA_LATERAL_POR_TIPO: dict[str, bool] = {
     "cubierta": False,
     "lateral": True,
     "frente_posterior": True,
-    "entrepiso": True,
+    "entrepiso": False,
 }
 TIPO_ELEMENTO_FLECHA_POR_TIPO: dict[str, str] = {
     "cubierta": "cubierta",
@@ -111,9 +95,8 @@ def proyecto_nuevo(nombre_proyecto: str = "Proyecto sin nombre") -> Proyecto:
 
 
 def cargar_proyecto(ruta: str) -> Proyecto:
-    """Lee un `.json` de proyecto. Si es un caso viejo de una sola correa
-    (formato anterior a este Bloque), lo migra envolviéndolo como proyecto
-    de una sola correa tipo "cubierta"."""
+    """Lee un `.json` de proyecto. Un archivo con un solo caso suelto (el formato
+    anterior a los proyectos) se abre como proyecto de una correa de cubierta."""
     with open(ruta, "r", encoding="utf-8") as fh:
         data = json.load(fh)
 
@@ -128,11 +111,8 @@ def cargar_proyecto(ruta: str) -> Proyecto:
 
 
 def guardar_proyecto(proyecto: Proyecto, ruta: str) -> None:
-    """Escritura ATÓMICA: se vuelca a un archivo temporal en el mismo
-    directorio y se reemplaza `ruta` con `os.replace` (operación atómica
-    en el mismo filesystem) — si el proceso se interrumpe a mitad de
-    camino (falla de disco, cierre inesperado), el archivo original queda
-    intacto en vez de truncado/corrupto."""
+    """Escribe en un archivo temporal de la misma carpeta y reemplaza `ruta` de una vez:
+    si algo falla a mitad de camino, el archivo original queda intacto."""
     directorio = os.path.dirname(os.path.abspath(ruta)) or "."
     fd, ruta_temp = tempfile.mkstemp(dir=directorio, prefix=".tmp_", suffix=".json")
     try:

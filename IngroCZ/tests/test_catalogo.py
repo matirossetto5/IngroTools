@@ -6,17 +6,15 @@ motor de este proyecto recalcula las propiedades de forma independiente,
 ver `geometria_seccion.py`). Acá solo se verifica que:
   1. El catálogo tenga la cantidad de perfiles esperada (fila por fila del
      PDF fuente, sin duplicados ni faltantes groseros).
-  2. Cada fila arme un `PerfilCZ` válido y que el motor de Bloque 1 pueda
+  2. Cada fila arme un `PerfilCZ` válido y que el motor pueda
      calcularle propiedades brutas sin explotar (geometría consistente).
   3. Los perfiles Z anidables con Bi != Bj efectivamente producen B2 != B
      en el `PerfilCZ` (si no, la extensión B2 no estaría siendo usada).
 """
 
-import os
-import sys
 import math
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
 
 from ingrocz.dominio import Acero
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z, buscar_c, buscar_z
@@ -61,17 +59,6 @@ def test_C_sin_B2_es_simetrica():
     assert perfil.B2 == perfil.B == 5.0
 
 
-def test_busqueda_inexistente_lanza_keyerror():
-    try:
+def test_perfil_inexistente_se_rechaza_nombrandolo():
+    with pytest.raises(ValueError, match="C no existe"):
         buscar_c("C no existe")
-        assert False, "debería haber lanzado KeyError"
-    except KeyError:
-        pass
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
-    for t in tests:
-        t()
-        print(f"OK  {t.__name__}")
-    print(f"\n{len(tests)} tests de catálogo pasaron.")

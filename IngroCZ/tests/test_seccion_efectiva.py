@@ -1,5 +1,5 @@
 """
-Validación del orquestador iterativo de Bloque 2 — sección EFECTIVA en
+Sección EFECTIVA en
 flexión (`seccion_efectiva.propiedades_efectivas_flexion`).
 
 Estrategia (no hay ejemplos oficiales CIRSOC, igual criterio que el resto
@@ -16,11 +16,7 @@ que el resultado numérico DEBE respetar si el álgebra está bien armada:
      B2) y aun así el álgebra tiene que converger al mismo Ix.
 """
 
-import os
-import sys
 import math
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ingrocz.dominio import Acero
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
@@ -94,8 +90,8 @@ def test_converge_para_todo_el_catalogo_Z():
 def test_be_ala_y_ds_labio_dentro_de_limites_geometricos():
     perfil = _perfil_c(300, 80, 30, 2.0)
     r = propiedades_efectivas_flexion(perfil, "superior")
-    from ingrocz.geometria_seccion import _anchos_planos
-    anchos = _anchos_planos(perfil)
+    from ingrocz.geometria_seccion import anchos_planos
+    anchos = anchos_planos(perfil)
     assert 0.0 < r.be_ala <= anchos["ala"] + 1e-9
     assert 0.0 < r.ds_labio <= anchos["labio"] + 1e-9
 
@@ -107,11 +103,3 @@ def test_lado_comprimido_invalido_lanza_error():
         assert False, "debería haber lanzado ValueError"
     except ValueError:
         pass
-
-
-if __name__ == "__main__":
-    tests = [v for k, v in list(globals().items()) if k.startswith("test_")]
-    for t in tests:
-        t()
-        print(f"OK  {t.__name__}")
-    print(f"\n{len(tests)} tests de sección efectiva pasaron.")

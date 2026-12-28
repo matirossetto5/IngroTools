@@ -1,5 +1,5 @@
 """
-Resumen y cómputo de materiales de un proyecto — IngroCZ.
+Resumen y cómputo de materiales de un proyecto.
 
 Por cada correa del proyecto: la sección, si verifica (con el mismo cálculo
 del botón Calcular, `entrada.calcular_caso`), el ratio y la verificación que
@@ -18,14 +18,18 @@ planilla de la empresa) y tilla de `estudio_correas.ParametrosEstudio`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
 from typing import Callable
 
 from .dominio import TipoArmado
-from .entrada import calcular_caso, construir_entrada
+from .entrada import EntradaCorrea, construir_entrada
 from .estudio_correas import ParametrosEstudio
 from .geometria_seccion import peso_lineal_kg_m
-from .proyecto import Proyecto, CorreaProyecto, NOMBRES_TIPO_CORREA
+from .main import ReporteCorrea
+from .proyecto import NOMBRES_TIPO_CORREA, CorreaProyecto, Proyecto
+
+logger = logging.getLogger(__name__)
 
 _NOMBRE_ARMADO = {TipoArmado.ESPALDA_ESPALDA: "espalda con espalda", TipoArmado.TUBO: "tubo"}
 
@@ -46,6 +50,7 @@ class FilaResumen:
     n_tillas_linea: int = 0
     peso_tillas_linea_kg: float = 0.0
     error: str = ""
+    reportes: dict[str, ReporteCorrea] = field(default_factory=dict, repr=False)   # por tramo, para la memoria
 
     @property
     def peso_linea_kg(self) -> float:
@@ -56,17 +61,17 @@ class FilaResumen:
         return self.cantidad * self.peso_linea_kg
 
 
-def _descripcion_seccion(perfil, perfil_intermedio, armado, caso: dict) -> str:
-    p = caso["perfil"]
+def _descripcion_seccion(e: EntradaCorrea, caso: dict) -> str:
+    p, perfil = caso["perfil"], e.perfil
     if p["modo"] == "catalogo":
         nombre = p["nombre_catalogo"].strip()
     else:
         nombre = (f"{perfil.tipo} {perfil.H * 10:g}x{perfil.B * 10:g}x{perfil.D * 10:g}"
                   f"x{perfil.t * 10:g} (manual)")
-    if armado.tipo in _NOMBRE_ARMADO:
-        nombre += f" — 2 perfiles {_NOMBRE_ARMADO[armado.tipo]}"
-    if perfil_intermedio is not None:
-        nombre += f" — vanos intermedios t={perfil_intermedio.t * 10:g} mm"
+    if e.armado.tipo in _NOMBRE_ARMADO:
+        nombre += f" — 2 perfiles {_NOMBRE_ARMADO[e.armado.tipo]}"
+    if e.perfil_intermedio is not None:
+        nombre += f" — vanos intermedios t={e.perfil_intermedio.t * 10:g} mm"
     return nombre
 
 
@@ -77,14 +82,18 @@ def resumir_correa(correa: CorreaProyecto, tilla_peso_kg_m: float | None = None)
     fila = FilaResumen(nombre=correa.nombre, cantidad=correa.cantidad,
                        tipo_correa=NOMBRES_TIPO_CORREA.get(correa.tipo_correa, correa.tipo_correa))
     try:
-        perfil, geo, _, _, _, perfil_intermedio, _, armado = construir_entrada(correa.caso)
-        fila.seccion = _descripcion_seccion(perfil, perfil_intermedio, armado, correa.caso)
-        reportes = calcular_caso(correa.caso)
+        entrada = construir_entrada(correa.caso)
+        fila.seccion = _descripcion_seccion(entrada, correa.caso)
+        fila.reportes = reportes = entrada.calcular()
     except KeyError as exc:
         fila.error = f"Dato faltante en la correa: {exc}"
         return fila
     except (ValueError, ArithmeticError) as exc:
         fila.error = str(exc)
+        return fila
+    except Exception as exc:  # noqa: BLE001 -- una correa con un error de programa no impide ver las demás
+        logger.exception("Error interno calculando la correa «%s»", correa.nombre)
+        fila.error = f"Error interno ({type(exc).__name__}): {exc}"
         return fila
 
     peor = max(reportes.values(), key=lambda r: r.ratio_max_global)
@@ -92,10 +101,11 @@ def resumir_correa(correa: CorreaProyecto, tilla_peso_kg_m: float | None = None)
     fila.ratio = peor.ratio_max_global
     fila.gobernante = peor.gobernante.nombre
 
+    geo = entrada.geo
     L, n = geo.separacion_porticos, geo.n_luces
-    capas = 1 if armado.tipo == TipoArmado.SIMPLE else 2
-    q_ext = capas * peso_lineal_kg_m(perfil)
-    q_int = capas * peso_lineal_kg_m(perfil_intermedio) if perfil_intermedio is not None else q_ext
+    n_perfiles = 2 if entrada.armado.es_armada else 1
+    q_ext = n_perfiles * peso_lineal_kg_m(entrada.perfil)
+    q_int = n_perfiles * peso_lineal_kg_m(entrada.perfil_intermedio or entrada.perfil)
     n_ext = min(n, 2)
     fila.luz_m, fila.n_luces = L, n
     fila.longitud_linea_m = n * L

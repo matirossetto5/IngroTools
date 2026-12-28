@@ -27,7 +27,7 @@ def test_guardar_y_cargar_roundtrip(tmp_path):
 
 
 def test_guardar_no_deja_archivos_temporales_sueltos(tmp_path):
-    """B.4/Fase D: escritura atómica — no debe quedar ningún `.tmp_*` en el
+    """Escritura atómica — no debe quedar ningún `.tmp_*` en el
     directorio después de un guardado exitoso."""
     ruta = tmp_path / "proyecto.json"
     guardar_proyecto(_proyecto_de_prueba(), str(ruta))

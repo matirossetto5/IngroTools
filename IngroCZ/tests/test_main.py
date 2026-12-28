@@ -1,22 +1,41 @@
-"""Tests del orquestador `ingrocz/main.py` (roadmap punto 6)."""
+"""Tests de `ingrocz/main.py`: la correa completa, de las cargas a las verificaciones."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+import numpy as np
 import pytest
 
 from ingrocz.dominio import (
-    HipotesisDeCarga, TipoAccion, OpcionesCombinacion, GeometriaPortico, Solape,
+    GeometriaPortico,
+    HipotesisDeCarga,
+    OpcionesCombinacion,
+    PerfilCZ,
+    Solape,
+    TipoAccion,
 )
+from ingrocz.geometria_seccion import propiedades_brutas
 from ingrocz.materiales import F_24
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
-from ingrocz.dominio import perfil_con_espesor_doble
 from ingrocz.main import (
     calcular_correa, ConfiguracionCorrea, ConfigLTBGravedad, ConfigLTBSuccion, ConfigApoyo,
-    calcular_correa_dos_secciones, _rangos_x_vano, _apoyos_de_vano,
-    calcular_correa_verificacion_empalmes, _rangos_x_dentro_solapes, _apoyos_de_solape,
+    calcular_correa_dos_secciones, calcular_correa_verificacion_empalmes, coeficiente_Cb,
+)
+from ingrocz.verif_corte import PHI_V, resistencia_nominal_corte
+from ingrocz.verif_flexion import PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion, resistencia_nominal_flexion_debil
+from ingrocz.verif_ltb import verificar_ltb
+from ingrocz.zonas import (
+    apoyos_con_solape,
+    apoyos_de_vano,
+    rangos_de_vano,
+    rangos_fuera_de_solapes,
+    segmentos_no_arriostrados,
+    x_tillas,
+    zonas_de_solape,
 )
 
-PERFIL = CATALOGO_C[92].a_perfil_cz(F_24)   # C 180x100x30x2.5, mismo caso de demo.py
+PERFIL = CATALOGO_C[92].a_perfil_cz(F_24)   # C 180x100x30x2.5
 
 GEO = GeometriaPortico(
     separacion_porticos=6.0, separacion_correas=1.50, n_tillas=1,
@@ -80,11 +99,12 @@ def test_con_apoyo_agrega_aplastamiento_e_interaccion():
     assert len(r.verificaciones_normativas) == 11
 
 
-def test_metodo_invalido_lanza_valueerror():
-    import pytest
-    config = ConfiguracionCorrea(ltb_gravedad=ConfigLTBGravedad(metodo="invalido"))
-    with pytest.raises(ValueError):
-        _reporte(config)
+def test_configuracion_invalida_lanza_valueerror():
+    for crear in (lambda: ConfigLTBGravedad(metodo="invalido"), lambda: ConfigLTBSuccion(metodo="invalido"),
+                  lambda: ConfigLTBGravedad(metodo="abulonada"),            # falta la separación de tornillos
+                  lambda: ConfigApoyo(5.0, "unida", "un_ala", posicion="otra")):
+        with pytest.raises(ValueError):
+            crear()
 
 
 GEO_CONTINUA = GeometriaPortico(
@@ -102,21 +122,20 @@ class TestRangosYApoyosDeVano:
     def test_dos_luces_extremo_cubre_toda_la_correa_sin_intermedio(self):
         geo = GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5,
                                 condicion_apoyo="continua", n_luces=2)
-        assert _rangos_x_vano(geo, "extremo") == [(0.0, 12.0)]
-        assert _rangos_x_vano(geo, "intermedio") == []
-        assert _apoyos_de_vano(geo, "extremo") == [0, 1, 2]
-        assert _apoyos_de_vano(geo, "intermedio") == []
+        assert rangos_de_vano(geo, "extremo") == [(0.0, 12.0)]
+        assert rangos_de_vano(geo, "intermedio") == []
+        assert apoyos_de_vano(geo, "extremo") == [0, 1, 2]
+        assert apoyos_de_vano(geo, "intermedio") == []
 
     def test_cuatro_luces_separa_extremos_de_intermedios(self):
-        assert _rangos_x_vano(GEO_CONTINUA, "extremo") == [(0.0, 6.0), (18.0, 24.0)]
-        assert _rangos_x_vano(GEO_CONTINUA, "intermedio") == [(6.0, 18.0)]
-        assert _apoyos_de_vano(GEO_CONTINUA, "extremo") == [0, 1, 3, 4]
-        assert _apoyos_de_vano(GEO_CONTINUA, "intermedio") == [1, 2, 3]
+        assert rangos_de_vano(GEO_CONTINUA, "extremo") == [(0.0, 6.0), (18.0, 24.0)]
+        assert rangos_de_vano(GEO_CONTINUA, "intermedio") == [(6.0, 18.0)]
+        assert apoyos_de_vano(GEO_CONTINUA, "extremo") == [0, 1, 3, 4]
+        assert apoyos_de_vano(GEO_CONTINUA, "intermedio") == [1, 2, 3]
 
     def test_tipo_invalido_lanza_valueerror(self):
-        import pytest
         with pytest.raises(ValueError):
-            _rangos_x_vano(GEO_CONTINUA, "otro")
+            rangos_de_vano(GEO_CONTINUA, "otro")
 
 
 class TestCalcularCorreaDosSecciones:
@@ -144,16 +163,14 @@ class TestCalcularCorreaDosSecciones:
         assert r.verifica_global == (r.extremo.verifica_global and r.intermedio.verifica_global)
 
     def test_secciones_iguales_da_el_mismo_M_pos_max_que_una_sola_seccion(self):
-        """Con las dos secciones IDÉNTICAS, la malla de `calcular_correa_dos_secciones`
-        es matemáticamente idéntica a la de `calcular_correa` (misma EI en
-        toda la correa) — el M+ máximo del vano extremo (siempre el más
-        solicitado en una correa continua de tramos iguales) debe coincidir
-        con el M+ máximo global de `calcular_correa`."""
+        """Con las dos secciones IDÉNTICAS, la viga es la misma de
+        `calcular_correa`: el mayor de los dos tramos es el de toda la correa."""
         p_ext, _ = self._perfiles()
         r_dos = calcular_correa_dos_secciones(p_ext, p_ext, geo=GEO_CONTINUA, hipotesis=HIPOTESIS,
                                                config=CONFIG_CONTINUA)
         r_uno = calcular_correa(p_ext, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
-        assert r_dos.extremo.M_pos_max == pytest.approx(r_uno.M_pos_max, rel=1e-9)
+        assert max(r_dos.extremo.M_pos_max, r_dos.intermedio.M_pos_max) == pytest.approx(r_uno.M_pos_max, rel=1e-9)
+        assert min(r_dos.extremo.M_neg_min, r_dos.intermedio.M_neg_min) == pytest.approx(r_uno.M_neg_min, rel=1e-9)
 
 
 def test_plano_debil_conectado():
@@ -171,33 +188,23 @@ def test_plano_debil_conectado():
     assert r.V_debil_max_abs < r.V_max_abs
 
 
-def test_EI_solape_se_autocalcula_con_espesor_doble_si_hay_solapes():
-    """Con `geo.solapes` presentes y `config.EI_solape=None`, la rigidez del
-    solape debe salir de doblar el espesor del perfil (suma de espesores de
-    los dos perfiles superpuestos), NO de ignorar el solape (EI_normal) —
-    verificado indirectamente: la flecha de una correa CON solape debe ser
-    menor (más rígida en la zona del apoyo) que la misma correa asumiendo
-    EI_solape=EI_normal (equivalente a "sin duplicar espesor")."""
-    from ingrocz.main import _EI_normal_y_solape
-    from ingrocz.geometria_seccion import propiedades_brutas
-    from ingrocz.dominio import perfil_con_espesor_doble
+def test_x_tillas_y_segmentos_entre_arriostramientos():
+    geo = replace(GEO_CONTINUA, n_luces=2, n_tillas=2, solapes=[])
+    assert x_tillas(geo) == [2.0, 4.0, 8.0, 10.0]
+    segmentos = segmentos_no_arriostrados(geo)
+    assert len(segmentos) == 6 and segmentos[0] == (0.0, 2.0) and segmentos[-1] == pytest.approx((10.0, 12.0))
 
-    geo_con_solape = GeometriaPortico(
-        separacion_porticos=6.0, separacion_correas=1.5, condicion_apoyo="continua",
-        n_luces=2, solapes=[Solape(1, 0.6)],
-    )
-    bruta = propiedades_brutas(PERFIL)
-    EI_normal, EI_solape, _, _ = _EI_normal_y_solape(PERFIL, bruta, geo_con_solape, None, None)
-    bruta_doble_esperada = propiedades_brutas(perfil_con_espesor_doble(PERFIL))
-    EI_solape_esperado = PERFIL.acero.E * bruta_doble_esperada.Ix * 1e-4
-    assert EI_solape == pytest.approx(EI_solape_esperado)
-    assert EI_solape > EI_normal   # doble espesor -> más rígido que el perfil simple
 
-    geo_sin_solape = GeometriaPortico(
-        separacion_porticos=6.0, separacion_correas=1.5, condicion_apoyo="continua", n_luces=2,
-    )
-    EI_normal2, EI_solape2, _, _ = _EI_normal_y_solape(PERFIL, bruta, geo_sin_solape, None, None)
-    assert EI_solape2 == pytest.approx(EI_normal2)   # sin solapes, no hay nada que duplicar
+def test_con_solape_la_viga_es_mas_rigida_en_el_apoyo():
+    """La rigidez del solape sale sola de los dos perfiles superpuestos, 2·EI: igual que
+    si se la indica a mano, y con más momento en el apoyo que sin duplicarla."""
+    def M_apoyo(**config):
+        r = calcular_correa_verificacion_empalmes(PERFIL, GEO_CONTINUA, HIPOTESIS,
+                                                  config=replace(CONFIG_CONTINUA, **config))
+        return max(r.con_empalme.M_pos_max, -r.con_empalme.M_neg_min)
+    EI = PERFIL.acero.E * propiedades_brutas(PERFIL).Ix * 1e-4
+    assert M_apoyo() == pytest.approx(M_apoyo(EI_solape=2.0 * EI))
+    assert M_apoyo() > M_apoyo(EI_solape=EI)
 
 
 PERFIL_Z = CATALOGO_Z[0].a_perfil_cz(F_24)
@@ -210,147 +217,97 @@ class TestCalcularCorreaVerificacionEmpalmes:
         with pytest.raises(ValueError):
             calcular_correa_verificacion_empalmes(PERFIL_Z, geo, HIPOTESIS, config=CONFIG_CONTINUA)
 
-    def test_da_dos_reportes_completos_con_perfiles_distintos(self):
+    def test_da_dos_reportes_completos(self):
         r = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
-        assert r.con_empalme.perfil == perfil_con_espesor_doble(PERFIL_Z)
-        assert r.sin_empalme.perfil is PERFIL_Z
+        assert r.con_empalme.seccion.capas == 2 and r.sin_empalme.seccion.capas == 1
+        assert r.con_empalme.perfil is r.sin_empalme.perfil is PERFIL_Z
         assert len(r.con_empalme.verificaciones_normativas) == 9
         assert len(r.sin_empalme.verificaciones_normativas) == 9
         assert r.verifica_global == (r.con_empalme.verifica_global and r.sin_empalme.verifica_global)
 
-    def test_J_del_solape_es_el_doble_del_perfil_simple_no_ocho_veces(self, monkeypatch):
-        """Dos chapas independientes superpuestas: J_solape = 2·J(t), no el J
-        de un perfil de espesor 2t (J ∝ t³ -> ×8, no conservador en LTB)."""
-        import ingrocz.main as main_mod
-        from ingrocz.geometria_seccion import propiedades_brutas
-
-        vistos = []
-        original = main_mod._construir_reporte
-
-        def espia(perfil, geo, combinaciones, config, bruta, *args, **kwargs):
-            vistos.append((perfil, bruta))
-            return original(perfil, geo, combinaciones, config, bruta, *args, **kwargs)
-
-        monkeypatch.setattr(main_mod, "_construir_reporte", espia)
-        calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
-
-        J_simple = propiedades_brutas(PERFIL_Z).J
-        _, bruta_solape = next(v for v in vistos if v[0] == perfil_con_espesor_doble(PERFIL_Z))
-        assert bruta_solape.J == pytest.approx(2.0 * J_simple)
-
-    def test_ltb_del_tramo_con_empalme_usa_J_doble_no_ocho_veces(self):
-        """No alcanza con que el REPORTE guarde J = 2·J(t): la verificación de
-        pandeo lateral-torsional del tramo con empalme tiene que calcular Fe
-        con ese mismo J, no recalcularlo desde el perfil de espesor 2t (×8,
-        del lado no conservador). Método general en succión (el criterio fijo
-        de la interfaz), donde Lt es largo y J pesa en σt."""
-        from dataclasses import replace
-        from ingrocz.geometria_seccion import propiedades_brutas
-        from ingrocz.torsion_seccion import propiedades_torsion
-        from ingrocz.verif_ltb import resistencia_nominal_ltb, PHI_B_LTB
-
-        config = ConfiguracionCorrea(
-            ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
-            ltb_succion=ConfigLTBSuccion(metodo="general"),
-        )
-        geo = GeometriaPortico(
-            separacion_porticos=6.0, separacion_correas=1.50, n_tillas=0,
-            condicion_apoyo="continua", n_luces=4, pendiente_grados=10.0,
-            solapes=[Solape(1, 1.2), Solape(2, 1.2), Solape(3, 1.2)],
-        )
-        r = calcular_correa_verificacion_empalmes(PERFIL_Z, geo, HIPOTESIS, config=config)
-
-        doble = perfil_con_espesor_doble(PERFIL_Z)
-        Lu = geo.longitud_no_arriostrada * 100.0
-        bruta_2J = replace(propiedades_brutas(doble), J=2.0 * propiedades_brutas(PERFIL_Z).J)
-        mn_2J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0,
-                                        bruta=bruta_2J, torsion=propiedades_torsion(doble)).Mn
-        mn_8J = resistencia_nominal_ltb(doble, "inferior", 1.0, Lu, 1.0, Lu, 1.0).Mn
-        assert mn_8J > 1.05 * mn_2J   # el caso tiene que distinguir ambos criterios
-        assert r.con_empalme.v_succion.capacidad == pytest.approx(PHI_B_LTB * mn_2J)
+    def test_el_empalme_resiste_el_doble_que_una_seccion_no_mas(self):
+        """Son dos chapas superpuestas, cada una con su espesor: la resistencia es el doble
+        de la de una. Tomarlas como una sola chapa de espesor 2t daba de más, sobre todo en
+        corte (hasta casi el triple) y en torsión (J ∝ t³)."""
+        esbelto = PerfilCZ("Z", H=30.0, B=8.0, B2=7.2, D=2.5, t=0.2, R=0.3, acero=F_24)
+        config = replace(CONFIG_CONTINUA, ltb_succion=ConfigLTBSuccion(metodo="general"))
+        r = calcular_correa_verificacion_empalmes(esbelto, GEO_CONTINUA, HIPOTESIS, config=config)
+        for nombre in ("v_gravedad", "v_succion", "v_corte", "v_corte_debil"):
+            assert getattr(r.con_empalme, nombre).capacidad == pytest.approx(
+                2.0 * getattr(r.sin_empalme, nombre).capacidad), nombre
+        una_chapa_2t = PHI_V * resistencia_nominal_corte(replace(esbelto, t=0.4))
+        assert una_chapa_2t > 2.0 * r.con_empalme.v_corte.capacidad
 
     def test_rangos_y_apoyos_de_solape_cubren_solo_las_zonas_de_solape(self):
         # GEO_CONTINUA: 4 luces de 6m, Solape(1,0.6)/Solape(2,0.6)/Solape(3,0.6) -> apoyos internos 1,2,3
-        assert _apoyos_de_solape(GEO_CONTINUA, con_solape=True) == [1, 2, 3]
-        assert _apoyos_de_solape(GEO_CONTINUA, con_solape=False) == [0, 4]
-        rangos = _rangos_x_dentro_solapes(GEO_CONTINUA)
-        assert rangos == [(5.7, 6.3), (11.7, 12.3), (17.7, 18.3)]
+        assert apoyos_con_solape(GEO_CONTINUA) == {1, 2, 3}
+        assert zonas_de_solape(GEO_CONTINUA) == [(5.7, 6.3), (11.7, 12.3), (17.7, 18.3)]
+        assert rangos_fuera_de_solapes(GEO_CONTINUA) == [(0.0, 5.7), (6.3, 11.7), (12.3, 17.7), (18.3, 24.0)]
+        assert rangos_fuera_de_solapes(GEO) is None
 
-    def test_reporte_con_empalme_usa_perfil_doblado_mas_resistente(self):
-        """El perfil doblado tiene mayor Mn que el simple (más sección
-        resistente) — con el mismo M solicitante, si la zona de empalme
-        gobernara con el perfil simple el ratio sería mayor. Chequeo de
-        sanity: la resistencia nominal de flexión arriostrada del reporte
-        con empalme debe ser mayor que la del reporte sin empalme."""
-        r = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
-        assert r.con_empalme.mn_arriostrada_sup > r.sin_empalme.mn_arriostrada_sup
-        assert r.con_empalme.mn_arriostrada_inf > r.sin_empalme.mn_arriostrada_inf
+    def test_solapes_que_se_tocan_se_unen(self):
+        geo = replace(GEO_CONTINUA, solapes=[Solape(1, 6.0), Solape(2, 6.0)])
+        assert zonas_de_solape(geo) == [(3.0, 15.0)]
 
-    def test_M_neg_min_con_empalme_cae_dentro_de_la_zona_de_solape(self):
-        """El M- gobernante del reporte CON empalme debe corresponder a la
-        combinación/zona de solape (a diferencia de `calcular_correa`, que
-        lo busca FUERA de esa zona) — sanity check de que
-        `filtrar_succion_fuera_solapes=False` realmente cambia dónde se
-        busca el M gobernante."""
+    def test_cada_reporte_mira_solo_su_zona(self):
         r = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=CONFIG_CONTINUA)
-        assert r.con_empalme.M_neg_min != 0.0
-        assert r.sin_empalme.M_neg_min != 0.0
+        zonas = zonas_de_solape(GEO_CONTINUA)
+        def en_solape(x):
+            return any(a - 1e-6 < x < b + 1e-6 for a, b in zonas)
+        assert r.con_empalme.M_neg_min < 0.0 and r.sin_empalme.M_neg_min < 0.0
+        assert en_solape(r.con_empalme.x_M_neg) and en_solape(r.con_empalme.x_M_pos)
+        assert not any(a + 1e-6 < r.sin_empalme.x_M_pos < b - 1e-6 for a, b in zonas)      # el borde es de los dos
 
 
 # ---------------------------------------------------------------------------
-#  Fase C: signo de M en el apoyo (C.3.5) — usar el signo REAL de la
-#  sección que gobierna la reacción, no comparar máximos globales.
+#  Apoyos: aplastamiento (C.3.4.1) e interacción con flexión (C.3.5)
 # ---------------------------------------------------------------------------
-def test_interaccion_aplastamiento_usa_signo_real_no_maximos_globales(monkeypatch):
-    """Regresión (2026-09-25): antes `ef_apoyo` se elegía comparando
-    |M_pos_max| vs |M_neg_min| (máximos GLOBALES de toda la correa), que
-    pueden no tener nada que ver con el signo real del momento en la
-    sección que gobierna la reacción de apoyo (C.3.5 exige "la misma
-    sección"). Se fuerza acá un caso donde ambos criterios DIVERGEN
-    (M_pos_max global > |M_neg_min| global, pero el momento con signo en
-    el apoyo gobernante es NEGATIVO) monkeypatcheando `_reaccion_gobernante`
-    para devolver un signo controlado, y se verifica que el `Mnxo` de
-    `v_interaccion_aplastamiento` corresponde a la sección efectiva
-    INFERIOR (`ef_inf`), no a la superior que elegía el criterio viejo."""
-    import ingrocz.main as main_mod
-    from ingrocz.dominio import PerfilCZ
-    from ingrocz.verif_flexion import resistencia_nominal_flexion_arriostrada
-    from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
+def _con_apoyo(posicion="automatica", union_apoyo="unida"):
+    return ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="general"), ltb_succion=ConfigLTBSuccion(metodo="general"),
+        apoyo=ConfigApoyo(N_cm=5.0, union_apoyo=union_apoyo, caso_carga="un_ala", posicion=posicion))
 
-    # Perfil Z ANIDABLE (B≠B2, alas asimétricas) para que Mnxo_sup y Mnxo_inf
-    # den valores DISTINTOS y se pueda distinguir cuál lado se usó realmente
-    # (con un perfil de alas simétricas ambos coinciden y el test no probaría
-    # nada).
+
+def test_interaccion_aplastamiento_usa_el_ala_que_comprime_el_momento_del_apoyo():
+    """C.3.5 es en la sección del apoyo: en una continua con carga de gravedad el momento
+    ahí es negativo aunque el máximo de la correa sea positivo. Con una Z anidable (B≠B2)
+    las dos alas dan Mnxo distinto y se ve cuál se usó."""
     perfil = PerfilCZ("Z", H=20.0, B=8.0, B2=6.0, D=2.0, t=0.2, R=0.3, acero=F_24)
-    config = ConfiguracionCorrea(
-        ltb_gravedad=ConfigLTBGravedad(metodo="general"),
-        ltb_succion=ConfigLTBSuccion(metodo="general"),
-        apoyo=ConfigApoyo(N_cm=5.0, union_apoyo="unida", caso_carga="un_ala", posicion="interior"),
-    )
+    geo = replace(GEO_CONTINUA, solapes=[])
+    r = calcular_correa(perfil, geo, [HipotesisDeCarga("D", TipoAccion.D, 0.6)], config=_con_apoyo("interior"))
+    Mnxo = next(p.valor for p in r.v_interaccion_aplastamiento.pasos if p.variable == "Mnxo")
+    inferior, superior = (resistencia_nominal_flexion(perfil, lado) for lado in ("inferior", "superior"))
+    assert inferior != pytest.approx(superior)
+    assert Mnxo == pytest.approx(inferior)
 
-    # Primero, sin monkeypatch: confirmar que en este caso M_pos_max global
-    # > |M_neg_min| global, para que el criterio VIEJO hubiera elegido ef_sup.
-    r_real = calcular_correa(perfil, GEO_CONTINUA, HIPOTESIS, config=config)
-    assert abs(r_real.M_pos_max) > abs(r_real.M_neg_min)
 
-    original = main_mod._reaccion_gobernante
+def test_posicion_automatica_distingue_apoyos_extremos_e_interiores():
+    """Un apoyo extremo resiste bastante menos que uno interior."""
+    auto, interior = (calcular_correa(PERFIL, GEO, HIPOTESIS, config=_con_apoyo(p)) for p in ("automatica", "interior"))
+    assert "/extrema;" in auto.v_aplastamiento.notas and "/interior;" in interior.v_aplastamiento.notas
+    assert auto.v_aplastamiento.capacidad < 0.6 * interior.v_aplastamiento.capacidad
+    continua = calcular_correa(PERFIL, replace(GEO_CONTINUA, solapes=[]), HIPOTESIS, config=_con_apoyo())
+    assert "/interior;" in continua.v_aplastamiento.notas              # ahí manda el segundo apoyo, con más reacción
+    assert not auto.avisos and any("interior" in a for a in interior.avisos)
 
-    def _forzar_signo_negativo(*args, **kwargs):
-        Pu_max, c_Pu, x_gob, M_en_apoyo, _signo_original = original(*args, **kwargs)
-        return Pu_max, c_Pu, x_gob, M_en_apoyo, -abs(M_en_apoyo)  # fuerza signo negativo
 
-    monkeypatch.setattr(main_mod, "_reaccion_gobernante", _forzar_signo_negativo)
-    r = calcular_correa(perfil, GEO_CONTINUA, HIPOTESIS, config=config)
+def test_en_los_apoyos_con_solape_aplastan_dos_almas():
+    r = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, HIPOTESIS, config=_con_apoyo("interior"))
+    n = {tramo: [p.valor for p in reporte.v_aplastamiento.pasos if p.variable == "n"]
+         for tramo, reporte in (("con", r.con_empalme), ("sin", r.sin_empalme))}
+    assert r.con_empalme.v_aplastamiento.capacidad == pytest.approx(2.0 * r.sin_empalme.v_aplastamiento.capacidad)
+    assert n == {"con": [2], "sin": []}
 
-    ef_inf = propiedades_efectivas_flexion(perfil, "inferior")
-    ef_sup = propiedades_efectivas_flexion(perfil, "superior")
-    Mnxo_inf = resistencia_nominal_flexion_arriostrada(perfil, ef_inf)
-    Mnxo_sup = resistencia_nominal_flexion_arriostrada(perfil, ef_sup)
-    assert Mnxo_inf != pytest.approx(Mnxo_sup)   # confirma que el perfil sí distingue lados
 
-    Mnxo_usado = next(p.valor for p in r.v_interaccion_aplastamiento.pasos if p.variable == "Mnxo")
-    assert Mnxo_usado == pytest.approx(Mnxo_inf)
-    assert Mnxo_usado != pytest.approx(Mnxo_sup)
+def test_sin_reaccion_que_comprima_no_hay_interaccion():
+    """Con solo succión la correa tira de la unión en todos los apoyos: el momento del
+    apoyo no cuenta para C.3.5."""
+    geo = replace(GEO_CONTINUA, solapes=[])
+    solo_viento = [HipotesisDeCarga("Viento", TipoAccion.W, -0.9)]
+    r = calcular_correa(PERFIL, geo, solo_viento, config=_con_apoyo())
+    assert r.v_aplastamiento.ratio == 0.0 and r.v_interaccion_aplastamiento.demanda == 0.0
+    emp = calcular_correa_verificacion_empalmes(PERFIL_Z, GEO_CONTINUA, solo_viento, config=_con_apoyo())
+    assert emp.con_empalme.v_interaccion_aplastamiento.demanda == 0.0
 
 
 def test_tillas_reducen_el_momento_y_la_flecha_del_eje_debil():
@@ -358,13 +315,12 @@ def test_tillas_reducen_el_momento_y_la_flecha_del_eje_debil():
     simple pasa a ser, en ese plano, una continua de dos tramos de L/2
     (M+ = 9/128·q·(L/2)², contra q·L²/8 sin tillas). La flecha débil se
     compara contra la luz entre tillas (Lu), no contra la de pórticos."""
-    from dataclasses import replace as _replace
     config = ConfiguracionCorrea(
         ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
         ltb_succion=ConfigLTBSuccion(metodo="general"),
     )
-    sin = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
-    con = calcular_correa(PERFIL, _replace(GEO, n_tillas=1), HIPOTESIS, config=config)
+    sin = calcular_correa(PERFIL, replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    con = calcular_correa(PERFIL, replace(GEO, n_tillas=1), HIPOTESIS, config=config)
     assert con.My_pos_max == pytest.approx(sin.My_pos_max * (9 / 128) / 4 / (1 / 8), rel=1e-3)
     assert con.flecha_debil_max < sin.flecha_debil_max / 10
     assert con.v_flecha_debil.capacidad == pytest.approx(GEO.separacion_porticos / 2 / 150)
@@ -374,12 +330,11 @@ def test_biaxial_no_es_menos_exigente_que_el_pandeo_del_mismo_lado():
     """Sin tillas el pandeo lateral-torsional del ala inferior gobierna la
     flexión; la interacción biaxial (C.5.2.1, Mnx de C.3.1 completo) no
     puede dar un ratio menor que esa verificación sola."""
-    from dataclasses import replace as _replace
     config = ConfiguracionCorrea(
         ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
         ltb_succion=ConfigLTBSuccion(metodo="general"),
     )
-    r = calcular_correa(PERFIL, _replace(GEO, n_tillas=0), HIPOTESIS, config=config)
+    r = calcular_correa(PERFIL, replace(GEO, n_tillas=0), HIPOTESIS, config=config)
     assert r.v_succion.ratio > 1.0
     assert r.v_biaxial.ratio >= r.v_succion.ratio - 1e-9
     assert "pandeo lateral-torsional" in r.v_biaxial.notas
@@ -389,9 +344,6 @@ def test_flexion_corte_usa_M_y_V_de_la_misma_seccion():
     """C.3.3: Mu y Vu concurrentes. El resultado queda entre el término de
     flexión solo (el punto de M máximo está entre los candidatos) y la
     combinación de los máximos globales (cota superior, criterio anterior)."""
-    from ingrocz.verif_flexion import PHI_B_ALA_RIGIDIZADA, resistencia_nominal_flexion_arriostrada
-    from ingrocz.verif_corte import PHI_V, resistencia_nominal_corte
-    from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
     geo = GeometriaPortico(separacion_porticos=6.0, separacion_correas=1.5, n_tillas=1,
                            condicion_apoyo="continua", n_luces=3, pendiente_grados=10.0)
     r = calcular_correa(PERFIL, geo, HIPOTESIS, config=ConfiguracionCorrea(
@@ -400,10 +352,40 @@ def test_flexion_corte_usa_M_y_V_de_la_misma_seccion():
     Vd = PHI_V * resistencia_nominal_corte(PERFIL)
     for v, M, lado in ((r.v_interaccion_grav, r.M_pos_max, "superior"),
                        (r.v_interaccion_succ, r.M_neg_min, "inferior")):
-        Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion_arriostrada(
-            PERFIL, propiedades_efectivas_flexion(PERFIL, lado))
+        Md = PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion(PERFIL, lado)
         assert (M / Md) ** 2 - 1e-9 <= v.ratio < (M / Md) ** 2 + (r.V_max_abs / Vd) ** 2
         assert "concurrentes" in v.notas
+
+
+def test_biaxial_usa_la_resistencia_de_cada_punto():
+    """Con el Cb calculado, cada segmento entre tillas tiene su propia resistencia a
+    pandeo: el peor punto de Mx/Mdx + My/Mdy se busca con la de cada uno, no con la del
+    segmento que gobierna la flexión sola."""
+    config = ConfiguracionCorrea(
+        ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
+        ltb_succion=ConfigLTBSuccion(metodo="general", Cb_calculado=True))
+    geo = replace(GEO, n_tillas=2)
+    r = calcular_correa(PERFIL, geo, HIPOTESIS, config=config)
+    Mdy = PHI_B_ALA_RIGIDIZADA * min(resistencia_nominal_flexion_debil(PERFIL, lado) for lado in ("izquierda", "derecha"))
+    peor = 0.0
+    for a, b in segmentos_no_arriostrados(geo):                       # a mano, segmento por segmento
+        for f, d in zip(r.envolvente.ultimas, r.envolvente_debil.ultimas, strict=True):
+            en = (f.resultado.x >= a - 1e-9) & (f.resultado.x <= b + 1e-9)
+            M, My = f.resultado.M[en], np.abs(d.resultado.M[en])
+            Cb = np.floor(float(coeficiente_Cb(M, f.resultado.x[en])) * 100 + 1e-6) / 100
+            Md_inf = verificar_ltb(PERFIL, "inferior", 0.0, 1.0, (b - a) * 100, 1.0, (b - a) * 100, Cb).capacidad
+            Md_inf = min(Md_inf, PHI_B_ALA_RIGIDIZADA * resistencia_nominal_flexion(PERFIL, "inferior"))
+            Md_sup = r.v_gravedad.capacidad
+            peor = max(peor, float(np.max(np.abs(M) / np.where(M >= 0, Md_sup, Md_inf) + My / Mdy)))
+    assert r.v_biaxial.ratio == pytest.approx(peor, rel=1e-6)
+
+
+def test_correa_lateral_lleva_el_peso_al_eje_debil():
+    geo = replace(GEO, correa_lateral=True, pendiente_grados=0.0)
+    config = ConfiguracionCorrea(tipo_elemento_flecha="lateral")
+    r = calcular_correa(PERFIL, geo, [HipotesisDeCarga("Revestimiento", TipoAccion.D, 0.2)], config=config)
+    assert r.M_pos_max == 0.0 and r.My_pos_max > 0.0
+    assert any("eje DÉBIL" in a or "DÉBIL" in a for a in r.avisos)
 
 
 def test_reaccion_de_levantamiento_no_cuenta_para_aplastamiento():
@@ -424,11 +406,11 @@ def test_reaccion_de_levantamiento_no_cuenta_para_aplastamiento():
 
 def test_limite_R_de_esbeltez_usa_la_altura_total():
     from ingrocz.verif_ltb import verificar_limites_R
-    from ingrocz.geometria_seccion import _anchos_planos
+    from ingrocz.geometria_seccion import anchos_planos
     # Elegir un perfil donde H/t y h_plana/t caen a distinto lado de 60.
     for e in CATALOGO_C:
         p = e.a_perfil_cz(F_24)
-        if _anchos_planos(p)["alma"] / p.t < 60.0 <= p.H / p.t:
+        if anchos_planos(p)["alma"] / p.t < 60.0 <= p.H / p.t:
             assert verificar_limites_R(p).esbeltez_alma_ok
             break
     else:
@@ -437,8 +419,6 @@ def test_limite_R_de_esbeltez_usa_la_altura_total():
 
 class TestCbCalculado:
     def test_coeficiente_Cb_casos_clasicos(self):
-        import numpy as np
-        from ingrocz.main import coeficiente_Cb
         x = np.linspace(0.0, 1.0, 101)
         assert coeficiente_Cb(np.full_like(x, 5.0), x) == pytest.approx(1.0)
         assert coeficiente_Cb(5.0 * x, x) == pytest.approx(12.5 / 7.5)                 # triangular
@@ -446,12 +426,11 @@ class TestCbCalculado:
         assert coeficiente_Cb(np.zeros_like(x), x) == 1.0
 
     def test_opcional_y_mas_favorable_que_Cb_1(self):
-        from dataclasses import replace as _replace
         base = ConfiguracionCorrea(
             ltb_gravedad=ConfigLTBGravedad(metodo="abulonada", separacion_tornillos_cm=30.0),
             ltb_succion=ConfigLTBSuccion(metodo="general"))
-        con_cb = _replace(base, ltb_succion=ConfigLTBSuccion(metodo="general", Cb_calculado=True))
-        geo = _replace(GEO, n_tillas=0)
+        con_cb = replace(base, ltb_succion=ConfigLTBSuccion(metodo="general", Cb_calculado=True))
+        geo = replace(GEO, n_tillas=0)
         r1 = calcular_correa(PERFIL, geo, HIPOTESIS, config=base)
         r2 = calcular_correa(PERFIL, geo, HIPOTESIS, config=con_cb)
         # viga simple con succión uniforme, un solo segmento: Cb = 12,5/11 (redondeado a 0,01)

@@ -2,31 +2,35 @@
 Modelo de dominio (estructuras de datos) — IngroCZ.
 
 Acá viven las "cajas" donde se guardan los datos del problema: el acero,
-la geometría del perfil, las cargas y los resultados. NO hay cálculo en este
-archivo: son solo contenedores. El cálculo vive en los módulos específicos
-(geometria_seccion.py, ancho_efectivo.py, etc.).
+la geometría del perfil, las cargas y los resultados. El cálculo vive en los
+módulos específicos (geometria_seccion.py, ancho_efectivo.py, etc.).
 
 Convención de UNIDADES (una sola vez, para todo el proyecto):
   - Longitudes de sección (h, b, d, t, R): en CENTÍMETROS (cm).
   - Todas las longitudes de un mismo perfil deben estar en la MISMA unidad.
     Si se ingresa en cm, el área sale en cm², la inercia en cm⁴, etc.
-  - Cargas: se ingresan en Ton y Ton·m (igual que Ingroma Fundar) y se
-    convierten a kN internamente para usar las fórmulas del reglamento,
-    que están en kN y kN·m.
+  - Cargas y solicitaciones: en kN y kN·m, como las fórmulas del reglamento.
+    Las hipótesis se pueden ingresar en Ton (`HipotesisDeCarga.desde_ton`).
 
-Convención de EJES LOCALES del perfil (ver ARQUITECTURA_FASE0.md, Punto 3):
+Convención de EJES LOCALES del perfil:
   - Eje 'x' del perfil = eje HORIZONTAL baricéntrico (perpendicular al alma).
     La flexión de la correa por cargas de cubierta actúa alrededor de este eje.
     => es el EJE FUERTE. Le corresponden Ix, Sx, Mx.
   - Eje 'y' del perfil = eje VERTICAL baricéntrico (paralelo al alma).
     => es el EJE DÉBIL. Le corresponden Iy, Sy, My.
-  (Este convenio es INDEPENDIENTE del convenio de signos del ingreso de cargas
-   Rz(-)=compresión de Fundar; no se deben mezclar.)
 """
 
 from __future__ import annotations
+
+import math
 from dataclasses import dataclass, field
 from enum import Enum
+
+
+def _exigir_positivo(nombre: str, valor: float, *, cero: bool = False) -> None:
+    """Rechaza un dato no numérico, infinito o de signo inválido con un mensaje claro."""
+    if not (math.isfinite(valor) and (valor > 0 or (cero and valor == 0))):
+        raise ValueError(f"{nombre} debe ser {'>=' if cero else '>'} 0, se recibió {valor!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +56,10 @@ class Acero:
     E: float = 20000.0   # kN/cm² (≈ 200000 MPa)
     G: float = 7700.0    # kN/cm² (≈ 77000 MPa)
     nu: float = 0.3
+
+    def __post_init__(self):
+        for nombre in ("Fy", "Fu", "E", "G"):
+            _exigir_positivo(f"Acero.{nombre}", getattr(self, nombre))
 
 
 # ---------------------------------------------------------------------------
@@ -104,41 +112,12 @@ class PerfilCZ:
         if self.tipo not in ("C", "Z"):
             raise ValueError(f"tipo de perfil debe ser 'C' o 'Z', se recibió {self.tipo!r}")
         if self.angulo_labio != 90.0:
-            raise NotImplementedError(
-                "Por ahora solo se soportan labios a 90°. "
-                "El labio inclinado se incorporará en un bloque posterior."
-            )
-        for nombre, valor in (("H", self.H), ("B", self.B), ("D", self.D), ("t", self.t)):
-            if not (valor > 0):
-                raise ValueError(f"PerfilCZ.{nombre} debe ser > 0, se recibió {valor!r}")
-        if self.R < 0:
-            raise ValueError(f"PerfilCZ.R debe ser >= 0, se recibió {self.R!r}")
-        if self.B2 is not None and not (self.B2 > 0):
-            raise ValueError(f"PerfilCZ.B2 debe ser > 0, se recibió {self.B2!r}")
+            raise NotImplementedError("Solo se calculan labios a 90°.")
         if self.B2 is None:
             self.B2 = self.B
-
-
-def perfil_con_espesor(perfil: "PerfilCZ", t: float) -> "PerfilCZ":
-    """
-    Copia de `perfil` con espesor `t` distinto (mismas H,B,D,R,ángulo) —
-    usado para armar la sección de los vanos INTERMEDIOS de una correa
-    continua cuando solo cambia el espesor respecto de los vanos extremos
-    (mismo perfil, distinto `t`), y como base de `perfil_con_espesor_doble`.
-    """
-    from dataclasses import replace
-    return replace(perfil, t=t)
-
-
-def perfil_con_espesor_doble(perfil: "PerfilCZ") -> "PerfilCZ":
-    """
-    Copia de `perfil` con el espesor `t` duplicado, para modelar la zona de
-    solape de una correa Z continua (dos perfiles superpuestos = doble
-    espesor local de chapa). Mismas H,B,D,R,ángulo — solo cambia `t`: es la
-    aproximación estándar de "sumar espesores" en el solape (no una sección
-    físicamente distinta, cada perfil conserva su propio radio de doblado).
-    """
-    return perfil_con_espesor(perfil, perfil.t * 2.0)
+        for nombre in ("H", "B", "B2", "D", "t"):
+            _exigir_positivo(f"PerfilCZ.{nombre}", getattr(self, nombre))
+        _exigir_positivo("PerfilCZ.R", self.R, cero=True)
 
 
 # ---------------------------------------------------------------------------
@@ -148,25 +127,18 @@ class TipoArmado(str, Enum):
     """
     Configuración de armado de la sección de correa.
 
-    SIMPLE: un solo perfil, comportamiento original.
+    SIMPLE: un solo perfil.
 
-    ESPALDA_ESPALDA: sección ABIERTA — dos perfiles C o Z idénticos unidos
-    alma con alma, formando una I (`geometria_seccion.tramos_espalda_espalda`,
-    `torsion_seccion.propiedades_torsion_espalda_espalda` — método sectorial
-    de Vlasov, igual que la sección simple).
+    ESPALDA_ESPALDA: sección ABIERTA, dos perfiles C o Z idénticos unidos alma con
+    alma, formando una I.
 
-    TUBO: sección CERRADA — SOLO perfiles C (en un Z los labios no quedan
-    del mismo lado, ver `geometria_seccion.reflejo_canal_b_tubo`), dos
-    perfiles enfrentados por las alas formando una celda hueca rectangular
-    (`geometria_seccion.tramos_tubo`). Usa una teoría distinta de la
-    abierta: J por fórmula de Bredt sobre una celda idealizada
-    (`geometria_seccion.propiedades_brutas_tubo`) y Cw≈0 (torsión casi
-    puramente uniforme/Saint-Venant en secciones cerradas de pared delgada,
-    `torsion_seccion.propiedades_torsion_tubo`) en vez del método de Vlasov
-    de sección abierta. Ver `verif_ltb.ADVERTENCIA_TUBO` para las
-    aproximaciones conservadoras asumidas (celda sin labios, ancho efectivo
-    de ala como borde libre) y su validación pendiente contra AISI S100 B4
-    antes de uso en producción.
+    TUBO: sección CERRADA, dos perfiles C idénticos enfrentados por las alas,
+    formando una celda hueca rectangular (en un Z los labios no quedan del mismo
+    lado y no se cierra). J sale de la fórmula de Bredt y Cw ≈ 0.
+
+    La geometría está en `geometria_seccion.reflejo_segundo_perfil` y las
+    salvedades normativas (CIRSOC 303 no trata secciones armadas) en
+    `verif_ltb.ADVERTENCIAS_ARMADO`.
     """
     SIMPLE = "simple"
     ESPALDA_ESPALDA = "espalda_espalda"
@@ -179,46 +151,33 @@ class ConfiguracionArmado:
     Cómo está armada la sección de la correa.
 
     Atributos:
-        tipo             : TipoArmado.SIMPLE (default — un solo perfil,
-                            comportamiento actual, sin cambios), ESPALDA_ESPALDA
-                            (dos perfiles IDÉNTICOS a `perfil` unidos alma con
-                            alma, formando una I) o TUBO (dos perfiles C
-                            IDÉNTICOS enfrentados por las alas, formando una
-                            celda cerrada — ver `dominio.TipoArmado`).
-        separacion_almas : distancia entre las líneas medias de ambas almas
-                            [misma unidad que la sección, cm sugerido].
-                            0.0 = almas en contacto directo (caso típico,
-                            unión abulonada o soldada alma-alma). Un valor
-                            > 0 representa un separador/planchuela
-                            intermedio entre ambas almas. Solo aplica a
-                            ESPALDA_ESPALDA — TUBO la ignora (las alas se
-                            unen directamente, sin separador configurable,
-                            ver `geometria_seccion.reflejo_canal_b_tubo`).
-    Solo tiene efecto si `tipo != SIMPLE`; en SIMPLE se ignora.
+        tipo             : ver `TipoArmado`.
+        separacion_almas : solo ESPALDA_ESPALDA: espesor del separador o planchuela
+                            entre las dos almas [cm]; 0 = almas en contacto. Las
+                            líneas medias se toman a esa distancia, sin sumar el
+                            espesor de la chapa (Iy algo menor: lado seguro).
     """
     tipo: TipoArmado = TipoArmado.SIMPLE
     separacion_almas: float = 0.0
 
+    def __post_init__(self):
+        _exigir_positivo("La separación entre almas", self.separacion_almas, cero=True)
+
+    @property
+    def es_armada(self) -> bool:
+        return self.tipo is not TipoArmado.SIMPLE
+
 
 # ---------------------------------------------------------------------------
-#  CARGAS — modelo PORTADO de Ingroma Fundar (fundar/core/acciones.py +
-#  fundar/core/solicitaciones.py + fundar/calculo/combinaciones.py), adaptado
-#  a la física de la correa (carga distribuida biaxial, no reacciones de zapata).
+#  CARGAS
 #
-#  Diferencia con Fundar: en Fundar cada hipótesis es un vector de 5
-#  componentes (N,Vx,Vy,Mx,My) en el arranque de columna. En una correa la
-#  solicitación es una CARGA DISTRIBUIDA a lo largo de la luz, con dos
-#  componentes locales al perfil: eje FUERTE (⊥ al plano de cubierta) y eje
-#  DÉBIL (∥ al plano de cubierta) — ver convención de ejes en el encabezado
-#  de este archivo. `SolicitacionCorrea` cumple el mismo rol algebraico que
-#  `Solicitacion` de Fundar (suma y escalado), pero con 2 componentes en vez
-#  de 5, para poder reutilizar el generador de combinaciones sin cambios.
+#  La solicitación de una correa es una carga DISTRIBUIDA a lo largo de la luz,
+#  con dos componentes locales al perfil: la que flexiona alrededor del eje
+#  FUERTE (perpendicular al paramento) y la que flexiona alrededor del eje DÉBIL
+#  (en el plano del paramento).
 # ---------------------------------------------------------------------------
-from enum import Enum
-
-
 class TipoAccion(str, Enum):
-    """Tipos de acción — IDÉNTICO a fundar/core/acciones.py::TipoAccion."""
+    """Tipos de acción de CIRSOC 101 (los mismos que en Ingroma Fundar)."""
     D = "D"     # carga permanente
     L = "L"     # sobrecarga de uso
     Lr = "Lr"   # sobrecarga de cubierta
@@ -243,15 +202,12 @@ class TipoAccion(str, Enum):
     @property
     def es_gravitatoria(self) -> bool:
         """
-        True para acciones que el usuario ingresa como carga VERTICAL sobre
-        la proyección horizontal de cubierta (D, L, Lr, S, R) y que por lo
-        tanto se descomponen según la pendiente del techo:
-            q_fuerte = q·cos(pendiente) ;  q_debil = q·sen(pendiente)
-        False para acciones que se ingresan ya perpendiculares al plano de
-        cubierta (W: viento, presión/succión de CIRSOC 102) y que van
-        directo al eje fuerte sin descomponer.
-        H, F, T, E se tratan también como perpendiculares por defecto (caso
-        infrecuente en correas; ajustable si el caso de obra lo requiere).
+        True para las acciones VERTICALES (D, L, Lr, S, R), que se descomponen
+        en los dos ejes del perfil según cómo esté montada la correa (ver
+        `cargas.carga_correa_local`). False para las que se ingresan ya
+        perpendiculares al paramento (W: presión o succión de CIRSOC 102) y van
+        directo al eje fuerte; H, F, T y E se tratan igual (infrecuentes en
+        correas).
         """
         return self in (TipoAccion.D, TipoAccion.L, TipoAccion.Lr,
                         TipoAccion.S, TipoAccion.R)
@@ -261,9 +217,8 @@ class TipoAccion(str, Enum):
 class SolicitacionCorrea:
     """
     Carga distribuida sobre la correa, en EJES LOCALES DEL PERFIL [kN/m]:
-        q_fuerte : componente según el eje fuerte (x del perfil, ⊥ cubierta).
-        q_debil  : componente según el eje débil (y del perfil, ∥ cubierta).
-    Equivalente de `Solicitacion` en Fundar, reducido a 2 componentes.
+        q_fuerte : flexiona alrededor del eje fuerte (⊥ al paramento).
+        q_debil  : flexiona alrededor del eje débil (en el plano del paramento).
     """
     q_fuerte: float = 0.0
     q_debil: float = 0.0
@@ -284,29 +239,31 @@ CERO_CORREA = SolicitacionCorrea()
 @dataclass(frozen=True)
 class HipotesisDeCarga:
     """
-    Una hipótesis de carga tal como la ingresa el usuario (idéntico a la
-    tabla de Ingroma Fundar): Tipo, Nombre, valor.
+    Una hipótesis de carga tal como la ingresa el usuario: Tipo, Nombre, valor.
 
     `valor` es la carga por unidad de ÁREA de cubierta [kN/m²] (o ya lineal,
     ver `es_valor_lineal`), en la convención de signos:
         valor > 0 : actúa HACIA la cubierta (mismo sentido que la gravedad
                     proyectada / presión de viento).
         valor < 0 : actúa ALEJÁNDOSE de la cubierta (succión / levantamiento).
-    (Análogo al Rz(-)=compresión / Rz(+)=tracción de Fundar, pero referido
-    al plano de cubierta en vez de a la base de columna.)
+    En una correa de pared "hacia la cubierta" es hacia la pared para el viento y
+    hacia abajo para las cargas verticales.
     """
     nombre: str
     tipo: TipoAccion
-    valor: float                    # kN/m² (por defecto) o kN/m — CANÓNICO INTERNO
+    valor: float                    # kN/m² (por defecto) o kN/m
     es_valor_lineal: bool = False   # True si `valor` ya es carga lineal [kN/m]
+
+    def __post_init__(self):
+        if not math.isfinite(self.valor):
+            raise ValueError(f"La hipótesis {self.nombre!r} no tiene un valor numérico válido.")
 
     @classmethod
     def desde_ton(cls, nombre: str, tipo: "TipoAccion", valor_ton: float,
                   es_valor_lineal: bool = False) -> "HipotesisDeCarga":
         """
-        Construye la hipótesis a partir del valor tal como lo ingresa el
-        usuario, en Ton/m² (o Ton/m si `es_valor_lineal=True`) — igual que en
-        Ingroma Fundar. Convierte a kN internamente (ver `unidades.ton_a_kN`).
+        Construye la hipótesis a partir del valor en Ton/m² (o Ton/m si
+        `es_valor_lineal=True`), convirtiéndolo a kN (`unidades.ton_a_kN`).
         """
         from .unidades import ton_a_kN
         return cls(nombre, tipo, ton_a_kN(valor_ton), es_valor_lineal)
@@ -314,9 +271,11 @@ class HipotesisDeCarga:
 
 @dataclass(frozen=True)
 class OpcionesCombinacion:
-    """Mismos campos y defaults que fundar/core/acciones.py::OpcionesCombinacion, más
-    `sobrecarga_alternada` (propio de IngroCZ: correas continuas)."""
+    """Opciones de las combinaciones de `cargas.py` (CIRSOC 101-2025, art. 2.3.2)."""
+    # Factor de L cuando no es la acción variable principal: 0,5, o 1,0 en cocheras,
+    # lugares de reunión pública y donde la sobrecarga supere 4,8 kN/m² (excepción 1).
     f1: float = 0.5
+    # Factor de S en la combinación sísmica.
     f2: float = 0.2
     # Factor de carga de W en las combinaciones ÚLTIMAS, según el NIVEL con que el
     # usuario cargó la carga de viento:
@@ -337,13 +296,13 @@ class OpcionesCombinacion:
 
     @property
     def factor_viento_acompanante(self) -> float:
-        """Factor de W cuando acompaña a otra acción variable principal (A.4.3-3 y
-        A.4.3-7): la mitad del factor de carga (0,8 con 1,6; 0,5 con 1,0)."""
+        """Factor de W cuando acompaña a otra acción variable principal
+        (2.3.2-3 y la industrial): la mitad del factor de carga (0,5 con W de nivel
+        último; 0,8 con W de servicio)."""
         return self.factor_viento / 2.0
 
 
 class TipoCombinacion(str, Enum):
-    """IDÉNTICO a fundar/core/solicitaciones.py::TipoCombinacion."""
     SERVICIO = "servicio"   # sin mayorar -> verificación de flecha
     ULTIMA = "ultima"       # mayorada    -> verificaciones de resistencia
 
@@ -360,7 +319,7 @@ class TerminoCombinacion:
     `etiqueta`, ANTES de aplicar `factor` — para D/L/Lr/S/R/H/F/T es la suma
     de TODAS las hipótesis de ese tipo cargadas por el usuario; para W/E es
     la de UNA hipótesis puntual (cada hipótesis de viento/sismo genera su
-    propia combinación, ver `cargas.py::generar_ultimas/generar_servicio`).
+    propia combinación, ver `cargas.py`).
     """
     etiqueta: str            # p.ej. "D", "W:Viento frontal"
     factor: float
@@ -378,17 +337,12 @@ class TerminoCombinacion:
 
 @dataclass(frozen=True)
 class Combinacion:
-    """
-    Una combinación de carga ya resuelta, en ejes locales del perfil [kN/m].
-    Equivalente de `Combinacion` en Fundar, reducida a 2 componentes.
-    """
+    """Una combinación de carga ya resuelta, en ejes locales del perfil [kN/m]."""
     nombre: str
     tipo: TipoCombinacion
     q_fuerte: float
     q_debil: float = 0.0
-    # Traza de cada término (factor·acción) que compone `q_fuerte`/`q_debil`
-    # — default vacío por compatibilidad con código/tests viejos que
-    # instancian `Combinacion` a mano sin este detalle.
+    # Traza de cada término (factor·acción) que compone `q_fuerte`/`q_debil`.
     terminos: tuple[TerminoCombinacion, ...] = ()
     # Sobrecarga alternada (`cargas.con_sobrecarga_alternada`): índices
     # (0-based) de las luces donde actúa el término "L"; en las demás luces
@@ -421,9 +375,8 @@ class Combinacion:
 @dataclass
 class Solape:
     """
-    Solape en un apoyo de una correa Z continua (doble espesor local).
-    Referencia: la zona de solape tiene inercia distinta (dos perfiles),
-    dato central para el motor de viga continua (Fase 0, Punto 4).
+    Solape en un apoyo de una correa Z continua: en esa zona hay dos perfiles
+    superpuestos que trabajan juntos (más rigidez y más resistencia).
 
     Atributos:
         apoyo_id : identificador del apoyo (0..n).
@@ -432,6 +385,15 @@ class Solape:
     """
     apoyo_id: int
     longitud: float
+
+    def __post_init__(self):
+        _exigir_positivo(f"La longitud del solape del apoyo {self.apoyo_id + 1}", self.longitud, cero=True)
+
+
+# Topes de entrada: no son límites del cálculo sino del sentido común, para que un
+# error de tipeo no arme una viga de miles de nodos.
+MAX_TILLAS = 20
+MAX_LUCES = 30
 
 
 @dataclass
@@ -463,13 +425,11 @@ class GeometriaPortico:
                               va de 0 (primer apoyo) a `n_luces` (último),
                               recorriendo los n_luces+1 apoyos de la correa.
         correa_lateral      : True si la correa es de cerramiento lateral
-                              (pared) en vez de cubierta. En ese caso las
-                              cargas gravitatorias (D, L, Lr, S, R) ya NO se
-                              proyectan con `pendiente_grados` (esa
-                              descomposición no aplica a un paramento
-                              vertical): van íntegras al eje fuerte igual
-                              que el viento, con q_debil=0. Ver
-                              `cargas.carga_correa_local`.
+                              (pared). El perfil se monta con el alma
+                              horizontal para tomar el viento con el eje
+                              fuerte, así que el peso (D, L, Lr, S, R) actúa
+                              íntegro sobre el eje DÉBIL y no se proyecta con
+                              `pendiente_grados`. Ver `cargas.carga_correa_local`.
     """
     separacion_porticos: float
     separacion_correas: float
@@ -489,12 +449,15 @@ class GeometriaPortico:
             raise ValueError("condicion_apoyo='simple' implica n_luces=1 (un único tramo)")
         if self.condicion_apoyo == "continua" and self.n_luces < 2:
             raise ValueError("condicion_apoyo='continua' requiere n_luces >= 2")
-        if not (self.separacion_porticos > 0):
-            raise ValueError(f"separacion_porticos debe ser > 0, se recibió {self.separacion_porticos!r}")
-        if not (self.separacion_correas > 0):
-            raise ValueError(f"separacion_correas debe ser > 0, se recibió {self.separacion_correas!r}")
-        if self.n_tillas < 0:
-            raise ValueError(f"n_tillas debe ser >= 0, se recibió {self.n_tillas!r}")
+        if self.n_luces > MAX_LUCES:
+            raise ValueError(f"Hasta {MAX_LUCES} luces por correa (se pidieron {self.n_luces}): los esfuerzos ya no "
+                             "cambian con más tramos.")
+        _exigir_positivo("separacion_porticos", self.separacion_porticos)
+        _exigir_positivo("separacion_correas", self.separacion_correas)
+        if not 0 <= self.n_tillas <= MAX_TILLAS:
+            raise ValueError(f"n_tillas debe ser de 0 a {MAX_TILLAS} por luz, se recibió {self.n_tillas!r}")
+        if not 0.0 <= self.pendiente_grados < 90.0:
+            raise ValueError(f"La pendiente debe estar entre 0° y 90°, se recibió {self.pendiente_grados!r}")
         for s in self.solapes:
             if not (0 <= s.apoyo_id <= self.n_luces):
                 raise ValueError(
@@ -507,7 +470,7 @@ class GeometriaPortico:
 
     @property
     def longitud_no_arriostrada(self) -> float:
-        """Lu = luz / (n_tillas + 1). Ref.: definición de Lu (Fase 0 / B.1.1)."""
+        """Lu = luz / (n_tillas + 1) [m]."""
         return self.separacion_porticos / (self.n_tillas + 1)
 
 
@@ -554,6 +517,20 @@ class PropiedadesBrutas:
     longitud_linea_media: float  # longitud total de la línea media [long]
 
 
+def valor_con_unidad(valor: float, unidad: str) -> str:
+    """Un valor de la memoria como se muestra: sin ceros de más ni guion si es adimensional, y los metros de una
+    flecha en milímetros."""
+    if unidad == "m" and abs(valor) < 0.2:
+        valor, unidad = valor * 1000.0, "mm"
+    if not math.isfinite(valor):
+        texto = "∞"
+    elif valor != 0.0 and (abs(valor) < 1e-3 or abs(valor) >= 1e5):
+        texto = f"{valor:.4g}"
+    else:
+        texto = f"{valor:.4f}".rstrip("0").rstrip(".")
+    return texto if unidad in ("", "-") else f"{texto} {unidad}"
+
+
 @dataclass
 class PasoCalculo:
     """
@@ -568,20 +545,17 @@ class PasoCalculo:
     origen: str = ""             # p.ej. "CIRSOC 303 C.3.1.2.1-5"; "" = mismo artículo que la verificación
     simbolo_tex: str = ""        # mathtext SIN delimitadores $, p.ej. "F_e", r"\phi_b", r"\frac{h}{t}"
 
+    @property
+    def valor_texto(self) -> str:
+        return valor_con_unidad(self.valor, self.unidad)
+
 
 @dataclass
 class ResultadoVerificacion:
-    """
-    Resultado de UNA verificación (un artículo del reglamento).
-
-    Regla de oro del proyecto: solo existen verificaciones NORMATIVAS
-    (exigidas por CIRSOC 303) — el campo 'metodo' queda como trazabilidad
-    de esa regla, sin métodos complementarios ajenos al reglamento.
-    """
+    """Resultado de UNA verificación (un artículo del reglamento)."""
     nombre: str                 # p.ej. "Flexión — sección arriostrada"
     articulo: str               # p.ej. "CIRSOC 303 C.3.1.1"
     plano: str                  # "SERVICIO" | "MAYORADA"
-    metodo: str                 # "NORMATIVO" (única verificación soportada)
     demanda: float              # solicitación requerida
     capacidad: float            # resistencia de cálculo
     ratio: float                # demanda / capacidad
@@ -590,3 +564,22 @@ class ResultadoVerificacion:
     formula: str = ""                                    # p.ej. "Mu ≤ φb·Mn"
     pasos: list[PasoCalculo] = field(default_factory=list)  # memoria de cálculo estructurada
     formula_tex: str = ""        # mathtext SIN delimitadores $, p.ej. r"M_u \leq \phi_b M_n"
+    unidad: str = "-"            # de `demanda` y `capacidad`; "-" = adimensional (interacciones)
+
+    @property
+    def demanda_texto(self) -> str:
+        return valor_con_unidad(self.demanda, self.unidad)
+
+    @property
+    def capacidad_texto(self) -> str:
+        return valor_con_unidad(self.capacidad, self.unidad)
+
+    @classmethod
+    def comparar(cls, nombre: str, articulo: str, plano: str, demanda: float, capacidad: float,
+                 **detalle) -> "ResultadoVerificacion":
+        """Arma el resultado de |demanda| <= capacidad. Una capacidad nula o negativa
+        (la fórmula salió de su rango) no verifica nunca."""
+        demanda = abs(demanda)
+        ratio = demanda / capacidad if capacidad > 0 else math.inf
+        return cls(nombre=nombre, articulo=articulo, plano=plano, demanda=demanda, capacidad=capacidad,
+                   ratio=ratio, verifica=ratio <= 1.0, **detalle)

@@ -1,5 +1,5 @@
 """
-Geometría y propiedades de la sección BRUTA de perfiles C y Z (Bloque 1).
+Geometría y propiedades de la sección BRUTA de perfiles C y Z, simples o armados de a dos.
 
 Referencias:
   - CIRSOC 303-2009, art. B.1.1: definición de ANCHO PLANO (ancho del elemento
@@ -12,9 +12,11 @@ Referencias:
     delgada), consistente con AISI.
 
 CÓMO SE AUDITA ESTE ARCHIVO (para un no-programador):
-  1. `_anchos_planos` calcula los anchos planos b según B.1.1.
-  2. `_linea_media` arma las coordenadas (x, y) de la línea media del perfil,
-     recorriéndolo como con un lápiz (tramos rectos + arcos en las esquinas).
+  1. `anchos_planos` calcula los anchos planos b según B.1.1.
+  2. `polilineas_seccion` arma las coordenadas (x, y) de la línea media de cada
+     perfil de la sección, recorriéndolo como con un lápiz (tramos rectos +
+     arcos en las esquinas). Una sección armada son dos perfiles: el segundo es
+     el primero reflejado.
   3. `propiedades_brutas` integra sobre esa línea media, sumando la
      contribución de cada pequeño segmento recto, para obtener A, baricentro,
      Ix, Iy, Ixy, etc. Las fórmulas de cada segmento son exactas y están
@@ -23,8 +25,13 @@ CÓMO SE AUDITA ESTE ARCHIVO (para un no-programador):
 
 from __future__ import annotations
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
-from .dominio import PerfilCZ, PropiedadesBrutas
+
+from .dominio import ConfiguracionArmado, PerfilCZ, PropiedadesBrutas, TipoArmado
+
+Punto = tuple[float, float]
+Segmento = tuple[Punto, Punto]
 
 
 # Cantidad de subdivisiones por cada esquina de 90°. Un valor alto hace que
@@ -36,7 +43,7 @@ _SUBDIVISIONES_ESQUINA = 48
 # ---------------------------------------------------------------------------
 #  1) ANCHOS PLANOS (CIRSOC 303 art. B.1.1)
 # ---------------------------------------------------------------------------
-def _anchos_planos(perfil: PerfilCZ) -> dict[str, float]:
+def anchos_planos(perfil: PerfilCZ) -> dict[str, float]:
     """
     Anchos planos de alma, ala(s) y labio, según CIRSOC 303-2009 art. B.1.1
     (ancho medido en el plano del elemento, excluyendo los pliegues/esquinas).
@@ -70,6 +77,11 @@ def _anchos_planos(perfil: PerfilCZ) -> dict[str, float]:
     return anchos
 
 
+def altura_plana_alma(perfil: PerfilCZ) -> float:
+    """h [cm]: altura de la parte plana del alma (B.1.1, excluye esquinas)."""
+    return anchos_planos(perfil)["alma"]
+
+
 # ---------------------------------------------------------------------------
 #  LÍMITES DE APLICABILIDAD DEL CAPÍTULO B (art. B.1.1/B.1.2)
 # ---------------------------------------------------------------------------
@@ -101,7 +113,7 @@ class LimitesCapituloB:
 
 
 def verificar_limites_capitulo_b(perfil: PerfilCZ) -> LimitesCapituloB:
-    b = _anchos_planos(perfil)
+    b = anchos_planos(perfil)
     t = perfil.t
     return LimitesCapituloB(
         esbeltez_ala_ok=(b["ala"] / t) <= 60.0,
@@ -127,8 +139,8 @@ def tramos_perfil(perfil: PerfilCZ) -> dict[str, list[tuple[float, float]]]:
       - C ("[")  : los cuatro giros son hacia el mismo lado (labios enfrentados).
       - Z        : los giros alternan (labios hacia lados opuestos) -> Ixy ≠ 0.
 
-    Convención de EXTREMOS de cada tramo recto (importante para Bloque 2,
-    que necesita saber qué extremo de cada elemento está "apoyado" en un
+    Convención de EXTREMOS de cada tramo recto (importante para la sección
+    efectiva, que necesita saber qué extremo de cada elemento está "apoyado" en un
     borde rigidizado y cuál en un borde libre):
       - labio_sup: [punta libre -> esquina con ala_sup]
       - ala_sup:   [esquina con labio_sup -> esquina con alma]
@@ -136,12 +148,12 @@ def tramos_perfil(perfil: PerfilCZ) -> dict[str, list[tuple[float, float]]]:
       - ala_inf:   [esquina con alma -> esquina con labio_inf]
       - labio_inf: [esquina con ala_inf -> punta libre]
 
-    `_linea_media` (Bloque 1, sección BRUTA) concatena estos tramos tal
-    cual. Bloque 2 (sección EFECTIVA) los usa por separado para reemplazar
-    cada tramo recto por su porción efectiva, sin tocar los arcos (B.1.1:
-    el ancho plano b excluye las esquinas, que nunca se reducen).
+    La sección BRUTA concatena estos tramos tal cual (`polilineas_seccion`). La
+    EFECTIVA los usa por separado para reemplazar cada tramo recto por su
+    porción efectiva, sin tocar los arcos (B.1.1: el ancho plano b excluye las
+    esquinas, que nunca se reducen).
     """
-    b = _anchos_planos(perfil)
+    b = anchos_planos(perfil)
     rm = perfil.R + perfil.t / 2.0
     bl, bf, bf2, bw = b["labio"], b["ala"], b["ala2"], b["alma"]
 
@@ -209,218 +221,78 @@ def tramos_perfil(perfil: PerfilCZ) -> dict[str, list[tuple[float, float]]]:
     }
 
 
-def reflejo_canal_b(perfil: PerfilCZ, separacion_almas: float = 0.0):
+def reflejo_segundo_perfil(perfil: PerfilCZ, armado: ConfiguracionArmado) -> Callable[[Punto], Punto]:
     """
-    Devuelve la función de transformación punto->punto que ubica el canal
-    "B" de una sección armada espalda-con-espalda a partir del canal "A"
-    (`tramos_perfil(perfil)` tal cual): refleja respecto de la recta
-    vertical que contiene el alma de A (x = x_alma), de modo que ambas
-    almas queden exactamente superpuestas (contacto directo, caso típico),
-    y desplaza `separacion_almas` adicionales en x (planchuela/separador
-    entre almas; 0.0 = almas en contacto). Reutilizada por
-    `tramos_espalda_espalda` (geometría bruta) y por
-    `seccion_efectiva.propiedades_efectivas_flexion_espalda_espalda`
-    (geometría ya reducida por abolladura), para que ambas ubiquen el
-    canal B de forma consistente.
+    Transformación punto -> punto que ubica el segundo perfil de una sección
+    ARMADA a partir del primero (`tramos_perfil(perfil)`): una reflexión respecto
+    de una recta vertical.
+
+      - Espalda con espalda: la recta pasa por el alma y el segundo perfil queda del
+        lado opuesto a las alas del primero, con las almas en contacto o a
+        `separacion_almas` si hay separador. Forman una I.
+      - Tubo: la recta pasa por la esquina ala-labio. Las alas quedan enfrentadas y
+        cierran una celda rectangular; cada labio queda dentro del ala del otro perfil.
+
+    La misma transformación sirve para la sección bruta, la efectiva y el dibujo.
+
+    `ValueError` en un perfil Z: con un ala para cada lado, espalda con espalda un ala
+    de cada perfil atravesaría el alma del otro, y enfrentados no cierran ninguna celda.
     """
-    x_alma = tramos_perfil(perfil)["alma"][0][0]
+    if not armado.es_armada:
+        raise ValueError("La sección simple tiene un solo perfil: no hay nada que reflejar.")
+    if perfil.tipo != "C":
+        raise ValueError("Las secciones armadas (espalda con espalda o tubo) solo se pueden formar con perfiles C.")
+    tramos = tramos_perfil(perfil)
+    if armado.tipo is TipoArmado.TUBO:
+        x_eje, separacion = tramos["ala_sup"][0][0], 0.0
+    else:
+        x_eje, separacion = tramos["alma"][0][0], armado.separacion_almas
+    # Las alas de la C salen hacia +x del alma: el segundo perfil se aleja hacia -x.
+    return lambda p: (2.0 * x_eje - p[0] - separacion, p[1])
 
-    def reflejar(p: tuple[float, float]) -> tuple[float, float]:
-        x, y = p
-        return (2.0 * x_alma - x + separacion_almas, y)
 
-    return reflejar
-
-
-def tramos_espalda_espalda(
-    perfil: PerfilCZ, separacion_almas: float = 0.0
-) -> dict[str, list[tuple[float, float]]]:
+def concatenar_tramos(tramos: dict[str, list[Punto]]) -> list[Punto]:
     """
-    Tramos de la línea media de la sección ARMADA "espalda con espalda":
-    dos perfiles IDÉNTICOS a `perfil`, unidos alma con alma, formando una I
-    (canal A + canal B reflejado). Devuelve un dict con las claves de
-    `tramos_perfil` prefijadas "A_"/"B_" (mismo orden de recorrido en cada
-    mitad) — útil tanto para el dibujo (`ui_dibujos.py`) como para armar
-    los segmentos combinados de `propiedades_desde_segmentos` y de
-    `torsion_seccion.propiedades_torsion_desde_grafo`. Ver `reflejo_canal_b`
-    para cómo se ubica el canal B respecto del A.
+    Une los tramos de UN perfil (en orden de recorrido) en una polilínea
+    continua. Los arcos de `tramos_perfil` no incluyen su punto de partida (es el
+    último del tramo anterior), por eso hay que concatenar arrastrando el último
+    nodo y no alcanza con tomar tramo por tramo.
     """
-    tramos_A = tramos_perfil(perfil)
-    reflejar = reflejo_canal_b(perfil, separacion_almas)
-
-    combinado: dict[str, list[tuple[float, float]]] = {}
-    for clave, pts in tramos_A.items():
-        combinado[f"A_{clave}"] = pts
-    for clave, pts in tramos_A.items():
-        combinado[f"B_{clave}"] = [reflejar(p) for p in pts]
-    return combinado
-
-
-def _concatenar_tramos(tramos: dict[str, list[tuple[float, float]]]) -> list[tuple[float, float]]:
-    """
-    Concatena los tramos de UN canal (en orden de recorrido) en una única
-    polilínea continua. Nota importante: los tramos de arco (`arco()` en
-    `tramos_perfil`) devuelven sus puntos SIN incluir el punto de partida
-    (que es el último punto del tramo anterior) — por eso NO alcanza con
-    unir tramo por tramo de forma aislada (perdería el segmento que conecta
-    el final de un tramo recto con el primer punto calculado del arco
-    siguiente): hay que ir arrastrando el último nodo agregado, igual que
-    hace esta función.
-    """
-    nodos: list[tuple[float, float]] = []
+    nodos: list[Punto] = []
     for pts in tramos.values():
-        if nodos and nodos[-1] == pts[0]:
-            nodos.extend(pts[1:])
-        else:
-            nodos.extend(pts)
+        nodos.extend(pts[1:] if nodos and nodos[-1] == pts[0] else pts)
     return nodos
 
 
-def propiedades_brutas_espalda_espalda(
-    perfil: PerfilCZ, separacion_almas: float = 0.0
-) -> PropiedadesBrutas:
-    """
-    Propiedades de la sección BRUTA armada "espalda con espalda" (dos
-    perfiles idénticos a `perfil`, unidos alma con alma — ver
-    `tramos_espalda_espalda`). Cada canal se concatena por separado en su
-    propia polilínea continua (`_concatenar_tramos`, igual que hace
-    `_linea_media` para el perfil simple — necesario para no perder los
-    segmentos de conexión tramo-a-tramo, ver su docstring), y se combinan
-    los segmentos de ambos canales con `propiedades_desde_segmentos`
-    (genérica, ya acepta segmentos que no forman una única polilínea
-    continua entre sí): funciona sin cambios porque J = Σ(1/3·L·t³) por
-    tramo ya es correctamente aditivo entre canales (fórmula de St. Venant
-    de sección abierta), y A/Ix/Iy/Ixy son integrales lineales, aditivas
-    por definición.
-    """
-    tramos = tramos_espalda_espalda(perfil, separacion_almas)
-    tramos_A = {k[2:]: v for k, v in tramos.items() if k.startswith("A_")}
-    tramos_B = {k[2:]: v for k, v in tramos.items() if k.startswith("B_")}
-    nodos_A = _concatenar_tramos(tramos_A)
-    nodos_B = _concatenar_tramos(tramos_B)
-    segmentos = list(zip(nodos_A[:-1], nodos_A[1:])) + list(zip(nodos_B[:-1], nodos_B[1:]))
-    return propiedades_desde_segmentos(segmentos, perfil.t)
+def polilineas_seccion(perfil: PerfilCZ, armado: ConfiguracionArmado = ConfiguracionArmado()) -> list[list[Punto]]:
+    """Línea media de cada perfil de la sección: una polilínea en la sección
+    simple, dos en la armada. Es la geometría que se integra y la que se dibuja."""
+    nodos = concatenar_tramos(tramos_perfil(perfil))
+    if not armado.es_armada:
+        return [nodos]
+    reflejar = reflejo_segundo_perfil(perfil, armado)
+    return [nodos, [reflejar(p) for p in nodos]]
 
 
-# ---------------------------------------------------------------------------
-#  ARMADO "TUBO" (sección CERRADA, dos perfiles C enfrentados "punta a
-#  punta", formando una celda hueca rectangular) — SOLO perfiles C, ver
-#  `dominio.TipoArmado.TUBO` y `_ADVERTENCIA_TUBO` abajo.
-#
-#  Geometría: canal B = canal A reflejado respecto de la recta vertical que
-#  pasa por la esquina ala-labio (el "borde" de la ala, ANTES del labio) —
-#  a diferencia de `reflejo_canal_b` (espalda-espalda), que refleja por el
-#  alma. Con ese eje, las alas de ambos canales quedan exactamente
-#  superpuestas en el tramo ala-labio (unión atornillada/soldada real, ahí
-#  se cierra la sección) y cada labio queda ANIDADO hacia adentro de la ala
-#  del canal opuesto (no interfieren, aportan rigidez local extra que acá
-#  se desprecia a los fines de la celda cerrada). El resultado es una
-#  sección doblemente simétrica (dos ejes de simetría: el de cada canal
-#  original y el de la unión) — centro de corte = baricentro EXACTO, sin
-#  necesidad de la teoría de Vlasov (ver `torsion_seccion.propiedades_torsion_tubo`).
-# ---------------------------------------------------------------------------
-def reflejo_canal_b_tubo(perfil: PerfilCZ):
-    """Función de transformación punto->punto que ubica el canal "B" de la
-    sección armada "tubo" a partir del canal "A" (`tramos_perfil(perfil)`
-    tal cual): refleja respecto de la recta vertical que pasa por la
-    esquina ala-labio (`tramos_perfil(perfil)["ala_sup"][0][0]`, mismo punto
-    que `["ala_inf"][-1][0]` por construcción). Solo perfiles C: en un Z los
-    dos labios NO están del mismo lado del perfil (ver `tramos_perfil`), así
-    que este reflejo no cierra ninguna celda — `ValueError` si se lo llama
-    con un Z."""
-    if perfil.tipo != "C":
-        raise ValueError(
-            f"El armado TUBO solo está definido para perfiles C (se recibió tipo={perfil.tipo!r}): "
-            "en un Z los labios no quedan del mismo lado y el reflejo no cierra una celda hueca."
-        )
-    x_borde_ala = tramos_perfil(perfil)["ala_sup"][0][0]
-
-    def reflejar(p: tuple[float, float]) -> tuple[float, float]:
-        x, y = p
-        return (2.0 * x_borde_ala - x, y)
-
-    return reflejar
-
-
-def tramos_tubo(perfil: PerfilCZ) -> dict[str, list[tuple[float, float]]]:
-    """Tramos de la línea media de la sección ARMADA "tubo": dos perfiles C
-    idénticos a `perfil`, enfrentados por las alas (canal A + canal B
-    reflejado, ver `reflejo_canal_b_tubo`). Mismo formato que
-    `tramos_espalda_espalda` (claves prefijadas "A_"/"B_"), para el dibujo
-    (`ui_dibujos.py`) y para `propiedades_brutas_tubo`."""
-    tramos_A = tramos_perfil(perfil)
-    reflejar = reflejo_canal_b_tubo(perfil)
-    combinado: dict[str, list[tuple[float, float]]] = {}
-    for clave, pts in tramos_A.items():
-        combinado[f"A_{clave}"] = pts
-    for clave, pts in tramos_A.items():
-        combinado[f"B_{clave}"] = [reflejar(p) for p in pts]
-    return combinado
+def segmentos_de(polilineas: list[list[Punto]]) -> list[Segmento]:
+    """Segmentos rectos de un conjunto de polilíneas (sin unir una con otra)."""
+    return [seg for nodos in polilineas for seg in zip(nodos[:-1], nodos[1:])]
 
 
 def _celda_bredt_tubo(perfil: PerfilCZ) -> tuple[float, float]:
     """
-    Área encerrada `Am` [cm²] y perímetro `p` [cm] de la celda IDEALIZADA
-    para la fórmula de Bredt (ver `torsion_seccion.propiedades_torsion_tubo`
-    y `J = 4·Am²·t / p`, sección de espesor uniforme t): el rectángulo entre
-    las DOS almas (línea media) y las DOS alas (línea media), ignorando los
-    labios anidados hacia adentro de las alas.
+    Área encerrada `Am` [cm²] y perímetro `p` [cm] de la celda IDEALIZADA del tubo
+    para la fórmula de Bredt (`J = 4·Am²·t / p`, espesor uniforme t): el rectángulo
+    entre las líneas medias de las dos almas y las dos alas, sin los labios.
 
-    Por qué ignorar los labios acá (y no en A/Ix/Iy, que sí los incluyen
-    completos vía `propiedades_brutas_tubo`): son material REDUNDANTE
-    respecto del recorrido de flujo de corte que cierra la celda (quedan
-    anidados dentro del ancho de la ala opuesta, en paralelo, no en serie
-    con el perímetro que se cierra) — la aproximación estándar de perfiles
-    de pared delgada es usar el contorno de la celda principal. Esto
-    SUBESTIMA J levemente (del lado conservador: un J menor da una rigidez
-    torsional menor, nunca una sobrestimación de capacidad).
+    Los labios quedan dentro del ancho del ala opuesta, en paralelo con el
+    perímetro que cierra el flujo de corte: ignorarlos es la aproximación usual de
+    pared delgada y subestima J levemente (lado seguro). En A/Ix/Iy sí se cuentan.
     """
-    tramos_A = tramos_perfil(perfil)
-    x_alma = tramos_A["alma"][0][0]
-    x_borde_ala = tramos_A["ala_sup"][0][0]
-    y_ala_sup = tramos_A["ala_sup"][0][1]
-    y_ala_inf = tramos_A["ala_inf"][0][1]
-
-    ancho = 2.0 * abs(x_borde_ala - x_alma)
-    alto = abs(y_ala_sup - y_ala_inf)
-    Am = ancho * alto
-    perimetro = 2.0 * (ancho + alto)
-    return Am, perimetro
-
-
-def propiedades_brutas_tubo(perfil: PerfilCZ) -> PropiedadesBrutas:
-    """
-    Propiedades de la sección BRUTA armada "tubo" (dos perfiles C
-    idénticos a `perfil`, enfrentados por las alas, formando una celda
-    cerrada — ver `tramos_tubo`). A/baricentro/Ix/Iy/Ixy se integran sobre
-    la geometría COMPLETA (con labios, exactas — son integrales lineales,
-    válidas para cualquier línea media abierta o cerrada). `J` NO se calcula
-    con la fórmula de sección abierta (St. Venant, Σ(1/3·L·t³) — subestima
-    brutalmente un tubo cerrado, en el que el flujo de corte da toda la
-    vuelta a la celda): se reemplaza por la fórmula de Bredt
-    (`_celda_bredt_tubo`, `J = 4·Am²·t/p`), pasada como override a
-    `propiedades_desde_segmentos`.
-    """
-    tramos = tramos_tubo(perfil)
-    tramos_A = {k[2:]: v for k, v in tramos.items() if k.startswith("A_")}
-    tramos_B = {k[2:]: v for k, v in tramos.items() if k.startswith("B_")}
-    nodos_A = _concatenar_tramos(tramos_A)
-    nodos_B = _concatenar_tramos(tramos_B)
-    segmentos = list(zip(nodos_A[:-1], nodos_A[1:])) + list(zip(nodos_B[:-1], nodos_B[1:]))
-
-    Am, perimetro = _celda_bredt_tubo(perfil)
-    J_bredt = 4.0 * Am ** 2 * perfil.t / perimetro
-
-    return propiedades_desde_segmentos(segmentos, perfil.t, J=J_bredt)
-
-
-def _linea_media(perfil: PerfilCZ) -> list[tuple[float, float]]:
-    """
-    Devuelve la lista de nodos (x, y) que describen la línea media COMPLETA
-    del perfil (sección BRUTA), concatenando los tramos de `tramos_perfil`
-    en orden.
-    """
-    return _concatenar_tramos(tramos_perfil(perfil))
+    tramos = tramos_perfil(perfil)
+    ancho = 2.0 * abs(tramos["ala_sup"][0][0] - tramos["alma"][0][0])
+    alto = abs(tramos["ala_sup"][0][1] - tramos["ala_inf"][0][1])
+    return ancho * alto, 2.0 * (ancho + alto)
 
 
 # ---------------------------------------------------------------------------
@@ -445,11 +317,8 @@ def _aporte_segmento(p1, p2):
     L = math.hypot(x2 - x1, y2 - y1)
     if L == 0.0:
         return 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-    # Nombres por lo que INTEGRAN, no por a qué eje "suenan" (fuente de la
-    # confusión Ixx0/Iyy0 histórica: sx/sxx dependen de x, pero alimentan
-    # Qy/Iy — el momento/inercia respecto del eje Y se arma con x², no con
-    # el nombre "xx"). sx=∫x ds (->Qy), sy=∫y ds (->Qx), sxx=∫x² ds (->Iy),
-    # syy=∫y² ds (->Ix), sxy=∫xy ds (->Ixy).
+    # Nombres por lo que integran: sx = ∫x ds y sxx = ∫x² ds van al momento
+    # estático y a la inercia respecto del eje Y (Qy, Iy), y al revés las de y.
     sx = L * (x1 + x2) / 2.0
     sy = L * (y1 + y2) / 2.0
     sxx = L * (x1 * x1 + x1 * x2 + x2 * x2) / 3.0
@@ -458,8 +327,7 @@ def _aporte_segmento(p1, p2):
     return L, sx, sy, sxx, syy, sxy
 
 
-def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple[float, float]]],
-                                 t: float, J: float | None = None) -> PropiedadesBrutas:
+def propiedades_desde_segmentos(segmentos: list[Segmento], t: float, J: float | None = None) -> PropiedadesBrutas:
     """
     Integra las propiedades de sección (A, baricentro, Ix, Iy, Ixy, módulos
     resistentes, radios de giro, J, ejes principales) sobre una lista
@@ -467,18 +335,13 @@ def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple
     espesor t. Los segmentos NO necesitan formar una polilínea continua
     (pueden tener huecos entre sí) — cada uno aporta de forma independiente.
 
-    Esta es la función de integración genérica que usa `propiedades_brutas`
-    (sección BRUTA: segmentos = toda la línea media, sin huecos) y que
-    reutiliza Bloque 2 en `seccion_efectiva.py` (sección EFECTIVA: algunos
-    tramos se acortan o se dejan afuera, representando el material que el
-    reglamento considera "no efectivo" por abolladura local).
+    La usan `propiedades_brutas` (toda la línea media, sin huecos) y las
+    secciones EFECTIVAS (algunos tramos se acortan o se dejan afuera: el material
+    que el reglamento considera no efectivo por abolladura local).
 
-    `J` (opcional): si se pasa, se usa TAL CUAL en vez de calcularlo con la
-    fórmula de St. Venant de sección ABIERTA (J = (1/3)ΣL·t³, válida para
-    pared delgada abierta). Usado por `propiedades_brutas_tubo` — una
-    sección CERRADA (tubo) tiene un J varios órdenes de magnitud mayor,
-    dado por la fórmula de Bredt (ver `torsion_seccion.py`), que no es una
-    suma de tramos y hay que calcular aparte.
+    `J` (opcional): si se pasa, se usa tal cual en vez de calcularlo con la
+    fórmula de St. Venant de sección ABIERTA (J = (1/3)ΣL·t³). Lo usa el tubo
+    (celda cerrada, ver `propiedades_brutas`).
     """
     L = Qx = Qy = Ixx0 = Iyy0 = Ixy0 = 0.0
     xs: list[float] = []
@@ -537,20 +400,24 @@ def propiedades_desde_segmentos(segmentos: list[tuple[tuple[float, float], tuple
     )
 
 
-def propiedades_brutas(perfil: PerfilCZ) -> PropiedadesBrutas:
+def propiedades_brutas(perfil: PerfilCZ, armado: ConfiguracionArmado = ConfiguracionArmado()) -> PropiedadesBrutas:
     """
-    Calcula las propiedades de la sección BRUTA de un perfil C o Z por el
-    método lineal. Referencia: CIRSOC 303-2009 art. C.1.
+    Propiedades de la sección BRUTA por el método lineal (CIRSOC 303-2009 art.
+    C.1): A, baricentro, Ix, Iy, Ixy, módulos resistentes, radios de giro, J y
+    ejes principales. Ejes de salida baricéntricos: x horizontal (eje fuerte), y
+    vertical (eje débil), según la convención de `dominio.py`.
 
-    Devuelve un objeto PropiedadesBrutas con A, baricentro, Ix, Iy, Ixy,
-    módulos resistentes, radios de giro, J y ejes principales.
-
-    Ejes de salida: baricéntricos, x horizontal (eje fuerte), y vertical
-    (eje débil), según la convención del proyecto (ver dominio.py).
+    Con `armado`, las de la sección de dos perfiles (`polilineas_seccion`). A y las
+    inercias son integrales de línea, válidas para cualquier línea media, y en una
+    sección ABIERTA J = Σ(1/3·L·t³) también se suma. El TUBO es una celda CERRADA:
+    ahí el flujo de corte da toda la vuelta y J sale de la fórmula de Bredt
+    (`_celda_bredt_tubo`), varios órdenes de magnitud mayor.
     """
-    nodos = _linea_media(perfil)
-    segmentos = list(zip(nodos[:-1], nodos[1:]))
-    return propiedades_desde_segmentos(segmentos, perfil.t)
+    J = None
+    if armado.tipo is TipoArmado.TUBO:
+        Am, perimetro = _celda_bredt_tubo(perfil)
+        J = 4.0 * Am ** 2 * perfil.t / perimetro
+    return propiedades_desde_segmentos(segmentos_de(polilineas_seccion(perfil, armado)), perfil.t, J=J)
 
 
 DENSIDAD_ACERO_KG_M3 = 7850.0

@@ -2,8 +2,7 @@
 Tests de `ingrocz/verif_ltb.py` (C.3.1.2.1 general + C.3.1.4 abulonada +
 C.3.1.3 factor R).
 
-Sin "Ejemplos de Aplicación CIRSOC-303" (ver memoria del proyecto), la
-validación se apoya en:
+Sin ejemplos de aplicación de CIRSOC 303, la validación se apoya en:
   - Continuidad/monotonía de la fórmula de Fc (igual estrategia que
     `test_verif_corte.py` para Fv).
   - Un caso límite MUY fuerte y exacto: con longitud no arriostrada
@@ -19,12 +18,13 @@ import pytest
 
 from ingrocz.dominio import Acero, PerfilCZ, GeometriaPortico, Solape
 from ingrocz.catalogo import CATALOGO_C, CATALOGO_Z
-from ingrocz.verif_flexion import resistencia_nominal_flexion_arriostrada
+from ingrocz.seccion_calculo import SeccionCalculo
+from ingrocz.verif_flexion import resistencia_nominal_flexion
 from ingrocz.seccion_efectiva import propiedades_efectivas_flexion
 from ingrocz.verif_ltb import (
     tension_elastica_critica_Fe, tension_critica_Fc, resistencia_nominal_ltb,
     verificar_ltb, verificar_ltb_ala_comprimida_abulonada,
-    factor_R, factor_correccion_aislacion, verificar_limites_R,
+    factor_R, verificar_limites_R,
     verificar_flexion_ala_traccionada_R,
 )
 
@@ -91,13 +91,13 @@ def test_factor_puntual_Z_es_la_mitad():
     perfil = _perfil_z()
     from ingrocz.geometria_seccion import propiedades_brutas
     from ingrocz.torsion_seccion import propiedades_torsion
-    from ingrocz.verif_ltb import ro_centro_corte, _modulo_resistente_bruto
+    from ingrocz.verif_ltb import ro_centro_corte
     import math
 
     bruta = propiedades_brutas(perfil)
     torsion = propiedades_torsion(perfil)
     ro = ro_centro_corte(bruta, torsion)
-    Sf = _modulo_resistente_bruto(bruta, "superior")
+    Sf = bruta.Sx_sup
     ky, Ly, kt, Lt = 1.0, 200.0, 1.0, 200.0
     sigma_ey = (math.pi ** 2 * perfil.acero.E) / (ky * Ly / bruta.ry) ** 2
     sigma_t = (1.0 / (bruta.area * ro ** 2)) * (
@@ -110,15 +110,13 @@ def test_factor_puntual_Z_es_la_mitad():
 
 
 # ---------------------------------------------------------------------------
-#  Fase C: ro_centro_corte — x0 rotado a ejes PRINCIPALES, no x0²+y0² local
+#  ro_centro_corte — x0 rotado a ejes PRINCIPALES, no x0²+y0² local
 # ---------------------------------------------------------------------------
 def test_ro_centro_corte_rota_x0_y0_a_ejes_principales():
-    """Regresión (2026-09-25): antes se usaba x0²+y0² en ejes LOCALES
-    (invariante de rotación, pero incluye de más un término y0² que el
-    reglamento no pide, del lado NO conservador). Ahora se rota (x0,y0) a
-    los ejes PRINCIPALES con `bruta.theta_p` y se usa solo la componente
-    x — para un perfil Z ANIDABLE (B≠B2, único caso donde theta_p y x0/y0
-    no son ambos ~0) esto da un ro estrictamente MENOR que la fórmula vieja."""
+    """El reglamento pide x0 sobre el eje PRINCIPAL x. Usar x0²+y0² en ejes
+    locales suma de más un término y0², del lado NO conservador: en una Z
+    ANIDABLE (B≠B2, único caso donde theta_p y x0/y0 no son ambos ~0) ro
+    tiene que dar estrictamente menor."""
     import math
     from ingrocz.geometria_seccion import propiedades_brutas
     from ingrocz.torsion_seccion import propiedades_torsion
@@ -128,11 +126,11 @@ def test_ro_centro_corte_rota_x0_y0_a_ejes_principales():
     bruta = propiedades_brutas(perfil)
     torsion = propiedades_torsion(perfil)
 
-    ro_nuevo = ro_centro_corte(bruta, torsion)
-    ro_viejo_x0y0_local = math.sqrt(
+    ro = ro_centro_corte(bruta, torsion)
+    ro_con_y0 = math.sqrt(
         bruta.I_max / bruta.area + bruta.I_min / bruta.area + torsion.x0 ** 2 + torsion.y0 ** 2)
     assert bruta.theta_p != pytest.approx(0.0, abs=1e-6)  # asegura que el caso ejercita la rotación
-    assert ro_nuevo < ro_viejo_x0y0_local
+    assert ro < ro_con_y0
 
     # Cross-check independiente de la rotación: Ixy calculado rotando
     # (Ix,Iy,Ixy) por theta_p debe anularse (define eje principal) y la
@@ -147,8 +145,7 @@ def test_ro_centro_corte_rota_x0_y0_a_ejes_principales():
 
 
 def test_ro_centro_corte_perfil_C_no_cambia():
-    """Para la C (eje local x ya es principal, Ixy=0) el fix no debe
-    cambiar nada: theta_p≈0, y0≈0 -> misma ro que antes."""
+    """En la C el eje local x ya es principal (Ixy=0): theta_p≈0 e y0≈0."""
     import math
     from ingrocz.geometria_seccion import propiedades_brutas
     from ingrocz.torsion_seccion import propiedades_torsion
@@ -162,41 +159,13 @@ def test_ro_centro_corte_perfil_C_no_cambia():
     assert ro == pytest.approx(ro_esperado, rel=1e-6)
 
 
-def test_doblemente_simetrica_anula_factor_puntual_Z():
-    """`doblemente_simetrica=True` debe anular el factor 0,5 de Z (es
-    específico de la simetría PUNTUAL del perfil Z simple; una sección
-    ARMADA doblemente simétrica, aunque su canal base sea Z, no lo tiene —
-    ver `verif_ltb.verificar_ltb_armada`)."""
-    perfil = _perfil_z()
-    ky, Ly, kt, Lt = 1.0, 200.0, 1.0, 200.0
-    Fe_con_factor = tension_elastica_critica_Fe(perfil, "superior", ky, Ly, kt, Lt)
-    Fe_sin_factor = tension_elastica_critica_Fe(
-        perfil, "superior", ky, Ly, kt, Lt, doblemente_simetrica=True)
-    assert Fe_sin_factor == pytest.approx(2.0 * Fe_con_factor)
-
-
-def test_bruta_torsion_override_se_usan_tal_cual():
-    """Pasar `bruta`/`torsion` explícitos debe usarlos SIN recalcularlos
-    desde `perfil` — verificado pasando valores de un perfil DISTINTO y
-    comprobando que el resultado coincide con calcular directamente sobre
-    ese otro perfil (no sobre el `perfil` pasado como primer argumento)."""
-    from ingrocz.geometria_seccion import propiedades_brutas
-    from ingrocz.torsion_seccion import propiedades_torsion
-
-    perfil_a = _perfil_c()
-    perfil_b = _perfil_z()
-    ky, Ly, kt, Lt = 1.0, 200.0, 1.0, 200.0
-
-    bruta_b = propiedades_brutas(perfil_b)
-    torsion_b = propiedades_torsion(perfil_b)
-    Fe_override = tension_elastica_critica_Fe(
-        perfil_a, "superior", ky, Ly, kt, Lt, bruta=bruta_b, torsion=torsion_b)
-    # perfil_a solo aporta perfil.tipo/perfil.acero acá -> como perfil_a es
-    # 'C' (sin factor 0,5), debe coincidir con Fe de perfil_b SIN su factor
-    # de Z (perfil_b.tipo='Z' aplicaría 0,5 si se recalculara desde cero).
-    Fe_b_sin_factor_Z = tension_elastica_critica_Fe(
-        perfil_b, "superior", ky, Ly, kt, Lt, doblemente_simetrica=True)
-    assert Fe_override == pytest.approx(Fe_b_sin_factor_Z)
+def test_en_el_empalme_resisten_dos_secciones_con_la_J_de_cada_una():
+    """Dos chapas superpuestas: Fe es la de UNA (J, Cw, Iy y A se duplican por igual) y Mn el
+    doble. Una sección de espesor 2t tendría J ocho veces mayor, del lado inseguro."""
+    seccion = SeccionCalculo(_perfil_z())
+    una = resistencia_nominal_ltb(seccion, "inferior", 1.0, 300.0, 1.0, 300.0)
+    dos = resistencia_nominal_ltb(seccion.superpuesta(2), "inferior", 1.0, 300.0, 1.0, 300.0)
+    assert dos.Fe == una.Fe and dos.Mn == pytest.approx(2.0 * una.Mn)
 
 
 # ---------------------------------------------------------------------------
@@ -207,18 +176,14 @@ def test_ltb_reproduce_flexion_arriostrada_con_Lu_chico():
         r_ltb = resistencia_nominal_ltb(perfil, lado, ky=1.0, Ly=1e-3, kt=1.0, Lt=1e-3)
         assert r_ltb.Fc == pytest.approx(perfil.acero.Fy, rel=1e-6)
 
-        r_arriostrada = propiedades_efectivas_flexion(perfil, lado)  # f=Fy
-        Mn_arriostrada = resistencia_nominal_flexion_arriostrada(perfil, r_arriostrada)
-
-        assert r_ltb.Mn == pytest.approx(Mn_arriostrada, rel=1e-6)
+        assert r_ltb.Mn == pytest.approx(resistencia_nominal_flexion(perfil, lado), rel=1e-6)
 
 
 def test_ltb_nunca_supera_flexion_arriostrada():
     """Para cualquier longitud, C.3.1.2.1 no puede dar más capacidad que
     C.3.1.1 (arriostrada continua es el caso más favorable)."""
     perfil = _perfil_c()
-    r_arriostrada = propiedades_efectivas_flexion(perfil, "superior")
-    Mn_arriostrada = resistencia_nominal_flexion_arriostrada(perfil, r_arriostrada)
+    Mn_arriostrada = resistencia_nominal_flexion(perfil, "superior")
     for L in (50.0, 150.0, 300.0, 600.0):
         r_ltb = resistencia_nominal_ltb(perfil, "superior", ky=1.0, Ly=L, kt=1.0, Lt=L)
         assert r_ltb.Mn <= Mn_arriostrada + 1e-9
@@ -240,8 +205,7 @@ def test_verificar_ltb_ratio_coherente():
 # ---------------------------------------------------------------------------
 def test_c314_con_separacion_chica_tiende_a_arriostrada():
     perfil = _perfil_c()
-    r_arriostrada = propiedades_efectivas_flexion(perfil, "superior")
-    Mn_arriostrada = resistencia_nominal_flexion_arriostrada(perfil, r_arriostrada)
+    Mn_arriostrada = resistencia_nominal_flexion(perfil, "superior")
 
     v = verificar_ltb_ala_comprimida_abulonada(
         perfil, "superior", Mu=1.0, separacion_tornillos=0.001,
@@ -259,12 +223,8 @@ def test_c314_equivale_a_c312_con_L_2x_separacion():
 
 
 def test_c314_reporta_su_propio_articulo():
-    """Regresión: `verificar_ltb_ala_comprimida_abulonada` reusa la fórmula
-    de C.3.1.2.1 mismo motor, pero el `ResultadoVerificacion.articulo` debe
-    trazar el artículo que el usuario realmente está verificando (C.3.1.4,
-    ala COMPRIMIDA abulonada), no el genérico C.3.1.2.1 de la fórmula base
-    (bug real encontrado: antes de este fix, `articulo` siempre quedaba
-    'CIRSOC 303 C.3.1.2.1' sin importar el wrapper que lo llamara)."""
+    """C.3.1.4 usa la fórmula de C.3.1.2.1, pero el artículo que se informa
+    es el que se está verificando."""
     perfil = _perfil_c()
     v = verificar_ltb_ala_comprimida_abulonada(perfil, "superior", Mu=1.0, separacion_tornillos=30.0)
     assert v.articulo == "CIRSOC 303 C.3.1.4"
@@ -295,11 +255,6 @@ def test_R_continua():
     perfil_z = PerfilCZ("Z", H=25.0, B=5, D=2, t=0.2, R=0.3, acero=ACERO)
     assert factor_R(perfil_c, continua=True) == pytest.approx(0.60)
     assert factor_R(perfil_z, continua=True) == pytest.approx(0.70)
-
-
-def test_factor_correccion_aislacion():
-    assert factor_correccion_aislacion(0.0) == pytest.approx(1.0)
-    assert factor_correccion_aislacion(100.0) == pytest.approx(0.96)
 
 
 def test_verificar_flexion_ala_traccionada_R_relacion_directa():
@@ -370,13 +325,12 @@ def test_solape_interior_ok_false_cuando_solape_insuficiente():
 
 
 def test_verificar_flexion_ala_traccionada_R_embebe_limites_en_notas():
-    """B.1: la verificación de factor R debe traer el detalle de
-    `verificar_limites_R` en sus `notas` (antes solo decía 'ver
-    verificar_limites_R', sin los valores calculados)."""
+    """Las notas de la verificación con factor R dicen qué condiciones
+    geométricas del artículo se cumplen."""
     perfil = _perfil_c()
     v = verificar_flexion_ala_traccionada_R(perfil, "inferior", Mu=1.0, luz_m=6.0)
-    assert "H<292mm" in v.notas
-    assert "TODAS OK" in v.notas
+    assert "H<292 mm: cumple" in v.notas
+    assert "TODAS:" in v.notas
 
 
 # ---------------------------------------------------------------------------

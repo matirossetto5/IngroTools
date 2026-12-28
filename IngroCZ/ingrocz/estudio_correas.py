@@ -1,5 +1,5 @@
 """
-Estudio paramétrico de correas — IngroCZ.
+Estudio paramétrico de correas.
 
 Para cada combinación de ubicación (cubierta, lateral, ... — una correa de
 REFERENCIA por ubicación, de donde salen las cargas, el acero, la
@@ -12,14 +12,11 @@ entre correas, busca la solución MÁS LIVIANA por m² (correa + tillas):
     normativas de la herramienta, `verifica_global`);
   - se queda con la combinación (perfil, tillas) de menor kg/m² total.
 
-No inventa reglas nuevas: cada caso se arma como un caso normal de la
-interfaz (`entrada.construir_entrada`), así que valen los mismos criterios
-fijos (LTB, combinaciones CIRSOC 101, Z siempre continua con empalme) y
-el mismo cálculo (`calcular_correa`, o con empalme
-`calcular_correa_verificacion_empalmes`, que verifica los dos tramos).
+Cada combinación se calcula como un caso normal de la interfaz (`entrada.calcular_caso`):
+mismos criterios fijos, mismas verificaciones, y en las Z también la zona de empalme.
 
 Peso de sección = desarrollo exterior × t × densidad (mismo criterio que
-la planilla "Análisis de correas" que esto reemplaza). Largo de pieza Z =
+la planilla "Análisis de correas" de la empresa). Largo de pieza Z =
 L·(1 + fracción de empalme total, 20%): un solape por pieza.
 """
 
@@ -33,9 +30,8 @@ from typing import Callable
 
 from .dominio import Acero, PerfilCZ
 from .materiales import F_24
-from .entrada import construir_entrada, FRACCION_EMPALME_Z_POR_LADO
+from .entrada import FRACCION_EMPALME_Z_POR_LADO, calcular_caso
 from .geometria_seccion import propiedades_brutas, peso_lineal_kg_m
-from .main import calcular_correa, calcular_correa_verificacion_empalmes
 
 logger = logging.getLogger(__name__)
 
@@ -262,16 +258,10 @@ def _caso_para(ref: dict, perfil: PerfilStock, luz: float, sep: float, n_tillas:
 def evaluar(ref: dict, perfil: PerfilStock, luz: float, sep: float, n_tillas: int):
     """(verifica, ratio, gobernante, error) de un perfil en un caso."""
     try:
-        pf, geo, hip, op, cfg, _, verificar_empalme, _ = construir_entrada(
-            _caso_para(ref, perfil, luz, sep, n_tillas))
-        if verificar_empalme:
-            r = calcular_correa_verificacion_empalmes(pf, geo, hip, op, cfg)
-            tramos = [r.con_empalme, r.sin_empalme]
-            peor = max(tramos, key=lambda t: t.ratio_max_global)
-            return r.verifica_global, peor.ratio_max_global, peor.gobernante.nombre, None
-        r = calcular_correa(pf, geo, hip, op, cfg)
-        return r.verifica_global, r.ratio_max_global, r.gobernante.nombre, None
-    except (ValueError, ArithmeticError, KeyError) as exc:
+        reportes = calcular_caso(_caso_para(ref, perfil, luz, sep, n_tillas)).values()
+        peor = max(reportes, key=lambda r: r.ratio_max_global)
+        return all(r.verifica_global for r in reportes), peor.ratio_max_global, peor.gobernante.nombre, None
+    except (ValueError, ArithmeticError) as exc:
         return False, float("inf"), "", str(exc)
     except Exception as exc:  # noqa: BLE001 -- un perfil con error no tumba el estudio
         logger.exception("Error interno evaluando %s", perfil.nombre)

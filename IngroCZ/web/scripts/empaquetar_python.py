@@ -11,7 +11,7 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parents[1]
 CZ = WEB.parent
 SALIDA = WEB / "public" / "py" / "ingrocz.zip"
-EXCLUIDOS = {"ui_dibujos.py", "informe_pdf.py", "io_excel.py", "excel_estudio.py", "resumen_proyecto.py",
+EXCLUIDOS = {"ui_dibujos.py", "informe_pdf.py", "excel_estudio.py", "resumen_proyecto.py",
              "estudio_correas.py", "predefinidos.py"}
 
 

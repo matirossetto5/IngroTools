@@ -6,7 +6,7 @@ from __future__ import annotations
 import openpyxl
 import pytest
 
-from ingrocz.entrada import caso_por_defecto_para_tipo
+from ingrocz.entrada import caso_por_defecto
 from ingrocz.estudio_correas import (
     ParametrosEstudio, parsear_perfil, parsear_lista_perfiles, stock_por_defecto,
     ejecutar_estudio, resolver_caso, evaluar,
@@ -36,7 +36,7 @@ def test_peso_igual_a_la_planilla_de_referencia():
 
 
 def _ref(tipo="cubierta"):
-    caso = caso_por_defecto_para_tipo(tipo)
+    caso = caso_por_defecto(tipo)
     caso["geometria"]["n_luces"] = 3
     return caso
 

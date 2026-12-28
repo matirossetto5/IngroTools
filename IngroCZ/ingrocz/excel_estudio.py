@@ -11,8 +11,7 @@ con el mismo formato que la planilla "Análisis de correas" de la empresa:
   - "Parámetros": bases del estudio (cargas de cada correa de referencia,
     tillas, criterios fijos).
 
-Sin fórmulas vivas (mismo criterio que `io_excel.py`): todos los valores
-los calcula la herramienta.
+Sin fórmulas vivas: todos los valores los calcula la herramienta.
 """
 
 from __future__ import annotations
@@ -25,9 +24,10 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .entrada import (
-    SEPARACION_TORNILLOS_CM, CB_FIJO, FRACCION_EMPALME_Z_POR_LADO, opciones_combinacion_dict,
+    SEPARACION_TORNILLOS_CM, CB_FIJO, FRACCION_EMPALME_Z_POR_LADO, numero_opcional, opciones_combinacion_dict,
 )
 from .estudio_correas import FilaEstudio, ParametrosEstudio, N_LUCES_Z_POR_DEFECTO
+from .verif_flecha import denominador_limite
 from .geometria_seccion import propiedades_brutas
 from .materiales import F_24
 
@@ -218,7 +218,7 @@ def _hoja_parametros(wb, p: ParametrosEstudio, referencias: list[dict], titulo: 
     par("Separaciones estudiadas", ", ".join(f"{s:g}" for s in p.separaciones_m), "m")
     par("Tipos de perfil", ", ".join(p.tipos))
 
-    seccion("Criterios fijos (CIRSOC 303 / 101)")
+    seccion("Criterios de cálculo (CIRSOC 303 y CIRSOC 101-2025)")
     fw_ref = next((r["caso"].get("opciones", {}).get("factor_viento") for r in referencias
                    if r["caso"].get("opciones", {}).get("factor_viento") is not None), None)
     o = opciones_combinacion_dict(fw_ref)
@@ -256,7 +256,9 @@ def _hoja_parametros(wb, p: ParametrosEstudio, referencias: list[dict], titulo: 
         n_luces = int(g.get("n_luces", 1))
         par("Pórticos de la correa Z", n_luces + 1 if n_luces >= 2 else N_LUCES_Z_POR_DEFECTO + 1, "",
             "" if n_luces >= 2 else "La correa de referencia es de un tramo: se usa el valor por defecto.")
-        par("Flecha admisible", caso["configuracion"]["tipo_elemento_flecha"])
+        conf = caso["configuracion"]
+        propio = numero_opcional(conf.get("denominador_flecha", ""), "Límite de flecha")
+        par("Flecha admisible", f"L/{denominador_limite(conf['tipo_elemento_flecha'], propio):g}")
         ws.cell(row=fila, column=1, value="Hipótesis de carga").font = NEGRITA
         fila += 1
         _encabezado(ws, fila, 1, ["Nombre", "Tipo", "Valor", "Unidad"])
