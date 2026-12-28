@@ -1,15 +1,16 @@
 import React from 'react';
 import { Boton, Dos, Grupo, Numero, Texto } from '@comun/ui';
+import { buscarLocalidad } from '../localidades';
 import { PERSONALIZADO, type Catalogos, type DatosConductales, type TramoConductal } from '../types';
 
 const NUEVO = (n: number): TramoConductal => ({ nombre: `Tramo ${n}`, longitud: '10', ancho: '5', largo: '4', diametro: '', pendiente: '0.010', n: '0.009', cantidad: '1', cotaProyecto: '0.00', cotaInicial: '' });
 
 export const Conductales: React.FC<{ d: DatosConductales; onChange: (d: DatosConductales) => void; cat: Catalogos }> = ({ d, onChange, cat }) => {
-  const loc = cat.localidades.find((l) => l.nombre === d.localidad);
+  const loc = buscarLocalidad(cat, d.localidad);
   const setTramo = (i: number, p: Partial<TramoConductal>) => onChange({ ...d, tramos: d.tramos.map((t, j) => (j === i ? { ...t, ...p } : t)) });
   const elegirLocalidad = (texto: string) => {
-    const l = cat.localidades.find((x) => x.nombre === texto);
-    onChange({ ...d, localidad: texto, intensidad: l ? String(l.intensidad) : d.intensidad });
+    const l = buscarLocalidad(cat, texto);
+    onChange({ ...d, localidad: l?.nombre ?? texto, intensidad: l ? String(l.intensidad) : d.intensidad });
   };
   return (
     <div className="space-y-4">
@@ -18,6 +19,13 @@ export const Conductales: React.FC<{ d: DatosConductales; onChange: (d: DatosCon
         <datalist id="localidades-cond">{[...cat.localidades.map((l) => l.nombre), PERSONALIZADO].map((n) => <option key={n} value={n} />)}</datalist>
         {loc?.estimada && <p className="text-xs text-amber-700">Valor estimado por analogía regional: verificar contra la curva IDF local.</p>}
         <Numero etiqueta="Intensidad I" unidad="mm/h" valor={d.intensidad} soloLectura={!!loc} onChange={(v) => onChange({ ...d, intensidad: v })} />
+      </Grupo>
+      <Grupo titulo="Precios por metro de caño (opcional, para el presupuesto)">
+        <div className="grid grid-cols-3 gap-2">
+          {cat.conductales.diametros.map((x) => (
+            <Numero key={x} etiqueta={`Ø${x} mm`} unidad="$/m" valor={d.precios[x] ?? ''} onChange={(v) => onChange({ ...d, precios: { ...d.precios, [x]: v } })} />
+          ))}
+        </div>
       </Grupo>
       <Grupo titulo="Tramos de la red (aguas arriba → aguas abajo)">
         {d.tramos.map((t, i) => (

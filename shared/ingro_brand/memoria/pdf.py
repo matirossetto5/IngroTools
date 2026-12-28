@@ -183,12 +183,6 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
                     cur.texto(izq, parte, fontsize=7.6, fontfamily="monospace", color=_COLORES[t],
                               weight="bold" if t in ("ok", "nok") else "normal")
                     cur.y += _MM_MONO
-        elif t in ("bar", "secbar"):
-            cur.necesita(4)
-            fig = cur.fig
-            fig.add_artist(_linea(fig, doc.x(fig, izq), doc.x(fig, izq + ancho), doc.y(fig, cur.y + 1.2),
-                                  GRIS_CLARO, 0.6))
-            cur.y += 3
         elif t == "sep":
             cur.y += 3
         elif t == "figura" and b.imagen is not None:

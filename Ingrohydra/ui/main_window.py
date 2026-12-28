@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QMainWindow,
-    QMessageBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -10,21 +9,13 @@ from PySide6.QtWidgets import (
 
 from ingro_brand import app_icon
 from ingro_brand.archivo_datos import GestorDatos
-from ingro_brand.ventana import IdentificacionBar, barra_marca, exportar_memoria, instalar_exportar_en_menu
+from ingro_brand.ventana import IdentificacionBar, barra_marca, instalar_exportar_en_menu
 from ingrohydra.reporte import comun as reporte_comun
-from ingrohydra.reporte import mathmarkup as mk
-from ingrohydra.reporte import memoria as memoria_mod
 
 from .pages.bajantes_page import BajantesPage
 from .pages.canales_page import CanalesPage
 from .pages.conductales_page import ConductalesPage
 from .pages.presion_page import PresionPage
-
-
-def segmentos_a_texto(segmentos) -> str:
-    """Segmentos (etiqueta, texto) de una memoria -> texto plano."""
-    return "\n".join(
-        mk.to_plain(t) if tag in memoria_mod.MATH_TAGS else t for tag, t in segmentos)
 
 
 class MainWindow(QMainWindow):
@@ -36,8 +27,10 @@ class MainWindow(QMainWindow):
 
         self.identificacion = IdentificacionBar()
         self.tabs = QTabWidget()
-        self.tabs.addTab(CanalesPage(identificacion=self.identificacion.datos), "Canales")
-        self.tabs.addTab(BajantesPage(identificacion=self.identificacion.datos), "Bajantes")
+        canales = CanalesPage(identificacion=self.identificacion.datos)
+        self.tabs.addTab(canales, "Canales")
+        self.tabs.addTab(BajantesPage(identificacion=self.identificacion.datos,
+                                      caudal_canales=canales.caudal_por_bajada), "Bajantes")
         self.tabs.addTab(ConductalesPage(identificacion=self.identificacion.datos), "Conductales")
         self.tabs.addTab(PresionPage(identificacion=self.identificacion.datos), "Presión")
 
@@ -87,19 +80,3 @@ class MainWindow(QMainWindow):
                            (self.tabs.widget(i) for i in range(4))))
         figuras = {nombre: paginas[nombre].figuras_memoria() for nombre, _ in memorias}
         return reporte_comun.memoria_completa(memorias, self.identificacion.datos(), figuras=figuras)
-
-    def _exportar(self, formato: str) -> None:
-        memoria = self.memoria_completa()
-        if memoria is None:
-            QMessageBox.information(self, "Sin datos", "Primero ejecutá un cálculo.")
-            return
-        exportar_memoria(self, memoria, formato, "memoria_ingrohydra")
-
-    def _exportar_pdf(self) -> None:
-        self._exportar("pdf")
-
-    def _exportar_txt(self) -> None:
-        self._exportar("txt")
-
-    def _exportar_word(self) -> None:
-        self._exportar("docx")

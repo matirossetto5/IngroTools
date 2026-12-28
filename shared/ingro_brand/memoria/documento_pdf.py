@@ -65,6 +65,10 @@ class DatosProyecto:
                  ("Fecha", self.fecha.strftime("%d/%m/%Y"))]
         return [(k, v) for k, v in filas if v]
 
+    def encabezado(self) -> list[tuple[str, str]]:
+        """Las filas para la pantalla y el .txt (que no tienen carátula), o nada si no se cargó ningún dato de la obra."""
+        return self.filas() if self.obra or self.comitente or self.ubicacion or self.calculista else []
+
 
 @lru_cache(maxsize=1)
 def _logo():

@@ -1,10 +1,9 @@
 import React from 'react';
 import { Casilla, Dos, Grupo, Numero, Seleccion, Texto } from '@comun/ui';
+import { buscarLocalidad } from '../localidades';
 import { PERSONALIZADO, type Catalogos, type DatosCanales } from '../types';
 
 type P = { d: DatosCanales; onChange: (d: DatosCanales) => void; cat: Catalogos };
-
-export const aviso = (cat: Catalogos, loc: string) => cat.localidades.find((l) => l.nombre === loc)?.estimada;
 
 export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
   const set = (p: Partial<DatosCanales>) => onChange({ ...d, ...p });
@@ -13,15 +12,15 @@ export const Canales: React.FC<P> = ({ d, onChange, cat }) => {
   const circ = (p: Partial<DatosCanales['circular']>) => set({ circular: { ...d.circular, ...p } });
   const ap = (p: Partial<DatosCanales['aporte']>) => set({ aporte: { ...d.aporte, ...p } });
   const personalizadoN = d.material === PERSONALIZADO;
-  const loc = cat.localidades.find((l) => l.nombre === d.aporte.localidad);
+  const loc = buscarLocalidad(cat, d.aporte.localidad);
 
   const elegirMaterial = (m: string) => {
     const n = cat.manning.find((x) => x.nombre === m)?.n;
     set({ material: m, n: n !== undefined ? String(n) : d.n });
   };
   const elegirLocalidad = (texto: string) => {
-    const l = cat.localidades.find((x) => x.nombre === texto);
-    ap({ localidad: texto, intensidad: l ? String(l.intensidad) : d.aporte.intensidad });
+    const l = buscarLocalidad(cat, texto);
+    ap({ localidad: l?.nombre ?? texto, intensidad: l ? String(l.intensidad) : d.aporte.intensidad });
   };
 
   return (

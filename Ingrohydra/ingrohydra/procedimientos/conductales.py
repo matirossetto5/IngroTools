@@ -37,7 +37,7 @@ Manning.
 """
 
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..core import conductal as _conductal
 from ..datos import conductales as _datos
@@ -102,12 +102,17 @@ def seleccionar_diametro(caudal_evacuar_m3s: float, pendiente: float, n: float,
     if diametros_mm is None:
         diametros_mm = _datos.diametros_comerciales()
     if not diametros_mm:
-        raise ValueError("La lista de diametros comerciales esta vacia.")
+        raise ValueError("La lista de diámetros comerciales está vacía.")
     for d in sorted(diametros_mm):
         _, qc = _conductal.capacidad(d / 1000.0, pendiente, n, cantidad)
         if qc >= caudal_evacuar_m3s:
             return d
     return max(diametros_mm)
+
+
+def _capacidad_interno(d_mm: float, tramo: TramoConductal) -> float:
+    """Capacidad [m3/s] de un cano tomando su diametro interno en vez del nominal."""
+    return _conductal.capacidad(_datos.interno_mm(d_mm) / 1000.0, tramo.pendiente, tramo.n)[1]
 
 
 def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
@@ -146,16 +151,19 @@ def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
 
     avisos = []
     if v < VELOCIDAD_MIN_MS:
-        avisos.append(f"Velocidad {v:.2f} m/s menor que {VELOCIDAD_MIN_MS:g} m/s: riesgo de sedimentacion "
-                      "(aumentar la pendiente o reducir el diametro).")
+        avisos.append(f"Velocidad {v:.2f} m/s menor que {VELOCIDAD_MIN_MS:g} m/s: riesgo de sedimentación "
+                      "(aumentar la pendiente o reducir el diámetro).")
     if v > VELOCIDAD_MAX_MS:
-        avisos.append(f"Velocidad {v:.2f} m/s mayor que {VELOCIDAD_MAX_MS:g} m/s: riesgo de erosion "
-                      "(reducir la pendiente o prever disipacion).")
+        avisos.append(f"Velocidad {v:.2f} m/s mayor que {VELOCIDAD_MAX_MS:g} m/s: riesgo de erosión "
+                      "(reducir la pendiente o prever disipación).")
+    if qc >= qbi and tramo.cantidad * _capacidad_interno(d_mm, tramo) < qbi:
+        avisos.append(f"Verifica con el diámetro nominal, pero no con el interno del caño (~{_datos.interno_mm(d_mm):.0f} "
+                      "mm): está justo, conviene el diámetro siguiente.")
     if tapada < 0:
-        avisos.append(f"Tapada negativa ({tapada:.2f} m): el cano queda por encima del terreno; revisar cotas.")
+        avisos.append(f"Tapada negativa ({tapada:.2f} m): el caño queda por encima del terreno; revisar cotas.")
     elif tapada < TAPADA_MIN_M:
         avisos.append(f"Tapada {tapada:.2f} m menor que {TAPADA_MIN_M:g} m: recubrimiento insuficiente "
-                      "(verificar cargas sobre el cano).")
+                      "(verificar cargas sobre el caño).")
 
     return ResultadoTramo(
         nombre=tramo.nombre,
@@ -185,6 +193,18 @@ def calcular_tramo(tramo: TramoConductal, superficie_acumulada_m2: float,
         avisos=avisos)
 
 
+def _avisos_de_red(anterior: ResultadoTramo, r: ResultadoTramo) -> list[str]:
+    """Observaciones de un tramo respecto del que le entrega (no cambian `verifica`)."""
+    avisos = []
+    if r.cota_inicial > anterior.cota_final + 1e-6:
+        avisos.append(f"Arranca {r.cota_inicial - anterior.cota_final:.2f} m por encima de la cota final de "
+                      f"«{anterior.nombre}» ({anterior.cota_final:.2f} m): el agua no puede pasar por gravedad.")
+    if r.diametro_mm * r.cantidad ** 0.5 < anterior.diametro_mm * anterior.cantidad ** 0.5 - 1e-6:
+        avisos.append(f"La sección se reduce respecto de «{anterior.nombre}» (Ø{anterior.diametro_mm:g} mm) aguas "
+                      "abajo: riesgo de obstrucción; conviene no bajar el diámetro.")
+    return avisos
+
+
 def calcular_red(tramos: list[TramoConductal], intensidad_mmh: float,
                  diametros_mm: list[float] | None = None) -> list[ResultadoTramo]:
     """Resuelve la red completa acumulando superficie y encadenando cotas.
@@ -199,8 +219,10 @@ def calcular_red(tramos: list[TramoConductal], intensidad_mmh: float,
     cota_previa: float | None = None
     for tramo in tramos:
         if tramo.cota_inicial is None and cota_previa is not None:
-            tramo = _con_cota(tramo, cota_previa)
+            tramo = replace(tramo, cota_inicial=cota_previa)
         r = calcular_tramo(tramo, acumulada, intensidad_mmh, diametros_mm)
+        if resultados:
+            r.avisos += _avisos_de_red(resultados[-1], r)
         resultados.append(r)
         acumulada = r.superficie_acumulada
         cota_previa = r.cota_final
@@ -209,23 +231,26 @@ def calcular_red(tramos: list[TramoConductal], intensidad_mmh: float,
 
 def resumen_costos(resultados: list[ResultadoTramo],
                    precios: dict[float, float] | None = None) -> dict:
-    """Computa longitudes y costo por diametro para la red.
+    """Computa los metros de cano y el costo por diametro para la red.
+
+    Los metros son de CANO: un tramo con varios conductales en paralelo suma su
+    longitud por cada uno. `precios` [$/m] los carga el usuario; sin precios
+    solo se computan los metros.
 
     Devuelve un dict con:
       - `por_diametro`: {d_mm: {"longitud": m, "precio": $/m, "costo": $}}
-      - `longitud_total`: longitud total de la red [m]
+      - `longitud_total`: metros de cano de toda la red [m]
       - `costo_total`: costo total [$] (0 para los diametros sin precio)
       - `sin_precio`: lista de diametros usados sin precio cargado
     """
-    if precios is None:
-        precios = _datos.PRECIO_POR_METRO
+    precios = precios or {}
     por_diametro: dict[float, dict] = {}
     sin_precio: list[float] = []
     for r in resultados:
         d = r.diametro_mm
         entrada = por_diametro.setdefault(
             d, {"longitud": 0.0, "precio": precios.get(d), "costo": 0.0})
-        entrada["longitud"] += r.longitud
+        entrada["longitud"] += r.longitud * r.cantidad
     longitud_total = 0.0
     costo_total = 0.0
     for d, e in por_diametro.items():
@@ -242,12 +267,12 @@ def resumen_costos(resultados: list[ResultadoTramo],
             "sin_precio": sorted(sin_precio)}
 
 
-def _con_cota(tramo: TramoConductal, cota_inicial: float) -> TramoConductal:
-    """Copia del tramo con la cota inicial encadenada."""
-    return TramoConductal(
-        nombre=tramo.nombre, longitud=tramo.longitud,
-        ancho_influencia=tramo.ancho_influencia,
-        largo_influencia=tramo.largo_influencia,
-        diametro_mm=tramo.diametro_mm, pendiente=tramo.pendiente,
-        n=tramo.n, cantidad=tramo.cantidad,
-        cota_proyecto=tramo.cota_proyecto, cota_inicial=cota_inicial)
+def texto_costos(resultados: list[ResultadoTramo], precios: dict[float, float] | None = None) -> str:
+    """Resumen de una linea del computo (y del costo, si hay precios) para la pantalla."""
+    r = resumen_costos(resultados, precios)
+    texto = f"Metros de caño: {r['longitud_total']:.1f} m"
+    if r["costo_total"] > 0:
+        texto += f" · Costo total: $ {r['costo_total']:,.0f}".replace(",", ".")
+        if r["sin_precio"]:
+            texto += " · Sin precio cargado: " + ", ".join(f"Ø{d:.0f}" for d in r["sin_precio"]) + " mm"
+    return texto

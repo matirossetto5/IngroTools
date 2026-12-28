@@ -4,14 +4,11 @@ exposición, clasificación de cerramiento, Kzt, altitud) que comparten todas la
 
 from __future__ import annotations
 
-import unicodedata
-
-from PySide6.QtCore import QSortFilterProxyModel, Qt, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QCompleter,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -20,6 +17,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QWidget,
 )
+
+from ingro_brand.buscable import hacer_buscable
 
 from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ErrorEntrada
 from viento102.edificio_sprfv_2005.constantes import VELOCIDADES_CIUDADES_2005
@@ -30,47 +29,6 @@ from .. import reglamento
 from .visor_pagina import abrir_pagina
 
 PERSONALIZADO = "(Personalizado)"
-
-
-def _sin_tildes(texto: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c)).casefold()
-
-
-class _FiltroSinTildes(QSortFilterProxyModel):
-    """Filtra por «contiene», sin distinguir mayúsculas ni tildes (Cordoba -> Córdoba)."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self._buscado = ""
-
-    def fijar_texto(self, texto: str) -> None:
-        self._buscado = _sin_tildes(texto.strip())
-        self.invalidateFilter()
-
-    def filterAcceptsRow(self, fila, padre) -> bool:
-        item = self.sourceModel().index(fila, 0, padre).data(Qt.DisplayRole) or ""
-        return self._buscado in _sin_tildes(item)
-
-
-def hacer_buscable(combo: QComboBox) -> None:
-    """Deja escribir en el combo para filtrar sus opciones; un texto que no es una opción se descarta."""
-    combo.setEditable(True)
-    combo.setInsertPolicy(QComboBox.NoInsert)
-    filtro = _FiltroSinTildes(combo)
-    filtro.setSourceModel(combo.model())
-    completer = QCompleter(filtro, combo)
-    completer.setCompletionMode(QCompleter.UnfilteredPopupCompletion)
-    completer.setCaseSensitivity(Qt.CaseInsensitive)
-    combo.setCompleter(completer)
-    combo.lineEdit().textEdited.connect(filtro.fijar_texto)
-    completer.activated[str].connect(lambda t: combo.setCurrentIndex(max(combo.findText(t), 0)))
-
-    def restaurar() -> None:
-        i = combo.findText(combo.currentText(), Qt.MatchFixedString)
-        combo.setCurrentIndex(i if i >= 0 else combo.currentIndex())
-        combo.lineEdit().setText(combo.itemText(combo.currentIndex()))
-
-    combo.lineEdit().editingFinished.connect(restaurar)
 CLASIFICACIONES_CON_ABERTURA = {"parcialmente_abierto", "parcialmente_cerrado"}
 DEFECTOS_VIENTO = {
     "v": "45", "exposicion": "C", "clasificacion": "cerrado", "kzt": "1.0", "altitud": "0",

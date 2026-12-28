@@ -40,9 +40,9 @@ def cubierta(largo_faldon: float, ancho_faldon: float,
     canaleta; el area que descarga en cada bajada es `A_faldon / n_tramos`.
     """
     if largo_faldon <= 0 or ancho_faldon <= 0:
-        raise ValueError("Largo y ancho de faldon deben ser positivos.")
+        raise ValueError("Largo y ancho de faldón deben ser positivos.")
     if n_tramos < 1:
-        raise ValueError("El numero de tramos debe ser >= 1.")
+        raise ValueError("El número de tramos debe ser >= 1.")
 
     area_faldon = largo_faldon * ancho_faldon
     return Cubierta(

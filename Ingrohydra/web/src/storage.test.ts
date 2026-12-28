@@ -20,4 +20,10 @@ describe('normalizarEstado', () => {
     expect(e.canales.pendiente).toBe(ESTADO_INICIAL.canales.pendiente);
     expect(e.canales.rectangular.mismaAltura).toBe(true);
   });
+  it('lleva a su nombre actual los datos guardados sin tildes y conserva los precios', () => {
+    const e = normalizarEstado({ canales: { material: 'Tierra comun', aporte: { localidad: 'Cordoba (Cordoba)' } }, conductales: { precios: { 160: '1200', 200: 5 } } });
+    expect(e.canales.material).toBe('Tierra común');
+    expect(e.canales.aporte.localidad).toBe('Córdoba (Córdoba)');
+    expect(e.conductales.precios).toEqual({ 160: '1200' });
+  });
 });

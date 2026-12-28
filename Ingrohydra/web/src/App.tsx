@@ -62,7 +62,7 @@ export default function App() {
           <div className="grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
             <div>
               {activa === 'canales' && <Canales d={estado.canales} cat={cat} onChange={(canales) => cambiar((e) => ({ ...e, canales }))} />}
-              {activa === 'bajantes' && <Bajantes d={estado.bajantes} cat={cat} onChange={(bajantes) => cambiar((e) => ({ ...e, bajantes }))} />}
+              {activa === 'bajantes' && <Bajantes d={estado.bajantes} cat={cat} canales={calculos.canales.resultado?.porBajada} onChange={(bajantes) => cambiar((e) => ({ ...e, bajantes }))} />}
               {activa === 'conductales' && <Conductales d={estado.conductales} cat={cat} onChange={(conductales) => cambiar((e) => ({ ...e, conductales }))} />}
               {activa === 'presion' && <Presion d={estado.presion} cat={cat} onChange={(presion) => cambiar((e) => ({ ...e, presion }))} />}
             </div>

@@ -62,7 +62,7 @@ def seleccionar(aporte_m3s: float, tramo: str = "",
     if comerciales is None:
         comerciales = _datos.diametros_comerciales()
     if not comerciales:
-        raise ValueError("La lista de diametros comerciales esta vacia.")
+        raise ValueError("La lista de diámetros comerciales está vacía.")
     # El algoritmo de abajo asume `comerciales` ordenados de menor a mayor
     # diametro interno (busca el "primer diametro que alcanza"); se ordena
     # siempre aca para no depender de que quien llame con una lista propia

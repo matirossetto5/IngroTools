@@ -100,7 +100,7 @@ def test_resumen_costos_planilla():
     tramos = ([_tramo(f"{i}d", 160, cp=0.0, ci=-0.20) for i in range(1, 5)]
               + [_tramo(f"{i}d", 200, cp=0.0, ci=-0.20) for i in range(5, 9)])
     res = proc.calcular_red(tramos, I)
-    resumen = proc.resumen_costos(res)
+    resumen = proc.resumen_costos(res, {160: 168.0, 200: 307.0})   # $/m de la planilla
     assert resumen["por_diametro"][160]["longitud"] == pytest.approx(30.0)
     assert resumen["por_diametro"][200]["longitud"] == pytest.approx(30.0)
     # 30*168 + 30*307 = 5040 + 9210 = 14250 (total de la planilla).
@@ -108,6 +108,34 @@ def test_resumen_costos_planilla():
     assert resumen["por_diametro"][200]["costo"] == pytest.approx(9210.0)
     assert resumen["costo_total"] == pytest.approx(14250.0)
     assert resumen["longitud_total"] == pytest.approx(60.0)
+
+
+def test_el_computo_cuenta_los_canos_en_paralelo_y_no_inventa_precios():
+    tramo = proc.TramoConductal("T1", 10, 5, 4, 160, 0.01, 0.009, cantidad=3, cota_inicial=-0.8)
+    res = proc.calcular_red([tramo], 100)
+    sin_precios = proc.resumen_costos(res)
+    assert sin_precios["longitud_total"] == pytest.approx(30.0) and sin_precios["costo_total"] == 0   # 3 caños de 10 m
+    assert proc.texto_costos(res) == "Metros de caño: 30.0 m"
+    assert proc.resumen_costos(res, {160: 100})["costo_total"] == pytest.approx(3000.0)
+    assert "Sin precio cargado: Ø160 mm" not in proc.texto_costos(res, {160: 100})
+
+
+def test_avisos_entre_tramos_consecutivos():
+    base = dict(longitud=10, ancho_influencia=5, largo_influencia=4, pendiente=0.01, n=0.009, cota_proyecto=1.0)
+    t1 = proc.TramoConductal("T1", diametro_mm=200, cota_inicial=0.0, **base)
+    sube = proc.TramoConductal("T2", diametro_mm=200, cota_inicial=0.5, **base)     # arranca más alto que donde llega T1
+    reduce = proc.TramoConductal("T2", diametro_mm=160, **base)
+    sigue = proc.TramoConductal("T2", diametro_mm=200, **base)
+    assert any("por encima de la cota final" in a for a in proc.calcular_red([t1, sube], 100)[1].avisos)
+    assert any("sección se reduce" in a for a in proc.calcular_red([t1, reduce], 100)[1].avisos)
+    assert not any("T1" in a for a in proc.calcular_red([t1, sigue], 100)[1].avisos)
+
+
+def test_avisa_si_verifica_por_el_nominal_pero_no_por_el_interno():
+    qc = proc.calcular_tramo(_tramo_de_prueba(diametro_mm=160.0), 0.0, 100.0).capacidad
+    justo = proc.TramoConductal("J", 10, 1, qc * 3.6e6 / 100 / 1.02, 160, 0.01, 0.009, cota_inicial=-0.2)   # Ef = 1,02
+    r = proc.calcular_red([justo], 100)[0]
+    assert r.verifica and any("interno del caño" in a for a in r.avisos)
 
 
 # --- avisos por tramo (velocidad, tapada) ---------------------------------------
@@ -123,8 +151,8 @@ def test_aviso_de_velocidad_baja_y_alta():
     lento = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.0005), 0.0, 100.0)
     rapido = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.2), 0.0, 100.0)
     ok = proc.calcular_tramo(_tramo_de_prueba(pendiente=0.01), 0.0, 100.0)
-    assert any("sedimentacion" in a for a in lento.avisos)
-    assert any("erosion" in a for a in rapido.avisos)
+    assert any("sedimentación" in a for a in lento.avisos)
+    assert any("erosión" in a for a in rapido.avisos)
     assert not any("Velocidad" in a for a in ok.avisos)
 
 

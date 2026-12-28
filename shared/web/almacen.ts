@@ -7,7 +7,11 @@ export const texto = (x: unknown, defecto: string): string => (typeof x === 'str
 export const soloTextos = (x: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries(objeto(x)).filter((e): e is [string, string] => typeof e[1] === 'string'));
 
-// Mezcla lo guardado con los valores por defecto. En las listas, cada elemento se completa con el primero de la lista inicial.
+// Para comparar nombres escritos a mano: «cordoba» es «Córdoba».
+export const sinTildes = (t: string): string => t.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+
+// Mezcla lo guardado con los valores por defecto. En las listas, cada elemento se completa con el primero de la lista inicial;
+// un objeto inicial vacío es un diccionario de textos y se toma entero.
 export const mezclar = <T,>(base: T, guardado: unknown): T => {
   if (Array.isArray(base)) {
     if (!Array.isArray(guardado) || !guardado.length) return base;
@@ -15,6 +19,7 @@ export const mezclar = <T,>(base: T, guardado: unknown): T => {
   }
   if (base && typeof base === 'object') {
     const g = objeto(guardado);
+    if (!Object.keys(base).length) return soloTextos(guardado) as T;
     return Object.fromEntries(Object.entries(base).map(([k, v]) => [k, mezclar(v, g[k])])) as T;
   }
   return (typeof guardado === typeof base ? guardado : base) as T;

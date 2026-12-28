@@ -7,7 +7,6 @@ conductal se calcula a seccion llena por Manning y el caudal a evacuar por el
 metodo racional sobre la superficie acumulada (ver `core.conductal` y
 `procedimientos.conductales`).
 
-  - `memoria_conductales(...)`            -> texto plano (para exportar).
   - `memoria_conductales_segmentos(...)`  -> lista (etiqueta, texto) para la GUI.
 """
 
@@ -15,45 +14,16 @@ from __future__ import annotations
 
 from ..procedimientos.conductales import ResultadoTramo, resumen_costos
 from . import mathmarkup as mk
-from .memoria import num, ANCHO, MATH_TAGS, U_M2, U_LS, U_M3S, U_MS
-
-
-def memoria_conductales(resultados: list[ResultadoTramo], intensidad_mmh: float,
-                        identificacion: dict | None = None,
-                        precios: dict[float, float] | None = None) -> str:
-    """Memoria de calculo de la red en texto plano (para exportar)."""
-    lineas = []
-    for tag, texto in memoria_conductales_segmentos(
-            resultados, intensidad_mmh, identificacion, precios):
-        lineas.append(mk.to_plain(texto) if tag in MATH_TAGS else texto)
-    return "\n".join(lineas)
+from .memoria import Escritor, num, texto_eficiencia, U_M2, U_LS, U_M3S, U_MS
 
 
 def memoria_conductales_segmentos(resultados: list[ResultadoTramo],
                                   intensidad_mmh: float,
-                                  identificacion: dict | None = None,
                                   precios: dict[float, float] | None = None
                                   ) -> list[tuple[str, str]]:
     """Memoria como lista de segmentos (etiqueta, texto)."""
-    seg: list[tuple[str, str]] = []
-    add = lambda tag, txt="": seg.append((tag, txt))
-
-    def seccion(nombre: str) -> None:
-        add("sep")
-        add("secbar", "-" * ANCHO)
-        add("seccion", " " + nombre)
-        add("secbar", "-" * ANCHO)
-
-    add("bar", "=" * ANCHO)
-    add("titulo", ("INGROHYDRA  -  MEMORIA DE CALCULO  -  "
-                   "RED DE CONDUCTALES").center(ANCHO))
-    add("bar", "=" * ANCHO)
-
-    if identificacion:
-        add("sep")
-        for etiqueta, valor in identificacion.items():
-            if valor:
-                add("dato", f"  {etiqueta:.<22}: {valor}")
+    add = Escritor("Red de conductales")
+    seccion = add.seccion
 
     _bloque_metodo(add, seccion, intensidad_mmh)
     for i, r in enumerate(resultados, start=1):
@@ -61,28 +31,26 @@ def memoria_conductales_segmentos(resultados: list[ResultadoTramo],
     _bloque_resumen(add, seccion, resultados)
     _bloque_costos(add, seccion, resultados, precios)
 
-    add("sep")
-    add("bar", "=" * ANCHO)
-    return seg
+    return add.segmentos
 
 
 # ---------------------------------------------------------------- bloques
 def _bloque_metodo(add, seccion, intensidad_mmh):
-    seccion("METODO: RACIONAL + MANNING A SECCION LLENA")
+    seccion("Método: racional + Manning a sección llena")
     add("nota", "      La red se recorre tramo a tramo acumulando la superficie")
-    add("nota", "      de evacuacion aguas abajo. En cada tramo se compara la")
-    add("nota", "      capacidad del cano lleno (Manning) con el caudal a evacuar")
-    add("nota", "      acumulado (metodo racional).")
+    add("nota", "      de evacuación aguas abajo. En cada tramo se compara la")
+    add("nota", "      capacidad del caño lleno (Manning) con el caudal a evacuar")
+    add("nota", "      acumulado (método racional).")
     add("sep")
-    add("sub", "  Intensidad de diseno")
+    add("sub", "  Intensidad de diseño")
     add("dato", f"      I = {num(intensidad_mmh, 1)} mm/h")
     add("sep")
-    add("sub", "  Caudal a evacuar (metodo racional)")
+    add("sub", "  Caudal a evacuar (método racional)")
     add("formula", "      " + mk.sub("Q", "bi") + " = "
         + mk.frac(mk.sub("S", "ta") + " · I", "1000 · 3600") + "   " + U_M3S)
-    add("nota", "      Sta = superficie de evacuacion acumulada [m2].")
+    add("nota", "      Sta = superficie de evacuación acumulada [m²].")
     add("sep")
-    add("sub", "  Capacidad del conductal (Manning, seccion llena)")
+    add("sub", "  Capacidad del conductal (Manning, sección llena)")
     add("formula", "      A = " + mk.frac("π · " + mk.sup("d", "2"), "4")
         + "     P = π · d     R = " + mk.frac("d", "4"))
     add("formula", "      V = " + mk.frac("1", "n") + " · "
@@ -92,9 +60,9 @@ def _bloque_metodo(add, seccion, intensidad_mmh):
 
 def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     nombre = r.nombre or f"Tramo {idx}"
-    seccion(f"CONDUCTAL - {nombre.upper()}")
+    seccion(f"Conductal - {nombre}")
 
-    add("sub", "  Superficie de evacuacion")
+    add("sub", "  Superficie de evacuación")
     ai = r.detalle["ancho_influencia"]
     li = r.detalle["largo_influencia"]
     add("formula", "      " + mk.sub("S", "ti") + " = " + mk.sub("a", "i")
@@ -117,14 +85,14 @@ def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     add("sub", "  Conductal adoptado")
     auto = r.detalle.get("auto_diametro")
     nota_d = "  (menor comercial que verifica)" if auto else ""
-    add("dato", f"      Diametro D = {num(r.diametro_mm, 0)} mm{nota_d}")
+    add("dato", f"      Diámetro D = {num(r.diametro_mm, 0)} mm{nota_d}")
     if r.cantidad > 1:
         add("dato", f"      Cantidad de conductales = {r.cantidad}")
     add("dato", f"      Pendiente S = {num(r.pendiente, 4)} m/m   "
                 f"n = {num(r.n, 3)}")
     add("sep")
 
-    add("sub", "  Geometria y capacidad")
+    add("sub", "  Geometría y capacidad")
     add("calculo", "      A = " + mk.frac(f"π · {num(r.diametro_mm / 1000, 3)}²", "4")
         + f" = {num(r.area, 5)} " + U_M2 + f"     R = {num(r.radio_hidraulico, 4)} m")
     add("calculo", "      V = " + mk.frac("1", num(r.n, 3)) + " · "
@@ -145,58 +113,51 @@ def _bloque_tramo(add, seccion, r: ResultadoTramo, idx, intensidad_mmh):
     add("dato", f"      Desnivel al inicio (Cp - Ci) = {num(r.desnivel, 3)} m")
     add("dato", f"      Tapada al inicio t = Cp - Ci - d = {num(r.tapada, 3)} m")
     if r.tapada < 0:
-        add("nok", "      AVISO: tapada negativa (el cano queda por encima del")
+        add("nok", "      AVISO: tapada negativa (el caño queda por encima del")
         add("nota", "      terreno): revisar cotas de proyecto o profundizar.")
     add("sep")
 
-    add("sub", "  Verificacion")
-    ef_txt = "N/D (sin caudal de base)" if r.eficiencia == float("inf") \
-        else num(r.eficiencia, 2)
+    add("sub", "  Verificación")
     add("dato", "      Eficiencia = Qc / Qbi = "
         f"{num(r.capacidad * 1000, 2)} / {num(r.caudal_evacuar * 1000, 2)} = "
-        f"{ef_txt}")
+        f"{texto_eficiencia(r.eficiencia)}")
     if r.verifica:
         add("ok", f"      RESULTADO:  VERIFICA  (Ø{num(r.diametro_mm, 0)} evacua el tramo)")
     else:
-        add("nok", "      RESULTADO:  NO VERIFICA  (subir diametro/pendiente,")
+        add("nok", "      RESULTADO:  NO VERIFICA  (subir diámetro/pendiente,")
         add("nota", "      agregar conductal en paralelo o desdoblar la red).")
     for aviso in getattr(r, "avisos", []):
-        add("nota", f"      OBSERVACION: {aviso}")
+        add("nota", f"      OBSERVACIÓN: {aviso}")
 
 
 def _bloque_resumen(add, seccion, resultados):
     if not resultados:
         return
-    seccion("RESUMEN DE LA RED")
-    add("dato", "      Tramo    Sta[m2]   D[mm]   Qbi[l/s]   Qc[l/s]    Ef   Verif")
-    add("secbar", "      " + "-" * 62)
-    for i, r in enumerate(resultados, start=1):
-        nombre = (r.nombre or f"T{i}")[:6]
-        verif = "OK" if r.verifica else "NO"
-        ef_txt = "N/D" if r.eficiencia == float("inf") else f"{r.eficiencia:>5.2f}"
-        add("dato",
-            f"      {nombre:<6}  {r.superficie_acumulada:>8.1f}  "
-            f"{r.diametro_mm:>5.0f}  {r.caudal_evacuar * 1000:>8.2f}  "
-            f"{r.capacidad * 1000:>8.2f}  {ef_txt:>5}   {verif}")
+    seccion("Resumen de la red")
+    add.tabla([["Tramo", "Sta [m²]", "Ø [mm]", "Qbi [l/s]", "Qc [l/s]", "Eficiencia", "Verifica"]]
+              + [[r.nombre or f"Tramo {i}", f"{r.superficie_acumulada:.1f}", f"{r.diametro_mm:.0f}",
+                  f"{r.caudal_evacuar * 1000:.2f}", f"{r.capacidad * 1000:.2f}", texto_eficiencia(r.eficiencia),
+                  "OK" if r.verifica else "NO"] for i, r in enumerate(resultados, start=1)])
 
 
 def _bloque_costos(add, seccion, resultados, precios):
     if not resultados:
         return
     resumen = resumen_costos(resultados, precios)
-    seccion("COMPUTO Y PRESUPUESTO POR DIAMETRO")
-    add("nota", "      Precios de referencia (editables); verificar con lista")
-    add("nota", "      de precios vigente antes de presupuestar.")
-    add("sep")
-    add("dato", "      D[mm]    Longitud[m]    $/m         Costo[$]")
-    add("secbar", "      " + "-" * 50)
-    for d, e in resumen["por_diametro"].items():
-        precio = "-" if e["precio"] is None else f"{e['precio']:>9.2f}"
-        costo = "-" if e["precio"] is None else f"{e['costo']:>12.2f}"
-        add("dato", f"      {d:>5.0f}   {e['longitud']:>10.2f}   {precio}   {costo}")
-    add("secbar", "      " + "-" * 50)
+    con_precios = resumen["costo_total"] > 0
+    seccion("Cómputo y presupuesto por diámetro" if con_precios else "Cómputo por diámetro")
+    if con_precios:
+        add("nota", "      Precios cargados por el usuario.")
+        filas = [["Ø [mm]", "Metros de caño", "Precio [$/m]", "Costo [$]"]]
+        filas += [[f"{d:.0f}", f"{e['longitud']:.2f}"]
+                  + (["—", "—"] if e["precio"] is None else [f"{e['precio']:.2f}", f"{e['costo']:.2f}"])
+                  for d, e in resumen["por_diametro"].items()]
+    else:
+        filas = [["Ø [mm]", "Metros de caño"]]
+        filas += [[f"{d:.0f}", f"{e['longitud']:.2f}"] for d, e in resumen["por_diametro"].items()]
+    add.tabla(filas)
     add("resultado", f"      Longitud total = {num(resumen['longitud_total'], 2)} m"
-        f"    Costo total = $ {num(resumen['costo_total'], 2)}")
-    if resumen["sin_precio"]:
+        + (f"    Costo total = $ {num(resumen['costo_total'], 2)}" if con_precios else ""))
+    if con_precios and resumen["sin_precio"]:
         faltan = ", ".join(f"{d:.0f}" for d in resumen["sin_precio"])
         add("nok", f"      Sin precio cargado (no sumados): Ø{faltan} mm")

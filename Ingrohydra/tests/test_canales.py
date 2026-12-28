@@ -48,13 +48,6 @@ def test_trapezoidal_planilla():
     assert r.caudal == pytest.approx(0.0011557, rel=1e-3)
 
 
-def test_trapezoidal_por_ancho_superior():
-    # T=0.45, b=0.39, y=0.013  ->  Z = ((0.45-0.39)/2)/0.013 = 2.3077
-    r = canales.trapezoidal_por_ancho(0.39, 0.45, 0.013, 0.02, 0.035)
-    assert r.detalle["talud"] == pytest.approx(2.307692, rel=1e-4)
-    assert r.caudal == pytest.approx(0.0011557, rel=1e-3)
-
-
 def test_circular_planilla():
     # D=0.2, grado de llenado 0.75 (-> theta = 240 deg), S=0.005, n=0.009
     r = canales.circular(0.2, 0.75, 0.005, 0.009)

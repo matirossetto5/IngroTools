@@ -1,11 +1,6 @@
 """Dibujos esquemáticos del sistema pluvial, en PySide6 (QPainter).
 
-Traducción directa de `gui/diagrama.py` (Canvas de Tkinter, sin tocar —
-sigue usándolo la interfaz vieja): misma geometría, mismos colores, misma
-API pública (`mostrar(...)`/`limpiar()`), para que enchufarlo en las
-páginas de `ui/pages/` sea un reemplazo directo del widget.
-
-Tres vistas, todas en vivo (se redibujan solas al cambiar de tamaño) y con
+Cada vista se maneja con `mostrar(...)` y `limpiar()`. Todas en vivo (se redibujan solas al cambiar de tamaño) y con
 coloreo por verificación (rojo cuando no verifica):
 
   - DiagramaCanal       : sección transversal del canal, a escala.
@@ -59,8 +54,7 @@ def _colores(verifica):
 
 
 class _DiagramaBase(QWidget):
-    """Helpers de dibujo comunes a las 3 vistas (equivalentes a los
-    primitivos `create_*` de Tkinter, sobre QPainter)."""
+    """Helpers de dibujo comunes a las vistas."""
 
     def __init__(self, parent=None, height: int | None = None):
         super().__init__(parent)

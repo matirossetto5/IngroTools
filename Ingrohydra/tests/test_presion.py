@@ -7,6 +7,7 @@ import math
 import pytest
 
 from ingrohydra.core import presion as p
+from ingrohydra.datos import viscosidad
 from ingrohydra.procedimientos import presion as proc
 
 NU_AGUA = 1.007e-6
@@ -85,7 +86,9 @@ def test_perdidas_localizadas_son_k_por_carga_de_velocidad():
 
 def test_caida_de_presion_equivalente():
     r = p.perdida_tramo(0.05, 0.2, 100.0, 0.00015, NU_AGUA)
-    assert r.presion_perdida_kpa() == pytest.approx(998 * 9.80665 * r.perdida_total / 1000)
+    for fluido, ro in (("Agua", 998.0), ("Gasolina", 680.0)):      # la columna es DEL fluido: pesa según su densidad
+        kpa = r.presion_perdida_kpa(viscosidad.densidad(fluido))
+        assert kpa == pytest.approx(ro * 9.80665 * r.perdida_total / 1000)
 
 
 def test_caudal_para_perdida_es_la_inversa_de_perdida_tramo():
@@ -137,9 +140,7 @@ def test_seleccionar_diametro_sin_solucion_devuelve_none():
 
 # ------------------------------------------------------------------ memoria de la pestaña
 def _memoria(regimen_caudal_ls, diametro_mm=110.0):
-    from ingrohydra.procedimientos import presion as proc
     from ingrohydra.reporte import memoria_presion as mp
-    from ingrohydra.datos import viscosidad
     res = proc.calcular_tramo(regimen_caudal_ls, diametro_mm, 100.0, "PVC", "Agua", 2.0)
     return res, mp.memoria_presion_segmentos(res, "Agua", "PVC", proc.rugosidad_mm("PVC"),
                                              viscosidad.viscosidad("Agua"), 2.0, 2.0, 5.0)
@@ -166,6 +167,6 @@ def test_memoria_presion_pasa_por_el_motor_comun(tmp_path):
 
 
 def test_memoria_presion_laminar_y_transicion():
-    for caudal_ls, texto in ((0.01, "Hagen"), (0.26, "Transicion")):
+    for caudal_ls, texto in ((0.01, "Hagen"), (0.26, "transición")):
         _, seg = _memoria(caudal_ls)
         assert texto in "\n".join(x for _, x in seg), caudal_ls

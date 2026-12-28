@@ -2,14 +2,11 @@
 memorias de la plataforma (`shared/ingro_brand/memoria`): el mismo PDF, Word, HTML y texto que el resto de las
 herramientas INGROMA.
 
-Las barras ASCII (`bar`, `secbar`) y el título centrado con relleno son del formato de texto plano; el motor
-común dibuja sus propios encabezados y filetes, así que acá se descartan y los pasos se numeran como en
-Ingrowind («1. Geometría…»).
+Los pasos se numeran como en Ingrowind («1. Geometría…»); las tablas viajan como segmento ("tabla", filas).
 """
 
 from __future__ import annotations
 
-import re
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -29,21 +26,20 @@ ALCANCE = (
     ("Responsabilidad", ("Este documento es una ayuda de cálculo. La verificación final y la responsabilidad "
                          "profesional del diseño quedan a cargo del ingeniero actuante.",)),
 )
-_PREFIJO_TITULO = re.compile(r"^\s*INGROHYDRA\s*-\s*MEMORIA DE CALCULO\s*-\s*", re.IGNORECASE)
 
 
-def _bloques(segmentos: Sequence[tuple[str, str]], titulo: str | None = None) -> list[Bloque]:
+def _bloques(segmentos: Sequence[tuple]) -> list[Bloque]:
     bloques: list[Bloque] = []
     n_paso = 0
     for tag, texto in segmentos:
-        if tag in ("bar", "secbar"):
+        if tag == "tabla":
+            bloques.append(Bloque("tabla", filas=tuple(tuple(str(c) for c in fila) for fila in texto)))
             continue
         if tag == "titulo":
-            texto = _PREFIJO_TITULO.sub("", texto).strip() or (titulo or "")
             n_paso = 0
         elif tag == "seccion":
             n_paso += 1
-            texto = f"{n_paso}. {texto.strip().capitalize()}"
+            texto = f"{n_paso}. {texto}"
         elif tag == "sub":
             texto = texto.strip()
         elif tag == "sep" and bloques and bloques[-1].tipo == "sep":
@@ -72,7 +68,7 @@ def memoria_completa(memorias: Sequence[tuple[str, Sequence[tuple[str, str]]]],
                              revision=ident.get("Revisión") or "0")
     bloques: list[Bloque] = []
     for nombre, segmentos in memorias:
-        parte = _bloques(segmentos, nombre)
+        parte = _bloques(segmentos)
         if not any(b.tipo == "titulo" for b in parte):
             parte.insert(0, Bloque("titulo", nombre))
         esquemas = [Bloque("figura", leyenda, imagen=imagen)

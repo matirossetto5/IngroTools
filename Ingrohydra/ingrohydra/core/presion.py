@@ -32,7 +32,6 @@ import math
 from dataclasses import dataclass
 
 GRAVEDAD = 9.80665  # [m/s2]
-DENSIDAD_AGUA = 998.0  # [kg/m3] (agua a ~20 C), solo para convertir carga a presion
 
 RE_LAMINAR_MAX = 2000.0
 RE_TURBULENTO_MIN = 4000.0
@@ -53,15 +52,19 @@ class ResultadoPresion:
     perdida_total: float     # H = hf + hm [m]
     gradiente: float         # J = hf / L [m/m]
 
-    def presion_perdida_kpa(self, densidad: float = DENSIDAD_AGUA) -> float:
-        """Caida de presion equivalente a la perdida total [kPa]."""
+    def presion_perdida_kpa(self, densidad: float) -> float:
+        """Caida de presion equivalente a la perdida total [kPa]. La perdida esta en metros de columna DEL FLUIDO, asi
+        que hace falta su densidad [kg/m3] (`datos.viscosidad.densidad`)."""
         return densidad * GRAVEDAD * self.perdida_total / 1000.0
+
+
+REGIMENES = {"laminar": "laminar", "transicion": "transición", "turbulento": "turbulento"}  # clave -> como se muestra
 
 
 def reynolds(velocidad: float, diametro: float, nu: float) -> float:
     """Re = V*D/nu, con nu la viscosidad cinematica [m2/s]."""
     if diametro <= 0 or nu <= 0:
-        raise ValueError("El diametro y la viscosidad deben ser mayores que cero.")
+        raise ValueError("El diámetro y la viscosidad deben ser mayores que cero.")
     return abs(velocidad) * diametro / nu
 
 
@@ -82,7 +85,7 @@ def _colebrook(re: float, e_rel: float) -> float:
 def factor_friccion(re: float, rugosidad_relativa: float) -> tuple[float, str]:
     """(f, regimen) segun el diagrama de Moody para Re y e/D dados."""
     if re <= 0:
-        raise ValueError("El numero de Reynolds debe ser mayor que cero.")
+        raise ValueError("El número de Reynolds debe ser mayor que cero.")
     if rugosidad_relativa < 0:
         raise ValueError("La rugosidad relativa no puede ser negativa.")
     if re <= RE_LAMINAR_MAX:
@@ -106,7 +109,7 @@ def perdida_tramo(caudal_m3s: float, diametro_m: float, longitud_m: float,
     if caudal_m3s <= 0:
         raise ValueError("El caudal debe ser mayor que cero.")
     if diametro_m <= 0 or longitud_m <= 0:
-        raise ValueError("El diametro y la longitud deben ser mayores que cero.")
+        raise ValueError("El diámetro y la longitud deben ser mayores que cero.")
     if rugosidad_m < 0 or suma_k < 0:
         raise ValueError("La rugosidad y la suma de K no pueden ser negativas.")
 

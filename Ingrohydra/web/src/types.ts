@@ -16,7 +16,7 @@ export type Catalogos = {
   rugosidades: { nombre: string; texto: string }[];
   fluidos: string[];
   bajantes: { comerciales: [string, number][]; factorDefecto: number; rugosidadDefecto: number; recomendados: [number, string][] };
-  conductales: { diametros: number[]; precios: Record<string, number> };
+  conductales: { diametros: number[]; maximoTramos: number };
   presion: { velocidadMaxDefecto: number; diametros: number[]; fluidoDefecto: string };
   anchoChapa: number;
 };
@@ -35,6 +35,7 @@ export type Resultado = {
   memoria_html?: string;
   memoria_txt?: string;
   esquemas?: Esquema[];
+  porBajada?: { cantidad: number; ls: number }; // solo Canales: lo toma la pestaña Bajantes
 };
 
 
@@ -50,8 +51,8 @@ export type DatosCanales = {
 };
 export type DatosBajantes = { factor: string; rugosidad: string; tramos: { nombre: string; aporteLs: string }[] };
 export type TramoConductal = { nombre: string; longitud: string; ancho: string; largo: string; diametro: string; pendiente: string; n: string; cantidad: string; cotaProyecto: string; cotaInicial: string };
-export type DatosConductales = { localidad: string; intensidad: string; tramos: TramoConductal[] };
-export type DatosPresion = { fluido: string; material: string; caudalLs: string; longitud: string; sumaK: string; diametro: string; velocidadMax: string; perdidaMax: string };
+export type DatosConductales = { localidad: string; intensidad: string; tramos: TramoConductal[]; precios: Record<string, string> };
+export type DatosPresion = { modo: 'perdida' | 'caudal'; fluido: string; material: string; caudalLs: string; cargaDisponible: string; longitud: string; sumaK: string; diametro: string; velocidadMax: string; perdidaMax: string };
 
 export type Estado = {
   ident: Identificacion;
@@ -69,8 +70,8 @@ export const ESTADO_INICIAL: Estado = {
   },
   bajantes: { factor: '0.33', rugosidad: '0.25', tramos: [{ nombre: 'Bajada 1', aporteLs: '5' }] },
   conductales: {
-    localidad: PERSONALIZADO, intensidad: '200',
+    localidad: PERSONALIZADO, intensidad: '200', precios: {},
     tramos: [{ nombre: 'Tramo 1', longitud: '10', ancho: '5', largo: '4', diametro: '', pendiente: '0.010', n: '0.009', cantidad: '1', cotaProyecto: '0.00', cotaInicial: '-0.80' }],
   },
-  presion: { fluido: 'Agua', material: 'PVC', caudalLs: '50', longitud: '100', sumaK: '0', diametro: 'auto', velocidadMax: '2', perdidaMax: '' },
+  presion: { modo: 'perdida', cargaDisponible: '10', fluido: 'Agua', material: 'PVC', caudalLs: '50', longitud: '100', sumaK: '0', diametro: 'auto', velocidadMax: '2', perdidaMax: '' },
 };

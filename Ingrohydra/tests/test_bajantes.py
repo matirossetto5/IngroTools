@@ -105,9 +105,10 @@ def test_dimensionar_tramos_desde_cubierta_y_lluvia():
 def test_aporte_cero_muestra_nd_y_no_inf():
     """Sin aporte la eficiencia es infinita: tabla, esquema y memoria dicen "N/D", nunca "inf"."""
     from ingrohydra.procedimientos import bajantes as proc
-    from ingrohydra.reporte import memoria_bajantes
+    from ingro_brand.memoria import a_texto
+    from ingrohydra.reporte import comun, memoria_bajantes
     from ingrohydra.reporte.memoria import texto_eficiencia
     r = proc.dimensionar_tramos([("Seca", 0.0)])
     assert texto_eficiencia(r[0].eficiencia) == "N/D"
-    texto = "".join(t for _, t in memoria_bajantes.memoria_bajantes_segmentos(r, 0.33, 0.25))
+    texto = a_texto(comun.memoria_de("Bajantes", memoria_bajantes.memoria_bajantes_segmentos(r, 0.33, 0.25)))
     assert "inf" not in texto and "N/D" in texto

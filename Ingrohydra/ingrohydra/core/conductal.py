@@ -50,7 +50,7 @@ class SeccionLlena:
 def seccion_llena(diametro_m: float) -> SeccionLlena:
     """Geometria de un cano circular lleno de diametro `diametro_m` [m]."""
     if diametro_m <= 0:
-        raise ValueError("El diametro debe ser mayor que cero.")
+        raise ValueError("El diámetro debe ser mayor que cero.")
     area = math.pi * diametro_m ** 2 / 4.0
     perimetro = math.pi * diametro_m
     radio = area / perimetro          # = d / 4
@@ -79,7 +79,7 @@ def caudal_racional(superficie_acumulada_m2: float,
         Qbi = Sta * I / (1000 * 3600)
     """
     if superficie_acumulada_m2 < 0:
-        raise ValueError("La superficie de evacuacion no puede ser negativa.")
+        raise ValueError("La superficie de evacuación no puede ser negativa.")
     if intensidad_mmh < 0:
         raise ValueError("La intensidad de lluvia no puede ser negativa.")
     return superficie_acumulada_m2 * intensidad_mmh / (1000.0 * 3600.0)

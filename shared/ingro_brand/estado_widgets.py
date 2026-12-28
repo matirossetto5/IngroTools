@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +110,12 @@ def capturar_estado(raiz: QWidget) -> dict[str, Any]:
     return estado
 
 
+def sin_tildes(texto: str) -> str:
+    """Para comparar nombres: «Córdoba» y «cordoba» son el mismo."""
+    partes = unicodedata.normalize("NFD", texto.casefold())
+    return "".join(c for c in partes if unicodedata.category(c) != "Mn")
+
+
 def _prioridad(w: QWidget) -> int:
     return 0 if isinstance(w, (QComboBox, QCheckBox, QRadioButton)) else 1
 
@@ -143,6 +150,9 @@ def _aplicar(w: QWidget, nombre: str, valor: Any, avisos: list[str]) -> None:
         w.setValue(valor)
     elif isinstance(w, QComboBox):
         i = w.findText(str(valor))
+        if i < 0:  # archivos de antes de que las listas llevaran tildes («Tierra comun», «Cordoba (Cordoba)»)
+            buscado = sin_tildes(str(valor))
+            i = next((k for k in range(w.count()) if sin_tildes(w.itemText(k)) == buscado), -1)
         if i >= 0:
             w.setCurrentIndex(i)
         elif w.isEditable():

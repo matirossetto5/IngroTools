@@ -77,7 +77,7 @@ def test_conductales_igual_que_escritorio():
         conductales.TramoConductal("T2", 12, 6, 5, 200, 0.01, 0.009, 1, 0.0, None)], 200)
     assert [float(f[2]) for f in r["tabla"]["filas"]] == [e.diametro_mm for e in esperado]
     assert [float(f[9]) for f in r["tabla"]["filas"]] == pytest.approx([round(e.tapada, 2) for e in esperado])
-    assert "Longitud total" in r["resumen"]["texto"]
+    assert "Metros de caño: 22.0 m" in r["resumen"]["texto"]
 
 
 def test_conductales_sin_cota_inicial_da_error_claro():
@@ -90,7 +90,7 @@ def test_presion_automatico_y_fijo_igual_que_escritorio():
     base = {"fluido": "Agua", "material": "PVC", "caudalLs": 50, "longitud": 100, "sumaK": 0, "velocidadMax": 2}
     r = _calc("presion", dict(base, diametro="auto"))
     esperado = presion.seleccionar_diametro(50, 100, "PVC", "Agua", 0, 2, None)
-    assert r["ok"] and f"{esperado.diametro * 1000:g}" == r["filas"][0][1]
+    assert r["ok"] and f"{esperado.diametro * 1000:g}" == r["filas"][1][1]
     r2 = _calc("presion", dict(base, diametro="200"))
     e2 = presion.calcular_tramo(50, 200, 100, "PVC", "Agua", 0)
     assert float(next(f for f in r2["filas"] if f[0] == "Pérdida total H")[1]) == pytest.approx(e2.perdida_total, abs=5e-4)
@@ -144,3 +144,29 @@ def test_cada_pestana_trae_sus_esquemas_del_escritorio():
                         ("circular", {"circular": {"diametro": 0.2, "llenado": 0.7, "factorPct": 100}})):
         r = _calc("canales", dict(CANAL_RECT, tipo=tipo, **extra))
         assert f"Sección {tipo}" in r["esquemas"][0]["svg"]
+
+
+# ------------------------------------------------------------------ entradas imposibles y datos entre pestañas
+@pytest.mark.parametrize("valor", ["nan", "inf", "-inf", "1e999", "abc", ""])
+def test_un_numero_invalido_da_un_error_claro_con_el_nombre_del_campo(valor):
+    r = _calc("presion", {"fluido": "Agua", "material": "PVC", "caudalLs": valor, "longitud": 100, "velocidadMax": 2})
+    assert not r["ok"] and "Caudal Q" in r["error"]
+
+
+def test_una_cantidad_de_tramos_absurda_se_rechaza_sin_colgarse():
+    aporte = {"modo": "faldon", "largo": 20, "ancho": 10, "nTramos": 10 ** 9, "intensidad": 200, "coef": 1}
+    base = {"tipo": "circular", "pendiente": 0.005, "n": 0.009, "circular": {"diametro": 0.2, "llenado": 0.75, "factorPct": 100}}
+    r = _calc("canales", {**base, "aporte": aporte})
+    assert not r["ok"] and "200" in r["error"]
+    r = _calc("canales", {**base, "aporte": {**aporte, "nTramos": 4}})
+    assert r["porBajada"]["cantidad"] == 4 and r["porBajada"]["ls"] == pytest.approx(200 * 200 / 3600 / 4, abs=1e-3)
+
+
+def test_presion_inversa_y_precios_de_conductales():
+    r = _calc("presion", {"modo": "caudal", "cargaDisponible": 5, "diametro": 63, "fluido": "Agua", "material": "PVC",
+                          "longitud": 80, "sumaK": 2, "velocidadMax": 3})
+    assert r["ok"] and float(next(f for f in r["filas"] if f[0] == "Pérdida total H")[1]) == pytest.approx(5, abs=1e-3)
+    tramo = {"nombre": "T1", "longitud": 10, "ancho": 5, "largo": 4, "diametro": 160, "pendiente": 0.01, "n": 0.009,
+             "cantidad": 2, "cotaProyecto": 0, "cotaInicial": -0.8}
+    r = _calc("conductales", {"intensidad": 200, "tramos": [tramo], "precios": {"160": "1000", "200": ""}})
+    assert "20.0 m" in r["resumen"]["texto"] and "$ 20.000" in r["resumen"]["texto"]

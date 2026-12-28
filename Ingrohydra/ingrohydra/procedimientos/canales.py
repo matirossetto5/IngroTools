@@ -31,14 +31,6 @@ REVANCHA_DEFECTO = 0.03
 ANCHO_CHAPA_COMERCIAL = 1.22
 
 
-def submultiplos_chapa(cantidad: int = 6) -> list[float]:
-    """Anchos de desarrollo que aprovechan la chapa comercial (sin recorte).
-
-    Devuelve 1.22, 0.61, 0.406, 0.305, ... = ANCHO_CHAPA_COMERCIAL / N.
-    """
-    return [ANCHO_CHAPA_COMERCIAL / k for k in range(1, cantidad + 1)]
-
-
 def aprovecha_chapa(desarrollo: float, tolerancia: float = 0.003
                     ) -> tuple[bool, float, int]:
     """Analiza si el desarrollo aprovecha el ancho comercial de la chapa.
@@ -98,7 +90,7 @@ def rectangular(base: float, tirante: float, pendiente: float, n: float,
     if altura_izq < tirante or altura_der < tirante:
         raise ValueError("La altura de pared no puede ser menor que el tirante.")
     if pestana_izq < 0 or pestana_der < 0:
-        raise ValueError("Las pestanas de fijacion no pueden ser negativas.")
+        raise ValueError("Las pestañas de fijación no pueden ser negativas.")
 
     area = base * tirante
     perimetro = base + 2 * tirante
@@ -139,19 +131,6 @@ def trapezoidal(base: float, tirante: float, talud: float, pendiente: float,
          "n": n, "factor": factor})
 
 
-def trapezoidal_por_ancho(base: float, ancho_superior: float, tirante: float,
-                          pendiente: float, n: float, factor: float = 1.0
-                          ) -> ResultadoCanal:
-    """Trapezoidal definido por ancho superior T en vez de talud.
-
-    Z = ((T - b) / 2) / y
-    """
-    if tirante <= 0:
-        raise ValueError("El tirante debe ser mayor que cero.")
-    talud = ((ancho_superior - base) / 2) / tirante
-    return trapezoidal(base, tirante, talud, pendiente, n, factor=factor)
-
-
 def circular(diametro: float, grado_llenado: float, pendiente: float, n: float,
              factor: float = 1.0) -> ResultadoCanal:
     """Canal/conducto circular a seccion parcial.
@@ -161,7 +140,7 @@ def circular(diametro: float, grado_llenado: float, pendiente: float, n: float,
     """
     from ..core import manning
     if diametro <= 0:
-        raise ValueError("El diametro debe ser mayor que cero.")
+        raise ValueError("El diámetro debe ser mayor que cero.")
     if not 0 < grado_llenado <= 1:
         raise ValueError("El grado de llenado y/D debe estar en (0, 1].")
 
@@ -190,4 +169,4 @@ def verificar(caudal_canal: float, caudal_a_evacuar: float) -> bool:
 def _pos(**valores: float) -> None:
     for nombre, v in valores.items():
         if v <= 0:
-            raise ValueError(f"El parametro '{nombre}' debe ser mayor que cero.")
+            raise ValueError(f"El parámetro '{nombre}' debe ser mayor que cero.")

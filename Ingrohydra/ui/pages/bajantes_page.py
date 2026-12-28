@@ -32,7 +32,7 @@ from ingro_brand.ventana import PanelExportar
 from ingrohydra.reporte import comun as reporte_comun
 
 from ..widgets.diagrama import DiagramaBajantes
-from ..widgets.fields import spin_float
+from ..widgets.fields import leer_numero, spin_float
 from ..widgets.memoria_view import render_memoria
 
 _COLUMNAS_IN = ["Tramo", "Aporte (l/s)"]
@@ -40,10 +40,12 @@ _COLUMNAS_OUT = ["Tramo", "Nominal", "Ø interno (mm)", "Capacidad (l/s)", "Efic
 
 
 class BajantesPage(QWidget):
-    def __init__(self, parent=None, identificacion=None):
+    def __init__(self, parent=None, identificacion=None, caudal_canales=None):
         super().__init__(parent)
         # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
         self._identificacion = identificacion or (lambda: None)
+        # Callable que devuelve (cantidad de bajadas, l/s de cada una) según la pestaña Canales (o None).
+        self._caudal_canales = caudal_canales
         self._ultimos_segmentos = None
         self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
@@ -99,6 +101,11 @@ class BajantesPage(QWidget):
         quitar.clicked.connect(self._quitar_fila)
         botones_tabla.addWidget(agregar)
         botones_tabla.addWidget(quitar)
+        if self._caudal_canales is not None:
+            traer = QPushButton("Traer de Canales")
+            traer.setToolTip("Reemplaza la lista por las bajadas y el caudal por tramo de la pestaña Canales.")
+            traer.clicked.connect(self._traer_de_canales)
+            botones_tabla.addWidget(traer)
         botones_tabla.addStretch()
         tabla_layout.addLayout(botones_tabla)
         layout.addWidget(tabla_grupo)
@@ -132,9 +139,6 @@ class BajantesPage(QWidget):
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_bajantes")
         self.panel_exportar.set_habilitado(False)
-        self.boton_pdf = self.panel_exportar.botones["pdf"]
-        self.boton_word = self.panel_exportar.botones["docx"]
-        self.boton_txt = self.panel_exportar.botones["txt"]
         botones.addWidget(self.panel_exportar)
         botones.addStretch()
 
@@ -164,6 +168,12 @@ class BajantesPage(QWidget):
         self.tabla.setItem(fila, 0, QTableWidgetItem(nombre))
         self.tabla.setItem(fila, 1, QTableWidgetItem(f"{aporte_ls:.2f}"))
 
+    def _traer_de_canales(self) -> None:
+        cantidad, ls = self._caudal_canales()
+        self.tabla.setRowCount(0)
+        for i in range(cantidad):
+            self._agregar_fila(f"Bajada {i + 1}", round(ls, 2))
+
     def _quitar_fila(self) -> None:
         filas = sorted({i.row() for i in self.tabla.selectedIndexes()}, reverse=True)
         for fila in filas:
@@ -189,7 +199,7 @@ class BajantesPage(QWidget):
             aporte_item = self.tabla.item(fila, 1)
             nombre = (nombre_item.text() if nombre_item else "").strip() or f"Bajada {fila + 1}"
             try:
-                aporte_ls = float((aporte_item.text() if aporte_item else "0").replace(",", "."))
+                aporte_ls = leer_numero(aporte_item.text() if aporte_item else "0")
             except ValueError:
                 QMessageBox.warning(self, "Datos inválidos",
                                      f"El aporte de '{nombre}' no es un número válido.")
@@ -226,7 +236,7 @@ class BajantesPage(QWidget):
                 self.tabla_resultado.setItem(fila, col, item)
 
         segmentos = memoria_baj.memoria_bajantes_segmentos(
-            resultados, factor, rugosidad, self._identificacion())
+            resultados, factor, rugosidad)
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
         self.diagrama.mostrar(resultados, factor)

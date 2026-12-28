@@ -1,8 +1,7 @@
 """Pestaña "Canales": canaletas rectangular, trapezoidal y circular
-(Manning) + aporte pluvial + memoria de cálculo. Traducción a PySide6 de
-`gui/app.py::EditorCorreaFrame`... (Ingrohydra original, Tkinter), llamando
-al mismo motor de cálculo sin cambios (`ingrohydra.procedimientos.canales`,
-`ingrohydra.core.lluvia`, `ingrohydra.core.cubierta`)."""
+(Manning) + aporte pluvial + memoria de cálculo. El cálculo está en
+`ingrohydra.procedimientos.canales`, `ingrohydra.core.lluvia` y
+`ingrohydra.core.cubierta`."""
 
 from __future__ import annotations
 
@@ -50,7 +49,6 @@ class CanalesPage(QWidget):
         super().__init__(parent)
         # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
         self._identificacion = identificacion or (lambda: None)
-        self._ultimo_resultado = None
         self._ultimo_segmentos = None
         self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
@@ -126,8 +124,6 @@ class CanalesPage(QWidget):
         self.rect_altura = spin_float(0.01, 5, 3, 0.10, 0.01, "m")
         self.rect_altura_izq = spin_float(0.01, 5, 3, 0.10, 0.01, "m")
         self.rect_altura_der = spin_float(0.01, 5, 3, 0.10, 0.01, "m")
-        self.rect_altura_izq.setVisible(False)
-        self.rect_altura_der.setVisible(False)
         self.rect_pestana_izq = spin_float(0, 0.2, 3, 0.0, 0.005, "m")
         self.rect_pestana_der = spin_float(0, 0.2, 3, 0.0, 0.005, "m")
         self.rect_factor_capacidad = spin_int(1, 100, 50, "%")
@@ -140,6 +136,8 @@ class CanalesPage(QWidget):
         f.addRow("Pestaña izquierda", self.rect_pestana_izq)
         f.addRow("Pestaña derecha", self.rect_pestana_der)
         f.addRow("Factor de capacidad", self.rect_factor_capacidad)
+        self._form_rect = f
+        self._on_misma_altura_toggled(True)
         return w
 
     def _form_trapezoidal(self) -> QWidget:
@@ -265,9 +263,6 @@ class CanalesPage(QWidget):
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_canal")
         self.panel_exportar.set_habilitado(False)
-        self.boton_pdf = self.panel_exportar.botones["pdf"]
-        self.boton_word = self.panel_exportar.botones["docx"]
-        self.boton_txt = self.panel_exportar.botones["txt"]
         botones.addWidget(self.panel_exportar)
         botones.addStretch()
 
@@ -282,9 +277,9 @@ class CanalesPage(QWidget):
         self.stack_geometria.setCurrentIndex(self.combo_tipo.currentIndex())
 
     def _on_misma_altura_toggled(self, activo: bool) -> None:
-        self.rect_altura.setVisible(activo)
-        self.rect_altura_izq.setVisible(not activo)
-        self.rect_altura_der.setVisible(not activo)
+        for campo, visible in ((self.rect_altura, activo), (self.rect_altura_izq, not activo),
+                               (self.rect_altura_der, not activo)):
+            self._form_rect.setRowVisible(campo, visible)  # la fila entera, con su etiqueta
 
     def _on_modo_area_cambiado(self) -> None:
         self.stack_area.setCurrentIndex(self.combo_modo_area.currentIndex())
@@ -307,8 +302,7 @@ class CanalesPage(QWidget):
     # ------------------------------------------------------------ cálculo en vivo
     def _conectar_vivo(self) -> None:
         """Cualquier cambio del formulario redibuja los esquemas y la tira de
-        resultados (como la GUI Tkinter original); la memoria sigue
-        requiriendo Calcular."""
+        resultados; la memoria sale al Calcular."""
         for w in self.findChildren(QDoubleSpinBox):
             w.valueChanged.connect(self._actualizar_vivo)
         for w in self.findChildren(QSpinBox):
@@ -357,7 +351,7 @@ class CanalesPage(QWidget):
 
     def _mostrar_derivados(self) -> None:
         """Valores que salen de la geometría ingresada (talud, tirante de
-        diseño y revancha), igual que la línea de derivados de la GUI Tkinter."""
+        diseño y revancha)."""
         tipo = self.combo_tipo.currentText()
         texto = ""
         if tipo == "Trapezoidal":
@@ -410,12 +404,9 @@ class CanalesPage(QWidget):
 
         localidad_txt = self.localidad.currentText()
         localidad = localidad_txt if localidad_txt in datos_lluvia.localidades() else None
-        identificacion = self._identificacion()
-
         segmentos = memoria_mod.memoria_segmentos(
-            resultado, aporte, n_tramos, faldon, identificacion, localidad
+            resultado, aporte, n_tramos, faldon, localidad
         )
-        self._ultimo_resultado = resultado
         self._ultimo_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
 
@@ -425,6 +416,11 @@ class CanalesPage(QWidget):
         self.aviso_memoria.setVisible(False)
 
         self.panel_exportar.set_habilitado(True)
+
+    def caudal_por_bajada(self) -> tuple[int, float]:
+        """(cantidad de bajadas, caudal de cada una [l/s]) con los datos de ahora; lo usa la pestaña Bajantes."""
+        n_tramos = self.n_tramos.value()
+        return n_tramos, self._resolver_aporte().caudal_m3s * 1000.0 / n_tramos
 
     def _resolver_canal(self):
         tipo = self.combo_tipo.currentText()
@@ -470,8 +466,7 @@ class CanalesPage(QWidget):
 
     def _geometria_dibujo(self) -> dict:
         """Datos de geometría (en metros) para `DiagramaCanal.mostrar`,
-        leídos directo de los campos del formulario -- mismas claves que
-        `gui/app.py::_geometria_dibujo` (Tkinter)."""
+        leídos directo de los campos del formulario."""
         tipo = self.combo_tipo.currentText()
         if tipo == "Rectangular":
             if self.rect_misma_altura.isChecked():

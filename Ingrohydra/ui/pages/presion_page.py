@@ -1,6 +1,7 @@
 """Pestaña "Presión": conducción a presión (Darcy-Weisbach / Moody). Calcula la
-perdida de carga de un tramo con el diametro indicado, o selecciona el menor
-diametro que cumple una velocidad maxima (y una perdida maxima opcional).
+perdida de carga de un tramo con el diametro indicado, selecciona el menor
+diametro que cumple una velocidad maxima (y una perdida maxima opcional), o
+calcula el caudal que pasa con una carga disponible.
 Motor: `ingrohydra.core.presion` / `ingrohydra.procedimientos.presion`."""
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ingrohydra.datos import conductales as datos_conductales
+from ingrohydra.core.presion import REGIMENES
+from ingrohydra.datos import presion as datos_presion
 from ingrohydra.datos import rugosidad as datos_rugosidad
 from ingrohydra.datos import viscosidad as datos_viscosidad
 from ingrohydra.procedimientos import presion as proc
@@ -34,11 +36,11 @@ from ingrohydra.reporte import memoria_presion
 from ingro_brand.ventana import PanelExportar
 
 from ..widgets.diagrama import DiagramaPresion
+from ..widgets.fields import combo, leer_numero, spin_float
 from ..widgets.memoria_view import render_memoria
 
-from ..widgets.fields import combo, spin_float
-
 AUTOMATICO = "Automático (menor que cumpla)"
+MODO_PERDIDA, MODO_CAUDAL = "Pérdida de carga", "Caudal para una carga disponible"
 
 
 class PresionPage(QWidget):
@@ -81,11 +83,18 @@ class PresionPage(QWidget):
         self.caudal = spin_float(0.001, 100000, 3, 50.0, 1.0, "l/s")
         self.longitud = spin_float(0.1, 1_000_000, 1, 100.0, 10.0, "m")
         self.suma_k = spin_float(0, 1000, 2, 0.0, 0.5)
-        self.diametro = combo([AUTOMATICO] + [f"{d:g}" for d in datos_conductales.diametros_comerciales()],
+        self.diametro = combo([AUTOMATICO] + [f"{d:g}" for d in datos_presion.DIAMETROS_MM],
                               editable=True)
         self.velocidad_max = spin_float(0.1, 20, 2, proc.VELOCIDAD_MAX_DEFECTO, 0.1, "m/s")
         self.perdida_max = spin_float(0, 100000, 2, 0.0, 0.5, "m (0 = sin límite)")
+        self.modo = combo([MODO_PERDIDA, MODO_CAUDAL])
+        self.carga = spin_float(0.01, 100000, 2, 10.0, 0.5, "m")
+        t.addRow("Calcular", self.modo)
         t.addRow("Caudal Q", self.caudal)
+        t.addRow("Carga disponible", self.carga)
+        self._form_tramo = t
+        self.modo.currentIndexChanged.connect(self._on_modo_cambiado)
+        self._on_modo_cambiado()
         t.addRow("Longitud L", self.longitud)
         t.addRow("Σ K (accesorios)", self.suma_k)
         t.addRow("Diámetro interno [mm]", self.diametro)
@@ -133,6 +142,11 @@ class PresionPage(QWidget):
         layout.addLayout(botones)
         return w
 
+    def _on_modo_cambiado(self) -> None:
+        inverso = self.modo.currentText() == MODO_CAUDAL
+        self._form_tramo.setRowVisible(self.caudal, not inverso)
+        self._form_tramo.setRowVisible(self.carga, inverso)
+
     def _on_material_cambiado(self) -> None:
         material = self.material.currentText()
         valor = datos_rugosidad.rugosidad(material)
@@ -159,8 +173,15 @@ class PresionPage(QWidget):
         fluido, material = self.fluido.currentText(), self.material.currentText()
         perdida_max = self.perdida_max.value() or None
         try:
-            texto_d = self.diametro.currentText().strip().replace(",", ".")
-            if texto_d == AUTOMATICO or not texto_d:
+            texto_d = self.diametro.currentText().strip()
+            carga = self.carga.value() if self.modo.currentText() == MODO_CAUDAL else None
+            automatico = texto_d in ("", AUTOMATICO)
+            if carga is not None:
+                if automatico:
+                    raise ValueError("Para calcular el caudal hay que indicar el diámetro interno.")
+                res = proc.caudal_disponible(carga, leer_numero(texto_d), self.longitud.value(), material, fluido,
+                                             self.suma_k.value())
+            elif automatico:
                 res = proc.seleccionar_diametro(
                     self.caudal.value(), self.longitud.value(), material, fluido,
                     self.suma_k.value(), self.velocidad_max.value(), perdida_max)
@@ -171,7 +192,7 @@ class PresionPage(QWidget):
                     return
             else:
                 res = proc.calcular_tramo(
-                    self.caudal.value(), float(texto_d), self.longitud.value(), material, fluido,
+                    self.caudal.value(), leer_numero(texto_d), self.longitud.value(), material, fluido,
                     self.suma_k.value())
         except ValueError as exc:
             QMessageBox.warning(self, "Datos inválidos", str(exc))
@@ -179,10 +200,9 @@ class PresionPage(QWidget):
         self._ultimo_resultado = res
         self._mostrar(res, perdida_max)
         self._figuras = [("Líneas de energía y piezométrica", self.diagrama.copia())]
-        automatico = not texto_d or texto_d == AUTOMATICO
         self._ultimos_segmentos = memoria_presion.memoria_presion_segmentos(
             res, fluido, material, proc.rugosidad_mm(material), datos_viscosidad.viscosidad(fluido),
-            self.suma_k.value(), self.velocidad_max.value(), perdida_max, automatico, self._identificacion())
+            self.suma_k.value(), self.velocidad_max.value(), perdida_max, automatico, carga)
         render_memoria(self.memoria_browser, self._ultimos_segmentos)
         self.panel_exportar.set_habilitado(True)
 
@@ -195,23 +215,24 @@ class PresionPage(QWidget):
         etiqueta = "CUMPLE" if ok else "NO CUMPLE"
         self.resumen.setTextFormat(Qt.RichText)
         self.resumen.setText(
-            f"Ø {res.diametro * 1000:g} mm &nbsp;·&nbsp; V = {res.velocidad:.2f} m/s "
+            f"Q = {res.caudal * 1000:.2f} l/s &nbsp;·&nbsp; Ø {res.diametro * 1000:g} mm &nbsp;·&nbsp; V = {res.velocidad:.2f} m/s "
             f"&nbsp;·&nbsp; pérdida total = {res.perdida_total:.2f} m &nbsp;·&nbsp; "
             f"<span style='color:{color}; font-weight:700;'>{etiqueta}</span>"
             + ("<br><i>Régimen de transición: resultado orientativo.</i>"
                if res.regimen == "transicion" else ""))
         filas = [
+            ("Caudal Q", f"{res.caudal * 1000:.3f}", "l/s"),
             ("Diámetro interno", f"{res.diametro * 1000:g}", "mm"),
             ("Velocidad V", f"{res.velocidad:.3f}", "m/s"),
             ("Reynolds Re", f"{res.reynolds:,.0f}", "—"),
-            ("Régimen", res.regimen, "—"),
+            ("Régimen", REGIMENES[res.regimen], "—"),
             ("Rugosidad relativa e/D", f"{res.rugosidad_relativa:.6f}", "—"),
             ("Factor de fricción f (Colebrook)", f"{res.factor_friccion:.5f}", "—"),
             ("Pérdida por fricción hf", f"{res.perdida_friccion:.3f}", "m"),
             ("Pérdida localizada hm", f"{res.perdida_localizada:.3f}", "m"),
             ("Pérdida total H", f"{res.perdida_total:.3f}", "m"),
             ("Gradiente J = hf/L", f"{res.gradiente:.5f}", "m/m"),
-            ("Caída de presión", f"{res.presion_perdida_kpa():.2f}", "kPa"),
+            ("Caída de presión", f"{res.presion_perdida_kpa(datos_viscosidad.densidad(self.fluido.currentText())):.2f}", "kPa"),
         ]
         self.tabla.setRowCount(len(filas))
         for i, fila in enumerate(filas):

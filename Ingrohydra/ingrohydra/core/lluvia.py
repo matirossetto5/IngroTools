@@ -33,7 +33,7 @@ def aporte(intensidad_mmh: float, area_m2: float,
     if intensidad_mmh < 0:
         raise ValueError("La intensidad de lluvia no puede ser negativa.")
     if area_m2 < 0:
-        raise ValueError("El area de influencia no puede ser negativa.")
+        raise ValueError("El área de influencia no puede ser negativa.")
     if not 0 < coef_escurrimiento <= 1:
         raise ValueError("El coeficiente de escurrimiento debe estar en (0, 1].")
 

@@ -42,13 +42,13 @@ def caudal(area: float, radio_hidraulico: float, pendiente: float, n: float,
     para no ocultarlo dentro del calculo.
     """
     if area < 0:
-        raise ValueError("El area hidraulica no puede ser negativa.")
+        raise ValueError("El área hidráulica no puede ser negativa.")
     return factor * area * velocidad(radio_hidraulico, pendiente, n)
 
 
 def _validar(radio_hidraulico: float, pendiente: float, n: float) -> None:
     if radio_hidraulico <= 0:
-        raise ValueError("El radio hidraulico debe ser mayor que cero.")
+        raise ValueError("El radio hidráulico debe ser mayor que cero.")
     if pendiente <= 0:
         raise ValueError("La pendiente S debe ser mayor que cero.")
     if n <= 0:

@@ -7,18 +7,17 @@ from ingrohydra.datos import intensidad_lluvia as il
 
 # Las 24 jurisdicciones (23 provincias + CABA) que deben tener su capital.
 JURISDICCIONES = {
-    "Buenos Aires", "CABA", "Catamarca", "Chaco", "Chubut", "Cordoba",
-    "Corrientes", "Entre Rios", "Formosa", "Jujuy", "La Pampa", "La Rioja",
-    "Mendoza", "Misiones", "Neuquen", "Rio Negro", "Salta", "San Juan",
+    "Buenos Aires", "CABA", "Catamarca", "Chaco", "Chubut", "Córdoba",
+    "Corrientes", "Entre Ríos", "Formosa", "Jujuy", "La Pampa", "La Rioja",
+    "Mendoza", "Misiones", "Neuquén", "Río Negro", "Salta", "San Juan",
     "San Luis", "Santa Cruz", "Santa Fe", "Santiago del Estero",
-    "Tierra del Fuego", "Tucuman",
+    "Tierra del Fuego", "Tucumán",
 }
 
 
 def test_localidades_no_vacio():
     locs = il.localidades()
     assert "Rosario (Santa Fe)" in locs
-    assert il.LOCALIDAD_PERSONALIZADA not in locs  # el sentinel no es una localidad
 
 
 def test_estan_todas_las_capitales():
@@ -27,9 +26,9 @@ def test_estan_todas_las_capitales():
 
 
 def test_valor_diseno_es_extremo_superior_de_10min():
-    d = il.datos("Cordoba (Cordoba)")
+    d = il.datos("Córdoba (Córdoba)")
     assert d.rango(10) == (100, 125)
-    assert il.valor_diseno("Cordoba (Cordoba)") == 125  # extremo superior a 10 min
+    assert il.valor_diseno("Córdoba (Córdoba)") == 125  # extremo superior a 10 min
 
 
 def test_diseno_por_duracion():
@@ -47,7 +46,7 @@ def test_localidad_inexistente():
 def test_valores_de_fuente_no_estimados():
     # Las 13 localidades tomadas de la tabla de referencia no son estimadas.
     for loc in ("Posadas (Misiones)", "Rosario (Santa Fe)", "Buenos Aires (CABA)",
-                "Mendoza (Mendoza)", "Neuquen (Neuquen)", "Salta (Salta)"):
+                "Mendoza (Mendoza)", "Neuquén (Neuquén)", "Salta (Salta)"):
         assert il.datos(loc).estimado is False, loc
 
 

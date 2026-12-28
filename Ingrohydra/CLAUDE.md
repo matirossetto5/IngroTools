@@ -39,45 +39,21 @@ dependencias externas.
 
 ```
 ingrohydra/                 Paquete de calculo (core sin dependencias externas)
-├── datos/                  Tablas de referencia (un modulo por tabla)
-│   ├── manning.py          Coeficientes de Manning por material
-│   ├── viscosidad.py       Viscosidades cinematicas de fluidos
-│   ├── rugosidad.py        Rugosidad absoluta de tuberias (para flujo a presion)
-│   ├── intensidad_lluvia.py  Intensidad I [mm/h] de diseno por localidad (IDF, T=10 anos)
-│   └── bajantes.py         Diametros comerciales de bajante PVC (nominal->interno)
-├── core/                   Motor de calculo
-│   ├── manning.py          Ecuacion de Manning: Q = (1/n).A.R^(2/3).S^(1/2)
-│   ├── lluvia.py           Aporte pluvial: intensidad [mm/h] -> caudal [m3/s]
-│   ├── cubierta.py         Area de influencia desde la geometria del techo
-│   ├── bajante.py          Capacidad de bajante vertical (flujo anular, Wyly-Eaton)
-│   └── conductal.py        Cano pluvial a seccion llena (A=pi.d2/4, R=d/4) + racional
-├── procedimientos/
-│   ├── canales.py          Canales abiertos: rectangular, trapezoidal, circular
-│   ├── bajantes.py         Dimensionado de bajantes por tramo (una bajada por tramo)
-│   └── conductales.py      Red pluvial por tramos (Sta acumulada, cotas, costos)
-└── reporte/
-    ├── memoria.py          Memoria de calculo de canales (segmentos etiquetados)
-    ├── memoria_bajantes.py Memoria de calculo de bajantes
-    ├── memoria_conductales.py Memoria de calculo de la red de conductales
-    ├── word.py             Exportacion de memorias a Word (.docx; python-docx opcional)
-    └── mathmarkup.py       Marcado matematico (\frac, ^{}, _{}, \sqrt) puro:
-                            parse() + to_plain() + to_runs() (sin tkinter)
+├── datos/                  Tablas de referencia (un modulo por tabla): manning, viscosidad (y densidad),
+│                           rugosidad, intensidad_lluvia (IDF, T=10 anos), bajantes, conductales, presion
+├── core/                   Motor: manning, lluvia, cubierta, bajante (Wyly-Eaton), conductal, presion
+├── procedimientos/         canales, bajantes, conductales (red por tramos), presion
+├── reporte/
+│   ├── memoria*.py         Memorias por pestana: listas de segmentos (`Escritor`)
+│   ├── comun.py            Segmentos -> memoria del motor comun (shared/ingro_brand/memoria)
+│   ├── esquemas_svg.py     Esquemas de la web (los del escritorio estan en ui/widgets/diagrama.py)
+│   └── mathmarkup.py       Marcado matematico (\frac, ^{}, _{}, \sqrt)
+└── web_api.py              Puerta de entrada de la version web (Pyodide): JSON -> JSON
 
-ui/app.py                   Interfaz de escritorio (PySide6, "look INGROMA", ver pyproject.toml).
-                             Entry points: `python -m ui.app`, `python main.py`, `ingrohydra`.
-ui/main_window.py           Ventana: barra de marca + barra de identificacion (Obra/Comitente/
-                             Profesional, compartida) + 3 pestanas + menu Archivo (memoria completa).
-ui/pages/                    Una pagina por pestana: canales (en vivo + derivados), bajantes, conductales
-ui/widgets/                  fields.py (controles), diagrama.py (esquemas con QPainter), mathview.py y
-                             memoria_view.py (memoria de calculo como HTML), identificacion.py
-
-La interfaz Tkinter original (`gui/`) se RETIRO el 2026-10-07 tras confirmar paridad (calculo
-en vivo, valores derivados, identificacion compartida, exportacion de memoria completa); sigue
-en el historial de git (ultimo commit con `gui/`: 67d02c3).
-
-main.py                      Punto de entrada: abre la interfaz (ui/app.py)
-tests/                        pytest (validado contra la planilla de origen)
-PC - Pluvial.xlsx             Planilla de origen con la logica de calculo
+ui/                         Escritorio (PySide6): app.py, main_window.py, pages/ (una por pestana), widgets/
+web/                        Version web (React + Pyodide); lo comun a todas las webs esta en shared/web
+tests/                      pytest (validado contra la planilla de origen)
+PC - Pluvial.xlsx           Planilla de origen con la logica de calculo
 ```
 
 **Convencion GUI**: los controles reutilizables viven en `ui/widgets/fields.py`
@@ -129,7 +105,7 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
     para la memoria, y distingue el ancho superior total (`T` ingresado) del
     ancho a nivel de agua (`b + 2·Z·y`, que el nucleo deja en
     `ancho_superior`). Se muestran Z y el tirante de diseno en vivo. El nucleo
-    (`canales.trapezoidal` y `trapezoidal_por_ancho`) sigue aceptando `tirante`
+    (`canales.trapezoidal`) sigue aceptando `tirante`
     explicito con `factor` como multiplicador de Q (asi lo validan los tests).
   - Circular: con angulo mojado `theta = 2·acos(1 - 2·(y/D))`,
     `A = (theta - sin theta)·D^2/8`, `P = theta·D/2`.
@@ -161,17 +137,17 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
   (ojo: la planilla rotula `t = Cp − Cf`, pero el valor real reproducido es
   `Cp − Ci − d` = `Δs − d`). El diametro puede fijarse o elegirse **automatico**
   (menor comercial que verifica, `seleccionar_diametro`). `resumen_costos`
-  computa longitud y costo por diametro con precios de referencia editables
-  (`datos/conductales.py`). Validado contra la hoja "Conductuales" (Ef, cotas,
-  tapada y **costo total $14250**). Fuente: `PC - Pluvial.xlsx`.
-- **Exportacion a Word** (`reporte/word.py`): arma un `.docx` a partir de los
-  mismos segmentos de memoria (canal + bajantes + conductales, con salto de
-  pagina entre modulos). Las ecuaciones se escriben con super/subindices reales
-  (`mathmarkup.to_runs`, que devuelve tramos `(texto, "" | "sup" | "sub")`), las
-  secciones con sombreado y los datos alineados en fuente monoespaciada.
-  `python-docx` es **dependencia opcional** (`word.DISPONIBLE`): si falta, la
-  GUI avisa y el resto sigue funcionando. Para exportar se guardan los segmentos
-  (`App._seg_canal`, `App._seg_baj`, `PanelConductales.memoria_segmentos`).
+  computa los metros de cano por diametro (longitud x cantidad en paralelo) y,
+  si el usuario carga precios, el costo. Los avisos (velocidad, tapada, saltos
+  de cota o reduccion de seccion entre tramos, diametro interno justo) no
+  cambian `verifica`. Validado contra la hoja "Conductuales" (Ef, cotas, tapada
+  y costo total $14250 con los precios de la planilla).
+- **Conducciones a presion** (`core/presion.py`): Darcy-Weisbach + Colebrook.
+  Calcula la perdida con un diametro, elige el menor que cumple V y H maximas, o
+  resuelve el inverso (caudal que pasa con una carga disponible). Los diametros
+  de `datos/presion.py` son nominales tomados como internos.
+- **Memorias**: todas pasan por el motor comun de `shared/ingro_brand/memoria`
+  (pantalla, PDF, Word y texto con el mismo contenido).
 - **Area de influencia** (dos modos, selector en la GUI):
   1. *Area directa*: se ingresa el area que descarga en la canaleta; sin
      tramos (`n_tramos = 1`).
@@ -189,80 +165,20 @@ ok  = canales.verificar(res.caudal, ap.caudal_m3s / 2)     # 2 tramos
     como **multiplicador de Q** en `manning.caudal` (reduccion de capacidad por
     seguridad). La planilla original aplicaba 0.5 al rectangular.
 
-## Estado actual
+## Criterios de la interfaz
 
-- **Modulo de canales COMPLETO** (3 secciones) + aporte pluvial + memoria de
-  texto + GUI. Validados contra los tres ejemplos resueltos de la planilla
-  (rectangular, trapezoidal, circular).
-- **Modulo de bajantes verticales COMPLETO**: capacidad por flujo anular
-  (Wyly-Eaton), seleccion del diametro comercial de PVC por tramo, factor de
-  llenado manual con recomendaciones, memoria de calculo propia
-  (`reporte/memoria_bajantes.py`) y pestana "Bajantes" en la GUI (tabla por
-  tramo en vivo + memoria). Validado contra la Tabla 8 de EN 12056-3 (Ø100 mm ->
-  10.7 l/s). La memoria de bajantes se anexa al .txt exportado.
-- **Modulo de conductales COMPLETO**: red pluvial por tramos (metodo racional +
-  Manning a seccion llena), superficie acumulada, seleccion automatica o fija
-  de diametro, encadenado de cotas, tapada, verificacion por eficiencia y
-  computo de costo por diametro. Pestana "Conductales" propia
-  (`ui/pages/conductales_page.py`, tabla por tramo + resumen de costos + memoria).
-  Validado contra la hoja "Conductuales" de la planilla.
-- **Exportacion a Word (.docx) COMPLETA**: `reporte/word.py` con super/subindices
-  reales; boton "Exportar memoria (Word .docx)" en la GUI. python-docx opcional.
-- **Interfaz PySide6** (`ui/`): una pagina por modulo, calculo en vivo en Canales, identificacion compartida y exportacion de memoria completa (menu Archivo).
-- **Memoria de calculo con desarrollo completo**: cada magnitud se documenta
-  como formula -> sustitucion -> resultado, con notas de justificacion. Los
-  valores usan **hasta 3 decimales** (`memoria.num`). Las ecuaciones y unidades
-  se escriben con marcado matematico (`ingrohydra/reporte/mathmarkup.py`) y en
-  la GUI se dibujan como **notacion matematica real** (fracciones con numerador
-  sobre denominador, superindices y subindices) en Canvas embebidos
-  (`ui/widgets/mathview.py`, HTML con super/subindices y fracciones). La exportacion a .txt
-  convierte el marcado a texto plano (`mathmarkup.to_plain`), por eso se guarda
-  `App._memoria_txt` (los Canvas embebidos no se pueden releer del widget).
-- **Area de influencia por dos modos** (directa / medidas de faldon), con
-  selector en la GUI y esquema de captacion en vivo.
-- **Canaleta rectangular con geometria constructiva**: paredes de distinta
-  altura + pestanas de fijacion, con el desarrollo de chapa desglosado en la
-  memoria y en el esquema de la seccion.
-- **Manning n por material**: al elegir un material del combo, n toma su valor
-  tabulado y el campo queda de **solo lectura**; solo se edita a mano eligiendo
-  "Personalizado" (`PERSONALIZADO` en `ui/pages/canales_page.py`).
-- **Aprovechamiento de chapa**: la chapa comercial viene de `1.22 m` de ancho.
-  El desarrollo `D` deberia ser un submultiplo (`1.22/N`: 0.61, 0.406, 0.305,
-  ...). Si no modula, se muestra un **aviso** (en el esquema y en la memoria)
-  con el ancho sugerido mas proximo. Ver `canales.aprovecha_chapa` y
-  `canales.submultiplos_chapa`.
-- **Intensidad de lluvia por localidad**: combo **buscable** "Localidad" en
-  "Aporte pluvial" (se tipea para filtrar, sin distinguir mayusculas/acentos)
-  que, al elegir una ciudad, carga la intensidad de diseno `I` tabulada
-  (curvas IDF, `T=10` anos, duracion 10 min que gobierna cubiertas; se adopta
-  el extremo superior del rango como valor conservador) y deja el campo de solo
-  lectura; con "Personalizado" se habilita la carga manual (mismo patron que el
-  Manning n por material). Datos en `datos/intensidad_lluvia.py`: **las 24
-  capitales** (23 provincias + CABA) mas ciudades relevantes (Rosario, Mar del
-  Plata, Comodoro Rivadavia, Bahia Blanca, Bariloche, Concordia, Rio Cuarto).
-  Cada registro trae la bandera `estimado`: los 13 valores de la tabla de
-  referencia (fuentes INA/DNV/SMN) van con `estimado=False`; las ciudades
-  agregadas por analogia climatica regional van con `estimado=True` y la
-  **memoria las marca explicitamente** como valor a verificar contra la IDF
-  local. El combo buscable se implementa con `App._combo_buscable`
-  (`combo_buscable` en `ui/widgets/fields.py`).
-- Datos de referencia cargados (Manning, viscosidades, rugosidades).
+- **Manning n por material** y **lluvia por localidad**: al elegir de la lista el
+  valor queda de solo lectura; se edita a mano con "Personalizado". Las
+  localidades con `estimado=True` son estimaciones por analogia regional y se
+  avisan en pantalla y en la memoria.
+- **Aprovechamiento de chapa** (`canales.aprovecha_chapa`): el desarrollo
+  deberia ser un submultiplo de 1.22 m; si no modula se avisa.
+- **Traer de Canales**: Bajantes toma la cantidad de bajadas y el caudal por
+  tramo de la pestana Canales.
 
-## Hoja de ruta (pendiente)
+## Pendiente
 
-1. **Conducciones a presion**: IMPLEMENTADO el calculo (Darcy-Weisbach + Colebrook,
-   `core/presion.py`, `procedimientos/presion.py`, pestana "Presion"). Pendiente: memoria de
-   calculo (formula -> sustitucion -> resultado) y exportacion a Word para esta pestana,
-   red de tramos y bombas/curva del sistema. Nota de datos: `datos/rugosidad.py` trae el PVC
-   con 1e-6 mm (probable confusion de unidades; lo habitual es 0,0015 mm). No cambia el
-   resultado (ambos son hidraulicamente lisos), pero conviene corregirlo con la fuente.
-2. **Integracion con la familia Ingro** (sistema unico).
-3. **Vinculacion con GitHub** (control de versiones) una vez terminada la
-   herramienta.
-
-Ya implementados (antes pendientes): **Conductales** (red pluvial por tramos,
-validada contra la hoja "Conductuales") y **Exportacion a Word** (.docx, con
-super/subindices reales).
+- Presion: red de varios tramos, bombas y curva del sistema.
 
 ## Convenciones y notas tecnicas
 

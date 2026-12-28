@@ -50,10 +50,6 @@ from dataclasses import dataclass, field
 RETORNO_ANOS = 10
 DURACION_DISENO = 10  # [min]
 
-# Opcion del combo que habilita la carga manual de la intensidad.
-LOCALIDAD_PERSONALIZADA = "Personalizado"
-
-
 @dataclass(frozen=True)
 class IntensidadLocal:
     """Intensidades IDF de una localidad para T = RETORNO_ANOS anos.
@@ -96,18 +92,18 @@ _REGISTROS: tuple[IntensidadLocal, ...] = (
        (140, 170), (85, 105), (50, 65), 1300),
     _I("Corrientes (Corrientes)", "Corrientes", "NEA",
        (140, 170), (85, 105), (50, 65), 1300),
-    _I("Concordia (Entre Rios)", "Entre Rios", "Litoral",
+    _I("Concordia (Entre Ríos)", "Entre Ríos", "Litoral",
        (120, 150), (72, 90), (44, 56), 1250, estimado=True),
-    _I("Parana (Entre Rios)", "Entre Rios", "Litoral",
+    _I("Paraná (Entre Ríos)", "Entre Ríos", "Litoral",
        (108, 132), (66, 80), (39, 49), 1000, estimado=True),
     _I("Santa Fe (Santa Fe)", "Santa Fe", "Litoral",
        (110, 135), (68, 82), (40, 50), 1000),
     _I("Rosario (Santa Fe)", "Santa Fe", "Litoral",
        (115, 140), (70, 85), (42, 52), 1050),
     # --- Centro / Pampa ------------------------------------------------------
-    _I("Cordoba (Cordoba)", "Cordoba", "Centro",
+    _I("Córdoba (Córdoba)", "Córdoba", "Centro",
        (100, 125), (60, 75), (35, 45), 800),
-    _I("Rio Cuarto (Cordoba)", "Cordoba", "Centro",
+    _I("Río Cuarto (Córdoba)", "Córdoba", "Centro",
        (100, 125), (60, 75), (35, 45), 800, estimado=True),
     _I("San Luis (San Luis)", "San Luis", "Centro",
        (90, 115), (52, 66), (30, 40), 600, estimado=True),
@@ -119,14 +115,14 @@ _REGISTROS: tuple[IntensidadLocal, ...] = (
        (110, 130), (65, 80), (38, 48), 1100),
     _I("Mar del Plata (Buenos Aires)", "Buenos Aires", "Pampeana",
        (90, 115), (55, 68), (32, 42), 920),
-    _I("Bahia Blanca (Buenos Aires)", "Buenos Aires", "Pampeana",
+    _I("Bahía Blanca (Buenos Aires)", "Buenos Aires", "Pampeana",
        (85, 110), (50, 64), (28, 38), 550, estimado=True),
     # --- NOA -----------------------------------------------------------------
     _I("San Salvador de Jujuy (Jujuy)", "Jujuy", "NOA",
        (95, 120), (55, 70), (32, 42), 900, estimado=True),
     _I("Salta (Salta)", "Salta", "NOA",
        (95, 120), (55, 70), (32, 42), 750),
-    _I("San Miguel de Tucuman (Tucuman)", "Tucuman", "NOA",
+    _I("San Miguel de Tucumán (Tucumán)", "Tucumán", "NOA",
        (120, 150), (75, 95), (45, 60), 980),
     _I("Santiago del Estero (Santiago del Estero)", "Santiago del Estero", "NOA",
        (100, 125), (58, 72), (33, 43), 570, estimado=True),
@@ -140,17 +136,17 @@ _REGISTROS: tuple[IntensidadLocal, ...] = (
     _I("San Juan (San Juan)", "San Juan", "Cuyo",
        (65, 90), (33, 48), (18, 28), 95, estimado=True),
     # --- Patagonia -----------------------------------------------------------
-    _I("Neuquen (Neuquen)", "Neuquen", "Patagonia",
+    _I("Neuquén (Neuquén)", "Neuquén", "Patagonia",
        (35, 50), (20, 30), (12, 18), 200),
-    _I("Viedma (Rio Negro)", "Rio Negro", "Patagonia",
+    _I("Viedma (Río Negro)", "Río Negro", "Patagonia",
        (38, 52), (20, 30), (12, 18), 350, estimado=True),
-    _I("San Carlos de Bariloche (Rio Negro)", "Rio Negro", "Patagonia",
+    _I("San Carlos de Bariloche (Río Negro)", "Río Negro", "Patagonia",
        (30, 48), (17, 27), (10, 16), 900, estimado=True),
     _I("Rawson (Chubut)", "Chubut", "Patagonia",
        (30, 45), (15, 25), (10, 15), 200, estimado=True),
     _I("Comodoro Rivadavia (Chubut)", "Chubut", "Patagonia",
        (30, 45), (15, 25), (10, 15), 240, estimado=True),
-    _I("Rio Gallegos (Santa Cruz)", "Santa Cruz", "Patagonia",
+    _I("Río Gallegos (Santa Cruz)", "Santa Cruz", "Patagonia",
        (28, 42), (14, 22), (9, 14), 250, estimado=True),
     _I("Ushuaia (Tierra del Fuego)", "Tierra del Fuego", "Patagonia",
        (25, 40), (14, 22), (9, 14), 530, estimado=True),

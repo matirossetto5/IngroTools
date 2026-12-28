@@ -7,7 +7,9 @@ from ingro_brand.memoria.modelo import MATEMATICOS, Memoria
 
 
 def a_texto(memoria: Memoria) -> str:
-    lineas: list[str] = []
+    lineas = [f"{k}: {v}" for k, v in memoria.proyecto.encabezado()]
+    if lineas:
+        lineas.append("")
     for b in memoria.bloques:
         if b.tipo == "figura":
             lineas.append(f"[Figura: {b.texto}]" if b.texto else "[Figura]")

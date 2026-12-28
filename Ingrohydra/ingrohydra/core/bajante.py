@@ -83,7 +83,7 @@ def capacidad(diametro_mm: float,
     """
     _validar_llenado(factor_llenado)
     if diametro_mm <= 0:
-        raise ValueError("El diametro de la bajante debe ser mayor que cero.")
+        raise ValueError("El diámetro de la bajante debe ser mayor que cero.")
     if rugosidad_mm <= 0:
         raise ValueError("La rugosidad k_B debe ser mayor que cero.")
 

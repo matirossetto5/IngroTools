@@ -1,8 +1,7 @@
 """
-Viscosidades cinematicas de fluidos comunes [m2/s].
+Viscosidades cinematicas [m2/s] y densidades [kg/m3] de fluidos comunes, a ~20 C.
 
-Fuente: hoja "Datos" de la planilla de origen. Para convertir a sistema
-ingles (ft2/s) dividir el valor entre 0.0929.
+Fuente: hoja "Datos" de la planilla de origen.
 """
 
 # fluido -> viscosidad cinematica nu [m2/s]
@@ -11,10 +10,18 @@ VISCOSIDAD_CINEMATICA = {
     "Gasolina": 0.648e-6,
     "Aceite lubricante": 122e-6,
     "Glicerina": 663e-6,
-    "Alcohol etilico": 1.54e-6,
+    "Alcohol etílico": 1.54e-6,
 }
 
-_FACTOR_A_FT2S = 0.0929
+# fluido -> densidad [kg/m3]: pasa la perdida de carga [m de columna de fluido] a presion [kPa].
+# Valores de tabla habituales a 20 C (White, "Mecanica de fluidos", apendice A).
+DENSIDAD = {
+    "Agua": 998.0,
+    "Gasolina": 680.0,
+    "Aceite lubricante": 890.0,
+    "Glicerina": 1260.0,
+    "Alcohol etílico": 789.0,
+}
 
 
 def viscosidad(fluido: str) -> float:
@@ -22,6 +29,6 @@ def viscosidad(fluido: str) -> float:
     return VISCOSIDAD_CINEMATICA[fluido]
 
 
-def a_sistema_ingles(nu_m2s: float) -> float:
-    """Convierte viscosidad de m2/s a ft2/s."""
-    return nu_m2s / _FACTOR_A_FT2S
+def densidad(fluido: str) -> float:
+    """Densidad [kg/m3] del fluido indicado."""
+    return DENSIDAD[fluido]

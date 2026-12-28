@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
-    QCompleter,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -30,6 +29,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from ingro_brand.buscable import hacer_buscable
 
 from ..cargas import carga_correa_local, pasos_de_combinacion, pasos_hipotesis
 from ..catalogo import CATALOGO_C, CATALOGO_Z, buscar_c, buscar_z
@@ -281,12 +282,7 @@ class EditorCorrea(QWidget):
         tipos.addStretch()
         f_cat.addRow(tipos)
         self.combo_cat = QComboBox()
-        self.combo_cat.setEditable(True)
-        self.combo_cat.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        completer = self.combo_cat.completer()
-        completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        hacer_buscable(self.combo_cat)
         f_cat.addRow("Perfil (escribí para filtrar)", self.combo_cat)
         self.btn_proponer = QPushButton("Proponer sección de catálogo…")
         self.btn_proponer.clicked.connect(self._proponer_seccion_catalogo)

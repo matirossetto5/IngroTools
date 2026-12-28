@@ -1,8 +1,8 @@
 import React from 'react';
 import { Boton, Dos, Grupo, Numero, Texto } from '@comun/ui';
-import type { Catalogos, DatosBajantes } from '../types';
+import type { Catalogos, DatosBajantes, Resultado } from '../types';
 
-export const Bajantes: React.FC<{ d: DatosBajantes; onChange: (d: DatosBajantes) => void; cat: Catalogos }> = ({ d, onChange, cat }) => {
+export const Bajantes: React.FC<{ d: DatosBajantes; onChange: (d: DatosBajantes) => void; cat: Catalogos; canales?: Resultado['porBajada'] }> = ({ d, onChange, cat, canales }) => {
   const f = Number(d.factor.replace(',', '.'));
   const fueraDeNorma = Number.isFinite(f) && f > 0.33;
   const setTramo = (i: number, p: Partial<DatosBajantes['tramos'][number]>) =>
@@ -27,7 +27,14 @@ export const Bajantes: React.FC<{ d: DatosBajantes; onChange: (d: DatosBajantes)
             <Boton aria-label="Quitar tramo" disabled={d.tramos.length === 1} onClick={() => onChange({ ...d, tramos: d.tramos.filter((_, j) => j !== i) })}>✕</Boton>
           </div>
         ))}
-        <Boton onClick={() => onChange({ ...d, tramos: [...d.tramos, { nombre: `Bajada ${d.tramos.length + 1}`, aporteLs: '5' }] })}>+ Agregar tramo</Boton>
+        <div className="flex flex-wrap gap-2">
+          <Boton onClick={() => onChange({ ...d, tramos: [...d.tramos, { nombre: `Bajada ${d.tramos.length + 1}`, aporteLs: '5' }] })}>+ Agregar tramo</Boton>
+          {canales && (
+            <Boton title="Reemplaza la lista por las bajadas de la pestaña Canales" onClick={() => onChange({ ...d, tramos: Array.from({ length: canales.cantidad }, (_, i) => ({ nombre: `Bajada ${i + 1}`, aporteLs: canales.ls.toFixed(2) })) })}>
+              Traer de Canales ({canales.cantidad} × {canales.ls.toFixed(2)} l/s)
+            </Boton>
+          )}
+        </div>
       </Grupo>
     </div>
   );

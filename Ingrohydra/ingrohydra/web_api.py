@@ -17,6 +17,7 @@ si no está instalado se reemplaza por un sustituto vacío (`_sin_matplotlib`).
 from __future__ import annotations
 
 import json
+import math
 import sys
 import types
 from typing import Any
@@ -24,10 +25,12 @@ from typing import Any
 from .core import bajante as _bajante
 from .core import cubierta as _cubierta
 from .core.lluvia import aporte as _aporte
+from .core.presion import REGIMENES
 from .datos import bajantes as _d_bajantes
 from .datos import conductales as _d_conductales
 from .datos import intensidad_lluvia as _d_lluvia
 from .datos import manning as _d_manning
+from .datos import presion as _d_presion
 from .datos import rugosidad as _d_rugosidad
 from .datos import viscosidad as _d_viscosidad
 from .procedimientos import bajantes as _p_bajantes
@@ -36,8 +39,6 @@ from .procedimientos import conductales as _p_conductales
 from .procedimientos import presion as _p_presion
 
 PERSONALIZADO = "Personalizado"
-PESTANAS = ("canales", "bajantes", "conductales", "presion")
-NOMBRES = {"canales": "Canal", "bajantes": "Bajantes", "conductales": "Conductales", "presion": "Presión"}
 
 
 # ------------------------------------------------------------------ entorno (sin matplotlib)
@@ -96,9 +97,9 @@ def catalogos() -> str:
                      "rugosidadDefecto": _bajante.RUGOSIDAD_DEFECTO_MM,
                      "recomendados": [[f, t] for f, t in _bajante.FACTORES_RECOMENDADOS]},
         "conductales": {"diametros": _d_conductales.diametros_comerciales(),
-                        "precios": {str(int(d)): p for d, p in _d_conductales.PRECIO_POR_METRO.items()}},
+                        "maximoTramos": MAX_TRAMOS},
         "presion": {"velocidadMaxDefecto": _p_presion.VELOCIDAD_MAX_DEFECTO,
-                    "diametros": _d_conductales.diametros_comerciales(),
+                    "diametros": _d_presion.DIAMETROS_MM,
                     "fluidoDefecto": _p_presion.FLUIDO_DEFECTO},
         "anchoChapa": _p_canales.ANCHO_CHAPA_COMERCIAL,
     }
@@ -106,19 +107,53 @@ def catalogos() -> str:
 
 
 # ------------------------------------------------------------------ utilidades
+# Nombre de cada dato como lo ve el usuario en el formulario, para los mensajes de error.
+ETIQUETAS = {
+    "pendiente": "Pendiente", "n": "Coef. de Manning n", "base": "Base b", "altura": "Altura",
+    "alturaIzq": "Altura pared izquierda", "alturaDer": "Altura pared derecha", "pestanaIzq": "Pestaña izquierda",
+    "pestanaDer": "Pestaña derecha", "factorPct": "Factor de capacidad", "anchoSuperior": "Ancho superior T",
+    "diametro": "Diámetro", "llenado": "Grado de llenado y/D", "nTramos": "Cantidad de tramos (bajadas)",
+    "largo": "Largo", "ancho": "Ancho", "area": "Área A", "intensidad": "Intensidad I",
+    "coef": "Coef. de escurrimiento C", "aporteLs": "Aporte", "factor": "Factor de llenado f",
+    "rugosidad": "Rugosidad de pared k", "longitud": "Longitud", "cantidad": "Cantidad en paralelo",
+    "cotaProyecto": "Cota de proyecto Cp", "cotaInicial": "Cota inicial del caño Ci", "caudalLs": "Caudal Q",
+    "cargaDisponible": "Carga disponible",
+    "sumaK": "Σ K (accesorios)", "velocidadMax": "Velocidad máxima", "perdidaMax": "Pérdida máxima",
+}
+MAX_TRAMOS = 200  # más bajadas o tramos que esto es un error de tipeo (y armar el esquema no terminaría nunca)
+
+
 def _num(d: dict, clave: str, defecto: float | None = None) -> float:
-    valor = d.get(clave, defecto)
-    if valor is None or valor == "":
-        raise ValueError(f"Falta el dato «{clave}».")
+    valor, etiqueta = d.get(clave, defecto), ETIQUETAS.get(clave, clave)
+    if valor is None or str(valor).strip() == "":
+        raise ValueError(f"Falta el dato «{etiqueta}».")
     try:
-        return float(str(valor).replace(",", "."))
+        numero = float(str(valor).replace(",", "."))
     except ValueError as exc:
-        raise ValueError(f"El dato «{clave}» no es un número válido.") from exc
+        raise ValueError(f"«{etiqueta}» no es un número válido.") from exc
+    if not math.isfinite(numero):
+        raise ValueError(f"«{etiqueta}» no es un número válido.")
+    return numero
+
+
+def _entero(d: dict, clave: str, defecto: int, maximo: int = MAX_TRAMOS) -> int:
+    numero = _num(d, clave, defecto)
+    if numero != int(numero) or not 1 <= numero <= maximo:
+        raise ValueError(f"«{ETIQUETAS.get(clave, clave)}» tiene que ser un número entero entre 1 y {maximo}.")
+    return int(numero)
+
+
+def _pct(d: dict, defecto: float) -> float:
+    """Factor de capacidad como fracción."""
+    factor = _num(d, "factorPct", defecto) / 100.0
+    if not 0 < factor <= 1:
+        raise ValueError("El factor de capacidad debe estar entre 0 y 100 % (sin incluir el 0).")
+    return factor
 
 
 def _num_opc(d: dict, clave: str) -> float | None:
     valor = d.get(clave)
-    return None if valor in (None, "") else _num(d, clave)
+    return None if valor is None or not str(valor).strip() else _num(d, clave)
 
 
 def _ident(d: dict) -> dict[str, str]:
@@ -149,7 +184,7 @@ def _resolver_canal(d: dict):
             altura_izq = altura_der = _num(r, "altura")
         else:
             altura_izq, altura_der = _num(r, "alturaIzq"), _num(r, "alturaDer")
-        factor = _num(r, "factorPct", 50) / 100.0
+        factor = _pct(r, 50)
         tirante = factor * min(altura_izq, altura_der)
         res = _p_canales.rectangular(
             _num(r, "base"), tirante, pendiente, n, factor=1.0, altura_izq=altura_izq, altura_der=altura_der,
@@ -159,7 +194,9 @@ def _resolver_canal(d: dict):
     if tipo == "trapezoidal":
         t = d.get("trapezoidal", {})
         base, ancho_sup, altura = _num(t, "base"), _num(t, "anchoSuperior"), _num(t, "altura")
-        factor = _num(t, "factorPct", 50) / 100.0
+        if altura <= 0:
+            raise ValueError("La altura del canal debe ser mayor que cero.")
+        factor = _pct(t, 50)
         tirante = factor * altura
         talud = ((ancho_sup - base) / 2) / altura
         res = _p_canales.trapezoidal(base, tirante, talud, pendiente, n, factor=1.0)
@@ -169,7 +206,7 @@ def _resolver_canal(d: dict):
     if tipo == "circular":
         c = d.get("circular", {})
         return _p_canales.circular(_num(c, "diametro"), _num(c, "llenado"), pendiente, n,
-                                   factor=_num(c, "factorPct", 100) / 100.0)
+                                   factor=_pct(c, 100))
     raise ValueError(f"Tipo de canal desconocido: {tipo}")
 
 
@@ -179,7 +216,7 @@ def _derivados(d: dict) -> str:
     if tipo == "trapezoidal":
         t = d.get("trapezoidal", {})
         altura = _num(t, "altura")
-        factor = _num(t, "factorPct", 50) / 100.0
+        factor = _pct(t, 50)
         talud = ((_num(t, "anchoSuperior") - _num(t, "base")) / 2) / altura
         tirante = factor * altura
         texto = (f"Talud Z = {talud:.3f} (H:1V) · tirante de diseño y = {tirante:.3f} m = {factor * 100:.0f}% de "
@@ -187,7 +224,7 @@ def _derivados(d: dict) -> str:
         return texto + (" → el ancho superior debe ser ≥ la base" if talud < 0 else "")
     if tipo == "rectangular":
         r = d.get("rectangular", {})
-        factor = _num(r, "factorPct", 50) / 100.0
+        factor = _pct(r, 50)
         h_min = _num(r, "altura") if r.get("mismaAltura", True) else min(_num(r, "alturaIzq"), _num(r, "alturaDer"))
         return (f"Tirante de diseño y = {factor * h_min:.3f} m = {factor * 100:.0f}% de {h_min:.3f} m "
                 f"(revancha {h_min - factor * h_min:.3f} m)")
@@ -212,14 +249,14 @@ def _geometria_dibujo(d: dict) -> tuple[str, dict]:
             altura_izq = altura_der = _num(r, "altura")
         else:
             altura_izq, altura_der = _num(r, "alturaIzq"), _num(r, "alturaDer")
-        factor = _num(r, "factorPct", 50) / 100.0
+        factor = _pct(r, 50)
         return "Canal rectangular", {
             "base": _num(r, "base"), "tirante": factor * min(altura_izq, altura_der), "altura_izq": altura_izq,
             "altura_der": altura_der, "pestana_izq": _num(r, "pestanaIzq", 0), "pestana_der": _num(r, "pestanaDer", 0)}
     if tipo == "trapezoidal":
         t = d.get("trapezoidal", {})
         base, altura, ancho_sup = _num(t, "base"), _num(t, "altura"), _num(t, "anchoSuperior")
-        factor = _num(t, "factorPct", 50) / 100.0
+        factor = _pct(t, 50)
         return "Canal trapezoidal", {"base": base, "altura": altura, "tirante": factor * altura,
                                      "talud": ((ancho_sup - base) / 2) / altura if altura else 0.0}
     c = d.get("circular", {})
@@ -230,7 +267,7 @@ def _calcular_canales(d: dict) -> dict[str, Any]:
     ident = _ident(d)
     res = _resolver_canal(d)
     a = d.get("aporte", {})
-    n_tramos = int(_num(a, "nTramos", 1))
+    n_tramos = _entero(a, "nTramos", 1)
     faldon = None
     if a.get("modo", "directa") == "faldon":
         faldon = _cubierta.cubierta(_num(a, "largo"), _num(a, "ancho"), n_tramos)
@@ -250,7 +287,8 @@ def _calcular_canales(d: dict) -> dict[str, Any]:
         _fila("Velocidad V", f"{res.velocidad:.3f}", "m/s"),
         _fila("Caudal del canal Q", f"{res.caudal:.5f}", "m³/s"),
         _fila("Caudal a evacuar (por tramo)", f"{q_evacuar:.5f}", "m³/s"),
-        _fila("Eficiencia Q canal / Q a evacuar", f"{res.caudal / q_evacuar:.2f}" if q_evacuar > 0 else "—"),
+        _fila("Eficiencia Q canal / Q a evacuar",
+              _m_canal.texto_eficiencia(res.caudal / q_evacuar if q_evacuar > 0 else float("inf"))),
     ]
     if "tirante" in det:
         filas.insert(0, _fila("Tirante de diseño y", f"{det['tirante']:.4f}", "m"))
@@ -260,7 +298,7 @@ def _calcular_canales(d: dict) -> dict[str, Any]:
         if not ok:
             filas.append(_fila("Aviso de chapa", f"No modula con la chapa de 1,22 m; ideal {ideal:.3f} m "
                                f"({piezas} piezas por chapa)"))
-    segmentos = _m_canal.memoria_segmentos(res, aporte, n_tramos, faldon, ident, localidad)
+    segmentos = _m_canal.memoria_segmentos(res, aporte, n_tramos, faldon, localidad)
     esquemas = [
         _esquema("Sección del canal", lambda: _esq.svg_canal(*_geometria_dibujo(d), verifica=verifica)),
         _esquema("Captación: techo → canaleta", lambda: _esq.svg_captacion(
@@ -272,6 +310,7 @@ def _calcular_canales(d: dict) -> dict[str, Any]:
         "resumen": {"verifica": verifica,
                     "texto": f"Q canal = {res.caudal:.4f} m³/s · Q a evacuar = {q_evacuar:.4f} m³/s"},
         "derivados": _derivados(d), "filas": filas, "avisos": [],
+        "porBajada": {"cantidad": n_tramos, "ls": round(q_evacuar * 1000.0, 3)},
         **_salida_memoria("Canal", segmentos, ident),
     }
 
@@ -290,7 +329,7 @@ def _calcular_bajantes(d: dict) -> dict[str, Any]:
         raise ValueError("Agregá al menos un tramo.")
     factor, rugosidad = _num(d, "factor"), _num(d, "rugosidad")
     resultados = _p_bajantes.dimensionar_tramos(aportes, factor, rugosidad)
-    segmentos = _m_bajantes.memoria_bajantes_segmentos(resultados, factor, rugosidad, ident)
+    segmentos = _m_bajantes.memoria_bajantes_segmentos(resultados, factor, rugosidad)
     todos = all(r.verifica for r in resultados)
     return {
         "esquemas": [e for e in [_esquema("Bajantes y sección crítica (flujo anular)",
@@ -299,7 +338,7 @@ def _calcular_bajantes(d: dict) -> dict[str, Any]:
                     "texto": f"{sum(r.verifica for r in resultados)} de {len(resultados)} tramos verifican"},
         "tabla": {"columnas": ["Tramo", "Nominal", "Ø interno [mm]", "Capacidad [l/s]", "Eficiencia", "Verifica"],
                   "filas": [[r.tramo, str(r.nominal), f"{r.diametro_mm:.1f}", f"{r.detalle['capacidad_ls']:.2f}",
-                             f"{r.eficiencia:.2f}", "OK" if r.verifica else "NO"] for r in resultados],
+                             _m_canal.texto_eficiencia(r.eficiencia), "OK" if r.verifica else "NO"] for r in resultados],
                   "columnaVerifica": 5},
         "avisos": [f"{r.tramo}: ningún diámetro comercial alcanza; desdoblar el tramo o subir el factor de llenado."
                    for r in resultados if not r.verifica],
@@ -317,7 +356,7 @@ def _calcular_conductales(d: dict) -> dict[str, Any]:
             tramos.append(_p_conductales.TramoConductal(
                 nombre=nombre, longitud=_num(t, "longitud"), ancho_influencia=_num(t, "ancho"),
                 largo_influencia=_num(t, "largo"), diametro_mm=_num_opc(t, "diametro"),
-                pendiente=_num(t, "pendiente"), n=_num(t, "n"), cantidad=int(_num(t, "cantidad", 1)),
+                pendiente=_num(t, "pendiente"), n=_num(t, "n"), cantidad=_entero(t, "cantidad", 1),
                 cota_proyecto=_num(t, "cotaProyecto", 0), cota_inicial=_num_opc(t, "cotaInicial")))
         except ValueError as exc:
             raise ValueError(f"Tramo «{nombre}»: {exc}") from exc
@@ -325,26 +364,21 @@ def _calcular_conductales(d: dict) -> dict[str, Any]:
         raise ValueError("Agregá al menos un tramo.")
     intensidad = _num(d, "intensidad")
     resultados = _p_conductales.calcular_red(tramos, intensidad)
-    costos = _p_conductales.resumen_costos(resultados)
-    if costos["costo_total"] > 0 or costos["sin_precio"]:
-        texto_costos = f"Longitud total: {costos['longitud_total']:.1f} m · Costo total: ${costos['costo_total']:,.0f}"
-        if costos["sin_precio"]:
-            texto_costos += " · Sin precio cargado: " + ", ".join(f"Ø{x:.0f}" for x in costos["sin_precio"]) + " mm"
-    else:
-        texto_costos = f"Longitud total: {costos['longitud_total']:.1f} m"
-    segmentos = _m_conductales.memoria_conductales_segmentos(resultados, intensidad, ident)
+    precios = {float(k): _num({f"Precio del caño Ø{k}": v}, f"Precio del caño Ø{k}")
+               for k, v in (d.get("precios") or {}).items() if str(v).strip()}
+    segmentos = _m_conductales.memoria_conductales_segmentos(resultados, intensidad, precios)
     todos = all(r.verifica for r in resultados)
     t0 = tramos[0]
     perfil = _esquema("Perfil longitudinal de la red", lambda: _esq.svg_conductales(
         resultados, {"I": intensidad, "S": t0.pendiente, "n": t0.n, "cantidad": t0.cantidad}))
     return {
         "esquemas": [perfil] if perfil else [],
-        "resumen": {"verifica": todos, "texto": texto_costos},
+        "resumen": {"verifica": todos, "texto": _p_conductales.texto_costos(resultados, precios)},
         "tabla": {"columnas": ["Tramo", "Sta [m²]", "Ø [mm]", "V [m/s]", "Q evacuar [m³/s]", "Q cap. [m³/s]",
                                "Ef", "Verifica", "Cota final [m]", "Tapada [m]"],
                   "filas": [[r.nombre, f"{r.superficie_acumulada:.1f}", f"{r.diametro_mm:.0f}",
                              f"{r.velocidad:.2f}", f"{r.caudal_evacuar:.4f}", f"{r.capacidad:.4f}",
-                             f"{r.eficiencia:.2f}", "OK" if r.verifica else "NO",
+                             _m_canal.texto_eficiencia(r.eficiencia), "OK" if r.verifica else "NO",
                              f"{r.cota_final:.2f}", f"{r.tapada:.2f}"] for r in resultados],
                   "columnaVerifica": 7},
         "avisos": [f"{r.nombre}: {a}" for r in resultados for a in r.avisos],
@@ -356,40 +390,47 @@ def _calcular_conductales(d: dict) -> dict[str, Any]:
 def _calcular_presion(d: dict) -> dict[str, Any]:
     ident = _ident(d)
     fluido, material = d.get("fluido", _p_presion.FLUIDO_DEFECTO), d.get("material", "PVC")
-    caudal, longitud, suma_k = _num(d, "caudalLs"), _num(d, "longitud"), _num(d, "sumaK", 0)
+    longitud, suma_k = _num(d, "longitud"), _num(d, "sumaK", 0)
+    carga = _num(d, "cargaDisponible") if d.get("modo") == "caudal" else None
     v_max = _num(d, "velocidadMax", _p_presion.VELOCIDAD_MAX_DEFECTO)
     p_max = _num_opc(d, "perdidaMax") or None
-    texto_d = str(d.get("diametro", "") or "").strip().replace(",", ".")
+    texto_d = str(d.get("diametro", "") or "").strip()
     automatico = texto_d in ("", "auto")
-    if automatico:
+    caudal = 0.0 if carga is not None else _num(d, "caudalLs")
+    if carga is not None:
+        if automatico:
+            raise ValueError("Para calcular el caudal hay que indicar el diámetro interno.")
+        res = _p_presion.caudal_disponible(carga, _num(d, "diametro"), longitud, material, fluido, suma_k)
+    elif automatico:
         res = _p_presion.seleccionar_diametro(caudal, longitud, material, fluido, suma_k, v_max, p_max)
         if res is None:
             raise ValueError("Ningún diámetro de la lista cumple la velocidad y la pérdida máximas.")
     else:
-        res = _p_presion.calcular_tramo(caudal, float(texto_d), longitud, material, fluido, suma_k)
+        res = _p_presion.calcular_tramo(caudal, _num(d, "diametro"), longitud, material, fluido, suma_k)
     cumple_v = res.velocidad <= v_max
     cumple_h = p_max is None or res.perdida_total <= p_max
     filas = [
+        _fila("Caudal Q", f"{res.caudal * 1000:.3f}", "l/s"),
         _fila("Diámetro interno", f"{res.diametro * 1000:g}", "mm"),
         _fila("Velocidad V", f"{res.velocidad:.3f}", "m/s"),
         _fila("Reynolds Re", f"{res.reynolds:,.0f}"),
-        _fila("Régimen", res.regimen),
+        _fila("Régimen", REGIMENES[res.regimen]),
         _fila("Rugosidad relativa e/D", f"{res.rugosidad_relativa:.6f}"),
         _fila("Factor de fricción f (Colebrook)", f"{res.factor_friccion:.5f}"),
         _fila("Pérdida por fricción hf", f"{res.perdida_friccion:.3f}", "m"),
         _fila("Pérdida localizada hm", f"{res.perdida_localizada:.3f}", "m"),
         _fila("Pérdida total H", f"{res.perdida_total:.3f}", "m"),
         _fila("Gradiente J = hf/L", f"{res.gradiente:.5f}", "m/m"),
-        _fila("Caída de presión", f"{res.presion_perdida_kpa():.2f}", "kPa"),
+        _fila("Caída de presión", f"{res.presion_perdida_kpa(_d_viscosidad.densidad(fluido)):.2f}", "kPa"),
     ]
     segmentos = _m_presion.memoria_presion_segmentos(
         res, fluido, material, _p_presion.rugosidad_mm(material), _d_viscosidad.viscosidad(fluido),
-        suma_k, v_max, p_max, automatico, ident)
+        suma_k, v_max, p_max, automatico, carga)
     energia = _esquema("Líneas de energía y piezométrica", lambda: _esq.svg_presion(res, cumple_v and cumple_h))
     return {
         "esquemas": [energia] if energia else [],
         "resumen": {"verifica": cumple_v and cumple_h,
-                    "texto": f"Ø {res.diametro * 1000:g} mm · V = {res.velocidad:.2f} m/s · "
+                    "texto": f"Q = {res.caudal * 1000:.2f} l/s · Ø {res.diametro * 1000:g} mm · V = {res.velocidad:.2f} m/s · "
                              f"pérdida total = {res.perdida_total:.2f} m"},
         "filas": filas,
         "avisos": ["Régimen de transición: resultado orientativo."] if res.regimen == "transicion" else [],

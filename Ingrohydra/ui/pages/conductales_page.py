@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ingrohydra.reporte.memoria import texto_eficiencia
+from ingrohydra.datos import conductales as datos_conductales
 from ingrohydra.datos import intensidad_lluvia as datos_lluvia
 from ingrohydra.procedimientos import conductales as proc_conductales
 from ingrohydra.reporte import memoria_conductales as memoria_cond
@@ -32,7 +33,7 @@ from ingro_brand.ventana import PanelExportar
 from ingrohydra.reporte import comun as reporte_comun
 
 from ..widgets.diagrama import DiagramaConductales
-from ..widgets.fields import aviso_lluvia, combo_buscable, spin_float
+from ..widgets.fields import aviso_lluvia, combo_buscable, leer_numero, spin_float
 from ..widgets.memoria_view import render_memoria
 
 PERSONALIZADO = "Personalizado"
@@ -47,7 +48,7 @@ _COLUMNAS_OUT = [
     "Ef.", "Verifica", "Cf (m)", "Tapada (m)",
 ]
 
-_DEFECTOS = ["Tramo 1", "10", "5", "4", "", "0.010", "0.009", "1", "0.00", ""]
+_DEFECTOS = ["Tramo 1", "10", "5", "4", "", "0.010", "0.009", "1", "0.00", "-0.80"]
 
 
 class ConductalesPage(QWidget):
@@ -55,7 +56,6 @@ class ConductalesPage(QWidget):
         super().__init__(parent)
         # Callable que devuelve el dict Obra/Comitente/Profesional (o None).
         self._identificacion = identificacion or (lambda: None)
-        self._ultimos_resultados = None
         self._ultimos_segmentos = None
         self._figuras: list = []  # (leyenda, copia del diagrama) del último cálculo
 
@@ -107,6 +107,21 @@ class ConductalesPage(QWidget):
         tabla_layout.addLayout(botones_tabla)
         layout.addWidget(tabla_grupo)
 
+        precios_grupo = QGroupBox("Precios por metro de caño (opcional, para el presupuesto)")
+        precios_layout = QVBoxLayout(precios_grupo)
+        diametros = datos_conductales.diametros_comerciales()
+        self.precios = QTableWidget(len(diametros), 2)
+        self.precios.setHorizontalHeaderLabels(["Ø (mm)", "Precio ($/m)"])
+        self.precios.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.precios.verticalHeader().setVisible(False)
+        self.precios.setMaximumHeight(170)
+        for fila, d in enumerate(diametros):
+            nominal = QTableWidgetItem(f"{d:g}")
+            nominal.setFlags(Qt.ItemIsEnabled)
+            self.precios.setItem(fila, 0, nominal)
+        precios_layout.addWidget(self.precios)
+        layout.addWidget(precios_grupo)
+
         self.boton_calcular = QPushButton("Calcular")
         self.boton_calcular.setObjectName("primaryButton")
         self.boton_calcular.clicked.connect(self._calcular)
@@ -145,9 +160,6 @@ class ConductalesPage(QWidget):
         botones = QHBoxLayout()
         self.panel_exportar = PanelExportar(self.memoria_actual, "memoria_conductales")
         self.panel_exportar.set_habilitado(False)
-        self.boton_pdf = self.panel_exportar.botones["pdf"]
-        self.boton_word = self.panel_exportar.botones["docx"]
-        self.boton_txt = self.panel_exportar.botones["txt"]
         botones.addWidget(self.panel_exportar)
         botones.addStretch()
 
@@ -189,20 +201,20 @@ class ConductalesPage(QWidget):
         for fila in range(self.tabla.rowCount()):
             nombre = self._texto(fila, 0) or f"Tramo {fila + 1}"
             try:
-                longitud = float(self._texto(fila, 1))
-                ancho_influencia = float(self._texto(fila, 2))
-                largo_influencia = float(self._texto(fila, 3))
+                longitud = leer_numero(self._texto(fila, 1))
+                ancho_influencia = leer_numero(self._texto(fila, 2))
+                largo_influencia = leer_numero(self._texto(fila, 3))
                 diametro_txt = self._texto(fila, 4)
-                diametro_mm = float(diametro_txt) if diametro_txt else None
-                pendiente = float(self._texto(fila, 5))
-                n = float(self._texto(fila, 6))
-                cantidad = int(float(self._texto(fila, 7)))
-                cota_proyecto = float(self._texto(fila, 8) or 0.0)
+                diametro_mm = leer_numero(diametro_txt) if diametro_txt else None
+                pendiente = leer_numero(self._texto(fila, 5))
+                n = leer_numero(self._texto(fila, 6))
+                cantidad = int(self._texto(fila, 7))
+                cota_proyecto = leer_numero(self._texto(fila, 8) or "0")
                 cota_inicial_txt = self._texto(fila, 9)
-                cota_inicial = float(cota_inicial_txt) if cota_inicial_txt else None
+                cota_inicial = leer_numero(cota_inicial_txt) if cota_inicial_txt else None
             except ValueError:
                 QMessageBox.warning(self, "Datos inválidos",
-                                     f"Revisá los valores numéricos del tramo '{nombre}'.")
+                                     f"Revisá los valores numéricos del tramo «{nombre}» (la cantidad es un entero).")
                 return None
             tramos.append(proc_conductales.TramoConductal(
                 nombre=nombre, longitud=longitud, ancho_influencia=ancho_influencia,
@@ -211,6 +223,21 @@ class ConductalesPage(QWidget):
                 cota_proyecto=cota_proyecto, cota_inicial=cota_inicial,
             ))
         return tramos
+
+    def _leer_precios(self) -> dict[float, float] | None:
+        """{diámetro: $/m} de los precios cargados; None (y un aviso) si alguno no es un número."""
+        precios = {}
+        for fila, d in enumerate(datos_conductales.diametros_comerciales()):
+            item = self.precios.item(fila, 1)
+            texto = item.text().strip() if item else ""
+            if not texto:
+                continue
+            try:
+                precios[d] = leer_numero(texto)
+            except ValueError:
+                QMessageBox.warning(self, "Datos inválidos", f"El precio del caño Ø{d:g} no es un número válido.")
+                return None
+        return precios
 
     def memoria_actual(self):
         """Memoria del último cálculo en el formato común (None si todavía no se calculó)."""
@@ -232,6 +259,9 @@ class ConductalesPage(QWidget):
             return
 
         intensidad = self.intensidad.value()
+        precios = self._leer_precios()
+        if precios is None:
+            return
         try:
             resultados = proc_conductales.calcular_red(tramos, intensidad)
         except ValueError as exc:
@@ -252,24 +282,14 @@ class ConductalesPage(QWidget):
                     item.setForeground(Qt.darkGreen if r.verifica else Qt.darkRed)
                 self.tabla_resultado.setItem(fila, col, item)
 
-        costos = proc_conductales.resumen_costos(resultados)
-        if costos["costo_total"] > 0 or costos["sin_precio"]:
-            texto = (f"Longitud total: {costos['longitud_total']:.1f} m · "
-                     f"Costo total: ${costos['costo_total']:,.0f}")
-            if costos["sin_precio"]:
-                faltan = ", ".join(f"Ø{d:.0f}" for d in costos["sin_precio"])
-                texto += f" · Sin precio cargado: {faltan} mm"
-            self.resumen_costos.setText(texto)
-        else:
-            self.resumen_costos.setText(f"Longitud total: {costos['longitud_total']:.1f} m")
+        self.resumen_costos.setText(proc_conductales.texto_costos(resultados, precios))
 
         avisos = [f"⚠ {r.nombre}: {a}" for r in resultados for a in r.avisos]
         self.avisos_tramos.setText("\n".join(avisos))
         self.avisos_tramos.setVisible(bool(avisos))
 
         segmentos = memoria_cond.memoria_conductales_segmentos(
-            resultados, intensidad, self._identificacion())
-        self._ultimos_resultados = resultados
+            resultados, intensidad, precios)
         self._ultimos_segmentos = segmentos
         render_memoria(self.memoria_browser, segmentos)
 

@@ -127,11 +127,6 @@ def _volcar(documento, b) -> None:
     t = b.tipo
     if t == "sep":
         documento.add_paragraph()
-    elif t in ("bar", "secbar"):
-        p = documento.add_paragraph("─" * 60)
-        for r in p.runs:
-            r.font.size = Pt(6)
-            r.font.color.rgb = RGBColor.from_string("C3D0DD")
     elif t == "titulo":
         p = documento.add_heading(b.texto.strip(), level=1)
         for r in p.runs:

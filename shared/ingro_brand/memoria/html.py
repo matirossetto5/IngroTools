@@ -59,12 +59,15 @@ def _imagen_uri(imagen) -> str | None:
 def bloques_a_html(memoria: Memoria) -> str:
     """Cuerpo de la memoria (un <div>), con los mismos colores por tipo que el Word y el PDF."""
     p = ['<div style="font-family:\'Segoe UI\',sans-serif;font-size:13px;">']
+    datos = memoria.proyecto.encabezado()
+    if datos:
+        p.append('<table border="0" cellspacing="0" cellpadding="2" style="border-collapse:collapse;">' + "".join(
+            f'<tr><td style="color:#64738a;">{_html.escape(k)}</td><td><b>{_html.escape(v)}</b></td></tr>'
+            for k, v in datos) + "</table>")
     for b in memoria.bloques:
         color = COLORES.get(b.tipo, "#33424F")
         if b.tipo in ("sep",):
             p.append('<div style="height:6px;"></div>')
-        elif b.tipo in ("bar", "secbar"):
-            p.append(f'<hr style="border:0;border-top:1px solid {"#c9d1db" if b.tipo == "bar" else "#9aa5b1"};"/>')
         elif b.tipo in MATEMATICOS:
             peso = "font-weight:700;" if b.tipo == "resultado" else ""
             p.append(f'<div style="font-family:\'Cambria\',\'Georgia\',serif;font-style:italic;color:{color};{peso}'
