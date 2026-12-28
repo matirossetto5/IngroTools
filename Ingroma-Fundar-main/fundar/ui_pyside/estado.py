@@ -1,15 +1,9 @@
 """Estado compartido entre las pestañas de la interfaz PySide6.
 
-Decisión de arquitectura (ver ESTADO_MIGRACION_PYSIDE6.md): un único objeto
-`EstadoFundacion` guarda los datos de entrada —los mismos `campos: dict` de
-texto y la lista de `hipotesis` que ya consume `fundar.controlador`— y las
-pestañas lo leen y lo modifican. Cada cambio agenda un recálculo con retardo
-(debounce, como la Tkinter original), así que no hace falta un botón «Calcular»
-por pestaña: cualquier edición, en la pestaña que sea, actualiza el resultado
-que ven todas.
-
-El motor no se toca: `calcular_desde_hipotesis` sigue recibiendo y devolviendo
-lo de siempre."""
+Un único objeto `EstadoFundacion` guarda los datos de entrada —los mismos `campos: dict`
+de texto y la lista de `hipotesis` que consume `fundar.controlador`— y las pestañas lo leen
+y lo modifican. Cada cambio agenda un recálculo con retardo, así que no hace falta un botón
+«Calcular» por pestaña: cualquier edición actualiza el resultado que ven todas."""
 
 from __future__ import annotations
 

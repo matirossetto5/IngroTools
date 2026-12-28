@@ -24,17 +24,18 @@ except AttributeError:
     pass
 
 from gui.ejecutar_edificio_sprfv import _NOMBRES_CLASIFICACION, ejecutar
+from gui.numeros import a_numero
 
 
 def _pedir_float(mensaje: str, por_defecto: float) -> float:
     while True:
-        entrada = input(f"{mensaje} [{por_defecto}]: ").strip().replace(",", ".")
+        entrada = input(f"{mensaje} [{por_defecto}]: ").strip()
         if entrada == "":
             return por_defecto
-        try:
-            return float(entrada)
-        except ValueError:
-            print("  -> Ingresá un número válido (podés usar coma o punto decimal).")
+        numero = a_numero(entrada)
+        if numero is not None:
+            return numero
+        print("  -> Ingresá un número válido (podés usar coma o punto decimal).")
 
 
 def _pedir_opcion(mensaje: str, opciones: list[str], por_defecto: str) -> str:
@@ -49,14 +50,13 @@ def _pedir_opcion(mensaje: str, opciones: list[str], por_defecto: str) -> str:
 
 
 def _pedir_float_opcional(mensaje: str) -> float | None:
-    entrada = input(f"{mensaje} (Enter para omitir): ").strip().replace(",", ".")
+    entrada = input(f"{mensaje} (Enter para omitir): ").strip()
     if entrada == "":
         return None
-    try:
-        return float(entrada)
-    except ValueError:
+    numero = a_numero(entrada)
+    if numero is None:
         print("  -> Valor inválido, se omite.")
-        return None
+    return numero
 
 
 def main() -> int:

@@ -232,3 +232,10 @@ def test_memoria_pdf_combinada_sin_meta_no_falla(tmp_path):
     ruta = str(tmp_path / "memoria_combinada_sin_meta.pdf")
     memoria_pdf_combinada(rc, ruta)
     assert os.path.isfile(ruta)
+
+
+def test_el_logo_del_pdf_existe():
+    """El PDF toma el isologo de la marca común (`ingro_brand`) y, si falta, sale SIN logo y sin avisar: este test
+    evita que una mudanza de carpetas lo pierda en silencio."""
+    from ingro_brand.memoria.documento_pdf import _logo
+    assert _logo(7.0) is not None

@@ -4,9 +4,8 @@ la memoria de cálculo en PDF.
 
 Funciones puras y headless (matplotlib, backend "Agg"): reciben un
 `ResultadoZapata` ya calculado y devuelven una `matplotlib.figure.Figure`.
-No dependen de Tkinter ni de ningún widget — son independientes del dibujo
-interactivo de la UI (`fundar/ui/app.py`, que usa `tk.Canvas`), aunque
-representan la misma geometría (base, columna, armadura).
+No dependen de la interfaz: las mismas figuras se ven en pantalla, en la web y en
+las memorias.
 """
 
 from __future__ import annotations
@@ -438,7 +437,7 @@ def _criticas_compresion(rz) -> dict:
     return out
 
 
-def _flecha(ax, x0, y0, dx, dy, color, lw=2.2, cabeza=0.05):
+def _flecha(ax, x0, y0, dx, dy, color, lw=2.2):
     """Flecha recta simple (para N y V)."""
     ax.annotate(
         "", xy=(x0 + dx, y0 + dy), xytext=(x0, y0),
@@ -889,6 +888,14 @@ def fig_tronco_elevacion_combinada(rc, eje: str) -> Figure | None:
     return fig
 
 
+def _figura_con_mensaje(texto: str) -> Figure:
+    fig = Figure(figsize=(9.6, 3.0), dpi=150)
+    ax = fig.add_subplot(111)
+    ax.text(0.5, 0.5, texto, color=MUTED, fontsize=9, ha="center", va="center", style="italic")
+    ax.axis("off")
+    return fig
+
+
 def fig_diagramas_combinada(rc) -> Figure:
     """Esquema propio de la base combinada, sin análogo en la zapata aislada:
     reacciones de columna (N, combinación pésima en compresión última) sobre
@@ -896,16 +903,12 @@ def fig_diagramas_combinada(rc) -> Figure:
     longitudinal (`calculo.combinada.diagrama_longitudinal`) alineados debajo,
     en Ton y Ton·m."""
     from ..calculo import combinada as comb
+    from ..calculo.traslado import referir_a_la_base
 
     base, columnas, _db, _arm = _datos_combinada(rc)
     combos_ultima = [c for c in rc.combinaciones if c.es_ultima]
     if not combos_ultima:
-        fig = Figure(figsize=(9.6, 3.0), dpi=150)
-        ax = fig.add_subplot(111)
-        ax.text(0.5, 0.5, "Sin combinaciones últimas cargadas todavía.",
-                color=MUTED, fontsize=9, ha="center", va="center", style="italic")
-        ax.axis("off")
-        return fig
+        return _figura_con_mensaje("Sin combinaciones últimas cargadas todavía.")
 
     nombres_gob = {}
     for c in combos_ultima:
@@ -913,8 +916,14 @@ def fig_diagramas_combinada(rc) -> Figure:
     nombre_gob = max(nombres_gob, key=lambda n: sum(c.N for c in nombres_gob[n]))
     fila_gob = nombres_gob[nombre_gob]
 
-    q = comb.campo_presion_mayorada_combinada(fila_gob, base, columnas)
-    diag = comb.diagrama_longitudinal(q, base, columnas, fila_gob)
+    troncos = rc.entrada["troncos"]
+    al_pie = [referir_a_la_base(c, t, col, rc.entrada["hormigon"])
+              for c, t, col in zip(fila_gob, troncos, columnas)]
+    campo = comb.campo_presion_mayorada_combinada(
+        al_pie, base, columnas, rc.entrada["suelo"], rc.entrada["hormigon"])
+    if campo is None:
+        return _figura_con_mensaje("Sin presión de contacto de equilibrio: la base vuelca o se levanta.")
+    diag = comb.diagrama_longitudinal(campo, base, columnas, al_pie)
     xs_ton = diag.xs
     V_ton = [_n_tonf(v) for v in diag.V]
     M_tonm = [_m_tonfm(m) for m in diag.M]

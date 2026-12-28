@@ -9,8 +9,6 @@ Validación (caso céntrico, q_u uniforme):
 
 import math
 
-import pytest
-
 from fundar.core.geometria import Base, Columna
 from fundar.core.materiales import Hormigon, Acero
 from fundar.core.parametros import FactoresProyecto
@@ -20,15 +18,17 @@ from fundar.core.suelo import Suelo
 from fundar.calculo.estructural import (
     altura_util,
     verif_altura_util_min,
-    momento_mayorado,
+    campo_presion_mayorada,
+    momentos_en_fundacion,
+    momentos_mayorados,
+    peso_base_mayorado,
     corte_una_direccion_Vu,
     dimensionar_flexion,
     verif_corte_una_direccion,
     es_traccion,
     verif_levantamiento,
     verif_anclaje_traccion_espera,
-    longitud_desarrollo_traccion,
-    resultante_dentro_de_base,
+    ldh_traccion_con_pasos,
     verif_estabilidad_vuelco,
     _beta1,
 )
@@ -36,6 +36,22 @@ from fundar.calculo.traslado import peso_propio_base, peso_relleno
 
 HORM = Hormigon(fc=25.0)
 ACERO = Acero(fy=420.0)
+SUELO = Suelo(q_adm=200.0, peso_especifico=18.0)
+
+
+def _vuelco(combo, base, col):
+    return verif_estabilidad_vuelco(
+        combo.N, *momentos_en_fundacion(combo, base, col),
+        peso_base_mayorado(combo, base, col, SUELO, HORM), combo.factor_D, base)
+
+
+def _momento(combo, base, col, direccion):
+    campo = campo_presion_mayorada(combo, base, col, SUELO, HORM)
+    return momentos_mayorados(campo, base, col, direccion)[0]
+
+
+def _corte(combo, base, col, d, direccion):
+    return corte_una_direccion_Vu(campo_presion_mayorada(combo, base, col, SUELO, HORM), base, col, d, direccion)
 
 
 def _base():
@@ -65,11 +81,11 @@ def test_momento_centrico_vs_analitico():
     base, col = _base(), _col()
     Nu = 800.0
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=Nu)
-    Mu = momento_mayorado(combo, base, col, "x")
+    Mu = _momento(combo, base, col, "x")
     # q = 800/4 = 200 kPa ; voladizo = (2-0.4)/2 = 0.8 ; Mu = q·B·v²/2
     q, v = Nu / base.area, (base.L - col.bx) / 2.0
     Mu_analitico = q * base.B * v**2 / 2.0
-    assert math.isclose(Mu, Mu_analitico, rel_tol=2e-3)   # 128 kN·m
+    assert math.isclose(Mu, Mu_analitico, rel_tol=1e-12)   # 128 kN·m
 
 
 def test_corte_centrico_vs_analitico():
@@ -77,11 +93,10 @@ def test_corte_centrico_vs_analitico():
     Nu = 800.0
     d = 0.34
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=Nu)
-    Vu = corte_una_direccion_Vu(combo, base, col, d, "x")
+    Vu = _corte(combo, base, col, d, "x")
     q, v = Nu / base.area, (base.L - col.bx) / 2.0
     Vu_analitico = q * base.B * (v - d)     # 200·2·(0.8-0.34)=184 kN
-    # Integración numérica sobre grilla: ~0.4% por discretización del borde.
-    assert math.isclose(Vu, Vu_analitico, rel_tol=1e-2)
+    assert math.isclose(Vu, Vu_analitico, rel_tol=1e-12)
 
 
 def test_flexion_dimensionado():
@@ -110,12 +125,12 @@ def test_momento_columna_excentrica_voladizo_asimetrico():
     col = Columna(bx=0.40, by=0.40, pos_x=0.6)   # cara -x en 0.4, cara +x en 0.8
     Nu = 800.0
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=Nu, My=-Nu * col.pos_x)
-    Mu = momento_mayorado(combo, base, col, "x")
+    Mu = _momento(combo, base, col, "x")
     q = Nu / base.area
     v_neg = col.cara_x_neg - (-base.L / 2.0)   # 0.4 - (-1.0) = 1.4 (voladizo largo)
     v_pos = base.L / 2.0 - col.cara_x_pos       # 1.0 - 0.8 = 0.2 (voladizo corto)
     Mu_analitico = q * base.B * max(v_neg, v_pos) ** 2 / 2.0
-    assert math.isclose(Mu, Mu_analitico, rel_tol=2e-3)
+    assert math.isclose(Mu, Mu_analitico, rel_tol=1e-12)
 
 
 def test_corte_columna_excentrica_voladizo_asimetrico():
@@ -124,11 +139,11 @@ def test_corte_columna_excentrica_voladizo_asimetrico():
     Nu = 800.0
     d = 0.34
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=Nu, My=-Nu * col.pos_x)
-    Vu = corte_una_direccion_Vu(combo, base, col, d, "x")
+    Vu = _corte(combo, base, col, d, "x")
     q = Nu / base.area
     v_neg = col.cara_x_neg - (-base.L / 2.0)
     Vu_analitico = q * base.B * (v_neg - d)
-    assert math.isclose(Vu, Vu_analitico, rel_tol=1e-2)
+    assert math.isclose(Vu, Vu_analitico, rel_tol=1e-12)
 
 
 def test_corte_una_direccion_verifica():
@@ -153,43 +168,51 @@ def test_es_traccion():
     assert es_traccion(combo_nula)  # N=0 tampoco tiene reacción de suelo
 
 
-def test_momento_mayorado_lanza_error_en_traccion():
-    """_campo_presion_mayorada (y por lo tanto momento_mayorado) no aplica a
-    Nu ≤ 0: el pipeline rutea a verif_levantamiento en ese caso."""
+def test_sin_contacto_no_hay_campo_de_presiones():
+    """La base se levanta (N + γD·W ≤ 0) o la resultante cae fuera de la planta."""
     base, col = _base(), _col()
-    combo = Combinacion("U", TipoCombinacion.ULTIMA, N=-100.0)
-    with pytest.raises(ValueError):
-        momento_mayorado(combo, base, col, "x")
+    W = peso_propio_base(base, HORM) + peso_relleno(base, col, SUELO)
+    levanta = Combinacion("U", TipoCombinacion.ULTIMA, N=-0.95 * W)      # más que 0.9·W
+    vuelca = Combinacion("U", TipoCombinacion.ULTIMA, N=400.0, Mx=1600.0, My=1600.0)
+    assert campo_presion_mayorada(levanta, base, col, SUELO, HORM) is None
+    assert campo_presion_mayorada(vuelca, base, col, SUELO, HORM) is None
+
+
+def test_tension_que_no_vence_al_peso_conserva_contacto():
+    """Con 0 > N > −γD·W la base sigue apoyada: el peso que cuelga de la columna flexiona hacia
+    arriba, con la misma carga neta N/A."""
+    base, col = _base(), _col()
+    campo = campo_presion_mayorada(Combinacion("U", TipoCombinacion.ULTIMA, N=-40.0), base, col, SUELO, HORM)
+    Mu_inf, Mu_sup = momentos_mayorados(campo, base, col, "x")
+    assert Mu_inf == 0.0
+    assert math.isclose(Mu_sup, 40.0 / base.area * base.B * 0.8 ** 2 / 2.0, rel_tol=1e-9)
+
+
+def test_despegue_parcial_se_resuelve_con_el_peso_propio():
+    """Cuña de presiones de cálculo a mano: N_total = N + 0.9·W, largo en contacto 3·(L/2 − e)."""
+    base, col = _base(), _col()
+    combo = Combinacion("U", TipoCombinacion.ULTIMA, N=300.0, My=180.0)
+    W = 0.9 * (peso_propio_base(base, HORM) + peso_relleno(base, col, SUELO))
+    e = 180.0 / (300.0 + W)
+    assert e > base.L / 6.0
+    largo = 3.0 * (base.L / 2.0 - e)
+    sigma = 2.0 * (300.0 + W) / (base.B * largo)
+    campo = campo_presion_mayorada(combo, base, col, SUELO, HORM)
+    assert campo.hay_despegue
+    assert math.isclose(campo.area_contacto, base.B * largo, rel_tol=1e-9)
+    assert math.isclose(campo.sigma_max, sigma, rel_tol=1e-9)
+    # voladizo +x (0.8 m, todo en contacto): trapecio de presiones menos el peso propio
+    v, w = 0.8, W / base.area
+    s0 = sigma * (largo - v) / largo
+    Mu = base.B * ((s0 - w) * v ** 2 / 2.0 + (sigma - s0) * v ** 2 / 3.0)
+    Mu_inf, Mu_sup = momentos_mayorados(campo, base, col, "x")
+    assert math.isclose(Mu_inf, Mu, rel_tol=1e-9)
+    assert Mu_sup > 0.0                       # del otro lado la base queda colgando
 
 
 # ---------------------------------------------------------------------------
 # B.0 — Estabilidad al vuelco bajo cargas mayoradas (resultante fuera de la base)
 # ---------------------------------------------------------------------------
-def test_resultante_dentro_de_base():
-    base, col = _base(), _col()   # L=B=2.0 -> L/2=B/2=1.0
-    # Céntrica: dentro.
-    assert resultante_dentro_de_base(
-        Combinacion("U", TipoCombinacion.ULTIMA, N=800.0), base, col)
-    # e_y = Mx/N = 500/800 = 0.625 < 1.0: dentro (aunque fuera del kern).
-    assert resultante_dentro_de_base(
-        Combinacion("U", TipoCombinacion.ULTIMA, N=800.0, Mx=500.0), base, col)
-    # e_y = 1600/800 = 2.0 > 1.0: fuera de la base (vuelca).
-    assert not resultante_dentro_de_base(
-        Combinacion("U", TipoCombinacion.ULTIMA, N=800.0, Mx=1600.0), base, col)
-
-
-def test_momento_mayorado_lanza_error_si_resultante_fuera_de_base():
-    """Antes, la resultante fuera de la huella hacía divergir el solver de
-    despegue biaxial y devolvía presiones ~10¹⁵ kPa (Mu absurdo). Ahora se
-    detecta y se levanta ValueError en lugar de propagar basura."""
-    base, col = _base(), _col()
-    # e_x y e_y ambos relevantes y fuera de la base -> rama biaxial.
-    combo = Combinacion("U", TipoCombinacion.ULTIMA, N=400.0, Mx=1600.0, My=1600.0)
-    assert not resultante_dentro_de_base(combo, base, col)
-    with pytest.raises(ValueError):
-        momento_mayorado(combo, base, col, "x")
-
-
 def test_verif_estabilidad_vuelco_no_verifica_y_aprovechamiento_finito():
     """El chequeo de vuelco mayorado reemplaza el 144.000.000 % espurio por un
     aprovechamiento finito y físicamente interpretable (índice de posición de
@@ -197,12 +220,11 @@ def test_verif_estabilidad_vuelco_no_verifica_y_aprovechamiento_finito():
     se computa, pero con un momento volcador grande frente a (N + W) la
     resultante igual cae fuera de la base."""
     base, col = _base(), _col()   # B/2 = 1.0
-    suelo = Suelo(q_adm=200.0, peso_especifico=18.0)
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=800.0, Mx=1600.0)
-    v = verif_estabilidad_vuelco(combo, base, col, suelo, HORM)
+    v = _vuelco(combo, base, col)
     assert v.estado is Estado.NO_VERIFICA
-    # e_y = M/(N + W) con W = peso propio de base + relleno; idx = 2|e_y|/B.
-    W = peso_propio_base(base, HORM) + peso_relleno(base, col, suelo)
+    # e_y = M/(N + W) con W = 0.9·(peso propio de base + relleno); idx = 2|e_y|/B.
+    W = 0.9 * (peso_propio_base(base, HORM) + peso_relleno(base, col, SUELO))
     idx_esperado = 2.0 * (1600.0 / (800.0 + W)) / base.B
     assert math.isclose(v.demanda, idx_esperado, rel_tol=1e-9)
     assert v.demanda > 1.0
@@ -213,9 +235,8 @@ def test_verif_estabilidad_vuelco_no_verifica_y_aprovechamiento_finito():
 
 def test_verif_estabilidad_vuelco_verifica_dentro_de_la_base():
     base, col = _base(), _col()
-    suelo = Suelo(q_adm=200.0, peso_especifico=18.0)
     combo = Combinacion("U", TipoCombinacion.ULTIMA, N=800.0, Mx=500.0)
-    v = verif_estabilidad_vuelco(combo, base, col, suelo, HORM)
+    v = _vuelco(combo, base, col)
     assert v.estado is Estado.VERIFICA
 
 
@@ -226,10 +247,9 @@ def test_verif_estabilidad_vuelco_peso_propio_estabiliza_axial_casi_nulo():
     el peso propio estabilizante en la resultante vertical, la base verifica."""
     base = Base(L=5.0, B=5.0, h=0.40, Df=1.8, recubrimiento=0.075)
     col = Columna(bx=0.65, by=0.30)
-    suelo = Suelo(q_adm=250.0, peso_especifico=18.0)
     # N ≈ 3 kN (casi nulo), Vx = -64 kN -> M = Vx·h grande frente a N.
     combo = Combinacion("0.9D+1.6W", TipoCombinacion.ULTIMA, N=3.0, Vx=-64.0)
-    v = verif_estabilidad_vuelco(combo, base, col, suelo, HORM)
+    v = _vuelco(combo, base, col)
     assert v.estado is Estado.VERIFICA
     assert v.demanda < 1.0
 
@@ -258,8 +278,38 @@ def test_verif_levantamiento_no_verifica_con_traccion_excesiva():
 
 
 def test_verif_anclaje_traccion_espera():
-    base = _base()   # h=0.40, recubrimiento=0.075 -> disponible = 0.325 m
-    ld = longitud_desarrollo_traccion(db=0.016, horm=HORM, acero=ACERO)
-    v = verif_anclaje_traccion_espera(ld, base)
-    assert math.isclose(v.demanda, ld, rel_tol=1e-12)
-    assert math.isclose(v.capacidad, 0.325, rel_tol=1e-12)
+    # Disponible: h − recubrimiento − las dos capas de la malla inferior.
+    v = verif_anclaje_traccion_espera(_base(), _col(), 0.016, 0.016, HORM, ACERO)
+    assert math.isclose(v.capacidad, 0.40 - 0.075 - 0.032, rel_tol=1e-12)
+    assert v.estado is Estado.NO_VERIFICA              # recta no entra; con gancho, sí
+    con_gancho = verif_anclaje_traccion_espera(_base(), _col(), 0.016, 0.016, HORM, ACERO, con_gancho=True)
+    assert con_gancho.estado is Estado.VERIFICA
+
+
+def test_ldh_del_gancho_estandar():
+    """Art. 25.4.3.1: (0.24·fy·ψe·ψs·ψcc·ψr/(λ·√f'c))·db. Para Ø16, fy 420 y H-25 da 322 mm, o 226 mm
+    con recubrimiento lateral ≥ 65 mm y ≥ 50 mm en la prolongación (ψcc = 0.7)."""
+    sin_factor, _ = ldh_traccion_con_pasos(0.016, HORM, ACERO, 0.040, 0.040)
+    con_factor, _ = ldh_traccion_con_pasos(0.016, HORM, ACERO, 0.075, 0.075)
+    assert math.isclose(sin_factor, 0.24 * 420.0 / 5.0 * 0.016, rel_tol=1e-9)
+    assert math.isclose(con_factor, 0.7 * sin_factor, rel_tol=1e-9)
+
+
+def test_flexion_justa_verifica():
+    """As adoptada = As requerida da φMn = Mu salvo el redondeo: no puede informar NO VERIFICA."""
+    base = _base()
+    for k in range(60):
+        Mu = 200.0 + 0.7 * k
+        rf = dimensionar_flexion(Mu, b=base.B, d=0.34, base=base, horm=HORM, acero=ACERO)
+        assert rf.As_adoptada == rf.As_requerida
+        assert rf.verificacion.estado is Estado.VERIFICA
+
+
+def test_flexion_mas_alla_del_control_por_traccion_no_verifica():
+    """El límite es φMn con εt = εty + 0.003 (no la rotura por aplastamiento)."""
+    base, d = _base(), 0.34
+    c = d * 0.003 / (0.003 + 420.0 / 200e3 + 0.003)
+    a = 0.85 * c
+    phiMn = 0.9 * 0.85 * 25e3 * base.B * a * (d - a / 2.0)
+    assert dimensionar_flexion(0.999 * phiMn, base.B, d, base, HORM, ACERO).verificacion.estado is Estado.VERIFICA
+    assert dimensionar_flexion(1.001 * phiMn, base.B, d, base, HORM, ACERO).verificacion.estado is Estado.NO_VERIFICA

@@ -1,11 +1,11 @@
 """Informe de cálculo -> HTML para un `QTextBrowser` (sin dependencias de Qt).
 
-Toma los mismos segmentos que el PDF y que la Tkinter (`fundar.reporte.informe.segmentos`)
+Toma los mismos segmentos que el PDF (`fundar.reporte.informe.segmentos`)
 y los traduce a HTML: estilos de párrafo y de fragmento, sub/superíndices y las
 ecuaciones como imágenes (mismo motor `matexpr` que el PDF). Las imágenes no van
 embebidas: se devuelven aparte como recursos (nombre -> PNG) para que la página las
 registre en el documento. Después de «Combinaciones críticas» se inserta el esquema de
-cargas pésimas (`esquemas.fig_cargas`), como en la Tkinter."""
+cargas pésimas (`esquemas.fig_cargas`)."""
 
 from __future__ import annotations
 

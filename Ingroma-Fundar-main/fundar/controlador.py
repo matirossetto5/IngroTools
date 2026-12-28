@@ -3,8 +3,7 @@ Controlador de la interfaz: convierte los datos de los campos (texto) en objetos
 del dominio, ejecuta el cálculo y devuelve el resultado.
 
 Está SEPARADO de los widgets para poder testearlo sin display. La vista
-(`fundar/ui_pyside/`) solo lee/escribe strings y delega acá. (Vivía en `fundar/ui/`
-junto a la interfaz Tkinter, ya retirada.)
+(`fundar/ui_pyside/` y `web_api.py`) solo lee/escribe strings y delega acá.
 
 Unidades canónicas del motor: longitudes m, fuerzas kN, momentos kN·m,
 presiones/tensiones kPa, resistencias MPa, ángulos en grados.
@@ -19,38 +18,27 @@ los objetos del dominio (ver `fundar.core.unidades`).
 from __future__ import annotations
 
 import importlib.util
+import math
 import subprocess
 import sys
 
 from .core.geometria import Base, Columna, Tronco, columna_excentrica
 from .core.materiales import Hormigon, Acero
 from .core.suelo import Suelo
-from .core.solicitaciones import Combinacion, TipoCombinacion
+from .core.solicitaciones import Combinacion
 from .core.acciones import (
     TipoAccion, Solicitacion, HipotesisCarga, OpcionesCombinacion,
 )
 from .core.unidades import a_canonico
-from .calculo.combinaciones import generar_todas
+from .calculo.combinaciones import generar_todas, generar_todas_columnas
 from .calculo.pipeline import calcular_zapata, ResultadoZapata
 from .calculo.combinada import (
     calcular_base_combinada, ResultadoBaseCombinada, MIN_COLUMNAS, MAX_COLUMNAS,
 )
 
 
-# Mensaje mostrado cuando falta instalar `python-docx` (exportación a Word):
-# a diferencia de numpy/matplotlib (chequeadas al arrancar en
-# `run_ui.py`), es una dependencia opcional que solo hace falta al exportar,
-# así que el error recién aparece en ese momento — con este mensaje en vez
-# del `ModuleNotFoundError` crudo.
-MSG_FALTA_DOCX = (
-    "Falta instalar la dependencia 'python-docx', necesaria para exportar "
-    "a Word (.docx).\n\nInstalala ejecutando en una terminal (cmd o "
-    "PowerShell), dentro de la carpeta del proyecto:\n\n"
-    "    pip install python-docx\n\n"
-    "(o pip install -r requirements.txt) y volvé a intentar la exportación."
-)
-
-
+# `python-docx` es opcional (solo hace falta para exportar a Word): si falta, la
+# interfaz ofrece instalarlo en el momento de exportar.
 def comando_instalar_docx() -> str:
     """Comando exacto para instalar python-docx en el intérprete que está
     corriendo la app (así se instala en el Python correcto, no en otro que el
@@ -136,10 +124,26 @@ def _num(valor: str, campo: str, *, minimo: float | None = None,
     try:
         x = float(valor)
     except ValueError:
+        x = math.nan
+    if not math.isfinite(x):        # float() también acepta "nan" e "inf"
         raise EntradaInvalida(f"«{campo}»: '{valor}' no es un número válido.")
     if minimo is not None and x < minimo:
         raise EntradaInvalida(f"«{campo}» debe ser ≥ {minimo:g} (valor: {x:g}).")
     return x
+
+
+def _opcional(valor: str, campo: str, por_defecto: float, *, minimo: float | None = 0.0) -> float:
+    """Número opcional: el campo vacío toma el valor por defecto (un 0 escrito se respeta)."""
+    x = _num(valor, campo, minimo=minimo, permitir_vacio=True)
+    return por_defecto if x is None else x
+
+
+def _entero(valor: str, campo: str) -> int:
+    """Cantidad entera ≥ 0 (vacío = 0). No se trunca un valor con decimales."""
+    x = _opcional(valor, campo, 0.0)
+    if x != int(x):
+        raise EntradaInvalida(f"«{campo}» debe ser un número entero (valor: {x:g}).")
+    return int(x)
 
 
 def construir_suelo(campos: dict) -> Suelo:
@@ -190,29 +194,6 @@ def construir_suelo(campos: dict) -> Suelo:
                  **extra_asentamiento)
 
 
-def construir_combinacion(fila: dict, indice: int) -> Combinacion:
-    nombre = (fila.get("nombre") or f"Comb {indice+1}").strip()
-    tipo_txt = (fila.get("tipo") or "").strip().lower()
-    if tipo_txt.startswith("serv"):
-        tipo = TipoCombinacion.SERVICIO
-    elif tipo_txt.startswith("últ") or tipo_txt.startswith("ult"):
-        tipo = TipoCombinacion.ULTIMA
-    else:
-        raise EntradaInvalida(
-            f"Combinación «{nombre}»: tipo '{fila.get('tipo')}' inválido "
-            "(usar 'servicio' o 'última')."
-        )
-    return Combinacion(
-        nombre=nombre,
-        tipo=tipo,
-        N=_num(fila.get("N", ""), f"N ({nombre})"),
-        Vx=_num(fila.get("Vx", ""), f"Vx ({nombre})", permitir_vacio=True) or 0.0,
-        Vy=_num(fila.get("Vy", ""), f"Vy ({nombre})", permitir_vacio=True) or 0.0,
-        Mx=_num(fila.get("Mx", ""), f"Mx ({nombre})", permitir_vacio=True) or 0.0,
-        My=_num(fila.get("My", ""), f"My ({nombre})", permitir_vacio=True) or 0.0,
-    )
-
-
 # Opciones del selector de lado/esquina de la UI (excentricidad de columna).
 LADOS_EXCENTRICIDAD = [
     "centrada", "+x", "-x", "+y", "-y", "+x/+y", "+x/-y", "-x/+y", "-x/-y",
@@ -245,15 +226,10 @@ def construir_columna(campos: dict, base: Base) -> Columna:
 
 
 def construir_tronco(
-    campos: dict, recub_base: float = 0.0, base: Base | None = None,
+    campos: dict, recub_base: float = 0.0, base: Base | None = None, columna: int | None = None,
 ) -> Tronco | None:
     """Construye el `Tronco` (altura + armadura long./transversal) desde los
-    campos de la UI, si se cargó una altura. El tronco corre el Bloque C
-    (cálculo estructural propio: cuantía/pedestal simple, estribos, empalme
-    espera-tronco, flexocompresión y esbeltez) además de aportar su peso
-    propio a la verificación de levantamiento (B.9); si se tilda
-    `tronco_gancho`, los hierros de espera se consideran con gancho estándar
-    a 90° en el anclaje en tracción (aumenta su capacidad).
+    campos de la UI, si se cargó una altura; si no, devuelve None (es opcional).
 
     `campos["tronco_h"]` es la altura del tronco que sobresale del NTN
     (nivel de terreno natural), no la altura total. La altura TOTAL del
@@ -266,51 +242,40 @@ def construir_tronco(
     base: geometría de la base ya construida, para sumar Df − h a la altura
         sobre NTN cargada. Si no se pasa, se toma la altura sobre NTN tal
         cual (sin sumar el tramo enterrado).
-    Devuelve None si no se cargó altura de tronco (feature opcional)."""
-    h_sobre_ntn = _num(campos.get("tronco_h", ""), "h tronco",
-                        permitir_vacio=True)
+    columna: número de columna (1..N) en una base combinada; sus campos llevan
+        ese sufijo ("tronco_h_1").
+    """
+    def leer(clave: str) -> str:
+        return campos.get(clave if columna is None else f"{clave}_{columna}", "")
+
+    de = "tronco" if columna is None else f"tronco {columna}"
+    h_sobre_ntn = _num(leer("tronco_h"), f"h {de}", permitir_vacio=True)
     if h_sobre_ntn is None:
         return None
-    enterrado = base.suelo_sobre_base if base is not None else 0.0
-    altura = h_sobre_ntn + enterrado
-    n_esquina = _num(campos.get("tronco_n_esquina", ""), "n barras esquina tronco",
-                     minimo=0, permitir_vacio=True) or 0
-    n_cara_x = _num(campos.get("tronco_n_cara_x", ""), "n barras cara X tronco",
-                    minimo=0, permitir_vacio=True) or 0
-    n_cara_y = _num(campos.get("tronco_n_cara_y", ""), "n barras cara Y tronco",
-                    minimo=0, permitir_vacio=True) or 0
-    n_barras_legacy = _num(campos.get("tronco_nx", ""), "n barras long. tronco",
-                           minimo=0, permitir_vacio=True) or 0
-    dl_mm = _num(campos.get("tronco_dl", ""), "d_b long. tronco",
-                minimo=0, permitir_vacio=True) or 0.0
-    d_esq_mm = _num(campos.get("tronco_de_esq", ""), "d_b esquina tronco",
-                    minimo=0, permitir_vacio=True) or 0.0
-    d_cx_mm = _num(campos.get("tronco_de_cx", ""), "d_b cara X tronco",
-                   minimo=0, permitir_vacio=True) or 0.0
-    d_cy_mm = _num(campos.get("tronco_de_cy", ""), "d_b cara Y tronco",
-                   minimo=0, permitir_vacio=True) or 0.0
-    de_mm = _num(campos.get("tronco_de", ""), "d_b estribos tronco",
-                minimo=0, permitir_vacio=True) or 0.0
-    sep_cm = _num(campos.get("tronco_se", ""), "separación estribos tronco",
-                  minimo=0, permitir_vacio=True) or 0.0
-    recub = _num(campos.get("tronco_recub", ""), "recubrimiento tronco",
-                minimo=0, permitir_vacio=True)
-    recub = recub if recub is not None else recub_base
-    patilla_cm = _num(campos.get("tronco_patilla", ""), "longitud patilla tronco",
-                      minimo=0, permitir_vacio=True) or 0.0
+    altura = h_sobre_ntn + (base.suelo_sobre_base if base is not None else 0.0)
+    if altura <= 0:
+        raise EntradaInvalida(
+            f"«h {de}»: el tronco queda con altura total {altura:g} m (altura sobre el terreno + Df − h). "
+            "Tiene que ser mayor que 0; dejá el campo vacío si no hay tronco.")
+
+    def longitud(clave: str, etiqueta: str, unidad: str) -> float:
+        return a_canonico(_opcional(leer(clave), f"{etiqueta} {de}", 0.0), unidad, "longitud")
+
     return Tronco(
-        altura=altura, n_barras_long=int(n_barras_legacy),
-        n_esquina=int(n_esquina), n_cara_x=int(n_cara_x), n_cara_y=int(n_cara_y),
-        d_barras_long=a_canonico(dl_mm, "mm", "longitud") if dl_mm else 0.0,
-        d_esquina=a_canonico(d_esq_mm, "mm", "longitud") if d_esq_mm else 0.0,
-        d_cara_x=a_canonico(d_cx_mm, "mm", "longitud") if d_cx_mm else 0.0,
-        d_cara_y=a_canonico(d_cy_mm, "mm", "longitud") if d_cy_mm else 0.0,
-        d_estribos=a_canonico(de_mm, "mm", "longitud") if de_mm else 0.0,
-        sep_estribos=a_canonico(sep_cm, "cm", "longitud") if sep_cm else 0.0,
-        recubrimiento=recub,
-        gancho_espera=bool(campos.get("tronco_gancho", False)),
-        patilla_long=a_canonico(patilla_cm, "cm", "longitud") if patilla_cm else 0.0,
-        direccion_patilla="",
+        altura=altura,
+        n_barras_long=_entero(leer("tronco_nx"), f"n barras long. {de}"),
+        n_esquina=_entero(leer("tronco_n_esquina"), f"n barras esquina {de}"),
+        n_cara_x=_entero(leer("tronco_n_cara_x"), f"n barras cara X {de}"),
+        n_cara_y=_entero(leer("tronco_n_cara_y"), f"n barras cara Y {de}"),
+        d_barras_long=longitud("tronco_dl", "d_b long.", "mm"),
+        d_esquina=longitud("tronco_de_esq", "d_b esquina", "mm"),
+        d_cara_x=longitud("tronco_de_cx", "d_b cara X", "mm"),
+        d_cara_y=longitud("tronco_de_cy", "d_b cara Y", "mm"),
+        d_estribos=longitud("tronco_de", "d_b estribos", "mm"),
+        sep_estribos=longitud("tronco_se", "separación estribos", "cm"),
+        recubrimiento=_opcional(leer("tronco_recub"), f"recubrimiento {de}", recub_base),
+        gancho_espera=bool(leer("tronco_gancho")),
+        patilla_long=longitud("tronco_patilla", "longitud patilla", "cm"),
     )
 
 
@@ -319,72 +284,42 @@ def _patillas_base(campos: dict) -> tuple[float | None, float | None]:
     leídas en cm de los campos `patilla_inf`/`patilla_sup` y convertidas a m.
     Devuelve None para cada una si el campo está vacío (usar el valor por
     defecto: 12·db en la inferior; barra recta sin gancho en la superior)."""
-    inf_cm = _num(campos.get("patilla_inf", ""), "patilla armadura inferior",
-                  minimo=0, permitir_vacio=True)
-    sup_cm = _num(campos.get("patilla_sup", ""), "patilla armadura superior",
-                  minimo=0, permitir_vacio=True)
-    inf = a_canonico(inf_cm, "cm", "longitud") if inf_cm is not None else None
-    sup = a_canonico(sup_cm, "cm", "longitud") if sup_cm is not None else None
-    return inf, sup
+    def leer(clave: str, etiqueta: str) -> float | None:
+        cm = _num(campos.get(clave, ""), etiqueta, minimo=0, permitir_vacio=True)
+        return None if cm is None else a_canonico(cm, "cm", "longitud")
+
+    return (leer("patilla_inf", "patilla armadura inferior"),
+            leer("patilla_sup", "patilla armadura superior"))
 
 
-def _construir_geometria(campos: dict):
-    """Construye base, columna, materiales, suelo y opciones desde los campos.
-
-    Devuelve (base, columna, hormigon, acero, suelo, db, db_top, d_agg).
-    """
-    base = Base(
+def _construir_base(campos: dict) -> Base:
+    return Base(
         L=_num(campos.get("L", ""), "L base", minimo=0.001),
         B=_num(campos.get("B", ""), "B base", minimo=0.001),
         h=_num(campos.get("h", ""), "h base", minimo=0.001),
         Df=_num(campos.get("Df", ""), "Df (profundidad)", minimo=0.001),
         recubrimiento=_num(campos.get("recub", ""), "recubrimiento", minimo=0),
     )
-    columna = construir_columna(campos, base)
-    # f'c y fy se ingresan en kg/cm² (uso habitual de obra) y se convierten a
-    # MPa, la unidad canónica de resistencias del motor.
-    fc_kgcm2 = _num(campos.get("fc", ""), "f'c", minimo=0.001)
-    fy_kgcm2 = _num(campos.get("fy", ""), "fy", minimo=0.001)
-    hormigon = Hormigon(fc=a_canonico(fc_kgcm2, "kg/cm2", "tension"))
-    acero = Acero(fy=a_canonico(fy_kgcm2, "kg/cm2", "tension"))
-    suelo = construir_suelo(campos)
+
+
+def _construir_materiales(campos: dict) -> tuple[Hormigon, Acero, Suelo, float, float]:
+    """(hormigon, acero, suelo, db, d_agg), comunes a los dos tipos de fundación.
+
+    f'c y fy se ingresan en kg/cm² (uso habitual de obra) y se convierten a MPa,
+    la unidad canónica de resistencias del motor."""
+    fc = a_canonico(_num(campos.get("fc", ""), "f'c", minimo=0.001), "kg/cm2", "tension")
+    fy = a_canonico(_num(campos.get("fy", ""), "fy", minimo=0.001), "kg/cm2", "tension")
     db = _num(campos.get("db", ""), "db (diámetro de barra)", minimo=0.001)
-    db_top = _num(campos.get("db_top", ""), "db superior (levantamiento, B.9)",
-                  minimo=0.001, permitir_vacio=True)
-    d_agg = _num(campos.get("d_agg", ""), "tamaño máx. de agregado",
-                 minimo=0.001, permitir_vacio=True) or 0.020
-    return base, columna, hormigon, acero, suelo, db, db_top, d_agg
-
-
-def calcular_desde_campos(campos: dict, filas_combos: list[dict]) -> ResultadoZapata:
-    """Camino con combinaciones cargadas a mano (uso interno / tests)."""
-    base, columna, hormigon, acero, suelo, db, db_top, d_agg = _construir_geometria(campos)
-    if not filas_combos:
-        raise EntradaInvalida("Cargá al menos una combinación de carga.")
-    combos = [construir_combinacion(f, i) for i, f in enumerate(filas_combos)]
-    if not any(c.es_ultima for c in combos):
-        raise EntradaInvalida(
-            "Falta al menos una combinación ÚLTIMA (para la verificación estructural)."
-        )
-    patilla_inf, patilla_sup = _patillas_base(campos)
-    return calcular_zapata(
-        base, columna, suelo, hormigon, acero, combos,
-        db=db, db_top=db_top, d_agg=d_agg,
-        tipo_columna=campos.get("tipo_columna", "interior"),
-        superficie_junta=campos.get("superficie_junta", "no_rugoso"),
-        tronco=construir_tronco(campos, base.recubrimiento, base=base),
-        verificar_tronco=bool(campos.get("tronco_verificar", True)),
-        patilla_inferior=patilla_inf, patilla_superior=patilla_sup,
-        incluir_armadura_superior=bool(campos.get("incluir_sup", True)),
-    )
+    d_agg = _opcional(campos.get("d_agg", ""), "tamaño máx. de agregado", 0.020, minimo=0.001)
+    return Hormigon(fc=fc), Acero(fy=fy), construir_suelo(campos), db, d_agg
 
 
 # ---------------------------------------------------------------------------
 # Camino por HIPÓTESIS DE CARGA (convención de la UI: Ton, Rz(−)=compresión).
 # ---------------------------------------------------------------------------
-def convertir_hipotesis(fila: dict, indice: int) -> HipotesisCarga:
-    """Convierte una fila de hipótesis (Ton, Rz(−)=compresión) a HipotesisCarga
-    en unidades canónicas (kN, N con compresión positiva).
+def _convertir_hipotesis(fila: dict, indice: int, sufijos: list[str]) -> list[HipotesisCarga]:
+    """Una fila de hipótesis de la UI -> una `HipotesisCarga` por sufijo ("" en la
+    zapata aislada; "_1".."_N" en la base combinada), en unidades canónicas.
 
     Convención de la UI (como el software estructural externo):
       Rz(−) = compresión  ->  N(+) = compresión ==>  N = −Rz
@@ -398,31 +333,36 @@ def convertir_hipotesis(fila: dict, indice: int) -> HipotesisCarga:
             f"Hipótesis «{nombre}»: tipo de acción '{tipo_txt}' inválido "
             f"(usar uno de {', '.join(_TIPO_ACCION)})."
         )
-    tipo = _TIPO_ACCION[tipo_txt]
 
-    def _ton_fuerza(clave):
-        v = _num(fila.get(clave, ""), f"{clave} ({nombre})", permitir_vacio=True) or 0.0
-        return a_canonico(v, "tonf", "fuerza")   # Ton -> kN
+    def leer(clave: str, sufijo: str, unidad: str, magnitud: str) -> float:
+        columna = f", col. {sufijo[1:]}" if sufijo else ""
+        v = _opcional(fila.get(clave + sufijo, ""), f"{clave} ({nombre}{columna})", 0.0, minimo=None)
+        return a_canonico(v, unidad, magnitud)
 
-    def _ton_momento(clave):
-        v = _num(fila.get(clave, ""), f"{clave} ({nombre})", permitir_vacio=True) or 0.0
-        return a_canonico(v, "tonf.m", "momento")  # Ton·m -> kN·m
+    return [
+        HipotesisCarga(nombre=nombre, tipo=_TIPO_ACCION[tipo_txt], solic=Solicitacion(
+            N=-leer("Rz", s, "tonf", "fuerza"),
+            Vx=leer("Rx", s, "tonf", "fuerza"), Vy=leer("Ry", s, "tonf", "fuerza"),
+            Mx=leer("Mx", s, "tonf.m", "momento"), My=leer("My", s, "tonf.m", "momento"),
+        )) for s in sufijos]
 
-    N = -_ton_fuerza("Rz")            # Rz(−)=compresión -> N(+)=compresión
-    solic = Solicitacion(
-        N=N, Vx=_ton_fuerza("Rx"), Vy=_ton_fuerza("Ry"),
-        Mx=_ton_momento("Mx"), My=_ton_momento("My"),
-    )
-    return HipotesisCarga(nombre=nombre, tipo=tipo, solic=solic)
+
+def _hipotesis_por_columna(filas: list[dict], sufijos: list[str]) -> list[list[HipotesisCarga]]:
+    """Lista de hipótesis de cada columna, alineadas entre sí."""
+    if not filas:
+        raise EntradaInvalida("Cargá al menos una hipótesis de carga.")
+    por_fila = [_convertir_hipotesis(f, i, sufijos) for i, f in enumerate(filas)]
+    if not any(fila[0].tipo is TipoAccion.D for fila in por_fila):
+        raise EntradaInvalida("Falta al menos una hipótesis de carga permanente (D).")
+    return [list(columna) for columna in zip(*por_fila)]
 
 
 def opciones_combinacion(campos: dict) -> OpcionesCombinacion:
     """Lee los factores f1, f2, viento e industrial desde los campos."""
     return OpcionesCombinacion(
-        f1=_num(campos.get("f1", ""), "f1", minimo=0, permitir_vacio=True) or 0.5,
-        f2=_num(campos.get("f2", ""), "f2", minimo=0, permitir_vacio=True) or 0.2,
-        factor_viento=_num(campos.get("factor_viento", ""), "factor de viento",
-                           minimo=0, permitir_vacio=True) or 1.6,
+        f1=_opcional(campos.get("f1", ""), "f1", 0.5),
+        f2=_opcional(campos.get("f2", ""), "f2", 0.2),
+        factor_viento=_opcional(campos.get("factor_viento", ""), "factor de viento", 1.6, minimo=1.0),
         incluir_industrial=bool(campos.get("incluir_industrial", False)),
     )
 
@@ -431,27 +371,17 @@ def calcular_desde_hipotesis(
     campos: dict, filas_hipotesis: list[dict],
 ) -> tuple[ResultadoZapata, list]:
     """Camino principal de la UI: hipótesis por tipo de acción -> combinaciones
-    automáticas (A.4.3 últimas + servicio) -> cálculo de la zapata.
+    automáticas (últimas + servicio) -> cálculo de la zapata.
 
     Devuelve (resultado, combinaciones_generadas) para poder mostrar ambas.
     """
-    base, columna, hormigon, acero, suelo, db, db_top, d_agg = _construir_geometria(campos)
-
-    if not filas_hipotesis:
-        raise EntradaInvalida("Cargá al menos una hipótesis de carga.")
-    hipotesis = [convertir_hipotesis(f, i) for i, f in enumerate(filas_hipotesis)]
-
-    from .core.acciones import TipoAccion as _TA
-    if not any(h.tipo is _TA.D for h in hipotesis):
-        raise EntradaInvalida(
-            "Falta al menos una hipótesis de carga permanente (D)."
-        )
-
+    base = _construir_base(campos)
+    columna = construir_columna(campos, base)
+    hormigon, acero, suelo, db, d_agg = _construir_materiales(campos)
+    db_top = _num(campos.get("db_top", ""), "db superior (levantamiento, B.9)",
+                  minimo=0.001, permitir_vacio=True)
+    [hipotesis] = _hipotesis_por_columna(filas_hipotesis, [""])
     combos = generar_todas(hipotesis, opciones_combinacion(campos))
-    if not any(c.es_ultima for c in combos):
-        raise EntradaInvalida(
-            "No se generaron combinaciones últimas: revisá las hipótesis cargadas."
-        )
 
     patilla_inf, patilla_sup = _patillas_base(campos)
     resultado = calcular_zapata(
@@ -484,7 +414,7 @@ def campos_por_defecto() -> dict:
     """Valores de ejemplo para precargar la interfaz."""
     return {
         "L": "2.6", "B": "2.6", "h": "0.55", "Df": "1.2", "recub": "0.075",
-        "bx": "0.4", "by": "0.4",
+        "bx": "0.45", "by": "0.45",
         "fc": "255", "fy": "4200",
         "gamma_suelo": "1.8", "q_adm": "25", "delta": "25",
         "cohesion": "", "phi": "",
@@ -496,22 +426,13 @@ def campos_por_defecto() -> dict:
         "ecc_lado": "centrada", "ecc_dist": "",
         "f1": "0.5", "f2": "0.2", "factor_viento": "1.6", "incluir_industrial": False,
         "tronco_h": "-0.15", "tronco_nx": "",
-        "tronco_n_esquina": "", "tronco_n_cara_x": "", "tronco_n_cara_y": "",
-        "tronco_dl": "", "tronco_de_esq": "", "tronco_de_cx": "", "tronco_de_cy": "",
-        "tronco_de": "",
+        "tronco_n_esquina": "4", "tronco_n_cara_x": "2", "tronco_n_cara_y": "2",
+        "tronco_dl": "16", "tronco_de_esq": "", "tronco_de_cx": "", "tronco_de_cy": "",
+        "tronco_de": "6",
         "tronco_se": "15", "tronco_recub": "", "tronco_gancho": False,
         "tronco_patilla": "",
         "tronco_verificar": True,
     }
-
-
-def combos_por_defecto() -> list[dict]:
-    return [
-        {"nombre": "D+L (serv)", "tipo": "servicio", "N": "900",
-         "Vx": "20", "Vy": "15", "Mx": "60", "My": "40"},
-        {"nombre": "1.2D+1.6L", "tipo": "última", "N": "1350",
-         "Vx": "30", "Vy": "22", "Mx": "90", "My": "60"},
-    ]
 
 
 # ===========================================================================
@@ -547,132 +468,14 @@ def n_columnas_combinada(campos: dict) -> int:
     return int(n)
 
 
-def construir_columnas_combinada(campos: dict, base: Base, n_columnas: int) -> list[Columna]:
-    columnas = []
-    for i in range(1, n_columnas + 1):
-        bx = _num(campos.get(f"bx_{i}", ""), f"bx columna {i}", minimo=0.001)
-        by = _num(campos.get(f"by_{i}", ""), f"by columna {i}", minimo=0.001)
-        pos_x = _num(campos.get(f"pos_x_{i}", ""), f"pos_x columna {i}") or 0.0
-        pos_y = _num(campos.get(f"pos_y_{i}", ""), f"pos_y columna {i}",
-                     permitir_vacio=True) or 0.0
-        columnas.append(Columna(bx=bx, by=by, pos_x=pos_x, pos_y=pos_y))
-    return columnas
-
-
-def construir_tronco_combinada(
-    campos: dict, indice: int, recub_base: float = 0.0, base: Base | None = None,
-) -> Tronco | None:
-    """Como `construir_tronco`, para la columna `indice` (1 o 2) de una base
-    combinada (campos con sufijo `_{indice}`). `campos[f"tronco_h_{indice}"]`
-    es la altura sobre NTN; se le suma `base.suelo_sobre_base` (Df − h) para
-    obtener la altura total del tronco, igual que en `construir_tronco`."""
-    h_sobre_ntn = _num(campos.get(f"tronco_h_{indice}", ""), f"h tronco {indice}",
-                       permitir_vacio=True)
-    if h_sobre_ntn is None:
-        return None
-    enterrado = base.suelo_sobre_base if base is not None else 0.0
-    altura = h_sobre_ntn + enterrado
-    n_esquina = _num(campos.get(f"tronco_n_esquina_{indice}", ""),
-                     f"n barras esquina tronco {indice}", minimo=0, permitir_vacio=True) or 0
-    n_cara_x = _num(campos.get(f"tronco_n_cara_x_{indice}", ""),
-                    f"n barras cara X tronco {indice}", minimo=0, permitir_vacio=True) or 0
-    n_cara_y = _num(campos.get(f"tronco_n_cara_y_{indice}", ""),
-                    f"n barras cara Y tronco {indice}", minimo=0, permitir_vacio=True) or 0
-    n_barras_legacy = _num(campos.get(f"tronco_nx_{indice}", ""),
-                           f"n barras long. tronco {indice}", minimo=0, permitir_vacio=True) or 0
-    dl_mm = _num(campos.get(f"tronco_dl_{indice}", ""), f"d_b long. tronco {indice}",
-                minimo=0, permitir_vacio=True) or 0.0
-    d_esq_mm = _num(campos.get(f"tronco_de_esq_{indice}", ""),
-                    f"d_b esquina tronco {indice}", minimo=0, permitir_vacio=True) or 0.0
-    d_cx_mm = _num(campos.get(f"tronco_de_cx_{indice}", ""),
-                   f"d_b cara X tronco {indice}", minimo=0, permitir_vacio=True) or 0.0
-    d_cy_mm = _num(campos.get(f"tronco_de_cy_{indice}", ""),
-                   f"d_b cara Y tronco {indice}", minimo=0, permitir_vacio=True) or 0.0
-    de_mm = _num(campos.get(f"tronco_de_{indice}", ""), f"d_b estribos tronco {indice}",
-                minimo=0, permitir_vacio=True) or 0.0
-    sep_cm = _num(campos.get(f"tronco_se_{indice}", ""), f"separación estribos tronco {indice}",
-                  minimo=0, permitir_vacio=True) or 0.0
-    recub = _num(campos.get(f"tronco_recub_{indice}", ""), f"recubrimiento tronco {indice}",
-                minimo=0, permitir_vacio=True)
-    recub = recub if recub is not None else recub_base
-    patilla_cm = _num(campos.get(f"tronco_patilla_{indice}", ""),
-                      f"longitud patilla tronco {indice}", minimo=0, permitir_vacio=True) or 0.0
-    return Tronco(
-        altura=altura, n_barras_long=int(n_barras_legacy),
-        n_esquina=int(n_esquina), n_cara_x=int(n_cara_x), n_cara_y=int(n_cara_y),
-        d_barras_long=a_canonico(dl_mm, "mm", "longitud") if dl_mm else 0.0,
-        d_esquina=a_canonico(d_esq_mm, "mm", "longitud") if d_esq_mm else 0.0,
-        d_cara_x=a_canonico(d_cx_mm, "mm", "longitud") if d_cx_mm else 0.0,
-        d_cara_y=a_canonico(d_cy_mm, "mm", "longitud") if d_cy_mm else 0.0,
-        d_estribos=a_canonico(de_mm, "mm", "longitud") if de_mm else 0.0,
-        sep_estribos=a_canonico(sep_cm, "cm", "longitud") if sep_cm else 0.0,
-        recubrimiento=recub,
-        gancho_espera=bool(campos.get(f"tronco_gancho_{indice}", False)),
-        patilla_long=a_canonico(patilla_cm, "cm", "longitud") if patilla_cm else 0.0,
-        direccion_patilla="",
-    )
-
-
-def _construir_geometria_combinada(campos: dict):
-    """Análogo de `_construir_geometria` para la base combinada: devuelve
-    (base, columnas, hormigon, acero, suelo, db, d_agg, tipos_columna, troncos)."""
-    base = Base(
-        L=_num(campos.get("L", ""), "L base", minimo=0.001),
-        B=_num(campos.get("B", ""), "B base", minimo=0.001),
-        h=_num(campos.get("h", ""), "h base", minimo=0.001),
-        Df=_num(campos.get("Df", ""), "Df (profundidad)", minimo=0.001),
-        recubrimiento=_num(campos.get("recub", ""), "recubrimiento", minimo=0),
-    )
-    n_columnas = n_columnas_combinada(campos)
-    columnas = construir_columnas_combinada(campos, base, n_columnas)
-    fc_kgcm2 = _num(campos.get("fc", ""), "f'c", minimo=0.001)
-    fy_kgcm2 = _num(campos.get("fy", ""), "fy", minimo=0.001)
-    hormigon = Hormigon(fc=a_canonico(fc_kgcm2, "kg/cm2", "tension"))
-    acero = Acero(fy=a_canonico(fy_kgcm2, "kg/cm2", "tension"))
-    suelo = construir_suelo(campos)
-    db = _num(campos.get("db", ""), "db (diámetro de barra)", minimo=0.001)
-    d_agg = _num(campos.get("d_agg", ""), "tamaño máx. de agregado",
-                 minimo=0.001, permitir_vacio=True) or 0.020
-    tipos_columna = [
-        campos.get(f"tipo_columna_{i}", "interior") for i in range(1, n_columnas + 1)
-    ]
-    troncos = [construir_tronco_combinada(campos, i, base.recubrimiento, base=base)
-               for i in range(1, n_columnas + 1)]
-    return base, columnas, hormigon, acero, suelo, db, d_agg, tipos_columna, troncos
-
-
-def convertir_hipotesis_combinada(fila: dict, indice: int, n_columnas: int) -> list[HipotesisCarga]:
-    """Convierte una fila de hipótesis de una base combinada (cargas de cada
-    columna con sufijo `_1`.."_{n_columnas}") en una `HipotesisCarga` por
-    columna, misma convención de unidades que `convertir_hipotesis`."""
-    nombre = (fila.get("nombre") or f"H{indice+1}").strip()
-    tipo_txt = (fila.get("tipo") or "").strip()
-    if tipo_txt not in _TIPO_ACCION:
-        raise EntradaInvalida(
-            f"Hipótesis «{nombre}»: tipo de acción '{tipo_txt}' inválido "
-            f"(usar uno de {', '.join(_TIPO_ACCION)})."
-        )
-    tipo = _TIPO_ACCION[tipo_txt]
-
-    hipotesis = []
-    for i in range(1, n_columnas + 1):
-        def _ton_fuerza(clave):
-            v = _num(fila.get(f"{clave}_{i}", ""), f"{clave} ({nombre}, col. {i})",
-                     permitir_vacio=True) or 0.0
-            return a_canonico(v, "tonf", "fuerza")
-
-        def _ton_momento(clave):
-            v = _num(fila.get(f"{clave}_{i}", ""), f"{clave} ({nombre}, col. {i})",
-                     permitir_vacio=True) or 0.0
-            return a_canonico(v, "tonf.m", "momento")
-
-        N = -_ton_fuerza("Rz")
-        solic = Solicitacion(
-            N=N, Vx=_ton_fuerza("Rx"), Vy=_ton_fuerza("Ry"),
-            Mx=_ton_momento("Mx"), My=_ton_momento("My"),
-        )
-        hipotesis.append(HipotesisCarga(nombre=nombre, tipo=tipo, solic=solic))
-    return hipotesis
+def construir_columnas_combinada(campos: dict, n_columnas: int) -> list[Columna]:
+    return [
+        Columna(
+            bx=_num(campos.get(f"bx_{i}", ""), f"bx columna {i}", minimo=0.001),
+            by=_num(campos.get(f"by_{i}", ""), f"by columna {i}", minimo=0.001),
+            pos_x=_num(campos.get(f"pos_x_{i}", ""), f"pos_x columna {i}"),
+            pos_y=_opcional(campos.get(f"pos_y_{i}", ""), f"pos_y columna {i}", 0.0, minimo=None),
+        ) for i in range(1, n_columnas + 1)]
 
 
 def calcular_desde_hipotesis_combinada(
@@ -683,37 +486,19 @@ def calcular_desde_hipotesis_combinada(
 
     Devuelve (resultado, combos_por_columna).
     """
-    n_columnas = n_columnas_combinada(campos)
-    (base, columnas, hormigon, acero, suelo, db, d_agg,
-     tipos_columna, troncos) = _construir_geometria_combinada(campos)
-
-    if not filas_hipotesis:
-        raise EntradaInvalida("Cargá al menos una hipótesis de carga.")
-    hipotesis_por_fila = [convertir_hipotesis_combinada(f, i, n_columnas)
-                          for i, f in enumerate(filas_hipotesis)]
-    hipotesis_por_columna = [
-        [fila[i] for fila in hipotesis_por_fila] for i in range(n_columnas)
-    ]
-
-    from .core.acciones import TipoAccion as _TA
-    for i, hip_col in enumerate(hipotesis_por_columna, start=1):
-        if not any(h.tipo is _TA.D for h in hip_col):
-            raise EntradaInvalida(
-                f"Falta al menos una hipótesis de carga permanente (D) para la columna {i}."
-            )
-
-    opciones = opciones_combinacion(campos)
-    combos_por_columna = [generar_todas(hip_col, opciones) for hip_col in hipotesis_por_columna]
-    if not any(c.es_ultima for c in combos_por_columna[0]):
-        raise EntradaInvalida(
-            "No se generaron combinaciones últimas: revisá las hipótesis cargadas."
-        )
+    columnas_n = range(1, n_columnas_combinada(campos) + 1)
+    base = _construir_base(campos)
+    columnas = construir_columnas_combinada(campos, len(columnas_n))
+    hormigon, acero, suelo, db, d_agg = _construir_materiales(campos)
+    hipotesis_por_columna = _hipotesis_por_columna(filas_hipotesis, [f"_{i}" for i in columnas_n])
+    combos_por_columna = generar_todas_columnas(hipotesis_por_columna, opciones_combinacion(campos))
 
     resultado = calcular_base_combinada(
         base, columnas, combos_por_columna, suelo, hormigon, acero,
-        db=db, d_agg=d_agg, tipos_columna=tipos_columna,
+        db=db, d_agg=d_agg,
+        tipos_columna=[campos.get(f"tipo_columna_{i}", "interior") for i in columnas_n],
         superficie_junta=campos.get("superficie_junta", "no_rugoso"),
-        troncos=troncos,
+        troncos=[construir_tronco(campos, base.recubrimiento, base=base, columna=i) for i in columnas_n],
         verificar_tronco=bool(campos.get("tronco_verificar", True)),
     )
     return resultado, combos_por_columna
@@ -744,7 +529,7 @@ def campos_por_defecto_combinada(n_columnas: int = MIN_COLUMNAS) -> dict:
     L = 2.4 * n_columnas
     campos = {
         "n_columnas": str(n_columnas),
-        "L": f"{L:g}", "B": "2.0", "h": "0.55", "Df": "1.2", "recub": "0.075",
+        "L": f"{L:g}", "B": "2.2", "h": "0.55", "Df": "1.2", "recub": "0.075",
         "fc": "255", "fy": "4200",
         "gamma_suelo": "1.8", "q_adm": "25", "delta": "25",
         "cohesion": "", "phi": "",
@@ -767,10 +552,10 @@ def campos_por_defecto_combinada(n_columnas: int = MIN_COLUMNAS) -> dict:
             f"pos_x_{i}": f"{pos_x:g}", f"pos_y_{i}": "0",
             f"tipo_columna_{i}": "interior",
             f"tronco_h_{i}": "-0.15", f"tronco_nx_{i}": "",
-            f"tronco_n_esquina_{i}": "", f"tronco_n_cara_x_{i}": "", f"tronco_n_cara_y_{i}": "",
-            f"tronco_dl_{i}": "",
+            f"tronco_n_esquina_{i}": "4", f"tronco_n_cara_x_{i}": "1", f"tronco_n_cara_y_{i}": "1",
+            f"tronco_dl_{i}": "16",
             f"tronco_de_esq_{i}": "", f"tronco_de_cx_{i}": "", f"tronco_de_cy_{i}": "",
-            f"tronco_de_{i}": "", f"tronco_se_{i}": "15", f"tronco_gancho_{i}": False,
+            f"tronco_de_{i}": "6", f"tronco_se_{i}": "15", f"tronco_gancho_{i}": False,
             f"tronco_patilla_{i}": "",
         })
     return campos

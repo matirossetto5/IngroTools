@@ -1,8 +1,7 @@
 """Lectura tolerante de los campos de entrada para los dibujos en vivo.
 
 Mientras el usuario tipea, los campos pueden estar vacíos o a medio escribir: estas
-funciones nunca lanzan, devuelven un valor por defecto. Es lo que hacía la Tkinter
-(`_val`, `_excentricidad_actual`) para redibujar sin romper."""
+funciones nunca lanzan, devuelven un valor por defecto."""
 
 from __future__ import annotations
 

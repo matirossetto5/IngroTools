@@ -119,7 +119,7 @@ def test_separacion_barras_tronco_falla_con_muchas_barras():
 def test_posiciones_barras_perimetro_dentro_del_nucleo():
     col = _columna()
     tronco = _tronco_armado(n_barras_long=8, d_barras_long=0.016)
-    pts = est._posiciones_barras_tronco(tronco, col)
+    pts = [(x, y) for x, y, _d in est._posiciones_y_diametros_barras_tronco(tronco, col)]
     d_prima = est._d_prima_tronco(tronco)
     cx, cy = col.bx / 2 - d_prima, col.by / 2 - d_prima
     assert len(pts) == 8
@@ -143,7 +143,7 @@ def test_n_esquina_invalido_lanza_error():
 def test_posiciones_barras_por_esquina_y_cara_ubica_esquinas_exactas():
     col = _columna()
     tronco = _tronco_armado(n_barras_long=0, n_esquina=4, n_cara_x=1, n_cara_y=1)
-    pts = est._posiciones_barras_tronco(tronco, col)
+    pts = [(x, y) for x, y, _d in est._posiciones_y_diametros_barras_tronco(tronco, col)]
     d_prima = est._d_prima_tronco(tronco)
     cx, cy = col.bx / 2 - d_prima, col.by / 2 - d_prima
     assert len(pts) == 8

@@ -8,9 +8,9 @@ expresión). Este módulo centraliza esas referencias para que:
   2. Puedan marcarse como POR_CONFIRMAR mientras no se valide el artículo.
   3. La memoria de cálculo las inserte automáticamente.
 
-IMPORTANTE: los números de artículo de CIRSOC 201-2025 aún deben validarse
-contra el documento oficial. Todo lo que lleve `estado=POR_CONFIRMAR` no debe
-considerarse cita firme.
+Los artículos de CIRSOC 201-2025 y las combinaciones de CIRSOC 101-2025 se
+contrastaron con el texto oficial (Resolución 11/2026, argentina.gob.ar). Lo que
+queda en `POR_CONFIRMAR` son criterios de proyecto, no artículos de norma.
 """
 
 from __future__ import annotations
@@ -52,20 +52,18 @@ class Referencia:
 # Catálogo de referencias.
 #
 # Se declaran acá para reutilizarlas desde los módulos de verificación.
-# A medida que se valide el texto de CIRSOC 201-2025, cambiar el `articulo`
-# real y poner estado=EstadoRef.CONFIRMADA.
 # ---------------------------------------------------------------------------
 
 REGL_201 = "CIRSOC 201-2025"
-REGL_101 = "CIRSOC 101"
-REGL_103 = "INPRES-CIRSOC 103"
+REGL_101 = "CIRSOC 101-2025"
 
 
 CATALOGO: dict[str, Referencia] = {
     "combinaciones_carga": Referencia(
         reglamento=REGL_101,
-        articulo="combinaciones de acciones (estados límite últimos)",
+        articulo="art. 2.3.2 (estados límite últimos), igual a la Tabla 5.3.1 de CIRSOC 201-2025",
         tema="Combinaciones de carga mayoradas",
+        estado=EstadoRef.CONFIRMADA,
     ),
     "presion_suelo_servicio": Referencia(
         reglamento=REGL_201,
@@ -186,9 +184,10 @@ CATALOGO: dict[str, Referencia] = {
     ),
     "anclaje": Referencia(
         reglamento=REGL_201,
-        articulo="art. 25.4.2 (Tabla 25.4.2.3 / Ec. 25.4.2.4a); ld ≥ 300 mm (25.4.2.1); √f'c ≤ 8.3 MPa (25.4.1.4); factores Tabla 25.4.2.5; ganchos art. 25.4.3",
+        articulo="art. 25.4.2 (Tabla 25.4.2.3); ld ≥ 300 mm (25.4.2.1); √f'c ≤ 8.3 MPa (25.4.1.4); factores Tabla 25.4.2.5; ganchos art. 25.4.3.1 y Tabla 25.4.3.2",
         tema="Longitud de anclaje de barras conformadas en tracción",
-        expresion="ld = (fy·ψt·ψe·ψg / (C·λ·√f'c))·db ; C=1.7(db>16)/2.1(db≤16) favorable, 1.1/1.4 otros",
+        expresion="ld = (fy·ψt·ψe·ψg / (C·λ·√f'c))·db ; C=1.7(db>16)/2.1(db≤16) favorable, 1.1/1.4 otros ; "
+                  "con gancho ldh = (0.24·fy·ψe·ψs·ψcc·ψr/(λ·√f'c))·db ≥ máx(8·db; 150 mm)",
         expresion_tex=(
             r"l_d = \dfrac{f_y\, \psi_t \psi_e \psi_g}{C \cdot \lambda \sqrt{f'_c}} \cdot d_b",
         ),
@@ -246,9 +245,9 @@ CATALOGO: dict[str, Referencia] = {
     ),
     "separacion_minima": Referencia(
         reglamento=REGL_201,
-        articulo="art. 25.2.1 (una capa horizontal)",
+        articulo="art. 25.2.1 (una capa horizontal) y 25.2.3 (armadura longitudinal de columnas)",
         tema="Separación mínima libre entre barras",
-        expresion="s_libre ≥ max(25mm; db; (4/3)·dagg)",
+        expresion="s_libre ≥ max(25mm; db; (4/3)·dagg) ; columnas: max(40mm; 1.5·db; (4/3)·dagg)",
         expresion_tex=(
             r"s_{libre} \geq \max\!\left(25\ \mathrm{mm};\ d_b;\ "
             r"\frac{4}{3}\, d_{agg}\right)",
@@ -269,6 +268,22 @@ CATALOGO: dict[str, Referencia] = {
         tema="Cuantía mínima de armadura de la base",
         expresion="As_min = 0.0018·Ag",
         expresion_tex=(r"A_{s,min} = 0.0018 \cdot A_g",),
+        estado=EstadoRef.CONFIRMADA,
+    ),
+    "traccion_espera": Referencia(
+        reglamento=REGL_201,
+        articulo="art. 16.3.1.2(b) (la armadura toma toda la tracción que cruza la interfaz); φ art. 21.2",
+        tema="Armadura de espera con tracción neta en la columna",
+        expresion="φ·As·fy ≥ |Nu|, φ = 0.90",
+        expresion_tex=(r"\varphi A_s f_y \geq |N_u|",),
+        estado=EstadoRef.CONFIRMADA,
+    ),
+    "cara_superior_simple": Referencia(
+        reglamento=REGL_201,
+        articulo="art. 14.5.2.1(a) (hormigón simple a flexión); espesor h − 50 mm art. 14.5.1.7; φ = 0.60 art. 21.2",
+        tema="Cara superior de la base sin armadura, con despegue parcial",
+        expresion="Mu ≤ φ·0.42·λ·√f'c·Sm",
+        expresion_tex=(r"M_u \leq \varphi\, 0.42\, \lambda \sqrt{f'_c}\, S_m",),
         estado=EstadoRef.CONFIRMADA,
     ),
     "levantamiento": Referencia(
@@ -297,8 +312,8 @@ CATALOGO: dict[str, Referencia] = {
     ),
     "estribos_tronco": Referencia(
         reglamento=REGL_201,
-        articulo="art. 25.7.2.1 y 25.7.2.2 (separación de estribos en columnas)",
-        tema="Separación máxima de estribos del tronco de columna",
+        articulo="art. 25.7.2.1 (separación) y 25.7.2.2 (diámetro mínimo) de estribos en columnas",
+        tema="Estribos del tronco de columna",
         expresion="s ≤ min(16·db_long; 48·db_estribo; menor lado de la sección)",
         expresion_tex=(
             r"s \leq \min(16\, d_{b,long};\ 48\, d_{b,estribo};\ "
@@ -308,10 +323,11 @@ CATALOGO: dict[str, Referencia] = {
     ),
     "empalme_tronco": Referencia(
         reglamento=REGL_201,
-        articulo="art. 25.5.5.1 (empalme por yuxtaposición en compresión) y "
+        articulo="art. 25.5.5.1 y 25.5.5.4 (empalme por yuxtaposición en compresión) y "
                  "25.5.2.1 (empalme por yuxtaposición en tracción, Clase B: 100% de barras empalmadas en la misma sección)",
         tema="Empalme por yuxtaposición entre la armadura de espera y la armadura longitudinal del tronco",
-        expresion="Compresión: longitud = ldc (barra de mayor diámetro); Tracción: longitud = 1.3·ld (Clase B)",
+        expresion="Compresión: lsc = 0.07·fy·db ≥ 300 mm (fy ≤ 420), y ldc de la barra mayor si difieren; "
+                  "Tracción: 1.3·ld (Clase B)",
         estado=EstadoRef.CONFIRMADA,
     ),
     "flexocompresion_tronco": Referencia(
@@ -323,6 +339,7 @@ CATALOGO: dict[str, Referencia] = {
         expresion_tex=(
             r"\dfrac{1}{P_n} \approx \dfrac{1}{P_{nx}} + \dfrac{1}{P_{ny}} - \dfrac{1}{P_o}",
         ),
+        estado=EstadoRef.CONFIRMADA,
     ),
     "esbeltez_tronco": Referencia(
         reglamento=REGL_201,
@@ -330,12 +347,15 @@ CATALOGO: dict[str, Referencia] = {
         tema="Esbeltez del tronco de columna",
         expresion="k·Lu/r ≤ 22 (límite más exigente, no arriostrada/curvatura simple); r = 0.3·h",
         expresion_tex=(r"\dfrac{k \cdot L_u}{r} \leq 22",),
+        estado=EstadoRef.CONFIRMADA,
     ),
     "pedestal_simple_tronco": Referencia(
         reglamento=REGL_201,
-        articulo="Cap. 14 (hormigón estructural simple) — pedestales sin armadura longitudinal",
+        articulo="art. 14.3.3.1 (altura/menor lado ≤ 3), 14.5.2.1, 14.5.3.1 y Tabla 14.5.4.1; φ = 0.60 art. 21.2",
         tema="Pedestal de hormigón simple (tronco sin armar)",
-        expresion="esbeltez altura/menor lado ≤ 3; φPn = φ·0.85·f'c·Ag (φ=0.60), sin excentricidad apreciable (dentro del núcleo)",
+        expresion="Mu/φMn + Pu/φPn ≤ 1 (cara comprimida); Mu/S − Pu/Ag ≤ φ·0.42·λ·√f'c (cara traccionada); "
+                  "Pn = 0.60·f'c·Ag·[1 − (lc/32h)²]",
+        estado=EstadoRef.CONFIRMADA,
     ),
     "tension_controlada": Referencia(
         reglamento=REGL_201,

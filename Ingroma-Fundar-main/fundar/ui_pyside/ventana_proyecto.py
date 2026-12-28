@@ -1,8 +1,6 @@
 """Ventana de un proyecto abierto (PySide6): barra lateral con sus fundaciones
 (agregar/duplicar/renombrar/eliminar), el plano de replanteo y, a la derecha, el panel
-de la fundación seleccionada (uno por tipo, creado bajo demanda y reutilizado).
-
-Migración de `VentanaProyecto` de `fundar/ui/proyectos.py`."""
+de la fundación seleccionada (uno por tipo, creado bajo demanda y reutilizado)."""
 
 from __future__ import annotations
 
@@ -38,6 +36,15 @@ from .pages.combinada_page import CombinadaPage
 from .pages.grilla_page import GrillaPage
 from .proyecto_dialogos import DialogoProyecto, DialogoTipoFundacion
 from .zapata_widget import ZapataWidget
+
+# Motor de cálculo de cada tipo de fundación: (campos, hipótesis) -> (resultado, combinaciones).
+_CALCULAR = {TipoFundacion.ZAPATA_AISLADA: ctrl.calcular_desde_hipotesis,
+             TipoFundacion.BASE_COMBINADA: ctrl.calcular_desde_hipotesis_combinada}
+
+# Informe del proyecto: extensión -> (nombre, filtro del diálogo, función que lo escribe).
+_FORMATOS = {"pdf": ("PDF", "PDF (*.pdf)", memoria_pdf_proyecto),
+             "docx": ("Word", "Word (*.docx)", memoria_docx_proyecto),
+             "txt": ("texto", "Texto (*.txt)", memoria_txt_proyecto)}
 
 
 def sanear_nombre_archivo(nombre: str) -> str:
@@ -111,9 +118,8 @@ class VentanaProyecto(QMainWindow):
         accion("Guardar como…", self._guardar_como, "Ctrl+Shift+S")
         menu.addSeparator()
         accion("Datos del proyecto…", self._editar_datos)
-        accion("Exportar informe del proyecto (PDF)", self._exportar_proyecto_pdf)
-        accion("Exportar informe del proyecto (Word)", self._exportar_proyecto_docx)
-        accion("Exportar informe del proyecto (texto)", self._exportar_proyecto_txt)
+        for ext, (formato, _filtro, _fn) in _FORMATOS.items():
+            accion(f"Exportar informe del proyecto ({formato})", lambda e=ext: self._exportar_proyecto(e))
         menu.addSeparator()
         accion("Volver a proyectos", self._volver)
         accion("Salir", self.close)
@@ -353,77 +359,48 @@ class VentanaProyecto(QMainWindow):
             panel.set_meta_proyecto(self._meta())
 
     def _recolectar_resultados_proyecto(self) -> tuple[dict, list[str]]:
-        # El informe del proyecto solo sabe armar zapatas aisladas; las bases combinadas se
-        # exportan desde su propio panel.
+        """({nombre: resultado}, motivos de las que no se pudieron calcular)."""
         self._sincronizar_actual()
         resultados, errores = {}, []
         for f in self.proyecto.fundaciones:
-            if f.tipo is not TipoFundacion.ZAPATA_AISLADA:
-                errores.append(f"{f.nombre}: {f.tipo.etiqueta} — exportar desde su propio panel")
+            calcular = _CALCULAR.get(f.tipo)
+            if calcular is None:
+                errores.append(f"{f.nombre}: {f.tipo.etiqueta} todavía no tiene motor de cálculo")
                 continue
             try:
-                rz, _combos = ctrl.calcular_desde_hipotesis(f.campos, f.hipotesis)
-                resultados[f.nombre] = rz
-            except Exception as exc:  # noqa: BLE001
+                resultados[f.nombre], _combos = calcular(f.campos, f.hipotesis)
+            except Exception as exc:  # noqa: BLE001 -- se informa y se sigue con las demás
                 errores.append(f"{f.nombre}: {exc}")
         return resultados, errores
 
-    def _pedir_ruta(self, extension: str, filtro: str) -> str:
+    def _exportar_proyecto(self, extension: str) -> None:
+        """Una sola memoria con todas las fundaciones, en PDF, Word o texto."""
+        formato, filtro, generar = _FORMATOS[extension]
+        resultados, errores = self._recolectar_resultados_proyecto()
+        if not resultados:
+            QMessageBox.critical(self, "Exportar",
+                                 "Ninguna fundación tiene datos válidos:\n" + "\n".join(errores))
+            return
         inicial = f"memoria_{sanear_nombre_archivo(self.proyecto.nombre)}.{extension}"
         ruta, _ = QFileDialog.getSaveFileName(self, "Exportar informe del proyecto", inicial, filtro)
-        return ruta
-
-    @staticmethod
-    def _mensaje_exito(ruta: str, errores: list[str]) -> str:
-        msg = f"Memoria del proyecto guardada en:\n{ruta}"
-        if errores:
-            msg += "\n\nNo se incluyeron (datos inválidos):\n" + "\n".join(errores)
-        return msg
-
-    def _exportar_proyecto_pdf(self) -> None:
-        resultados, errores = self._recolectar_resultados_proyecto()
-        if not resultados:
-            QMessageBox.critical(self, "Exportar",
-                                 "Ninguna fundación tiene datos válidos:\n" + "\n".join(errores))
-            return
-        ruta = self._pedir_ruta("pdf", "PDF (*.pdf)")
         if not ruta:
+            return
+
+        def exito() -> None:
+            msg = f"Memoria del proyecto guardada en:\n{ruta}"
+            if errores:
+                msg += "\n\nNo se incluyeron:\n" + "\n".join(errores)
+            QMessageBox.information(self, formato, msg)
+
+        if extension == "docx":
+            exportar_docx_con_autoinstall(self, lambda: generar(self.proyecto, resultados, ruta), exito=exito)
             return
         try:
-            memoria_pdf_proyecto(self.proyecto, resultados, ruta)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "PDF", f"No se pudo generar el PDF:\n{exc}")
+            generar(self.proyecto, resultados, ruta)
+        except Exception as exc:  # noqa: BLE001 -- se informa al usuario
+            QMessageBox.critical(self, formato, f"No se pudo generar la memoria:\n{exc}")
             return
-        QMessageBox.information(self, "PDF", self._mensaje_exito(ruta, errores))
-
-    def _exportar_proyecto_txt(self) -> None:
-        resultados, errores = self._recolectar_resultados_proyecto()
-        if not resultados:
-            QMessageBox.critical(self, "Exportar",
-                                 "Ninguna fundación tiene datos válidos:\n" + "\n".join(errores))
-            return
-        ruta = self._pedir_ruta("txt", "Texto (*.txt)")
-        if not ruta:
-            return
-        try:
-            memoria_txt_proyecto(self.proyecto, resultados, ruta)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Texto", f"No se pudo guardar la memoria:\n{exc}")
-            return
-        QMessageBox.information(self, "Texto", self._mensaje_exito(ruta, errores))
-
-    def _exportar_proyecto_docx(self) -> None:
-        resultados, errores = self._recolectar_resultados_proyecto()
-        if not resultados:
-            QMessageBox.critical(self, "Exportar",
-                                 "Ninguna fundación tiene datos válidos:\n" + "\n".join(errores))
-            return
-        ruta = self._pedir_ruta("docx", "Word (*.docx)")
-        if not ruta:
-            return
-        exportar_docx_con_autoinstall(
-            self, lambda: memoria_docx_proyecto(self.proyecto, resultados, ruta),
-            exito=lambda: QMessageBox.information(self, "Word", self._mensaje_exito(ruta, errores)))
+        exito()
 
     # ==== Cierre =========================================================
     def _confirmar(self) -> bool:

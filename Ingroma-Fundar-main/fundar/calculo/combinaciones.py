@@ -2,17 +2,26 @@
 Generación automática de combinaciones de carga a partir de las hipótesis
 por tipo de acción.
 
-- ÚLTIMAS (Estados Límites Últimos): CIRSOC 101 — combinaciones A.4.3-1 a -7.
-- SERVICIO (tensiones admisibles): combinaciones ASD (base ASCE 7-05, adoptada
-  por CIRSOC 101), usadas por las verificaciones geotécnicas (Bloque A).
+- ÚLTIMAS (estados límite últimos): CIRSOC 101-2025, art. 2.3.2 (igual a la Tabla
+  5.3.1 de CIRSOC 201-2025). Se nombran con el número de ese artículo.
+- SERVICIO (tensiones admisibles): combinaciones ASD de ASCE 7, que CIRSOC 101 no
+  trae; las usan las verificaciones geotécnicas (Bloque A).
 
-Reglas de agrupamiento (definidas con el usuario):
+Reglas de agrupamiento:
 - D, L, Lr, S, R, H, F, T: se SUMAN dentro de cada tipo (actúan simultáneas).
 - W y E: cada hipótesis se evalúa POR SEPARADO (envolvente direccional).
+- F (fluidos) lleva el factor de D en todas las últimas salvo 0.9D + W.
+- H (empuje de suelo) entra en todas las últimas con dos variantes: 1.6·H, si se
+  suma al efecto principal, y 0.9·H, si se opone.
 
 Los grupos "ó" (p. ej. `Lr ó S ó R`) se expanden en una combinación por cada
 alternativa realmente presente (con carga no nula). Los términos nulos no
 aparecen en el nombre de la combinación. Al final se eliminan duplicados.
+
+El generador trabaja con las solicitaciones de N columnas a la vez: una acción está
+presente si lo está en ALGUNA columna, y dos combinaciones son iguales solo si lo
+son en TODAS. Así la base combinada recibe siempre los mismos nombres, en el mismo
+orden, para cada columna. La zapata aislada es el caso de una columna.
 
 Factores f1, f2 y de viento: ver `OpcionesCombinacion`.
 """
@@ -20,28 +29,26 @@ Factores f1, f2 y de viento: ver `OpcionesCombinacion`.
 from __future__ import annotations
 
 from ..core.acciones import (
-    TipoAccion, Solicitacion, HipotesisCarga, OpcionesCombinacion, CERO,
+    TipoAccion as TA, Solicitacion, HipotesisCarga, OpcionesCombinacion, CERO,
 )
 from ..core.solicitaciones import Combinacion, TipoCombinacion
 
+_Solicitaciones = tuple[Solicitacion, ...]     # una por columna
 
-# --- Estructuras auxiliares -------------------------------------------------
+
 class _Term:
     """Un término factor·acción con su etiqueta para el nombre de la combinación."""
 
-    __slots__ = ("factor", "etiqueta", "solic")
+    __slots__ = ("factor", "etiqueta", "solics")
 
-    def __init__(self, factor: float, etiqueta: str, solic: Solicitacion):
+    def __init__(self, factor: float, etiqueta: str, solics: _Solicitaciones):
         self.factor = factor
         self.etiqueta = etiqueta
-        self.solic = solic
+        self.solics = solics
 
     @property
     def presente(self) -> bool:
-        return not self.solic.es_nula()
-
-    def aporte(self) -> Solicitacion:
-        return self.solic.escalar(self.factor)
+        return self.factor != 0.0 and not all(s.es_nula() for s in self.solics)
 
     def nombre(self) -> str:
         f = self.factor
@@ -49,179 +56,162 @@ class _Term:
         return f"{pref}{self.etiqueta}"
 
 
-def _agrupar(hipotesis: list[HipotesisCarga]):
-    """Devuelve (suma_por_tipo, listas_por_tipo)."""
-    suma = {t: CERO for t in TipoAccion}
-    listas = {t: [] for t in TipoAccion}
-    for h in hipotesis:
-        suma[h.tipo] = suma[h.tipo] + h.solic
-        listas[h.tipo].append(h)
-    return suma, listas
+class _Cargas:
+    """Hipótesis de N columnas agrupadas por tipo de acción."""
+
+    def __init__(self, hipotesis_por_columna: list[list[HipotesisCarga]]):
+        filas = list(zip(*hipotesis_por_columna, strict=True))
+        for fila in filas:
+            if len({(h.tipo, h.nombre) for h in fila}) != 1:
+                raise ValueError(
+                    "Las columnas de la base deben tener las mismas hipótesis de carga (tipo y nombre), "
+                    f"cada una con sus valores; se recibió {[(h.tipo.value, h.nombre) for h in fila]}.")
+        self.n = len(hipotesis_por_columna)
+        self._suma: dict[TA, _Solicitaciones] = {t: (CERO,) * self.n for t in TA}
+        self._listas: dict[TA, list[tuple[str, _Solicitaciones]]] = {t: [] for t in TA}
+        for fila in filas:
+            solics = tuple(h.solic for h in fila)
+            tipo = fila[0].tipo
+            self._suma[tipo] = tuple(a + b for a, b in zip(self._suma[tipo], solics))
+            self._listas[tipo].append((fila[0].nombre, solics))
+
+    def t(self, factor: float, tipo: TA) -> _Term:
+        """Suma de todas las hipótesis de un tipo."""
+        return _Term(factor, tipo.value, self._suma[tipo])
+
+    def cada(self, factor: float, tipo: TA) -> list[_Term]:
+        """Una por hipótesis (viento y sismo: de a una dirección)."""
+        return [_Term(factor, f"{tipo.value}:{nombre}", s) for nombre, s in self._listas[tipo]]
+
+    def cubierta(self, lr: float, s: float, r: float) -> list[_Term]:
+        """Alternativas (Lr ó S ó R)."""
+        return [self.t(lr, TA.Lr), self.t(s, TA.S), self.t(r, TA.R)]
 
 
-def _combinar(nombre_eq: str, tipo: TipoCombinacion,
-              fijos: list[_Term], grupos_alt: list[list[_Term]]) -> list[Combinacion]:
-    """Construye combinaciones: términos fijos + producto de una alternativa
-    presente por cada grupo. Los grupos sin alternativas presentes se omiten.
-    """
-    base = CERO
-    partes_fijas = []
-    for t in fijos:
-        if t.presente:
-            base = base + t.aporte()
-            partes_fijas.append(t.nombre())
+def _combinar(cargas: _Cargas, numero: str, tipo: TipoCombinacion, factor_D: float,
+              fijos: list[_Term], grupos_alt: list[list[_Term]]) -> list[list[Combinacion]]:
+    """factor_D·D + términos fijos + una alternativa presente por cada grupo (los
+    grupos sin alternativas presentes se omiten). Devuelve una fila por combinación
+    con la `Combinacion` de cada columna."""
+    elecciones = [[t for t in [cargas.t(factor_D, TA.D), *fijos] if t.presente]]
+    for grupo in grupos_alt:
+        presentes = [t for t in grupo if t.presente]
+        if presentes:
+            elecciones = [e + [t] for e in elecciones for t in presentes]
 
-    # Solo alternativas presentes; grupos vacíos se descartan.
-    grupos = [[t for t in g if t.presente] for g in grupos_alt]
-    grupos = [g for g in grupos if g]
-
-    combos: list[Combinacion] = []
-
-    def _rec(i: int, acum: Solicitacion, partes: list[str]):
-        if i == len(grupos):
-            nombre = f"{nombre_eq}: " + " + ".join(partes) if partes else nombre_eq
-            combos.append(Combinacion(
-                nombre=nombre, tipo=tipo,
-                N=acum.N, Vx=acum.Vx, Vy=acum.Vy, Mx=acum.Mx, My=acum.My))
-            return
-        for t in grupos[i]:
-            _rec(i + 1, acum + t.aporte(), partes + [t.nombre()])
-
-    _rec(0, base, list(partes_fijas))
-    return combos
+    filas = []
+    for terminos in elecciones:
+        nombre = f"{numero}: " + " + ".join(t.nombre() for t in terminos) if terminos else numero
+        fila = []
+        for i in range(cargas.n):
+            s = sum((t.solics[i].escalar(t.factor) for t in terminos), CERO)
+            fila.append(Combinacion(
+                nombre=nombre, tipo=tipo, N=s.N, Vx=s.Vx, Vy=s.Vy, Mx=s.Mx, My=s.My,
+                factor_D=factor_D, N_permanente=cargas.t(1.0, TA.D).solics[i].N))
+        filas.append(fila)
+    return filas
 
 
-def _dedupe(combos: list[Combinacion]) -> list[Combinacion]:
-    vistos = {}
-    out = []
-    for c in combos:
-        clave = tuple(round(v, 6) for v in (c.N, c.Vx, c.Vy, c.Mx, c.My))
-        if clave not in vistos:
-            vistos[clave] = True
-            out.append(c)
-    return out
+def _sin_repetidas(filas: list[list[Combinacion]]) -> list[list[Combinacion]]:
+    """Quita las combinaciones con las mismas solicitaciones en todas las columnas.
+    El factor de D cuenta: cambia el peso propio que acompaña a la combinación."""
+    vistas, salida = set(), []
+    for fila in filas:
+        clave = tuple(round(v, 6) for c in fila for v in (c.N, c.Vx, c.Vy, c.Mx, c.My, c.factor_D))
+        if clave not in vistas:
+            vistas.add(clave)
+            salida.append(fila)
+    return salida
 
 
-# --- Combinaciones ÚLTIMAS (A.4.3) -----------------------------------------
+def _ultimas(cargas: _Cargas, op: OpcionesCombinacion) -> list[list[Combinacion]]:
+    t, cada, cub = cargas.t, cargas.cada, cargas.cubierta
+    fw, fw_acomp, f1, f2 = op.factor_viento, op.factor_viento_acompanante, op.f1, op.f2
+    H = [t(1.6, TA.H), t(0.9, TA.H)]
+    filas: list[list[Combinacion]] = []
+
+    def agregar(numero, factor_D, fijos, *grupos):
+        filas.extend(_combinar(cargas, numero, TipoCombinacion.ULTIMA, factor_D, fijos, [*grupos, H]))
+
+    # -1: 1.4(D + F)
+    agregar("2.3.2-1", 1.4, [t(1.4, TA.F)])
+    # -2: 1.2(D + F + T) + 1.6L + 0.5·(Lr ó S ó R)
+    agregar("2.3.2-2", 1.2, [t(1.2, TA.F), t(1.2, TA.T), t(1.6, TA.L)], cub(0.5, 0.5, 0.5))
+    # -3: 1.2(D + F) + 1.6(Lr ó S ó R) + (f1·L ó W de acompañamiento)
+    agregar("2.3.2-3", 1.2, [t(1.2, TA.F)], cub(1.6, 1.6, 1.6),
+            [t(f1, TA.L), *cada(fw_acomp, TA.W)])
+    # -4: 1.2(D + F) + fw·W + f1·L + 0.5·(Lr ó S ó R)
+    for W in cada(fw, TA.W):
+        agregar("2.3.2-4", 1.2, [t(1.2, TA.F), W, t(f1, TA.L)], cub(0.5, 0.5, 0.5))
+    # -5: 1.2(D + F) + 1.0E + f1·L + f2·S
+    for E in cada(1.0, TA.E):
+        agregar("2.3.2-5", 1.2, [t(1.2, TA.F), E, t(f1, TA.L), t(f2, TA.S)])
+    # -6: 0.9D + fw·W
+    for W in cada(fw, TA.W):
+        agregar("2.3.2-6", 0.9, [W])
+    # -7: 0.9(D + F) + 1.0E
+    for E in cada(1.0, TA.E):
+        agregar("2.3.2-7", 0.9, [t(0.9, TA.F), E])
+    # Adicional (industrial, opcional; no está en el 2.3.2): 1.2(D + F) + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + W de acompañamiento
+    if op.incluir_industrial:
+        for W in cada(fw_acomp, TA.W):
+            agregar("Industrial", 1.2, [t(1.2, TA.F), t(1.6, TA.L), W], cub(f1, 0.5, 0.5))
+    return _sin_repetidas(filas)
+
+
+def _servicio(cargas: _Cargas, op: OpcionesCombinacion) -> list[list[Combinacion]]:
+    t, cada, cub = cargas.t, cargas.cada, cargas.cubierta
+    fws = op.factor_viento_servicio   # 1.0 con W de servicio, 0.6 con W de nivel último
+    F, H = t(1.0, TA.F), t(1.0, TA.H)
+    filas: list[list[Combinacion]] = []
+
+    def agregar(numero, factor_D, fijos, *grupos):
+        filas.extend(_combinar(cargas, numero, TipoCombinacion.SERVICIO, factor_D, fijos, list(grupos)))
+
+    # -1: D + F
+    agregar("Serv-1", 1.0, [F])
+    # -2: D + F + H + L + T
+    agregar("Serv-2", 1.0, [F, H, t(1.0, TA.L), t(1.0, TA.T)])
+    # -3: D + F + H + (Lr ó S ó R)
+    agregar("Serv-3", 1.0, [F, H], cub(1.0, 1.0, 1.0))
+    # -4: D + F + H + 0.75(L + T) + 0.75(Lr ó S ó R)
+    agregar("Serv-4", 1.0, [F, H, t(0.75, TA.L), t(0.75, TA.T)], cub(0.75, 0.75, 0.75))
+    viento_o_sismo = cada(fws, TA.W) + cada(0.7, TA.E)
+    if viento_o_sismo:
+        # -5: D + F + H + (W ó 0.7E)
+        agregar("Serv-5", 1.0, [F, H], viento_o_sismo)
+        # -6: D + F + H + 0.75L + 0.75(W ó 0.7E) + 0.75(Lr ó S ó R)
+        agregar("Serv-6", 1.0, [F, H, t(0.75, TA.L)],
+                cada(0.75 * fws, TA.W) + cada(0.75 * 0.7, TA.E), cub(0.75, 0.75, 0.75))
+    # -7: 0.6D + W + H   |   -8: 0.6D + 0.7E + H   (vuelco y levantamiento; H con 0.6 si se opone)
+    alternativas_H = [t(1.0, TA.H), t(0.6, TA.H)]
+    for W in cada(fws, TA.W):
+        agregar("Serv-7", 0.6, [W], alternativas_H)
+    for E in cada(0.7, TA.E):
+        agregar("Serv-8", 0.6, [E], alternativas_H)
+    return _sin_repetidas(filas)
+
+
+def generar_todas_columnas(hipotesis_por_columna: list[list[HipotesisCarga]],
+                           op: OpcionesCombinacion | None = None) -> list[list[Combinacion]]:
+    """Servicio + últimas para las N columnas de una base combinada. Las listas de
+    hipótesis van alineadas: la misma acción (tipo y nombre) en la misma posición de
+    cada columna, con los valores de esa columna. Devuelve una lista de combinaciones
+    por columna, con los mismos nombres y en el mismo orden."""
+    op = op or OpcionesCombinacion()
+    cargas = _Cargas(hipotesis_por_columna)
+    filas = _servicio(cargas, op) + _ultimas(cargas, op)
+    return [list(columna) for columna in zip(*filas)]
+
+
 def generar_ultimas(hipotesis: list[HipotesisCarga],
                     op: OpcionesCombinacion | None = None) -> list[Combinacion]:
-    op = op or OpcionesCombinacion()
-    R, listas = _agrupar(hipotesis)
-    U = TipoCombinacion.ULTIMA
-    fw = op.factor_viento
-    fw_acomp = op.factor_viento_acompanante
-    f1, f2 = op.f1, op.f2
-    W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
-    combos: list[Combinacion] = []
-
-    # A.4.3-1: 1.4(D + F)
-    combos += _combinar("A.4.3-1", U,
-                        [_Term(1.4, "D", R[TipoAccion.D]), _Term(1.4, "F", R[TipoAccion.F])],
-                        [])
-
-    # A.4.3-2: 1.2(D+F+T) + 1.6(L+H) + 0.5·(Lr ó S ó R)
-    # (el 0.5 es fijo para todo el grupo (Lr,S,R); f1 solo afecta al término L)
-    combos += _combinar("A.4.3-2", U,
-        [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.2, "F", R[TipoAccion.F]),
-         _Term(1.2, "T", R[TipoAccion.T]),
-         _Term(1.6, "L", R[TipoAccion.L]), _Term(1.6, "H", R[TipoAccion.H])],
-        [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
-          _Term(0.5, "R", R[TipoAccion.R])]])
-
-    # A.4.3-3: 1.2D + 1.6(Lr ó S ó R) + (f1·L ó 0.8·W)   [0.8 = fw/2; 0.5 con W último]
-    grupo_w = [_Term(f1, "L", R[TipoAccion.L])] + \
-              [_Term(fw_acomp, f"W:{h.nombre}", h.solic) for h in W_list]
-    combos += _combinar("A.4.3-3", U,
-        [_Term(1.2, "D", R[TipoAccion.D])],
-        [[_Term(1.6, "Lr", R[TipoAccion.Lr]), _Term(1.6, "S", R[TipoAccion.S]),
-          _Term(1.6, "R", R[TipoAccion.R])],
-         grupo_w])
-
-    # A.4.3-4: 1.2D + fw·W + f1·L + 0.5·(Lr ó S ó R)   [una por hipótesis W]
-    for h in W_list:
-        combos += _combinar("A.4.3-4", U,
-            [_Term(1.2, "D", R[TipoAccion.D]),
-             _Term(fw, f"W:{h.nombre}", h.solic),
-             _Term(f1, "L", R[TipoAccion.L])],
-            [[_Term(0.5, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
-              _Term(0.5, "R", R[TipoAccion.R])]])
-
-    # A.4.3-5: 1.2D + 1.0E + f1·(L+Lr) + f2·S   [una por hipótesis E]
-    for h in E_list:
-        combos += _combinar("A.4.3-5", U,
-            [_Term(1.2, "D", R[TipoAccion.D]),
-             _Term(1.0, f"E:{h.nombre}", h.solic),
-             _Term(f1, "L", R[TipoAccion.L]), _Term(f1, "Lr", R[TipoAccion.Lr]),
-             _Term(f2, "S", R[TipoAccion.S])],
-            [])
-
-    # A.4.3-6: 0.9D + (fw·W ó 1.0E) + 1.6H   [una por hipótesis W y por hipótesis E]
-    for h in W_list:
-        combos += _combinar("A.4.3-6", U,
-            [_Term(0.9, "D", R[TipoAccion.D]), _Term(fw, f"W:{h.nombre}", h.solic),
-             _Term(1.6, "H", R[TipoAccion.H])], [])
-    for h in E_list:
-        combos += _combinar("A.4.3-6", U,
-            [_Term(0.9, "D", R[TipoAccion.D]), _Term(1.0, f"E:{h.nombre}", h.solic),
-             _Term(1.6, "H", R[TipoAccion.H])], [])
-
-    # A.4.3-7 (industrial, opcional): 1.2D + 1.6L + (f1·Lr ó 0.5·S ó 0.5·R) + 0.8W   [0.8 = fw/2]
-    if op.incluir_industrial:
-        for h in W_list:
-            combos += _combinar("A.4.3-7", U,
-                [_Term(1.2, "D", R[TipoAccion.D]), _Term(1.6, "L", R[TipoAccion.L]),
-                 _Term(fw_acomp, f"W:{h.nombre}", h.solic)],
-                [[_Term(f1, "Lr", R[TipoAccion.Lr]), _Term(0.5, "S", R[TipoAccion.S]),
-                  _Term(0.5, "R", R[TipoAccion.R])]])
-
-    return _dedupe(combos)
+    return [f[0] for f in _ultimas(_Cargas([hipotesis]), op or OpcionesCombinacion())]
 
 
-# --- Combinaciones de SERVICIO (tensiones admisibles) ----------------------
 def generar_servicio(hipotesis: list[HipotesisCarga],
                      op: OpcionesCombinacion | None = None) -> list[Combinacion]:
-    op = op or OpcionesCombinacion()
-    R, listas = _agrupar(hipotesis)
-    SV = TipoCombinacion.SERVICIO
-    W_list, E_list = listas[TipoAccion.W], listas[TipoAccion.E]
-    combos: list[Combinacion] = []
-    D = _Term(1.0, "D", R[TipoAccion.D])
-    fws = op.factor_viento_servicio   # 1.0 con W de servicio, 0.6 con W de nivel último
-
-    # S-1: D
-    combos += _combinar("Serv-1", SV, [D], [])
-    # S-2: D + L
-    combos += _combinar("Serv-2", SV, [D, _Term(1.0, "L", R[TipoAccion.L])], [])
-    # S-3: D + (Lr ó S ó R)
-    combos += _combinar("Serv-3", SV, [D],
-        [[_Term(1.0, "Lr", R[TipoAccion.Lr]), _Term(1.0, "S", R[TipoAccion.S]),
-          _Term(1.0, "R", R[TipoAccion.R])]])
-    # S-4: D + 0.75L + 0.75(Lr ó S ó R)
-    combos += _combinar("Serv-4", SV, [D, _Term(0.75, "L", R[TipoAccion.L])],
-        [[_Term(0.75, "Lr", R[TipoAccion.Lr]), _Term(0.75, "S", R[TipoAccion.S]),
-          _Term(0.75, "R", R[TipoAccion.R])]])
-    # S-5: D + (W ó 0.7E)   [W × fws: 1.0 con W de servicio, 0.6 con W último]
-    grupo_we = [_Term(fws, f"W:{h.nombre}", h.solic) for h in W_list] + \
-               [_Term(0.7, f"E:{h.nombre}", h.solic) for h in E_list]
-    if grupo_we:
-        combos += _combinar("Serv-5", SV, [D], [grupo_we])
-    # S-6: D + 0.75L + 0.75(W ó 0.7E) + 0.75(Lr ó S ó R)
-    grupo_we_075 = [_Term(0.75 * fws, f"W:{h.nombre}", h.solic) for h in W_list] + \
-                   [_Term(0.75 * 0.7, f"E:{h.nombre}", h.solic) for h in E_list]
-    if grupo_we_075:
-        combos += _combinar("Serv-6", SV, [D, _Term(0.75, "L", R[TipoAccion.L])],
-            [grupo_we_075,
-             [_Term(0.75, "Lr", R[TipoAccion.Lr]), _Term(0.75, "S", R[TipoAccion.S]),
-              _Term(0.75, "R", R[TipoAccion.R])]])
-    # S-7: 0.6D + W   |   S-8: 0.6D + 0.7E   (control de vuelco/levantamiento)
-    for h in W_list:
-        combos += _combinar("Serv-7", SV,
-            [_Term(0.6, "D", R[TipoAccion.D]), _Term(fws, f"W:{h.nombre}", h.solic)], [])
-    for h in E_list:
-        combos += _combinar("Serv-8", SV,
-            [_Term(0.6, "D", R[TipoAccion.D]), _Term(0.7, f"E:{h.nombre}", h.solic)], [])
-
-    return _dedupe(combos)
+    return [f[0] for f in _servicio(_Cargas([hipotesis]), op or OpcionesCombinacion())]
 
 
 def generar_todas(hipotesis: list[HipotesisCarga],

@@ -1,5 +1,4 @@
-"""Diálogos de la gestión de proyectos (versión Qt de `_DialogoProyecto` y
-`_DialogoTipoFundacion` de `fundar/ui/proyectos.py`)."""
+"""Diálogos de la gestión de proyectos: datos del proyecto y tipo de fundación."""
 
 from __future__ import annotations
 

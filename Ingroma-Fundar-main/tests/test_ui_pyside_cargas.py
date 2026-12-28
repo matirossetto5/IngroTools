@@ -1,10 +1,6 @@
-"""Smoke test de la pestaña "Cargas" de la interfaz PySide6 nueva
-(`fundar/ui_pyside/`, fase 1 de la migración desde Tkinter — ver
-ESTADO_MIGRACION_PYSIDE6.md).
+"""Smoke test de la pestaña «Cargas» de la interfaz (`fundar/ui_pyside/`).
 
-Corre sin display (offscreen) para poder ejecutarse en CI. Se salta
-completo si PySide6 no está instalado, ya que es una dependencia opcional
-(la interfaz Tkinter, `fundar/ui/`, no la necesita)."""
+Corre sin display (offscreen) para poder ejecutarse en CI. Se saltea si PySide6 no está instalado."""
 
 from __future__ import annotations
 

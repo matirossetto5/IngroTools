@@ -1,10 +1,9 @@
-"""Pestaña "Cargas" (PySide6) — migrada de `fundar/ui/app.py` (Tkinter). Mismo
-alcance funcional: coeficientes de combinación (A.4.3), alta/edición de hipótesis
+"""Pestaña "Cargas" (PySide6): coeficientes de combinación, alta/edición de hipótesis
 de carga y visualización en vivo de las combinaciones generadas.
 
 Lee y escribe el `EstadoFundacion` compartido: las hipótesis y los coeficientes
-viven en el estado, y el cálculo usa los datos REALES cargados en «Geometría y
-datos» (ya no se usan valores por defecto). Cualquier edición reagenda el recálculo
+viven en el estado, y el cálculo usa los datos cargados en «Geometría y datos».
+Cualquier edición reagenda el recálculo
 automático; el botón «Calcular» lo fuerza y avisa si faltan datos.
 """
 
@@ -75,9 +74,9 @@ class CargasPage(QWidget):
         self._estado_fundacion.resultado_cambiado.connect(self._on_resultado)
         self._on_resultado()
 
-    # ---- Coeficientes de combinación (A.4.3) ---------------------------
+    # ---- Coeficientes de combinación -----------------------------------
     def _build_coeficientes(self) -> QGroupBox:
-        box = QGroupBox("Factores de combinación (A.4.3)")
+        box = QGroupBox("Factores de combinación (CIRSOC 101-2025, 2.3.2)")
         fila = QHBoxLayout()
 
         fila.addWidget(QLabel("f₁ (sobrecarga L)"))
@@ -98,7 +97,7 @@ class CargasPage(QWidget):
         fila.addWidget(self._fw)
 
         fila.addSpacing(16)
-        self._industrial = QCheckBox("Combinación industrial (A.4.3-7)")
+        self._industrial = QCheckBox("Combinación industrial")
         fila.addWidget(self._industrial)
         fila.addStretch()
 

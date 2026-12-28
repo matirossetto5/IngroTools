@@ -36,7 +36,7 @@ def exportar_texto(memoria, ruta):
     return _f(memoria, ruta)
 
 
-def figura_a_array(fig, dpi: int = 170):
+def figura_a_array(fig, dpi: int = 220):
     """Figura de matplotlib -> arreglo RGBA (fondo blanco, recortada), lista para un bloque `figura`."""
     from io import BytesIO
 

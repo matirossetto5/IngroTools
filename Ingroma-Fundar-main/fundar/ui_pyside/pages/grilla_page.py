@@ -1,7 +1,6 @@
 """Editor del plano de replanteo (grilla de ejes) de un proyecto, en PySide6.
 
-Migración de `PanelGrilla` (`fundar/ui/proyectos.py`): se ingresan las separaciones entre
-ejes, se hace clic en una intersección para asignarle una fundación y se ve el cómputo.
+Se ingresan las separaciones entre ejes, se hace clic en una intersección para asignarle una fundación y se ve el cómputo.
 Dibuja con `reporte.grilla.dibujar_grilla` (el mismo dibujo del informe); zoom con la
 rueda o los botones y paneo arrastrando. La `Grilla` se modifica in situ."""
 

@@ -17,7 +17,7 @@ from fundar.calculo.estructural import (
     separacion_barras,
     verif_separacion_maxima,
     verif_separacion_minima,
-    longitud_desarrollo_compresion,
+    ldc_compresion_con_pasos,
     verif_anclaje_compresion,
     recubrimiento_minimo,
     verif_recubrimiento_minimo,
@@ -61,17 +61,20 @@ def test_franja_central_L_menor_que_B():
 
 # --- Separación de armadura (B.8) -----------------------------------------
 def test_separacion_barras_calculo():
-    n, s = separacion_barras(2160.0, 2.4, 0.016, 0.075)
+    n, s, _pasos = separacion_barras(2160.0, 2.4, 0.016, 0.075)
     area = area_barra(0.016)
     n_esperado = math.ceil(2160.0 / area)
     assert n == n_esperado
     disponible = 2.4 - 2.0 * (0.075 + 0.016 / 2.0)
     assert math.isclose(s, disponible / (n - 1), rel_tol=1e-9)
+    # con tope de separación se agregan barras en vez de informar que no cumple
+    n2, s2, _pasos = separacion_barras(2160.0, 2.4, 0.016, 0.075, s_max=0.15)
+    assert n2 > n and s2 <= 0.15
 
 
 def test_separacion_maxima_verifica():
     base = Base(L=2.4, B=2.4, h=0.5, Df=1.2, recubrimiento=0.075)
-    v = verif_separacion_maxima(0.20, base, seccion_critica=True)
+    v = verif_separacion_maxima(0.20, base)
     # min(2*0.5, 0.3) = 0.3 m
     assert v.capacidad == 0.3
     assert v.estado is Estado.VERIFICA
@@ -79,7 +82,7 @@ def test_separacion_maxima_verifica():
 
 def test_separacion_maxima_no_verifica():
     base = Base(L=2.4, B=2.4, h=0.5, Df=1.2, recubrimiento=0.075)
-    v = verif_separacion_maxima(0.35, base, seccion_critica=True)
+    v = verif_separacion_maxima(0.35, base)
     assert v.estado is Estado.NO_VERIFICA
 
 
@@ -93,7 +96,7 @@ def test_separacion_minima():
 
 # --- Anclaje en compresión de dowels (25.4.9) -----------------------------
 def test_ldc_hand_calc():
-    ldc = longitud_desarrollo_compresion(0.016, HORM, ACERO, confinada=False)
+    ldc, _ = ldc_compresion_con_pasos(0.016, HORM, ACERO, confinada=False)
     a = 0.24 * 420.0 * 1.0 / (1.0 * 5.0) * 16.0    # mm
     b = 0.043 * 420.0 * 1.0 * 16.0                  # mm
     esperado_mm = max(a, b, 200.0)
@@ -102,15 +105,16 @@ def test_ldc_hand_calc():
 
 def test_ldc_minimo_200():
     # Barra muy fina -> domina el mínimo de 200 mm.
-    ldc = longitud_desarrollo_compresion(0.006, Hormigon(fc=40.0), ACERO)
+    ldc, _ = ldc_compresion_con_pasos(0.006, Hormigon(fc=40.0), ACERO)
     assert math.isclose(ldc, 0.200, rel_tol=1e-9)
 
 
 def test_verif_anclaje_compresion():
     base = Base(L=2.4, B=2.4, h=0.5, Df=1.2, recubrimiento=0.075)
-    ldc = longitud_desarrollo_compresion(0.016, HORM, ACERO)
-    v = verif_anclaje_compresion(ldc, base)
-    assert math.isclose(v.capacidad, 0.5 - 0.075, rel_tol=1e-9)
+    v = verif_anclaje_compresion(base, 0.016, 0.020, HORM, ACERO)
+    assert math.isclose(v.demanda, ldc_compresion_con_pasos(0.016, HORM, ACERO)[0], rel_tol=1e-12)
+    # la espera apoya sobre las dos capas de la malla inferior (Ø20)
+    assert math.isclose(v.capacidad, 0.5 - 0.075 - 0.040, rel_tol=1e-9)
     assert v.estado is Estado.VERIFICA
 
 

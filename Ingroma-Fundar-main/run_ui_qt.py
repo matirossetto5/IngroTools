@@ -1,9 +1,9 @@
-"""Lanzador de la interfaz de escritorio nueva (PySide6) de Ingroma Fundar.
+"""Lanzador de la interfaz de escritorio (PySide6) de Ingroma Fundar.
 
 Abre la pantalla de proyectos (crear/abrir un proyecto y, dentro de él, agregar y calcular
-sus fundaciones). La interfaz Tkinter anterior se retiró; ver ESTADO_MIGRACION_PYSIDE6.md.
+sus fundaciones).
 
-Ejecutar:  python run_ui_qt.py   (o el alias  python run_ui.py)
+Ejecutar:  python run_ui_qt.py
 """
 
 import importlib.util
@@ -11,8 +11,8 @@ import sys
 import traceback
 
 MSG_INSTALAR = (
-    "Falta instalar la dependencia 'PySide6' para ejecutar la interfaz nueva "
-    "de Ingroma Fundar.\n\n"
+    "Falta instalar la dependencia 'PySide6' para ejecutar "
+    "Ingroma Fundar.\n\n"
     "Instalala ejecutando en una terminal (cmd o PowerShell), dentro de la "
     "carpeta del proyecto:\n\n"
     "    pip install PySide6\n\n"
@@ -31,7 +31,7 @@ def _mostrar_error(titulo: str, mensaje: str) -> None:
 
 def principal() -> int:
     if importlib.util.find_spec("PySide6") is None:
-        _mostrar_error("Ingroma Fundar (PySide6) - dependencia faltante", MSG_INSTALAR)
+        _mostrar_error("Ingroma Fundar - dependencia faltante", MSG_INSTALAR)
         return 1
 
     try:
@@ -39,7 +39,7 @@ def principal() -> int:
         return main()
     except Exception:
         _mostrar_error(
-            "Ingroma Fundar (PySide6) - error al iniciar",
+            "Ingroma Fundar - error al iniciar",
             "Ocurrió un error inesperado al iniciar la aplicación:\n\n"
             + traceback.format_exc(),
         )

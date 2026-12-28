@@ -1,7 +1,6 @@
-"""Panel de una zapata aislada: las cinco pestañas + barra de estado sobre un
-`EstadoFundacion`. Se usa solo (`MainWindow`) o embebido en la ventana de un proyecto,
-donde expone la misma interfaz que los demás paneles (`obtener_datos`, `cargar_datos`,
-`set_meta_proyecto`)."""
+"""Panel de una zapata aislada: las cinco pestañas + barra de estado sobre un `EstadoFundacion`.
+Va embebido en la ventana de un proyecto y expone la misma interfaz que los demás paneles
+(`obtener_datos`, `cargar_datos`, `set_meta_proyecto`)."""
 
 from __future__ import annotations
 

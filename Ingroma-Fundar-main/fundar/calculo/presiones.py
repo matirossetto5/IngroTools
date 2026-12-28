@@ -11,7 +11,7 @@ Casos:
   3. DESPEGUE BIAXIAL: ambas excentricidades relevantes con la resultante fuera
      del kern. No hay fórmula cerrada simple: se resuelve el plano de presiones
      σ(x,y)=a+b·x+c·y truncado en la zona traccionada (σ≥0), imponiendo
-     equilibrio ∫σ=N, ∫σ·x=N·e_x, ∫σ·y=N·e_y  (método numérico, Bowles).
+     equilibrio ∫σ=N, ∫σ·x=N·e_x, ∫σ·y=N·e_y  (`contacto.resolver_plano`).
 
 Kern de base rectangular: rombo de vértices (±L/6, 0) y (0, ±B/6).
 Condición de NO despegue:  6·|e_x|/L + 6·|e_y|/B ≤ 1.
@@ -19,9 +19,6 @@ Condición de NO despegue:  6·|e_x|/L + 6·|e_y|/B ≤ 1.
 Convención: presión POSITIVA en compresión. El suelo no toma tracción.
 Referencias: Bowles, *Foundation Analysis and Design*; Das, *Principles of
 Foundation Engineering*.
-
-# TODO: validar el caso biaxial contra un ejemplo resuelto de Bowles con
-#       números (además del test de auto-consistencia de equilibrio).
 """
 
 from __future__ import annotations
@@ -29,11 +26,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
-import numpy as np
-
 from ..core.convencion import ESQUINAS
 from ..core.geometria import Base
 from ..core.solicitaciones import EsfuerzosFundacion
+from .contacto import CampoPresion, resolver_plano
 
 # Tolerancia para considerar una excentricidad "nula" (caso uniaxial) [m].
 _TOL_E = 1e-9
@@ -112,110 +108,22 @@ def _despegue_uniaxial(esf: EsfuerzosFundacion, base: Base) -> PresionesContacto
     )
 
 
-def _integrar_plano(a, b, c, xc, yc, dA):
-    """Integra el plano σ=a+b·x+c·y truncado a σ≥0 sobre la grilla de celdas.
+def _despegue_biaxial(esf: EsfuerzosFundacion, base: Base) -> PresionesContacto:
+    """Plano de presiones con despegue parcial en las dos direcciones
+    (`contacto.resolver_plano`: equilibrio exacto sobre la zona comprimida).
 
-    Devuelve (F, Mx_res, My_res) = (∫σ, ∫σ·x, ∫σ·y) sobre la zona comprimida.
+    Lanza ValueError si la resultante cae fuera de la planta de la base (vuelca).
     """
-    sig = a + b * xc + c * yc
-    sig = np.where(sig > 0.0, sig, 0.0)
-    F = sig.sum() * dA
-    Mx_res = (sig * xc).sum() * dA   # ∫σ·x  -> asociado a e_x
-    My_res = (sig * yc).sum() * dA   # ∫σ·y  -> asociado a e_y
-    return F, Mx_res, My_res
-
-
-def _despegue_biaxial(
-    esf: EsfuerzosFundacion, base: Base, n_grilla: int = 220
-) -> PresionesContacto:
-    """Resuelve el plano de presiones con despegue parcial biaxial (numérico).
-
-    Impone equilibrio:  ∫σ = N,  ∫σ·x = N·e_x,  ∫σ·y = N·e_y  sobre la zona
-    comprimida (σ≥0), mediante Newton con Jacobiano numérico. Método general
-    de Bowles para bases rectangulares con resultante fuera del kern.
-
-    Levanta ValueError cuando no existe una distribución de presión de
-    contacto de equilibrio: la resultante cae fuera de la planta de la base
-    (|e_x| ≥ L/2 o |e_y| ≥ B/2, la base vuelca) o el solver no alcanza el
-    equilibrio (resultante en el límite de la base). Esto evita devolver un
-    plano divergente con presiones no físicas (σ del orden de 10¹⁵ kPa) que
-    contaminaría los momentos/cortes aguas abajo. El caso de vuelco se detecta
-    y reporta antes en el pipeline (ver `estructural.resultante_dentro_de_base`
-    y `verif_estabilidad_vuelco`); este chequeo es la última red de seguridad
-    para cualquier llamador.
-    """
-    N, L, B, A = esf.N_total, base.L, base.B, base.area
-    if abs(esf.e_x) >= L / 2.0 or abs(esf.e_y) >= B / 2.0:
-        raise ValueError(
-            f"Resultante fuera de la planta de la base (e_x={esf.e_x:.3f} m, "
-            f"e_y={esf.e_y:.3f} m; L/2={L / 2.0:.3f} m, B/2={B / 2.0:.3f} m): "
-            "la base vuelca, no existe distribución de presión de contacto de "
-            "equilibrio."
-        )
-    objetivo = np.array([N, N * esf.e_x, N * esf.e_y])
-
-    # Grilla de celdas (centros) sobre la planta de la base.
-    xs = np.linspace(-L / 2, L / 2, n_grilla, endpoint=False) + L / (2 * n_grilla)
-    ys = np.linspace(-B / 2, B / 2, n_grilla, endpoint=False) + B / (2 * n_grilla)
-    XC, YC = np.meshgrid(xs, ys, indexing="ij")
-    xc, yc = XC.ravel(), YC.ravel()
-    dA = (L / n_grilla) * (B / n_grilla)
-
-    def residuo(p):
-        F, Mx, My = _integrar_plano(p[0], p[1], p[2], xc, yc, dA)
-        return np.array([F, Mx, My]) - objetivo
-
-    # Semilla: solución lineal (válida como punto de partida aunque haya despegue).
-    p = np.array([
-        N / A,
-        N / A * 12.0 * esf.e_x / L**2,
-        N / A * 12.0 * esf.e_y / B**2,
-    ], dtype=float)
-
-    tol_conv = 1e-6 * max(abs(N), 1.0)
-    for _ in range(100):
-        R = residuo(p)
-        if np.linalg.norm(R) <= tol_conv:
-            break
-        # Jacobiano numérico (3x3).
-        J = np.zeros((3, 3))
-        for j in range(3):
-            dp = np.zeros(3)
-            step = 1e-6 * (abs(p[j]) + 1.0)
-            dp[j] = step
-            J[:, j] = (residuo(p + dp) - R) / step
-        try:
-            delta = np.linalg.solve(J, -R)
-        except np.linalg.LinAlgError:
-            break
-        # Amortiguamiento simple para robustez.
-        p = p + 0.8 * delta
-
-    # Chequeo de convergencia autoritativo: si el equilibrio no se satisface,
-    # el plano hallado no representa una presión de contacto física (Newton
-    # divergió). Antes esto devolvía silenciosamente un plano con σ ~ 10¹⁵ kPa.
-    if np.linalg.norm(residuo(p)) > tol_conv:
-        raise ValueError(
-            "El solver de despegue biaxial no alcanzó el equilibrio "
-            f"(e_x={esf.e_x:.3f} m, e_y={esf.e_y:.3f} m): no existe una "
-            "distribución de presión de contacto válida (posible vuelco de la "
-            "base bajo esta combinación, o resultante en el límite de la base)."
-        )
-
-    a, b, c = p
-    sig = a + b * xc + c * yc
-    comp = sig > 0.0
-    sigma_max = float(sig[comp].max()) if comp.any() else 0.0
-    area_comp = float(comp.sum()) * dA
-
+    plano = resolver_plano(esf.N_total, esf.e_x, esf.e_y, base.L, base.B)
+    campo = CampoPresion(*plano, base.L, base.B)
     return PresionesContacto(
         caso=CasoPresion.DESPEGUE_BIAXIAL,
-        sigma_max=sigma_max,
+        sigma_max=campo.sigma_max,
         sigma_min=0.0,
-        area_comprimida=area_comp,
+        area_comprimida=campo.area_contacto,
         hay_despegue=True,
         sigma_esquinas=[None, None, None, None],
-        plano=(float(a), float(b), float(c)),
+        plano=plano,
     )
 
 

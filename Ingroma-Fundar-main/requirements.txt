@@ -4,6 +4,5 @@ matplotlib>=3.8
 Pillow>=10.0
 python-docx>=1.1
 
-# Interfaz de escritorio (PySide6, look de la plataforma INGROMA): run_ui_qt.py.
-# La interfaz Tkinter anterior se retiró -- ver ESTADO_MIGRACION_PYSIDE6.md.
+# Interfaz de escritorio (run_ui_qt.py)
 PySide6>=6.7

@@ -89,24 +89,22 @@ def test_columna_centrada_pos_cero_reproduce_caso_base():
         [v.demanda for v in rz_exp.verificaciones]
 
 
-def test_base_excentrica_de_esquina_corre_sin_error():
-    """Caso de medianera en esquina: la columna se corre hacia +x/+y, dejando
-    0.05 m libres al borde en ambos lados. El pipeline debe correr sin error
-    y producir un resultado completo."""
+def test_base_excentrica_de_esquina():
+    """Medianera en esquina: la columna se corre hacia +x/+y y deja 0.05 m hasta el borde en ambos
+    lados, menos que el recubrimiento."""
     base = Base(L=2.4, B=2.4, h=0.50, Df=1.20, recubrimiento=0.075)
     columna = columna_excentrica(0.40, 0.40, base, {"+x", "+y"}, distancia_borde=0.05)
     suelo = Suelo(q_adm=250.0, peso_especifico=18.0, delta=25.0)
-    horm = Hormigon(fc=25.0)
-    acero = Acero(fy=420.0)
-    combos = [
-        Combinacion("D+L", TipoCombinacion.SERVICIO, N=900.0, Mx=60.0, My=40.0,
-                    Vx=20.0, Vy=15.0),
-        Combinacion("1.2D+1.6L", TipoCombinacion.ULTIMA, N=1350.0, Mx=90.0, My=60.0,
-                    Vx=30.0, Vy=22.0),
-    ]
-    rz = calcular_zapata(base, columna, suelo, horm, acero, combos)
+    rz = calcular_zapata(base, columna, suelo, Hormigon(fc=25.0), Acero(fy=420.0), _caso()[-1])
     assert len(rz.verif_servicio) == 4
-    assert len(rz.verif_ultima) == 16
+    # Base despegada: a las 16 de siempre se suman el vuelco (B.0) y la cara superior en x e y.
+    assert len(rz.verif_ultima) == 16 + 3
+    # B.6: en el voladizo de 5 cm no hay momento que anclar (antes pedía ld en −25 mm y no verificaba
+    # nunca una medianera). Se ancla la tracción de la cara opuesta: 0.40 + 0.05 − 0.075 = 0.375 m.
+    anclajes = [v for v in rz.verif_ultima if v.nombre.startswith("B.6")]
+    assert len(anclajes) == 2
+    for v in anclajes:
+        assert v.capacidad == pytest.approx(0.375) and v.estado is Estado.VERIFICA
 
 
 def test_columna_fuera_de_base_lanza_error():
@@ -121,7 +119,7 @@ def test_columna_fuera_de_base_lanza_error():
 
 def test_combinacion_ultima_en_traccion_no_lanza_error():
     """Combinación mayorada con Nu ≤ 0 (viento de succión dominante, p. ej.
-    'A.4.3-3: 1.2D + 1.6Lr + 0.8W'): antes lanzaba ValueError desde
+    '2.3.2-3: 1.2D + 1.6Lr + 0.8W'): antes lanzaba ValueError desde
     `_campo_presion_mayorada`; ahora el pipeline rutea a B.9 (levantamiento)
     sin interrumpir el cálculo del resto de las combinaciones."""
     base = Base(L=2.4, B=2.4, h=0.50, Df=1.20, recubrimiento=0.075)
@@ -132,26 +130,25 @@ def test_combinacion_ultima_en_traccion_no_lanza_error():
     combos = [
         Combinacion("D+L", TipoCombinacion.SERVICIO, N=900.0, Mx=60.0, My=40.0,
                     Vx=20.0, Vy=15.0),
-        Combinacion("A.4.3-3: 1.2D+1.6Lr+0.8W", TipoCombinacion.ULTIMA, N=-34.0,
+        Combinacion("2.3.2-3: 1.2D+1.6Lr+0.8W", TipoCombinacion.ULTIMA, N=-34.0,
                     Vx=3.35),
     ]
     rz = calcular_zapata(base, columna, suelo, horm, acero, combos)
-    # B.1(recub+altura) + B.9(levantamiento+fricción+ancl.tracción+flexión
-    # armadura superior x,y) + B.6(x,y) + B.8(máx/mín × x,y bottom + x,y top)
-    # = 2+5+2+8 = 17 verificaciones últimas.
-    assert len(rz.verif_ultima) == 17
+    # B.1(recub+altura) + B.6(x,y) + B.8(máx/mín × x,y inferior + x,y superior) + B.9(levantamiento,
+    # fricción, tracción y anclaje de la espera, flexión superior x,y) = 2+2+8+6 = 18. Como el tirón
+    # (34 kN) no vence al peso, la base sigue apoyada: B.3 + (B.2 + B.4)×2 = 5 más.
+    assert len(rz.verif_ultima) == 18 + 5
     assert any("B.9 Levantamiento" in v.nombre for v in rz.verif_ultima)
     assert any("B.9 Anclaje en tracción" in v.nombre for v in rz.verif_ultima)
     assert any("B.9 Flexión armadura superior" in v.nombre for v in rz.verif_ultima)
-    assert not any("B.2" in v.nombre or "B.3" in v.nombre or "Aplastamiento" in v.nombre
-                   for v in rz.verif_ultima)
+    assert not any("Aplastamiento" in v.nombre for v in rz.verif_ultima)
     assert rz.armaduras["As_x_top"] > 0.0
     assert rz.armaduras["As_y_top"] > 0.0
 
 
 def test_combinacion_ultima_vuelco_no_da_aprovechamiento_espurio():
     """Combinación mayorada con axial bajo y momento alto (p. ej.
-    'A.4.3-6: 0.9D + 1.6W'): la resultante mayorada cae fuera de la base
+    '2.3.2-6: 0.9D + 1.6W'): la resultante mayorada cae fuera de la base
     (vuelco). Antes, el solver de despegue biaxial divergía y la flexión daba
     un aprovechamiento de ~144.000.000 %. Ahora el pipeline reporta el vuelco
     (B.0) con un aprovechamiento finito y NO corre las verificaciones por
@@ -164,7 +161,7 @@ def test_combinacion_ultima_vuelco_no_da_aprovechamiento_espurio():
     combos = [
         Combinacion("D+L", TipoCombinacion.SERVICIO, N=900.0),
         # e_y = Mx/N = 1000/400 = 2.5 m > B/2 = 1.2 m -> resultante fuera de la base.
-        Combinacion("A.4.3-6: 0.9D+1.6W", TipoCombinacion.ULTIMA, N=400.0, Mx=1000.0),
+        Combinacion("2.3.2-6: 0.9D+1.6W", TipoCombinacion.ULTIMA, N=400.0, Mx=1000.0),
     ]
     rz = calcular_zapata(base, columna, suelo, horm, acero, combos)   # no debe lanzar
 

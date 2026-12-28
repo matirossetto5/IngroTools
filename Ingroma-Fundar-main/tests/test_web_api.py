@@ -79,7 +79,19 @@ def test_datos_incompletos_no_rompen():
 
 def test_combinada_dos_columnas_calcula():
     r = _calcular("combinada", TIPOS["combinada"]["defectos"])
-    assert r["ok"] and r["resumen"] and r["armaduras"] and r["computo"] == [] and "columna" in r["informe_txt"].lower()
+    assert r["ok"] and r["resumen"] and r["armaduras"] and "columna" in r["informe_txt"].lower()
+    assert [g["rubro"] for g in r["computo"]] == ["Movimiento de suelos", "Hormigón", "Encofrado", "Acero"]
+
+
+def test_la_respuesta_es_json_valido_aunque_no_haya_capacidad():
+    """Un uso infinito (sin capacidad) se escribía como `Infinity`, que el navegador no puede leer."""
+    def rechazar(valor):
+        raise AssertionError(f"JSON inválido: {valor}")
+
+    d = dict(TIPOS["aislada"]["defectos"])
+    hip = [{"tipo": "D", "nombre": "Tracción", "Rx": "0", "Ry": "0", "Rz": "60", "Mx": "0", "My": "0"}]
+    r = json.loads(w.calcular("aislada", json.dumps({"datos": d, "hipotesis": hip})), parse_constant=rechazar)
+    assert r["ok"] and not r["verifica"]
 
 
 def test_ajustar_reparte_las_columnas_nuevas_dentro_de_L():

@@ -137,12 +137,10 @@ al PDF y al Word de la memoria, debajo del título de su parte (con el estado de
 
 ### Ingroma Fundar (`fundar/ui_pyside/`)
 
-Migración terminada y la Tkinter retirada (2026-10-08; sigue en el historial de git). `python run_ui_qt.py`
-(alias `python run_ui.py`) abre la pantalla de proyectos; dentro de un proyecto hay zapatas aisladas (Cargas,
-Geometría y datos con esquemas, Vista 3D, Cómputos, Informe con PDF/Word), bases combinadas de N columnas y el
-plano de replanteo. Un estado compartido (`EstadoFundacion`) recalcula solo al editar. El detalle de cómo se hizo
-está en `Ingroma-Fundar-main/ESTADO_MIGRACION_PYSIDE6.md`. El controlador (`fundar/controlador.py`) y los logos
-(`fundar/assets/`) salieron de la vieja carpeta `fundar/ui/`.
+`python run_ui_qt.py` abre la pantalla de proyectos; dentro de un proyecto hay zapatas aisladas (Cargas,
+Geometría y datos con esquemas, Vista 3D, Cómputos, Informe con PDF/Word/texto), bases combinadas de N columnas y
+el plano de replanteo; el informe del proyecto junta todo. Un estado compartido (`EstadoFundacion`) recalcula solo
+al editar. Qué calcula y con qué artículos: `Ingroma-Fundar-main/README.md`.
 
 ## Próximos pasos
 

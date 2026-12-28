@@ -8,6 +8,8 @@ superficie de encofrado, los subtotales y la cuantía de acero.
 
 import math
 
+import pytest
+
 from fundar.core.geometria import Base, Columna, Tronco
 from fundar.core.materiales import Hormigon, Acero
 from fundar.core.suelo import Suelo
@@ -114,6 +116,62 @@ def test_sin_limpieza():
     exc = _por_nombre(items, "Excavación").cantidad
     # Sin sobreancho ni limpieza: 2.4×2.4×1.20.
     assert math.isclose(exc, round(2.4 * 2.4 * 1.20, 3), abs_tol=1e-3)
+
+
+def test_acero_del_tronco_incluye_el_tramo_embebido_en_la_base():
+    """Las barras bajan hasta la parrilla: altura del tronco + h − recubrimiento + patilla (12·db)."""
+    items = computar_materiales(_rz())
+    largo = 0.70 + 0.50 - 0.075 + 12 * 0.016
+    peso = 8 * largo * math.pi * 0.016 ** 2 / 4 * 7850
+    assert _por_nombre(items, "Armadura long. tronco").cantidad == pytest.approx(peso, abs=0.1)
+
+
+def test_acero_incluye_la_armadura_superior():
+    """Con levantamiento hay malla superior: tiene que estar en el cómputo."""
+    base = Base(L=2.4, B=2.4, h=0.40, Df=1.5, recubrimiento=0.075)
+    combos = [Combinacion("S", TipoCombinacion.SERVICIO, N=-60.0),
+              Combinacion("U", TipoCombinacion.ULTIMA, N=-260.0)]
+    rz = calcular_zapata(base, Columna(bx=0.4, by=0.4), Suelo(q_adm=250.0, peso_especifico=18.0, delta=25.0),
+                         Hormigon(fc=25.0), Acero(fy=420.0), combos)
+    a = rz.armaduras
+    assert a["n_barras_x_top"] > 0
+    arriba = _por_nombre(computar_materiales(rz), "Armadura superior de la base, dirección x")
+    peso = a["n_barras_x_top"] * (2.4 - 0.15) * math.pi * a["db_top"] ** 2 / 4 * 7850
+    assert arriba.cantidad == pytest.approx(peso, abs=0.1)
+
+
+def _rc():
+    from fundar import controlador as ctrl
+    campos = ctrl.campos_por_defecto_combinada(2)
+    return ctrl.calcular_desde_hipotesis_combinada(campos, ctrl.hipotesis_por_defecto_combinada(2))[0]
+
+
+def test_computo_de_base_combinada():
+    rc = _rc()
+    items = computar_materiales(rc)
+    base, columnas, troncos = rc.entrada["base"], rc.entrada["columnas"], rc.entrada["troncos"]
+    assert _por_nombre(items, "Hormigón de la base").cantidad == pytest.approx(base.volumen, abs=1e-3)
+    assert _por_nombre(items, "Hormigón del tronco").cantidad == pytest.approx(
+        sum(c.area * t.altura for c, t in zip(columnas, troncos)), abs=1e-3)
+    transversal = _por_nombre(items, "Armadura base, transversal inferior")
+    assert transversal.detalle.startswith(f"{sum(rc.armaduras['n_barras_y'])} Ø")
+    assert _por_nombre(items, "Subtotal acero").cantidad == pytest.approx(
+        sum(it.cantidad for it in items if it.rubro == RUBRO_ACERO and not it.destacado), abs=0.1)
+
+
+def test_memoria_del_proyecto_incluye_las_bases_combinadas():
+    """Antes el informe del proyecto las dejaba afuera, también del cómputo total."""
+    from fundar.core.proyecto import Fundacion, Proyecto, TipoFundacion
+    from fundar.reporte.comun import memoria_proyecto
+    proyecto = Proyecto(nombre="Obra", fundaciones=[
+        Fundacion(nombre="Z1"), Fundacion(nombre="BC1", tipo=TipoFundacion.BASE_COMBINADA)])
+    rz, rc = _rz(), _rc()
+    memoria = memoria_proyecto(proyecto, {"Z1": rz, "BC1": rc})
+    titulos = [b.texto for b in memoria.bloques if b.tipo == "titulo"]
+    assert any(t.startswith("BC1 — Base combinada") for t in titulos)
+    total = memoria.bloques[-1]
+    fila = next(f for f in total.filas if f[0] == "Hormigón de la base")
+    assert float(fila[2]) == pytest.approx(rz.entrada["base"].volumen + rc.entrada["base"].volumen, abs=2e-3)
 
 
 # ===== Cómputo total del proyecto (varias fundaciones) =====================
@@ -228,7 +286,6 @@ def test_memoria_pdf_proyecto_incluye_computo(tmp_path):
 
 
 def test_memoria_docx_proyecto_incluye_computo(tmp_path):
-    pytest = __import__("pytest")
     pytest.importorskip("docx")
     from fundar.reporte.memoria import memoria_docx_proyecto
 

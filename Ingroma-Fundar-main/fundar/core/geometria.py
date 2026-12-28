@@ -276,11 +276,6 @@ class Tronco:
         return 1.0 if signo == "+" else -1.0
 
     @property
-    def longitud_barras_long(self) -> float:
-        """Longitud total de armadura longitudinal [m] (sin empalmes)."""
-        return self.n_barras_long * self.altura
-
-    @property
     def n_estribos(self) -> int:
         """Cantidad de estribos a lo largo de la altura del tronco."""
         if self.d_estribos <= 0 or self.sep_estribos <= 0:
@@ -313,9 +308,6 @@ class Base:
             raise ValueError("Df de la base debe ser >= 0")
         if self.recubrimiento < 0:
             raise ValueError("recubrimiento de la base debe ser >= 0")
-        if self.Df < self.h:
-            # No es un error fatal, pero conviene avisar en validación de datos.
-            pass
 
     @property
     def area(self) -> float:

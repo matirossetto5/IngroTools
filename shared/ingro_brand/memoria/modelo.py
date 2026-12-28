@@ -15,6 +15,7 @@ Tipos:
   calculo    reemplazo de valores      │ (\\frac{}{}, ^{}, _{}, \\sqrt{})
   resultado  resultado destacado       ┘
   ok / nok   veredicto «verifica» / «no verifica»
+  bar        filete separador
   sep        espacio en blanco
   figura     imagen (``imagen`` = arreglo RGBA; ``texto`` = título/leyenda)
   ecuacion   ecuación ya escrita en mathtext (``extra``); ``texto`` es su versión en texto plano
@@ -31,7 +32,7 @@ from ingro_brand.memoria.documento_pdf import DatosProyecto
 
 MATEMATICOS = frozenset({"formula", "calculo", "resultado"})
 PREFORMATEADOS = frozenset({"dato", "nota", "ok", "nok"})
-TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "sep", "figura", "ecuacion", "tabla"}
+TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "bar", "sep", "figura", "ecuacion", "tabla"}
                   | MATEMATICOS | PREFORMATEADOS)
 
 

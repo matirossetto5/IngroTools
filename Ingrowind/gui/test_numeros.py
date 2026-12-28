@@ -24,3 +24,12 @@ def test_la_web_avisa_en_todas_las_tipologias(texto):
         datos = dict(tipologia["defectos"], v=texto)
         r = json.loads(web_api.calcular(tipologia["id"], json.dumps(datos)))
         assert "no es un número válido" in (r.get("error") or ""), tipologia["id"]
+
+
+def test_el_modo_interactivo_rechaza_lo_que_no_es_un_numero(monkeypatch):
+    from gui import interactivo
+    respuestas = iter(["nan", "inf", "doce", "12,5"])
+    monkeypatch.setattr("builtins.input", lambda _mensaje: next(respuestas))
+    assert interactivo._pedir_float("Altura", 8.0) == 12.5
+    monkeypatch.setattr("builtins.input", lambda _mensaje: "nan")
+    assert interactivo._pedir_float_opcional("G") is None

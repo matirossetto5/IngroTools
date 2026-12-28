@@ -7,20 +7,21 @@ presupuesto/pedido de materiales. Cubre, agrupado por rubro:
 - **Hormigón**: capa de limpieza (H° pobre), base y tronco de columna
   (H° estructural), con subtotal.
 - **Encofrado**: superficie lateral de base y tronco.
-- **Acero**: armadura de la base (x/y) y del tronco (longitudinal +
-  estribos), con subtotal y cuantía de acero (kg/m³ de hormigón estructural).
+- **Acero**: armadura de la base (inferior y superior) y de los troncos
+  (longitudinal + estribos), con subtotal y cuantía de acero (kg/m³ de
+  hormigón estructural).
 
-No es una verificación estructural: usa los datos ya adoptados por el
-pipeline (`ResultadoZapata.armaduras`) y, opcionalmente, el `Tronco` cargado
-en `rz.entrada["tronco"]` (altura y armadura, ver `core/geometria.Tronco`).
-Las longitudes de barra se aproximan descontando el recubrimiento en los
-extremos; los volúmenes de suelo y las superficies de encofrado se calculan
+No es una verificación estructural: usa los datos ya adoptados por el cálculo
+(`ResultadoZapata.armaduras` o `ResultadoBaseCombinada.armaduras`) y los troncos
+cargados. Las longitudes de barra se aproximan descontando el recubrimiento en
+los extremos; los volúmenes de suelo y las superficies de encofrado se calculan
 de la geometría con las hipótesis de `ParametrosComputo`. Es un cómputo de
 referencia, no un plano de despiece.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 from .estructural import area_barra
@@ -75,7 +76,21 @@ def _peso_barras(n: int, largo_m: float, db_m: float) -> float:
     return n * largo_m * area_m2 * DENSIDAD_ACERO
 
 
-def _items_suelos(base, columna, tronco, p: ParametrosComputo) -> list[ItemComputo]:
+def _columnas(rz) -> list[tuple]:
+    """[(columna, tronco o None), …]: una en la zapata aislada, N en la base combinada."""
+    e = rz.entrada
+    if "columnas" in e:
+        return list(zip(e["columnas"], e["troncos"]))
+    return [(e["columna"], e.get("tronco"))]
+
+
+def _detalle(partes: list[str]) -> str:
+    """Une los detalles de varias columnas; los repetidos, como «3 × (…)»."""
+    veces = Counter(partes)
+    return "; ".join(f"{n} × ({p})" if n > 1 else p for p, n in veces.items())
+
+
+def _items_suelos(base, columnas, p: ParametrosComputo) -> list[ItemComputo]:
     """Excavación y relleno/compactación (movimiento de suelos)."""
     e_limp = p.espesor_limpieza if p.incluir_limpieza else 0.0
     s = p.sobreancho_excavacion
@@ -88,15 +103,10 @@ def _items_suelos(base, columna, tronco, p: ParametrosComputo) -> list[ItemCompu
     vol_exc = L_exc * B_exc * prof
 
     # Volúmenes que ocupan el pozo (no se rellenan): limpieza, base y la parte
-    # del tronco que queda por debajo del nivel de terreno.
-    vol_limp = base.area * e_limp
-    vol_base = base.volumen
-    vol_tronco_ent = 0.0
-    if tronco is not None:
-        h_enterrado = min(tronco.altura, base.suelo_sobre_base)
-        vol_tronco_ent = columna.area * h_enterrado
-
-    vol_relleno = max(vol_exc - vol_limp - vol_base - vol_tronco_ent, 0.0)
+    # de cada tronco que queda por debajo del nivel de terreno.
+    vol_troncos = sum(columna.area * min(tronco.altura, base.suelo_sobre_base)
+                      for columna, tronco in columnas if tronco is not None)
+    vol_relleno = max(vol_exc - base.area * e_limp - base.volumen - vol_troncos, 0.0)
 
     return [
         ItemComputo(
@@ -105,164 +115,138 @@ def _items_suelos(base, columna, tronco, p: ParametrosComputo) -> list[ItemCompu
                      f"(sobreancho {s*100:.0f} cm/lado)")),
         ItemComputo(
             "Relleno y compactación", round(vol_relleno, 3), "m³", RUBRO_SUELOS,
-            detalle="perímetro de la base hasta el nivel de terreno"),
+            detalle="sobre la base y en su perímetro, hasta el nivel de terreno"),
     ]
 
 
-def _items_hormigon(base, columna, tronco, p: ParametrosComputo) -> list[ItemComputo]:
-    """Hormigón de limpieza (pobre) y estructural (base + tronco)."""
+def _items_hormigon(base, columnas, p: ParametrosComputo) -> list[ItemComputo]:
+    """Hormigón de limpieza (pobre) y estructural (base + troncos)."""
     items: list[ItemComputo] = []
-    vol_estruct = 0.0
-
     if p.incluir_limpieza and p.espesor_limpieza > 0:
-        vol_limp = base.area * p.espesor_limpieza
         items.append(ItemComputo(
-            "Hormigón de limpieza (H° pobre)", round(vol_limp, 3), "m³",
+            "Hormigón de limpieza (H° pobre)", round(base.area * p.espesor_limpieza, 3), "m³",
             RUBRO_HORMIGON,
             detalle=f"{base.L:.2f}×{base.B:.2f}×{p.espesor_limpieza:.2f} m"))
-
     items.append(ItemComputo(
         "Hormigón de la base", round(base.volumen, 3), "m³", RUBRO_HORMIGON,
         detalle=f"{base.L:.2f}×{base.B:.2f}×{base.h:.2f} m"))
-    vol_estruct += base.volumen
 
-    if tronco is not None:
-        vol_tronco = columna.area * tronco.altura
+    armados = [(c, t) for c, t in columnas if t is not None]
+    vol_troncos = sum(c.area * t.altura for c, t in armados)
+    if armados:
         items.append(ItemComputo(
-            "Hormigón del tronco", round(vol_tronco, 3), "m³", RUBRO_HORMIGON,
-            detalle=f"{columna.bx:.2f}×{columna.by:.2f}×{tronco.altura:.2f} m"))
-        vol_estruct += vol_tronco
+            "Hormigón del tronco", round(vol_troncos, 3), "m³", RUBRO_HORMIGON,
+            detalle=_detalle([f"{c.bx:.2f}×{c.by:.2f}×{t.altura:.2f} m" for c, t in armados])))
 
     items.append(ItemComputo(
-        "Subtotal hormigón estructural", round(vol_estruct, 3), "m³",
+        "Subtotal hormigón estructural", round(base.volumen + vol_troncos, 3), "m³",
         RUBRO_HORMIGON, destacado=True))
     return items
 
 
-def _items_encofrado(base, columna, tronco) -> list[ItemComputo]:
-    """Superficie lateral de encofrado de base y tronco."""
-    items: list[ItemComputo] = []
+def _items_encofrado(base, columnas) -> list[ItemComputo]:
+    """Superficie lateral de encofrado de la base y los troncos."""
     enc_base = 2 * (base.L + base.B) * base.h
-    items.append(ItemComputo(
+    items = [ItemComputo(
         "Encofrado lateral de la base", round(enc_base, 2), "m²",
         RUBRO_ENCOFRADO,
-        detalle=f"perímetro {2*(base.L+base.B):.2f} m × h {base.h:.2f} m"))
-    total = enc_base
-    if tronco is not None:
-        per_col = 2 * (columna.bx + columna.by)
-        enc_tronco = per_col * tronco.altura
+        detalle=f"perímetro {2*(base.L+base.B):.2f} m × h {base.h:.2f} m")]
+    armados = [(c, t) for c, t in columnas if t is not None]
+    if armados:
+        enc_troncos = sum(2 * (c.bx + c.by) * t.altura for c, t in armados)
         items.append(ItemComputo(
-            "Encofrado lateral del tronco", round(enc_tronco, 2), "m²",
+            "Encofrado lateral del tronco", round(enc_troncos, 2), "m²",
             RUBRO_ENCOFRADO,
-            detalle=f"perímetro {per_col:.2f} m × altura {tronco.altura:.2f} m"))
-        total += enc_tronco
+            detalle=_detalle([f"perímetro {2*(c.bx+c.by):.2f} m × altura {t.altura:.2f} m"
+                              for c, t in armados])))
         items.append(ItemComputo(
-            "Subtotal encofrado", round(total, 2), "m²", RUBRO_ENCOFRADO,
+            "Subtotal encofrado", round(enc_base + enc_troncos, 2), "m²", RUBRO_ENCOFRADO,
             destacado=True))
     return items
 
 
-def _items_acero(base, columna, tronco, db, a) -> list[ItemComputo]:
-    """Armadura de la base (x/y) y del tronco (longitudinal + estribos)."""
-    items: list[ItemComputo] = []
+def _barras_base(rz) -> list[tuple[str, int, float, float]]:
+    """Armadura de la base: [(ítem, cantidad, largo [m], diámetro [m]), …]. El largo es el
+    recto entre recubrimientos más las patillas de los ganchos a 90° de los dos extremos."""
+    base, db, a = rz.entrada["base"], rz.entrada.get("db", 0.016), rz.armaduras
+    recto_x = max(base.L - 2 * base.recubrimiento, 0.0)
+    recto_y = max(base.B - 2 * base.recubrimiento, 0.0)
+    ganchos = 2 * (a.get("patilla") or 0.0)
+    if "columnas" in rz.entrada:
+        return [
+            ("Armadura base, longitudinal inferior", a["n_barras_bot"], recto_x + ganchos, db),
+            ("Armadura base, longitudinal superior", a["n_barras_top"], recto_x, db),
+            ("Armadura base, transversal inferior", sum(a["n_barras_y"]), recto_y + ganchos, db),
+        ]
+    db_top = a.get("db_top") or db
+    ganchos_top = 2 * (a.get("patilla_top") or 0.0)
+    return [
+        ("Armadura base, dirección x", a.get("n_barras_x", 0), recto_x + ganchos, db),
+        ("Armadura base, dirección y", a.get("n_barras_y", 0), recto_y + ganchos, db),
+        ("Armadura superior de la base, dirección x", a.get("n_barras_x_top") or 0, recto_x + ganchos_top, db_top),
+        ("Armadura superior de la base, dirección y", a.get("n_barras_y_top") or 0, recto_y + ganchos_top, db_top),
+    ]
 
-    # Longitud recta entre extremos (descontando recubrimientos) más las dos
-    # patillas de gancho a 90° (una en cada extremo) de la armadura inferior.
-    patilla_inf = a.get("patilla") or 0.0
-    largo_x = max(base.L - 2 * base.recubrimiento, 0.0) + 2 * patilla_inf
-    largo_y = max(base.B - 2 * base.recubrimiento, 0.0) + 2 * patilla_inf
-    peso_x = _peso_barras(a.get("n_barras_x", 0), largo_x, db)
-    peso_y = _peso_barras(a.get("n_barras_y", 0), largo_y, db)
+
+def _barras_tronco(base, columna, tronco) -> list[tuple[str, int, float, float]]:
+    """Armadura de un tronco, como en `_barras_base`. Las barras longitudinales bajan hasta la
+    parrilla de la base (como se dibujan) y llevan la patilla del gancho, si tienen."""
+    def largo(db: float) -> float:
+        return (tronco.altura + base.h - base.recubrimiento
+                + (tronco.patilla_efectiva(db) if tronco.gancho_espera else 0.0))
+
+    if tronco.n_esquina or tronco.n_cara_x or tronco.n_cara_y:
+        grupos = [("Armadura long. tronco, esquina", tronco.n_esquina, tronco.diametro_esquina),
+                  ("Armadura long. tronco, cara X", 2 * tronco.n_cara_x, tronco.diametro_cara_x),
+                  ("Armadura long. tronco, cara Y", 2 * tronco.n_cara_y, tronco.diametro_cara_y)]
+    else:
+        grupos = [("Armadura long. tronco", tronco.n_barras_long, tronco.d_barras_long)]
+    barras = [(nombre, n, largo(d), d) for nombre, n, d in grupos if n > 0]
+    if tronco.d_estribos > 0 and tronco.n_estribos > 0:
+        barras.append(("Estribos del tronco", tronco.n_estribos, 2 * (columna.bx + columna.by), tronco.d_estribos))
+    return barras
+
+
+def _items_acero(rz) -> list[ItemComputo]:
+    """Armadura de la base y de los troncos, sumada por ítem."""
+    base = rz.entrada["base"]
+    barras = [b for b in _barras_base(rz) if b[1] > 0]
+    for columna, tronco in _columnas(rz):
+        if tronco is not None:
+            barras += _barras_tronco(base, columna, tronco)
+    por_item: dict[str, list[tuple[int, float, float]]] = {}
+    for nombre, n, largo, d in barras:
+        por_item.setdefault(nombre, []).append((n, largo, d))
+    items = [ItemComputo(
+        nombre, round(sum(_peso_barras(*g) for g in grupos), 1), "kg", RUBRO_ACERO,
+        detalle=_detalle([f"{n} Ø{d*1000:.0f} mm, L≈{largo:.2f} m" for n, largo, d in grupos]))
+        for nombre, grupos in por_item.items()]
     items.append(ItemComputo(
-        "Armadura base, dirección x", round(peso_x, 1), "kg", RUBRO_ACERO,
-        detalle=(f"{a.get('n_barras_x', 0)} Ø{db*1000:.0f} mm, "
-                 f"L≈{largo_x:.2f} m")))
-    items.append(ItemComputo(
-        "Armadura base, dirección y", round(peso_y, 1), "kg", RUBRO_ACERO,
-        detalle=(f"{a.get('n_barras_y', 0)} Ø{db*1000:.0f} mm, "
-                 f"L≈{largo_y:.2f} m")))
-
-    if tronco is not None:
-        def _largo_long(db_barra: float) -> float:
-            """Altura del tronco + la patilla del gancho de anclaje en la base
-            (si `gancho_espera`), para el largo de un hierro longitudinal."""
-            return tronco.altura + (tronco.patilla_efectiva(db_barra)
-                                    if tronco.gancho_espera else 0.0)
-
-        if tronco.n_esquina or tronco.n_cara_x or tronco.n_cara_y:
-            for etiqueta, n, db_g in (
-                ("esquina", tronco.n_esquina, tronco.diametro_esquina),
-                ("cara X", 2 * tronco.n_cara_x, tronco.diametro_cara_x),
-                ("cara Y", 2 * tronco.n_cara_y, tronco.diametro_cara_y),
-            ):
-                if n <= 0:
-                    continue
-                largo = _largo_long(db_g)
-                peso = _peso_barras(n, largo, db_g)
-                items.append(ItemComputo(
-                    f"Armadura long. tronco, {etiqueta}", round(peso, 1), "kg",
-                    RUBRO_ACERO,
-                    detalle=f"{n} Ø{db_g*1000:.0f} mm, L≈{largo:.2f} m"))
-        else:
-            largo = _largo_long(tronco.d_barras_long)
-            peso_long = _peso_barras(
-                tronco.n_barras_long, largo, tronco.d_barras_long)
-            items.append(ItemComputo(
-                "Armadura long. tronco", round(peso_long, 1), "kg", RUBRO_ACERO,
-                detalle=(f"{tronco.n_barras_long} "
-                         f"Ø{tronco.d_barras_long*1000:.0f} mm, L≈{largo:.2f} m")))
-        if tronco.d_estribos > 0 and tronco.n_estribos > 0:
-            perimetro = 2 * (columna.bx + columna.by)
-            peso_estribos = _peso_barras(
-                tronco.n_estribos, perimetro, tronco.d_estribos)
-            items.append(ItemComputo(
-                "Estribos del tronco", round(peso_estribos, 1), "kg", RUBRO_ACERO,
-                detalle=(f"{tronco.n_estribos} Ø{tronco.d_estribos*1000:.0f} mm, "
-                         f"perímetro≈{perimetro:.2f} m")))
-
-    peso_total = sum(it.cantidad for it in items)
-    items.append(ItemComputo(
-        "Subtotal acero", round(peso_total, 1), "kg", RUBRO_ACERO,
+        "Subtotal acero", round(sum(it.cantidad for it in items), 1), "kg", RUBRO_ACERO,
         destacado=True))
     return items
 
 
 def computar_materiales(rz, params: ParametrosComputo | None = None) -> list[ItemComputo]:
-    """Cómputo completo de la fundación (base y tronco, si está cargado),
-    agrupado por rubro: movimiento de suelos, hormigón, encofrado y acero.
+    """Cómputo completo de una fundación —zapata aislada o base combinada, con sus
+    troncos—, agrupado por rubro: movimiento de suelos, hormigón, encofrado y acero.
 
     `params` define las hipótesis constructivas (espesor de limpieza,
     sobreancho de excavación); si se omite se usan los valores por defecto.
     """
     p = params or ParametrosComputo()
-    base = rz.entrada["base"]
-    columna = rz.entrada["columna"]
-    db = rz.entrada.get("db", 0.016)
-    tronco = rz.entrada.get("tronco")
-    a = rz.armaduras
-
-    items: list[ItemComputo] = []
-    items += _items_suelos(base, columna, tronco, p)
-    items_horm = _items_hormigon(base, columna, tronco, p)
-    items += items_horm
-    items += _items_encofrado(base, columna, tronco)
-    items_ac = _items_acero(base, columna, tronco, db, a)
-    items += items_ac
+    base, columnas = rz.entrada["base"], _columnas(rz)
+    hormigon, acero = _items_hormigon(base, columnas, p), _items_acero(rz)
+    items = _items_suelos(base, columnas, p) + hormigon + _items_encofrado(base, columnas) + acero
 
     # Indicador de cuantía de acero por m³ de hormigón estructural (métrica
-    # habitual de presupuesto/control de obra).
-    vol_estruct = next(
-        (it.cantidad for it in items_horm
-         if it.nombre.startswith("Subtotal")), 0.0)
-    peso_acero = next(
-        (it.cantidad for it in items_ac
-         if it.nombre.startswith("Subtotal")), 0.0)
+    # habitual de presupuesto/control de obra). Los subtotales van al final de su rubro.
+    vol_estruct, peso_acero = hormigon[-1].cantidad, acero[-1].cantidad
     if vol_estruct > 0:
         items.append(ItemComputo(
             "Cuantía de acero", round(peso_acero / vol_estruct, 1), "kg/m³",
             RUBRO_ACERO, destacado=True,
             detalle="acero / hormigón estructural"))
-
     return items
 
 
@@ -280,7 +264,7 @@ def computar_materiales_proyecto(
     cada fundación multiplicado por la cantidad de veces que aparece en el
     plano de replanteo (`conteo`, ver `Grilla.conteo`).
 
-    - `resultados`: dict {nombre_fundacion: ResultadoZapata}, ya calculados.
+    - `resultados`: dict {nombre_fundacion: ResultadoZapata | ResultadoBaseCombinada}.
     - `conteo`: dict {nombre_fundacion: cantidad} (cuántas de cada una hay en
       la obra según la grilla). Las fundaciones con cantidad ≤ 0 se ignoran.
 

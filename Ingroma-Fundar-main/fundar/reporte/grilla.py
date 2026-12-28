@@ -5,9 +5,8 @@ proyecto.
 Función pura y headless (matplotlib, backend "Agg"): recibe una
 `fundar.core.proyecto.Grilla` y dibuja los ejes ortogonales X (rotulados
 A, B, C…) e Y (rotulados 1, 2, 3…) con sus separaciones acotadas, y en
-cada intersección la fundación asignada. No depende de Tkinter ni de
-ningún widget — es independiente del panel interactivo de la UI
-(`fundar/ui/proyectos.py`).
+cada intersección la fundación asignada. No depende de la interfaz: la usan el
+panel interactivo (`ui_pyside/pages/grilla_page.py`), el PDF y la web.
 """
 
 from __future__ import annotations

@@ -8,7 +8,7 @@ export type Tipologia = TipologiaComun & { hipotesis: Hipotesis[]; por_columna: 
 
 export type Catalogos = { tipologias: Tipologia[]; tipos_accion: string[] };
 
-export type Verificacion = { nombre: string; verifica: boolean; uso: number };
+export type Verificacion = { nombre: string; verifica: boolean; uso: number | null };
 export type Combo = { nombre: string; tipo: string; N: string; Vx: string; Vy: string; Mx: string; My: string };
 export type RubroComputo = { rubro: string; items: { nombre: string; detalle: string; cantidad: string; unidad: string; destacado: boolean }[] };
 

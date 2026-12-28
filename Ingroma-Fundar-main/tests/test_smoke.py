@@ -1,19 +1,19 @@
 """Tests de humo: confirman que el esqueleto del core carga y opera."""
 
-from fundar.core.materiales import H25, ADN420, Hormigon
+import pytest
+
+from fundar.core.materiales import Acero, Hormigon
 from fundar.core.normativa import ref, EstadoRef
-from fundar.core.resultado import Verificacion, ResultadoCalculo, Estado
+from fundar.core.resultado import Estado, Verificacion, verificacion_gobernante
 
 
 def test_materiales_basicos():
-    assert H25.nombre == "H-25"
-    assert H25.raiz_fc == 5.0
-    assert ADN420.nombre == "ADN 420"
+    assert Hormigon(fc=25.0).nombre == "H-25"
+    assert Hormigon(fc=25.0).raiz_fc == 5.0
+    assert Acero(fy=420.0).nombre == "ADN 420"
 
 
 def test_hormigon_invalido():
-    import pytest
-
     with pytest.raises(ValueError):
         Hormigon(fc=0)
 
@@ -54,9 +54,17 @@ def test_verificacion_estado():
     assert v_mal.estado is Estado.NO_VERIFICA
 
 
-def test_resultado_agrupa_y_resuelve():
-    rc = ResultadoCalculo(titulo="Zapata de prueba")
-    rc.agregar(Verificacion("A", 10, 20, "kN", ref("flexion")))
-    rc.agregar(Verificacion("B", 30, 20, "kN", ref("corte_una_direccion")))
-    assert rc.verifica is False  # B no verifica
-    assert "NO VERIFICA" in rc.resumen()
+def _v(nombre, demanda, capacidad):
+    return Verificacion(nombre, demanda, capacidad, "kN", ref("flexion"))
+
+
+def test_un_empate_por_redondeo_verifica():
+    """Armadura adoptada = requerida: demanda y capacidad son iguales salvo el último dígito."""
+    assert _v("justa", 100.0 * (1.0 + 1e-14), 100.0).estado is Estado.VERIFICA
+    assert _v("pasada", 100.001, 100.0).estado is Estado.NO_VERIFICA
+
+
+def test_gobernante_prioriza_lo_que_no_verifica():
+    assert verificacion_gobernante([]) is None
+    assert verificacion_gobernante([_v("A", 10, 20), _v("B", 18, 20)]).nombre == "B"
+    assert verificacion_gobernante([_v("A", 10, 20), _v("sin capacidad", 5, 0)]).nombre == "sin capacidad"

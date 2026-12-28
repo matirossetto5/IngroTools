@@ -85,24 +85,22 @@ class HipotesisCarga:
 
 @dataclass(frozen=True)
 class OpcionesCombinacion:
-    """Factores y opciones para generar las combinaciones (A.4.3 y servicio).
+    """Factores y opciones para generar las combinaciones (CIRSOC 101-2025, art. 2.3.2, y servicio).
 
-    f1: factor de la sobrecarga L en las combinaciones A.4.3-2 a -5.
-        0.5 (uso general, L ≤ 4.8 kN/m²) ó 1.0 (lugares de reunión, playas de
-        estacionamiento, L > 4.8 kN/m²).
-    f2: factor de nieve en la combinación sísmica. 0.2 (habitual) ó 0.7 (cubiertas
-        que no evacúan la nieve).
+    f1: factor de la sobrecarga L en las combinaciones 3, 4 y 5. 0.5 (uso general,
+        Lo ≤ 5 kN/m²) ó 1.0 (lugares de reunión, garajes, Lo > 5 kN/m²).
+    f2: factor de la nieve en la combinación sísmica (5): 0.2; 0.7 para cubiertas que no
+        la evacúan (más exigente que el 2.3.2).
     factor_viento: factor de carga de W en las combinaciones últimas, según el NIVEL
         con que se ingresó la carga de viento:
-          - 1.6 (por defecto) ó 1.5 (admisible con las velocidades básicas del
-            CIRSOC 102/2005, nota (*) de A.4.3): W a nivel de SERVICIO;
-          - 1.0: W a nivel ÚLTIMO (CIRSOC 102-25 con las combinaciones del
-            Apéndice B, factor de carga de viento = 1,0; es lo que entrega Ingrowind).
+          - 1.6 (por defecto): W a nivel de SERVICIO (CIRSOC 102-2005; CIRSOC 201-2025
+            art. 5.3.5). 1.5 lo admitían los reglamentos de 2005 con sus velocidades básicas.
+          - 1.0: W a nivel ÚLTIMO (CIRSOC 102-2025; es lo que entrega Ingrowind).
         Con W último, las combinaciones de servicio usan 0,6·W (ASD, ASCE 7) y la W
-        que acompaña a otra acción variable (A.4.3-3 y A.4.3-7) es 0,5·W; con W de
-        servicio, 1,0·W y 0,8·W (ver `factor_viento_servicio` y `factor_viento_acompanante`).
-    incluir_industrial: agrega la combinación A.4.3-7 (edificios industriales con
-        puentes grúa / aporticados de hasta 4 plantas).
+        que acompaña a otra acción variable (combinación 3 y la industrial) es 0,5·W; con
+        W de servicio, 1,0·W y 0,8·W (ver `factor_viento_servicio` y `factor_viento_acompanante`).
+    incluir_industrial: agrega la combinación 1,2·D + 1,6·L + W de acompañamiento
+        (edificios industriales con puentes grúa). No está en el 2.3.2.
     """
 
     f1: float = 0.5
@@ -118,6 +116,6 @@ class OpcionesCombinacion:
 
     @property
     def factor_viento_acompanante(self) -> float:
-        """Factor de W cuando acompaña a otra acción variable principal (A.4.3-3
-        y A.4.3-7): la mitad del factor de carga (0,8 con 1,6; 0,5 con 1,0)."""
+        """Factor de W cuando acompaña a otra acción variable principal (combinación 3
+        y la industrial): la mitad del factor de carga (0,8 con 1,6; 0,5 con 1,0)."""
         return self.factor_viento / 2.0

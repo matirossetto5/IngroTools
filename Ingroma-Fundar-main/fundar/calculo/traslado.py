@@ -11,6 +11,8 @@ la base); la convención de signos está documentada en `convencion.py`.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..core.geometria import Base, Columna, Tronco
 from ..core.materiales import Hormigon
 from ..core.solicitaciones import Combinacion, EsfuerzosFundacion
@@ -30,6 +32,46 @@ def peso_tronco(tronco: Tronco | None, columna: Columna, hormigon: Hormigon) -> 
     return columna.area * tronco.altura * hormigon.peso_especifico
 
 
+def referir_a_la_base(
+    combo: Combinacion, tronco: Tronco | None, columna: Columna, hormigon: Hormigon,
+) -> Combinacion:
+    """Lleva las solicitaciones del arranque de la estructura (cabeza del tronco)
+    a la cara superior de la base (pie del tronco).
+
+    El corte recorre la altura del tronco, así que suma momento; el peso propio
+    del tronco suma axial (con el factor de la carga permanente si la combinación
+    es última). Sin tronco, las cargas ya actúan sobre la base.
+    """
+    if tronco is None or tronco.altura <= 0.0:
+        return combo
+    factor = combo.factor_D if combo.es_ultima else 1.0
+    W_tronco = peso_tronco(tronco, columna, hormigon)
+    return replace(
+        combo,
+        N=combo.N + factor * W_tronco,
+        N_permanente=None if combo.N_permanente is None else combo.N_permanente + W_tronco,
+        Mx=combo.Mx + combo.Vy * tronco.altura,
+        My=combo.My + combo.Vx * tronco.altura,
+    )
+
+
+def pasos_pie_de_tronco(
+    combo: Combinacion, al_pie: Combinacion, tronco: Tronco | None,
+) -> list[str]:
+    """Desarrollo de `referir_a_la_base` (vacío si no hay tronco)."""
+    if al_pie is combo or tronco is None:
+        return []
+    ht = tronco.altura
+    factor = f"{combo.factor_D:g}·" if combo.es_ultima else ""
+    return [
+        "Solicitaciones en la cara superior de la base (pie del tronco): las cargas actúan en la "
+        f"cabeza del tronco, a h_t = {ht:g} m sobre la base, y el corte suma momento en esa altura.",
+        f"    N = {combo.N:.1f} + {factor}W_tronco = {combo.N:.1f} + {al_pie.N - combo.N:.1f} = {al_pie.N:.1f} kN",
+        f"    My = My + Vx·h_t = {combo.My:.1f} + {combo.Vx:.1f}·{ht:g} = {al_pie.My:.1f} kN·m",
+        f"    Mx = Mx + Vy·h_t = {combo.Mx:.1f} + {combo.Vy:.1f}·{ht:g} = {al_pie.Mx:.1f} kN·m",
+    ]
+
+
 def peso_relleno(base: Base, columna: Columna, suelo: Suelo) -> float:
     """Peso del suelo de relleno apoyado sobre la base [kN].
 
@@ -45,14 +87,11 @@ def trasladar(
     columna: Columna,
     suelo: Suelo,
     hormigon: Hormigon,
-    altura_esfuerzos: float | None = None,
 ) -> EsfuerzosFundacion:
     """Traslada N, Vx, Vy, Mx, My al plano de fundación (§4).
 
-    altura_esfuerzos: altura h desde el plano donde se midieron los esfuerzos
-        hasta el plano de fundación. Por defecto = canto de la base (esfuerzos
-        medidos en el arranque de columna, arriba de la base). Pasar 0 si los
-        esfuerzos ya vienen referidos al plano de fundación.
+    `combo` se toma en la cara superior de la base: si hay tronco, pasarla antes
+    por `referir_a_la_base`. El brazo del corte es el canto h de la base.
 
     Devuelve EsfuerzosFundacion con N_total, e_x, e_y, excentricidad respecto
     del CENTRO DE LA BASE (convención §7):
@@ -64,8 +103,7 @@ def trasladar(
     `columna.pos_x`/`pos_y`); es 0 para columna centrada (caso general
     anterior).
     """
-    h = base.h if altura_esfuerzos is None else altura_esfuerzos
-
+    h = base.h
     W_base = peso_propio_base(base, hormigon)
     W_suelo = peso_relleno(base, columna, suelo)
     N_total = combo.N + W_base + W_suelo
@@ -107,7 +145,7 @@ def pasos_traslado(
     W_suelo = peso_relleno(base, columna, suelo)
     pasos = [
         "— Paso previo §4: traslado de esfuerzos al plano de fundación —",
-        f"Esfuerzos de la combinación (en el arranque de columna): "
+        f"Esfuerzos de la combinación en la cara superior de la base: "
         f"N = {combo.N:.1f} kN, Vx = {combo.Vx:.1f} kN, Vy = {combo.Vy:.1f} kN, "
         f"Mx = {combo.Mx:.1f} kN·m, My = {combo.My:.1f} kN·m.",
         f"Peso propio de la base: W_base = L·B·h·γ_hormigón = "

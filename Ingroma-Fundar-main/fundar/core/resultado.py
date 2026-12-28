@@ -3,8 +3,7 @@ Objetos de resultado con trazabilidad.
 
 `Verificacion` es la unidad atómica del sistema: representa un chequeo con su
 valor calculado, su límite admisible, el estado y la referencia normativa que
-lo respalda. `ResultadoCalculo` agrupa varias verificaciones (p. ej. todas las
-de una zapata) y resuelve si el conjunto verifica.
+lo respalda.
 """
 
 from __future__ import annotations
@@ -18,7 +17,11 @@ from .normativa import Referencia
 class Estado(str, Enum):
     VERIFICA = "VERIFICA"
     NO_VERIFICA = "NO VERIFICA"
-    NO_APLICA = "NO APLICA"
+
+
+def cumple(demanda: float, capacidad: float) -> bool:
+    """demanda ≤ capacidad, con una tolerancia relativa de 1e-9."""
+    return demanda <= capacidad + 1e-9 * abs(capacidad)
 
 
 @dataclass
@@ -46,14 +49,16 @@ class Verificacion:
 
     @property
     def aprovechamiento(self) -> float:
-        """demanda / capacidad. >1 significa que NO verifica."""
-        if self.capacidad == 0:
-            return float("inf")
+        """demanda / capacidad. >1 significa que NO verifica (infinito si no hay capacidad)."""
+        if self.capacidad <= 0:
+            return float("inf") if self.demanda > 0 else 0.0
         return self.demanda / self.capacidad
 
     @property
     def estado(self) -> Estado:
-        return Estado.VERIFICA if self.demanda <= self.capacidad else Estado.NO_VERIFICA
+        # Tolerancia de redondeo: con la armadura justa, demanda y capacidad son el
+        # mismo número salvo el último decimal de la coma flotante.
+        return Estado.VERIFICA if cumple(self.demanda, self.capacidad) else Estado.NO_VERIFICA
 
     def resumen(self) -> str:
         return (
@@ -65,24 +70,8 @@ class Verificacion:
         )
 
 
-@dataclass
-class ResultadoCalculo:
-    """Conjunto de verificaciones de un elemento (p. ej. una zapata)."""
-
-    titulo: str
-    verificaciones: list[Verificacion] = field(default_factory=list)
-    datos: dict = field(default_factory=dict)     # entradas y geometría resultante
-
-    def agregar(self, v: Verificacion) -> Verificacion:
-        self.verificaciones.append(v)
-        return v
-
-    @property
-    def verifica(self) -> bool:
-        return all(v.estado is Estado.VERIFICA for v in self.verificaciones)
-
-    def resumen(self) -> str:
-        estado = "VERIFICA" if self.verifica else "NO VERIFICA"
-        lineas = [f"=== {self.titulo} — {estado} ==="]
-        lineas += [v.resumen() for v in self.verificaciones]
-        return "\n".join(lineas)
+def verificacion_gobernante(verificaciones: list[Verificacion]) -> Verificacion | None:
+    """La más exigida: primero las que no verifican (también las que no tienen
+    capacidad, de aprovechamiento infinito) y, dentro de cada grupo, la de mayor
+    aprovechamiento."""
+    return max(verificaciones, key=lambda v: (v.estado is Estado.NO_VERIFICA, v.aprovechamiento), default=None)

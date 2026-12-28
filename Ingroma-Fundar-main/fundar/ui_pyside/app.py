@@ -1,7 +1,4 @@
-"""Punto de entrada de la interfaz de escritorio nueva (PySide6).
-
-Abre la pantalla de proyectos. Reemplazó a la interfaz Tkinter anterior (retirada) — ver
-ESTADO_MIGRACION_PYSIDE6.md.
+"""Punto de entrada de la interfaz de escritorio (PySide6): abre la pantalla de proyectos.
 
 Ejecutar con:
     python -m fundar.ui_pyside.app

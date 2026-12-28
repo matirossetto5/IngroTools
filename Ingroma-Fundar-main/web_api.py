@@ -17,10 +17,12 @@ Todo entra y sale como JSON (texto), así el puente con JavaScript no depende de
 from __future__ import annotations
 
 import json
+import math
 from html import escape
 
 from fundar import controlador as ctrl
 from fundar.calculo.computos import computar_materiales
+from fundar.core.resultado import Estado
 from fundar.core.unidades import desde_canonico
 from fundar.reporte import informe as inf
 
@@ -62,11 +64,12 @@ AYUDAS = {
     "patilla_sup": "Patilla de la armadura superior. Vacío = barra recta sin gancho.",
     "tipo_columna": "Ubicación de la columna en la planta (interior/borde/esquina), para el punzonado (αs).",
     "superficie_junta": "Rugosidad de la junta hormigón-hormigón columna-base (corte por fricción).",
-    "f1": "f₁: factor de la sobrecarga L en las combinaciones últimas (A.4.3). 1.0 en depósitos y garajes.",
-    "f2": "f₂: factor de la nieve S en las combinaciones últimas (A.4.3).",
-    "factor_viento": "Factor de la carga de viento W (A.4.3): 1.6 o 1.5 con viento de servicio (CIRSOC 102-2005); "
-                     "1.0 con viento a nivel último (CIRSOC 102-25 / Ingrowind).",
-    "incluir_industrial": "Agrega la combinación industrial (A.4.3-7).",
+    "f1": "f₁: factor de la sobrecarga L en las combinaciones últimas 3, 4 y 5 (CIRSOC 101-2025, art. 2.3.2). 1.0 en garajes, "
+          "lugares de reunión y más de 500 kg/m².",
+    "f2": "f₂: factor de la nieve S en la combinación sísmica. 0.7 en cubiertas que la retienen.",
+    "factor_viento": "Factor de la carga de viento W: 1.6 con viento de servicio (CIRSOC 102-2005); "
+                     "1.0 con viento a nivel último (CIRSOC 102-2025 / Ingrowind).",
+    "incluir_industrial": "Agrega 1,2·D + 1,6·L + W de acompañamiento, para edificios con puentes grúa.",
     "tronco_h": "Altura del tronco que sobresale del NTN. La altura total suma Df − h. Vacío = sin tronco.",
     "tronco_n_esquina": "Barras de esquina del tronco: 0 (sin esquineros) o 4.",
     "tronco_n_cara_x": "Barras intermedias (sin esquinas) en CADA una de las dos caras normales a x.",
@@ -127,11 +130,11 @@ def _suelo_materiales() -> list[dict]:
 
 
 def _factores() -> dict:
-    return _seccion("Factores de combinación (A.4.3)", [
+    return _seccion("Factores de combinación (CIRSOC 101-2025, 2.3.2)", [
         _combo("f1", "f₁ (sobrecarga L)", ["0.5", "1.0"]),
         _combo("f2", "f₂ (nieve)", ["0.2", "0.7"]),
         _combo("factor_viento", "Factor de viento", ["1.6", "1.5", "1.0"]),
-        _check("incluir_industrial", "Combinación industrial (A.4.3-7)"),
+        _check("incluir_industrial", "Combinación industrial"),
     ], abierta=False)
 
 
@@ -362,12 +365,13 @@ def _resumen(rz) -> list[dict]:
         if v.nombre not in falla:
             orden.append(v.nombre)
             falla[v.nombre], uso[v.nombre] = False, 0.0
-        if v.demanda > v.capacidad:
+        if v.estado is Estado.NO_VERIFICA:
             falla[v.nombre] = True
-        if v.aprovechamiento != float("inf"):
-            uso[v.nombre] = max(uso[v.nombre], v.aprovechamiento)
+        uso[v.nombre] = max(uso[v.nombre], v.aprovechamiento)
     orden.sort(key=lambda n: not falla[n])
-    return [{"nombre": n, "verifica": not falla[n], "uso": round(uso[n] * 100, 1)} for n in orden]
+    # Sin capacidad (p. ej. compresión con Nu de tracción) el uso es infinito, que JSON no admite: va None.
+    return [{"nombre": n, "verifica": not falla[n],
+             "uso": round(uso[n] * 100, 1) if math.isfinite(uso[n]) else None} for n in orden]
 
 
 def _combos(combos) -> list[dict]:
@@ -491,7 +495,7 @@ def esquema(tipo: str, datos_json: str, vista: str, opciones_json: str = "{}") -
 
 def calcular(tipo: str, datos_json: str) -> str:
     """Calcula una fundación. Entrada: {datos, hipotesis}. Salida: estado, resumen de verificaciones, combinaciones,
-    armaduras, cómputo (zapata aislada), las vistas de esquemas disponibles e informe (HTML y texto)."""
+    armaduras, cómputo, las vistas de esquemas disponibles e informe (HTML y texto)."""
     try:
         rz, combos = _resolver(tipo, datos_json)
         if tipo == "combinada":
@@ -505,7 +509,7 @@ def calcular(tipo: str, datos_json: str) -> str:
         return json.dumps({
             "ok": True, "verifica": bool(rz.verifica), "titulo": rz.titulo,
             "resumen": _resumen(rz), "combos": combos_web, "armaduras": _armaduras(rz),
-            "computo": _computo(rz) if tipo != "combinada" else [], "vistas": _vistas(tipo, rz),
+            "computo": _computo(rz), "vistas": _vistas(tipo, rz),
             "informe_html": informe_html(segs), "informe_txt": inf.texto_plano(informe, fn),
         }, ensure_ascii=False)
     except ctrl.EntradaInvalida as exc:

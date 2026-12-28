@@ -1,6 +1,5 @@
 """Diálogos compartidos por las pantallas de la interfaz PySide6: manejo de la
-dependencia opcional `python-docx` al exportar a Word (versión Qt de
-`fundar/ui/dialogos.py`)."""
+dependencia opcional `python-docx` al exportar a Word."""
 
 from __future__ import annotations
 

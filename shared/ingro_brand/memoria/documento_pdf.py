@@ -70,9 +70,10 @@ class DatosProyecto:
         return self.filas() if self.obra or self.comitente or self.ubicacion or self.calculista else []
 
 
-@lru_cache(maxsize=1)
-def _logo():
-    """Isologo INGROMA (RGBA) desde los assets de ``ingro_brand``, sin importar ese paquete (usa Qt)."""
+@lru_cache(maxsize=2)
+def _logo(alto_mm: float):
+    """Isologo INGROMA (RGBA) a 300 dpi para el alto con que se imprime, desde los assets de ``ingro_brand`` y sin
+    importar ese paquete (usa Qt)."""
     candidatos = []
     spec = importlib.util.find_spec("ingro_brand")
     if spec is not None and spec.origin:
@@ -83,7 +84,9 @@ def _logo():
             try:
                 import numpy as np
                 from PIL import Image
-                return np.asarray(Image.open(ruta).convert("RGBA"))
+                logo = Image.open(ruta).convert("RGBA")
+                alto_px = round(alto_mm / 25.4 * 300)
+                return np.asarray(logo.resize((round(alto_px * logo.width / logo.height), alto_px), Image.LANCZOS))
             except Exception:  # noqa: BLE001 -- sin logo el PDF sale igual, con el nombre en texto
                 return None
     return None
@@ -188,14 +191,12 @@ class Documento:
         ancho_util = der - izq
         # Franja de marca a sangre en el borde superior.
         self._caja(fig, 0, 0, ancho_mm, 9, AZUL)
-        logo = _logo()
+        alto_logo = 15
+        logo = _logo(alto_logo)
         if logo is not None:
-            alto_logo = 15
             ancho_logo = alto_logo * logo.shape[1] / logo.shape[0]
-            eje = fig.add_axes((self.x(fig, izq), self.y(fig, 22 + alto_logo), self.x(fig, ancho_logo),
-                                alto_logo / self._mm(fig)[1]))
-            eje.imshow(logo, interpolation="lanczos")
-            eje.axis("off")
+            self._imagen(fig, (self.x(fig, izq), self.y(fig, 22 + alto_logo), self.x(fig, ancho_logo),
+                               alto_logo / self._mm(fig)[1]), logo)
         else:
             fig.text(self.x(fig, izq), self.y(fig, 22), AUTOR, fontsize=26, weight="bold", color="#111111", va="top")
 
@@ -258,9 +259,7 @@ class Documento:
         x0, y0, x1, _ = self.area(fig)
         tope = self.encabezado(fig, titulo, nivel) if titulo else self.area(fig)[3]
         piso = y0 + (self._f(fig, 8) if pie else 0)
-        eje = fig.add_axes((x0, piso, x1 - x0, tope - piso))
-        eje.imshow(imagen, interpolation="lanczos")
-        eje.axis("off")
+        self._imagen(fig, (x0, piso, x1 - x0, tope - piso), imagen)
         if pie:
             fig.text(0.5, y0 + self._f(fig, 2), pie, ha="center", fontsize=8, color="#555555", wrap=True)
         return fig
@@ -391,13 +390,11 @@ class Documento:
         x0, _, x1, _ = self.area(fig)
         alto = self._mm(fig)[1]
         if not portada:
-            logo = _logo()
+            alto_mm = 7.0
+            logo = _logo(alto_mm)
             if logo is not None:
-                alto_mm = 7.0
                 ancho_mm = alto_mm * logo.shape[1] / logo.shape[0]
-                eje = fig.add_axes((x0, self.y(fig, 10 + alto_mm), self.x(fig, ancho_mm), alto_mm / alto))
-                eje.imshow(logo, interpolation="lanczos")
-                eje.axis("off")
+                self._imagen(fig, (x0, self.y(fig, 10 + alto_mm), self.x(fig, ancho_mm), alto_mm / alto), logo)
             else:
                 fig.text(x0, self.y(fig, 10), AUTOR, fontsize=12, weight="bold", va="top")
             fig.text(x1, self.y(fig, 10), f"Memoria de cálculo — {self.titulo}", fontsize=8.5, weight="bold",
@@ -460,6 +457,14 @@ class Documento:
             doc.close()
 
     # ------------------------------------------------------------------ utilidades
+    @staticmethod
+    def _imagen(fig: Figure, rect: tuple[float, float, float, float], imagen) -> None:
+        """Imagen en `rect` (fracciones de la hoja) con sus propios píxeles: con otra interpolación matplotlib la
+        vuelve a muestrear en cada hoja, que es lento y engorda el PDF sin agregar detalle."""
+        eje = fig.add_axes(rect)
+        eje.imshow(imagen, interpolation="none")
+        eje.axis("off")
+
     def _f(self, fig: Figure, mm: float) -> float:
         """mm verticales -> fracción de figura."""
         return mm / self._mm(fig)[1]

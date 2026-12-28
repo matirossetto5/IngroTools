@@ -1,52 +1,43 @@
 # Ingroma Fundar
 
-Aplicación de escritorio (Python) para el **cálculo y dimensionamiento de fundaciones**
-según reglamentación **CIRSOC**, con fundamentación normativa trazable de cada resultado.
+Cálculo y dimensionamiento de **fundaciones superficiales** —zapatas aisladas y bases combinadas de
+2 a 8 columnas— según CIRSOC 201-2025, con el fundamento normativo de cada resultado. Interfaz de
+escritorio (PySide6) y versión web (`web/`), con el mismo motor.
 
-## Estado — Módulo de ZAPATA AISLADA: COMPLETO ✔
+## Qué calcula
 
-- [x] Entorno y estructura base
-- [x] Núcleo: parámetros, unidades, convención, geometría, suelo, solicitaciones
-- [x] Paso previo §4: traslado de esfuerzos + presiones (kern, despegue uniaxial y biaxial)
-- [x] Bloque A — geotécnicas (servicio): A.2 capacidad (directa o Vesić/Meyerhof), A.3 vuelco,
-      A.4 deslizamiento, **A.5 asentamientos** (inmediato + consolidación, opcionales por
-      componente), A.6 despegue
-- [x] Bloque B — estructurales (mayoradas), CIRSOC 201-2025:
-  - B.1 altura útil (13.3.1.2) + recubrimiento mínimo (Tabla 20.5.1.3.1)
-  - B.2 corte 1 dir (13.2.6.2a / 22.5)
-  - B.3 punzonado biaxial (22.6.5.2 con λs=1.0 / 13.2.6.2b; transferencia γv/Jc art. 8.4.4);
-    el perímetro crítico se recorta por los bordes de la base, así que las columnas de
-    **medianera/lindero** (a menos de d/2 del borde) se calculan con 3 lados (borde) o
-    2 lados (esquina), con las expresiones de Jc del ACI 318 (Fig. R8.4.4.2.3) y el
-    momento por la excentricidad entre el centroide de la columna y el de la sección
-  - B.4 flexión (22.3/22.2.2.4/13.2.7.1) + distribución en franja central para bases
-    rectangulares (art. 13.3.3.3)
-  - B.5 cuantía mínima (8.6.1.1)
-  - B.6 anclaje en tracción (25.4.2)
-  - B.7 transferencia columna-base: aplastamiento (22.8.3.2), armadura de espera (16.3.4.1),
-    corte-fricción (22.9.4), anclaje en compresión de dowels (25.4.9)
-  - B.8 separación de armadura: máxima (8.7.2.2) y mínima (25.2.1)
-- [x] Bloque C — tronco de columna (pedestal), sobre la misma sección de la columna:
-  - C.1 recubrimiento del tronco (Tabla 20.5.1.3.1)
-  - C.2 cuantía longitudinal mínima/máxima 1%-8% (10.6.1.1); alternativa: pedestal de
-    hormigón simple sin armar (Cap. 14) si no se carga armadura longitudinal
-  - C.3 cantidad mínima de barras (10.7.3.1)
-  - C.4 separación de armadura longitudinal (25.2.1), sobre la distribución real de
-    barras alrededor del núcleo de la sección
-  - C.5 separación de estribos (25.7.2)
-  - C.6 empalme por yuxtaposición espera-tronco: compresión (25.5.5.1) y tracción
-    Clase B (25.5.2.1)
-  - C.7 flexocompresión biaxial: diagrama de interacción por bloque rectangular
-    (22.4.2/22.2.2.4) combinado con carga recíproca de Bresler
-  - C.8 esbeltez (6.2.5, columna corta)
-  - Las comprobaciones del tronco (Bloque C) son **opcionales**: la casilla
-    «Verificar tronco (Bloque C)» permite elegir si se corren o no
-    (`verificar_tronco` en `calcular_zapata`/`calcular_base_combinada`).
-    Destildada, el tronco se sigue considerando para el peso propio
-    (vuelco y levantamiento B.9), el dibujo y el cómputo, pero no se verifica
-    estructuralmente.
-- [x] Pipeline `calcular_zapata` (enruta servicio→A, última→B, y C si hay tronco) +
-      memoria de cálculo (texto y PDF)
+- **Combinaciones de carga** automáticas a partir de las hipótesis (D, L, Lr, S, R, W, E, H, F, T):
+  últimas de CIRSOC 101-2025 art. 2.3.2 y de servicio (ASD).
+- **Paso previo**: traslado de esfuerzos a la cara superior de la base (las cargas se ingresan en la
+  cabeza del tronco) y al plano de apoyo; presiones de contacto con despegue en una o dos
+  direcciones, por equilibrio exacto (`fundar/calculo/contacto.py`).
+- **Bloque A — geotécnicas (servicio)**: A.2 capacidad portante (q_adm directa o Vesić/Meyerhof),
+  A.3 vuelco, A.4 deslizamiento, A.5 asentamientos (inmediato + consolidación, opcionales) y
+  A.6 despegue.
+- **Bloque B — estructurales (últimas)**, CIRSOC 201-2025, con la presión neta (contacto menos el
+  peso de la base y el relleno):
+  - B.0 estabilidad al vuelco con cargas mayoradas
+  - B.1 altura útil (13.3.1.2) y recubrimiento mínimo (Tabla 20.5.1.3.1)
+  - B.2 corte en una dirección (13.2.6.2 / 22.5)
+  - B.3 punzonado biaxial (22.6.5.2; transferencia γv/Jc, 8.4.4), con perímetros abiertos cuando la
+    columna está cerca de un borde o una esquina (medianera/lindero)
+  - B.4 flexión en las dos caras y franja central en bases rectangulares (13.3.3.3)
+  - B.5 armadura mínima (8.6.1.1)
+  - B.6 anclaje en tracción, recto o con gancho (25.4)
+  - B.7 transferencia columna-base: aplastamiento (22.8.3.2), armadura de espera (16.3.4.1), corte
+    por fricción (22.9.4), tracción y anclaje de la espera
+  - B.8 separación de armadura, máxima (8.7.2.2) y mínima (25.2.1)
+  - B.9 levantamiento (tracción neta) y armadura superior
+- **Bloque C — tronco de columna** (opcional, casilla «Verificar tronco»): recubrimiento, cuantía 1–8 %
+  (10.6.1.1) o pedestal de hormigón simple (Cap. 14), cantidad y separación de barras, estribos,
+  empalme con la espera, flexocompresión biaxial (Bresler) y esbeltez.
+- **Base combinada** (`fundar/calculo/combinada.py`): viga longitudinal entre columnas, franja
+  transversal por columna y punzonado individual o de grupo.
+- **Cómputo de materiales** por rubro (suelos, hormigón, encofrado, acero), por fundación y total de
+  la obra según las cantidades del plano.
+
+## Qué ofrece la aplicación
+
 - [x] Interfaz de escritorio (PySide6): `run_ui_qt.py`
 - [x] Bases excéntricas (medianera/lindero): columna corrida hacia un lado o una esquina de
       la base, indicando el lado y la distancia al borde (`columna_excentrica` en
@@ -64,13 +55,8 @@ según reglamentación **CIRSOC**, con fundamentación normativa trazable de cad
       permite **zoom in/out y escalar la vista** (rueda del mouse centrada en
       el cursor, botones Acercar/Alejar/Ajustar y paneo arrastrando) para
       trabajar planos de cualquier magnitud sin perder el detalle
-- [x] **Cómputo de materiales en la memoria (individual y de toda la obra)**:
-      la planilla por rubro (movimiento de suelos, hormigón, encofrado, acero,
-      con subtotales y cuantía) que ya se veía en la UI ahora se exporta a la
-      memoria PDF/Word de cada fundación, y el informe del proyecto agrega un
-      **"Cómputo total de la obra"** que suma todas las fundaciones según su
-      cantidad en el plano (`computar_materiales_proyecto` en
-      `fundar/calculo/computos.py`)
+- [x] **Informe del proyecto**: una sola memoria (PDF, Word o texto) con todas las zapatas y bases
+      combinadas, el plano y el cómputo total de la obra
 - [x] Memoria de cálculo en PDF con formato de entrega a cliente: portada
       (proyecto/cliente/obra/profesional/logo), encabezado y pie con paginación, y
       esquemas (planta, cortes X-X/Y-Y y vista 3D) embebidos (`fundar/reporte/memoria.py`,
@@ -92,17 +78,14 @@ según reglamentación **CIRSOC**, con fundamentación normativa trazable de cad
       de materiales.
 - [ ] Empaquetado a .exe (pausado a pedido del usuario mientras el proyecto está en desarrollo)
 
-**250+ tests, todos en verde.**
-
 ## Uso rápido
 
-> **Primera vez:** antes de ejecutar `run_ui.py` hay que instalar las dependencias
-> (ver [Puesta en marcha](#puesta-en-marcha)). Si falta alguna, el lanzador ahora
-> muestra una ventana indicando cuáles son y cómo instalarlas, en lugar de cerrarse.
+> **Primera vez:** instalá antes las dependencias (ver [Puesta en marcha](#puesta-en-marcha)). Si falta
+> PySide6, el lanzador indica cómo instalarlo.
 
 Interfaz de escritorio:
 ```powershell
-.\.venv\Scripts\python.exe run_ui.py
+.\.venv\Scripts\python.exe run_ui_qt.py
 ```
 Se abre la pantalla de **Proyectos**: creá uno nuevo (nombre, cliente, obra, datos
 del profesional y logo opcional) o abrí uno existente. Dentro de un proyecto, la
@@ -115,7 +98,7 @@ dejan vacíos, A.5 no se evalúa.
 «Guardar» persiste el proyecto (todas sus fundaciones) en un archivo `.json`.
 «Exportar PDF…» (dentro de cada fundación) genera la memoria de cálculo de esa
 fundación; «Exportar informe del proyecto (PDF)» genera un único PDF con la
-memoria de todas las fundaciones del proyecto, una atrás de otra.
+memoria de todas las fundaciones del proyecto, una atrás de otra (también en Word y texto).
 
 Ejemplo por consola (sin interfaz):
 ```powershell
@@ -124,7 +107,7 @@ $env:PYTHONPATH="."; .\.venv\Scripts\python.exe examples\demo_zapata.py
 
 ## Principio de diseño
 
-El **motor de cálculo** (`fundar/core`, `fundar/verificaciones`) es independiente de la
+El **motor de cálculo** (`fundar/core`, `fundar/calculo`) es independiente de la
 interfaz. Cada verificación devuelve un objeto `Verificacion` con:
 
 - valor calculado y valor admisible
@@ -135,7 +118,7 @@ Así la memoria de cálculo se arma automáticamente y todo queda fundamentado.
 
 ## Requisitos
 
-- Python 3.14
+- Python 3.12 o posterior
 - Dependencias en `requirements.txt`
 
 ## Puesta en marcha
@@ -147,8 +130,17 @@ pip install -r requirements.txt
 pytest
 ```
 
-## Aviso normativo
+## Normativa
 
-Los números de artículo de CIRSOC 201-2025 se cargan en `fundar/core/normativa.py`
-y deben validarse contra el texto oficial del reglamento. Las referencias marcadas
-como `POR_CONFIRMAR` requieren verificación contra el documento vigente.
+Las referencias (`fundar/core/normativa.py`) se contrastaron con los textos aprobados por la
+Resolución 11/2026 (CIRSOC 101-2025 y 201-2025, publicados en argentina.gob.ar).
+
+La carga de **viento** se puede ingresar a nivel de servicio (CIRSOC 102-2005, factor 1,6: es el valor
+por defecto) o a nivel último (CIRSOC 102-2025 o Ingrowind, factor 1,0): hay que elegir el factor que
+corresponda en «Factores de combinación».
+
+## Alcance
+
+No se verifican, y quedan a criterio del proyectista: el nivel freático (subpresión y peso sumergido),
+el momento en la junta columna-base contra la armadura de espera, y la concentración de la armadura
+transversal bajo cada columna en las bases combinadas.

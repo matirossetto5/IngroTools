@@ -1,7 +1,4 @@
-"""Descripciones (tooltips) de cada variable de entrada de Fundar.
-
-Vienen de la interfaz Tkinter anterior (retirada; sigue en el historial de git). Esta es la única fuente.
-"""
+"""Descripciones (tooltips) de cada variable de entrada de Fundar."""
 
 DESCRIPCIONES: dict[str, str] = {'L': 'Largo de la base, en la dirección x (planta).',
  'B': 'Ancho de la base, en la dirección y (planta).',
@@ -63,18 +60,18 @@ DESCRIPCIONES: dict[str, str] = {'L': 'Largo de la base, en la dirección x (pla
                  'desfavorable.',
  'superficie_junta': 'Rugosidad de la junta hormigón-hormigón entre la columna y la '
                      'base, usada en corte por fricción.',
- 'f1': 'f₁: factor de la sobrecarga L en las combinaciones últimas (A.4.3). 0.5 en '
-       'general; 1.0 en depósitos, garajes y áreas con sobrecargas mayores a 500 '
-       'kg/m².',
- 'f2': 'f₂: factor de la carga de nieve S en las combinaciones últimas (A.4.3). 0.2 en '
-       'general; 0.7 en zonas de nieve intensa o techos que retienen agua.',
- 'fw': 'Factor de la carga de viento W en las combinaciones últimas (A.4.3). Depende del '
-       'NIVEL con que cargaste W: 1.6 (o 1.5) si es viento de servicio (CIRSOC 102-2005); '
-       '1.0 si es viento a nivel último (CIRSOC 102-25 / Ingrowind, Apéndice B). Con 1.0 las '
+ 'f1': 'f₁: factor de la sobrecarga L en las combinaciones últimas 3, 4 y 5 (CIRSOC 101-2025, '
+       'art. 2.3.2). 0.5 en general; 1.0 en garajes, lugares de reunión y sobrecargas mayores '
+       'a 500 kg/m².',
+ 'f2': 'f₂: factor de la carga de nieve S en la combinación sísmica. 0.2 en general; 0.7 en '
+       'cubiertas que retienen la nieve.',
+ 'fw': 'Factor de la carga de viento W en las combinaciones últimas. Depende del NIVEL con que '
+       'cargaste W: 1.6 si es viento de servicio (CIRSOC 102-2005; CIRSOC 201-2025, art. 5.3.5); '
+       '1.0 si es viento a nivel último (CIRSOC 102-2025 / Ingrowind). Con 1.0 las '
        'combinaciones de servicio usan 0,6·W y la W que acompaña a otra acción variable es '
        '0,5·W.',
- 'industrial': 'Agrega la combinación industrial (A.4.3-7), para estructuras con '
-               'equipos u operaciones que generan cargas vivas sostenidas altas.',
+ 'industrial': 'Agrega la combinación 1,2·D + 1,6·L + W de acompañamiento, para edificios '
+               'industriales con puentes grúa. No está en el art. 2.3.2.',
  'tipo': 'Tipo de acción según CIRSOC 201: D=permanente, L=sobrecarga, Lr=sobrecarga '
          'de techo, W=viento, E=sismo, S=nieve, R=lluvia, H=empuje de suelo, '
          'F=fluidos, T=temperatura.',

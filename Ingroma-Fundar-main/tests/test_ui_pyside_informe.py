@@ -27,7 +27,7 @@ from fundar.ui_pyside import dialogos
 from fundar.ui_pyside.esquema_cargas import EsquemaCargasWidget
 from fundar.ui_pyside.estado import EstadoFundacion
 from fundar.ui_pyside.informe_html import _span, construir_html
-from fundar.ui_pyside.main_window import MainWindow
+from fundar.ui_pyside.zapata_widget import ZapataWidget
 from fundar.ui_pyside.pages.informe_page import InformePage
 
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -235,7 +235,7 @@ def test_esquema_de_cargas_se_escala_al_ancho(estado):
 
 
 def test_la_ventana_ya_no_tiene_pestanas_provisorias(qapp):
-    w = MainWindow()
+    w = ZapataWidget()
     assert [type(w.tabs.widget(i)).__name__ for i in range(w.tabs.count())] == [
         "CargasPage", "DatosPage", "Vista3DPage", "ComputosPage", "InformePage"]
     assert isinstance(w.tabs.widget(4), InformePage)

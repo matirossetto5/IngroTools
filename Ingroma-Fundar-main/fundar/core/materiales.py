@@ -54,13 +54,3 @@ class Acero:
     @property
     def nombre(self) -> str:
         return f"ADN {self.fy:g}"
-
-    @property
-    def deformacion_fluencia(self) -> float:
-        return self.fy / self.Es
-
-
-# Materiales de referencia habituales
-H25 = Hormigon(fc=25.0)
-H30 = Hormigon(fc=30.0)
-ADN420 = Acero(fy=420.0)

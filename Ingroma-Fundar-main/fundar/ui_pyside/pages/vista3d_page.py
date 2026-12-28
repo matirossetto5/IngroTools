@@ -1,9 +1,9 @@
 """Pestaña "Vista 3D" (PySide6): modelo 3D interactivo de la base, la columna/tronco,
-el terreno y la malla de armadura. Migración de `fundar/ui/app.py::_build_3d`.
+el terreno y la malla de armadura.
 
 El dibujo es el mismo que usa el PDF (`fundar/reporte/dibujo3d.py`). Se redibuja con
-cada resultado del estado compartido, usando los campos actuales (como la Tkinter:
-funciona aunque el cálculo todavía no verifique) y la armadura/tronco del último
+cada resultado del estado compartido, usando los campos actuales
+(funciona aunque el cálculo todavía no verifique) y la armadura/tronco del último
 resultado si lo hay. La orientación de la cámara se conserva entre redibujos."""
 
 from __future__ import annotations

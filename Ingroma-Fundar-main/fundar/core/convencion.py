@@ -62,8 +62,3 @@ ESQUINAS: tuple[tuple[int, int], ...] = (
     (-1, -1),   # 2: (-L/2, -B/2)
     (+1, -1),   # 3: (+L/2, -B/2)
 )
-
-
-def coordenadas_esquinas(L: float, B: float) -> list[tuple[float, float]]:
-    """Coordenadas (x, y) de las 4 esquinas en el orden de ESQUINAS."""
-    return [(sx * L / 2.0, sy * B / 2.0) for sx, sy in ESQUINAS]

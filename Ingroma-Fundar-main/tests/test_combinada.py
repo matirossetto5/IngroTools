@@ -14,6 +14,7 @@ import pytest
 
 from fundar.core.geometria import Base, Columna
 from fundar.core.materiales import Hormigon, Acero
+from fundar.core.resultado import Estado
 from fundar.core.suelo import Suelo
 from fundar.core.solicitaciones import Combinacion, TipoCombinacion as TC
 from fundar.calculo.combinada import (
@@ -26,12 +27,12 @@ from fundar.calculo.combinada import (
     validar_columnas_combinada,
     grupos_punzonado,
     verif_punzonado_combinado,
-    momento_transversal,
-    corte_transversal_Vu,
-    _grilla,
+    corte_longitudinal_Vu,
+    esfuerzos_viga,
+    momentos_longitudinales_criticos,
     MAX_COLUMNAS,
 )
-from fundar.calculo import estructural as est
+from fundar.calculo.pipeline import calcular_zapata
 
 
 def _geometria():
@@ -143,20 +144,25 @@ def test_traslado_combinada_tracc_global_levanta_valueerror():
 def test_diagrama_longitudinal_cierra_en_los_bordes():
     """V(x) y M(x) deben volver a ~0 en el extremo derecho: el perfil de
     reacción del suelo w(x) equilibra exactamente las cargas puntuales de
-    columna (mismo N_total), es la verificación de consistencia del método
-    de integración numérica."""
+    columna (mismo N_total), también cuando la base se despega."""
     base, columnas, suelo, horm, acero = _geometria()
     ult1, ult2 = _combos_asimetricos()[0][1], _combos_asimetricos()[1][1]
-    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas)
+    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas, suelo, horm)
     diag = diagrama_longitudinal(q, base, columnas, [ult1, ult2])
-    assert diag.V[-1] == pytest.approx(0.0, abs=1.0)   # kN, tolerancia numérica
-    assert diag.M[-1] == pytest.approx(0.0, abs=2.0)   # kN·m
+    assert diag.V[-1] == pytest.approx(0.0, abs=1e-6)   # kN
+    assert diag.M[-1] == pytest.approx(0.0, abs=1e-6)   # kN·m
+    con_momento = [Combinacion("U", TC.ULTIMA, N=300.0, My=700.0), Combinacion("U", TC.ULTIMA, N=300.0, My=700.0)]
+    q = campo_presion_mayorada_combinada(con_momento, base, columnas, suelo, horm)
+    assert q.hay_despegue
+    diag = diagrama_longitudinal(q, base, columnas, con_momento)
+    assert diag.V[-1] == pytest.approx(0.0, abs=1e-5)
+    assert diag.M[-1] == pytest.approx(0.0, abs=1e-5)
 
 
 def test_diagrama_longitudinal_simetrico_hoggea_entre_columnas():
     base, columnas, suelo, horm, acero = _geometria()
     ult1, ult2 = _combos_simetricos()[0][1], _combos_simetricos()[1][1]
-    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas)
+    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas, suelo, horm)
     diag = diagrama_longitudinal(q, base, columnas, [ult1, ult2])
     # Caso simétrico (dos columnas iguales, cerca de los extremos, presión
     # ~uniforme): V(x) es antisimétrico respecto del centro, y el momento
@@ -297,92 +303,92 @@ def test_calcular_base_combinada_armaduras_por_columna():
     assert rc.armaduras["As_x_bot"] >= 0
 
 
+def _traccion(Ns, Nu):
+    return [[Combinacion("Serv-tracc", TC.SERVICIO, N=Ns), Combinacion("Ult-tracc", TC.ULTIMA, N=Nu)]] * 2
+
+
 def test_calcular_base_combinada_tracc_global():
     base, columnas, suelo, horm, acero = _geometria()
-    # Tracción neta grande, para que supere también el peso propio + relleno
-    # (Bloque A: N_total_servicio = ΣN_i + W_base + W_relleno) y quede en el
-    # caso de levantamiento global también en servicio.
-    combos = [
-        [Combinacion("Serv-tracc", TC.SERVICIO, N=-200.0),
-         Combinacion("Ult-tracc", TC.ULTIMA, N=-250.0)],
-        [Combinacion("Serv-tracc", TC.SERVICIO, N=-200.0),
-         Combinacion("Ult-tracc", TC.ULTIMA, N=-250.0)],
-    ]
-    rc = calcular_base_combinada(base, columnas, combos, suelo, horm, acero)
-    assert any("Levantamiento" in v.nombre for v in rc.verif_servicio)
-    assert any("Levantamiento" in v.nombre for v in rc.verif_ultima)
-    assert any("B.9 Flexión longitudinal, armadura superior" in v.nombre
-               for v in rc.verif_ultima)
-    assert any("B.9 Flexión longitudinal, armadura inferior" in v.nombre
-               for v in rc.verif_ultima)
+    # El tirón supera al peso propio + relleno: la base se levanta. Se informa el levantamiento y no
+    # se calcula una flexión que no puede existir (la mínima se adopta igual).
+    rc = calcular_base_combinada(base, columnas, _traccion(-200.0, -250.0), suelo, horm, acero)
+    assert any("Levantamiento" in v.nombre and v.estado is Estado.NO_VERIFICA for v in rc.verif_servicio)
+    assert any("Levantamiento" in v.nombre and v.estado is Estado.NO_VERIFICA for v in rc.verif_ultima)
+    assert not any("Flexión longitudinal" in v.nombre for v in rc.verif_ultima)
     assert rc.armaduras["As_x_top"] > 0.0
 
 
-# ---------------------------------------------------------------------------
-# Reutilización de la malla (grilla) — debe dar resultados idénticos
-# ---------------------------------------------------------------------------
-def test_momento_y_corte_transversal_con_grilla_reutilizada_da_lo_mismo():
+def test_calcular_base_combinada_traccion_que_el_peso_retiene():
     base, columnas, suelo, horm, acero = _geometria()
-    ult1, ult2 = _combos_asimetricos()[0][1], _combos_asimetricos()[1][1]
-    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas)
-    limites = limites_tributarios(base, columnas)
-    col, (x_lo, x_hi) = columnas[0], limites[0]
-
-    Mu_sin = momento_transversal(q, base, col, x_lo, x_hi)
-    Vu_sin = corte_transversal_Vu(q, base, col, 0.4, x_lo, x_hi)
-
-    XC, YC, dA = _grilla(base, n=240)
-    grilla = (XC, YC, dA, q(XC, YC))
-    Mu_con = momento_transversal(q, base, col, x_lo, x_hi, grilla=grilla)
-    Vu_con = corte_transversal_Vu(q, base, col, 0.4, x_lo, x_hi, grilla=grilla)
-
-    assert Mu_con == pytest.approx(Mu_sin)
-    assert Vu_con == pytest.approx(Vu_sin)
+    # ΣNu = −60 kN contra 0.9·W ≈ 192 kN: la base sigue apoyada y cuelga de las columnas.
+    rc = calcular_base_combinada(base, columnas, _traccion(-20.0, -30.0), suelo, horm, acero)
+    sup = next(v for v in rc.verif_ultima if "longitudinal, capa inferior" in v.nombre)
+    vano = next(v for v in rc.verif_ultima if "longitudinal, capa superior" in v.nombre)
+    w = 60.0 / base.L                                        # carga neta hacia abajo [kN/m]
+    assert vano.demanda == pytest.approx(w * 0.8 ** 2 / 2.0)              # voladizos: tracción arriba
+    assert sup.demanda == pytest.approx(30.0 * 1.4 - w * 2.4 ** 2 / 2.0)  # vano: tracción abajo
 
 
-def test_punzonado_biaxial_con_grilla_reutilizada_da_lo_mismo():
-    base, columnas, suelo, horm, acero = _geometria()
-    ult1, ult2 = _combos_asimetricos()[0][1], _combos_asimetricos()[1][1]
-    q = campo_presion_mayorada_combinada([ult1, ult2], base, columnas)
-    d_x = est.altura_util(base, 0.016, capa_inferior=True)
-    d_y = est.altura_util(base, 0.016, capa_inferior=False)
-
-    v_sin = est.verif_punzonado_biaxial(ult1, base, columnas[0], d_x, d_y, horm, "interior", campo=q)
-
-    XC, YC, dA = _grilla(base, n=240)
-    grilla = (XC, YC, dA, q(XC, YC))
-    v_con = est.verif_punzonado_biaxial(
-        ult1, base, columnas[0], d_x, d_y, horm, "interior", campo=q, grilla=grilla)
-
-    assert v_con.demanda == pytest.approx(v_sin.demanda)
-    assert v_con.capacidad == pytest.approx(v_sin.capacidad)
+# ---------------------------------------------------------------------------
+# Valores de cálculo a mano (presión neta uniforme q = 1400/9.6 kPa)
+# ---------------------------------------------------------------------------
+def _caso_uniforme():
+    base, columnas, suelo, horm, _acero = _geometria()
+    fila = [_combos_simetricos()[0][1], _combos_simetricos()[1][1]]
+    campo = campo_presion_mayorada_combinada(fila, base, columnas, suelo, horm)
+    return base, columnas, horm, fila, campo, 1400.0 / 4.8          # w [kN/m] de la viga
 
 
-def test_punzonado_combinado_con_grilla_reutilizada_da_lo_mismo():
+def test_momentos_y_corte_longitudinales_a_mano():
+    base, columnas, _horm, fila, campo, w = _caso_uniforme()
+    # Voladizo: 2.4 − 1.4 − 0.2 = 0.8 m. Vano: columnas en ±1.4.
+    Mu_hog, Mu_sag = momentos_longitudinales_criticos(
+        diagrama_longitudinal(campo, base, columnas, fila), columnas)
+    assert Mu_hog == pytest.approx(700.0 * 1.4 - w * 2.4 ** 2 / 2.0)         # en el centro del vano
+    assert Mu_sag == pytest.approx(w * 0.8 ** 2 / 2.0)                        # en la cara exterior
+    d = 0.40
+    Vu = corte_longitudinal_Vu(campo, base, columnas, fila, d)
+    assert Vu == pytest.approx(w * (1.2 - d))                                 # a d de la cara interior
+    V, M = esfuerzos_viga(0.0, campo, base, columnas, fila)
+    assert V == pytest.approx(0.0, abs=1e-9) and M == pytest.approx(-Mu_hog)
+
+
+def test_corte_longitudinal_sin_seccion_critica_es_nulo():
+    """Con todas las secciones a 'd' dentro de otra columna o fuera de la base, gobierna el punzonado."""
+    base, columnas, _horm, fila, campo, _w = _caso_uniforme()
+    assert corte_longitudinal_Vu(campo, base, columnas, fila, 1.25) == 0.0
+
+
+def test_punzonado_combinado_equivale_a_una_columna_que_envuelve_al_grupo():
     base = Base(L=4.0, B=2.0, h=0.55, Df=1.2, recubrimiento=0.075)
-    columnas = [
-        Columna(bx=0.4, by=0.4, pos_x=-0.35),
-        Columna(bx=0.4, by=0.4, pos_x=0.35),
-    ]
-    horm = Hormigon(fc=25.0)
-    fila = [
-        Combinacion("1.2D+1.6L", TC.ULTIMA, N=700.0),
-        Combinacion("1.2D+1.6L", TC.ULTIMA, N=700.0),
-    ]
-    q = campo_presion_mayorada_combinada(fila, base, columnas)
-    d_x = est.altura_util(base, 0.016, capa_inferior=True)
-    d_y = est.altura_util(base, 0.016, capa_inferior=False)
+    columnas = [Columna(bx=0.4, by=0.4, pos_x=-0.35), Columna(bx=0.4, by=0.4, pos_x=0.35)]
+    suelo, horm = Suelo(peso_especifico=18.0, q_adm=200.0), Hormigon(fc=25.0)
+    fila = [Combinacion("U", TC.ULTIMA, N=700.0), Combinacion("U", TC.ULTIMA, N=700.0)]
+    campo = campo_presion_mayorada_combinada(fila, base, columnas, suelo, horm)
+    d = 0.45
+    v = verif_punzonado_combinado(fila, base, columnas, [0, 1], d, d, horm, ["interior"] * 2, campo)
+    b1, b2 = 1.1 + d, 0.4 + d
+    Vu = 1400.0 - 1400.0 / 8.0 * b1 * b2
+    assert v.demanda * 1000.0 == pytest.approx(Vu / (2.0 * (b1 + b2) * d))
 
-    v_sin = verif_punzonado_combinado(
-        fila, base, columnas, [0, 1], d_x, d_y, horm, ["interior", "interior"], q)
 
-    XC, YC, dA = _grilla(base, n=240)
-    grilla = (XC, YC, dA, q(XC, YC))
-    v_con = verif_punzonado_combinado(
-        fila, base, columnas, [0, 1], d_x, d_y, horm, ["interior", "interior"], q, grilla=grilla)
+def test_con_una_carga_nula_la_combinada_da_lo_mismo_que_la_zapata_aislada():
+    """Misma base y misma carga: el Bloque A y el punzonado de la columna cargada deben coincidir
+    con los del motor de zapata aislada."""
+    base, suelo = Base(L=3.0, B=2.4, h=0.55, Df=1.2, recubrimiento=0.075), _geometria()[2]
+    horm, acero = Hormigon(fc=25.0), Acero(fy=420.0)
+    col, otra = Columna(0.4, 0.4, pos_x=-0.5), Columna(0.4, 0.4, pos_x=1.0)
+    combos = [Combinacion("S", TC.SERVICIO, N=600.0, Vx=10.0, My=300.0),
+              Combinacion("U", TC.ULTIMA, N=850.0, Vx=15.0, My=420.0)]
+    nulas = [Combinacion(c.nombre, c.tipo, N=0.0) for c in combos]
+    rz = calcular_zapata(base, col, suelo, horm, acero, combos)
+    rc = calcular_base_combinada(base, [col, otra], [combos, nulas], suelo, horm, acero)
 
-    assert v_con.demanda == pytest.approx(v_sin.demanda)
-    assert v_con.capacidad == pytest.approx(v_sin.capacidad)
+    def demanda(r, inicio, sufijo=""):
+        return next(v.demanda for v in r.verificaciones if v.nombre.startswith(inicio) and sufijo in v.nombre)
+    # el relleno descuenta también la segunda columna: 0.16 m² · 0.65 m · 18 kN/m³
+    assert demanda(rc, "A.2") == pytest.approx(demanda(rz, "A.2"), rel=5e-3)
+    assert demanda(rc, "B.3", "columna 1") == pytest.approx(demanda(rz, "B.3"), rel=5e-3)
 
 
 # ---------------------------------------------------------------------------

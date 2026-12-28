@@ -6,9 +6,6 @@ por el código. Todo factor φ, límite, FS o constante vive acá, con su
 referencia. Así se auditan en un solo lugar contra el PDF oficial.
 
 Unidades canónicas internas: kN, m, MPa, kN·m.
-
-# TODO: verificar números de artículo exactos contra el PDF oficial de
-#       CIRSOC 201-2025. Donde no hay certeza se cita el capítulo.
 """
 
 from __future__ import annotations
@@ -19,14 +16,11 @@ from dataclasses import dataclass
 # ---------------------------------------------------------------------------
 # Factores de reducción de resistencia φ  (CIRSOC 201-2025, Cap. 21 mapa ACI 318-19)
 # ---------------------------------------------------------------------------
-PHI_FLEXION_TRACCION = 0.90   # sección controlada por tracción (εt ≥ 0.005)
+PHI_FLEXION_TRACCION = 0.90   # sección controlada por tracción (εt ≥ εty + 0.003, Tabla 21.2.2)
 PHI_CORTE = 0.75              # corte y torsión
 PHI_APLASTAMIENTO = 0.65      # aplastamiento del hormigón
 PHI_COMPRESION_CONTROLADA_ESTRIBOS = 0.65  # flexocompresión, columnas con estribos (Tabla 21.2.2)
 PHI_PEDESTAL_SIMPLE = 0.60    # hormigón estructural simple (Cap. 14 / art. 21.2.1)
-
-# Deformación del acero que define "controlada por tracción"
-EPS_CONTROL_TRACCION = 0.005  # CIRSOC 201-2025 (Cap. 21 mapa ACI 318-19)
 
 # ---------------------------------------------------------------------------
 # Esbeltez de columnas (art. 6.2.5): límite de "columna corta" (no requiere

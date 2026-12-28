@@ -811,6 +811,9 @@ _GLOSARIO: list[tuple[str, list[tuple[str, str]]]] = [
                        "usados en las verificaciones estructurales (Bloque B/C)"),
         ("qu(x,y) / σmax", "presión de contacto suelo-base, de servicio o "
                            "mayorada según el bloque [kPa]"),
+        ("γD·W", "peso de la base y el relleno, con el factor de la carga "
+                 "permanente de la combinación; se descuenta de la presión de "
+                 "contacto para obtener la presión neta que flexiona la base [kN]"),
         ("e", "excentricidad de la resultante respecto del centro de la "
               "base, = M/N [m]"),
     ]),
@@ -914,7 +917,7 @@ def _seccion_hipotesis(inf: Informe) -> list[tuple[str, list[Run]]]:
 
 def _seccion_combinaciones(inf: Informe) -> list[tuple[str, list[Run]]]:
     """Listado completo de las combinaciones de carga generadas a partir de
-    las hipótesis (CIRSOC 101 A.4.3 para últimas, ASD para servicio) — a
+    las hipótesis (CIRSOC 101-2025 art. 2.3.2 para últimas, ASD para servicio) — a
     diferencia de "Combinaciones críticas", que solo muestra las dos
     envolventes por plano."""
     combos = inf.resultado.combinaciones
@@ -1025,18 +1028,19 @@ def segmentos(inf: Informe) -> list[tuple[str, list[Run]]]:
         f"→ {a['n_barras_y']} barras, s = {a['separacion_y']*1000:.0f} mm", "normal")))
     if a.get("As_x_top", 0.0) > 0.0:
         S.append(("indent", marcar(
-            f"Armadura superior, dirección x — levantamiento B.9 (ancho "
+            f"Armadura superior, dirección x (ancho "
             f"B={base.B:g} m): As = {a['As_x_top']:.0f} mm² → "
             f"{a['n_barras_x_top']} barras, s = {a['separacion_x_top']*1000:.0f} mm",
             "normal")))
     if a.get("As_y_top", 0.0) > 0.0:
         S.append(("indent", marcar(
-            f"Armadura superior, dirección y — levantamiento B.9 (ancho "
+            f"Armadura superior, dirección y (ancho "
             f"L={base.L:g} m): As = {a['As_y_top']:.0f} mm² → "
             f"{a['n_barras_y_top']} barras, s = {a['separacion_y_top']*1000:.0f} mm",
             "normal")))
     S.append(("indent", marcar(
-        f"Armadura de espera (dowels): As ≥ {a['espera']:.0f} mm² (art. 16.3.4.1)", "normal")))
+        f"Armadura de espera (dowels): As = {a['espera']:.0f} mm² (la mayor entre 0.005·Ag, art. "
+        "16.3.4.1, y la que piden el corte por fricción y la tracción)", "normal")))
     if "ldh" in a and "patilla" in a:
         origen_pat = ("adoptada" if a.get("patilla_inferior_manual") else "12·db, art. 25.3.1")
         S.append(("indent", marcar(
@@ -1098,13 +1102,13 @@ def segmentos_combinada(inf: Informe) -> list[tuple[str, list[Run]]]:
             f"Columna {i+1} — transversal (franja tributaria "
             f"{a['trib'][i]:.2f} m): As = {a['As_y'][i]:.0f} mm² → "
             f"{a['n_barras_y'][i]} barras, s = {a['separacion_y'][i]*1000:.0f} mm; "
-            f"espera As ≥ {a['espera'][i]:.0f} mm²", "normal")))
+            f"espera As = {a['espera'][i]:.0f} mm²", "normal")))
     S.append(("indent", marcar(
-        f"Longitudinal, capa superior (hogging entre columnas, ancho B={base.B:g} m): "
+        f"Longitudinal, capa superior (entre columnas, ancho B={base.B:g} m): "
         f"As = {a['As_x_top']:.0f} mm² → {a['n_barras_top']} barras, "
         f"s = {a['separacion_top']*1000:.0f} mm", "normal")))
     S.append(("indent", marcar(
-        f"Longitudinal, capa inferior (sagging en voladizos, ancho B={base.B:g} m): "
+        f"Longitudinal, capa inferior (bajo las columnas y voladizos, ancho B={base.B:g} m): "
         f"As = {a['As_x_bot']:.0f} mm² → {a['n_barras_bot']} barras, "
         f"s = {a['separacion_bot']*1000:.0f} mm", "normal")))
     if "ldh" in a and "patilla" in a:

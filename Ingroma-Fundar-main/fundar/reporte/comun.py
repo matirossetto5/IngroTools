@@ -155,12 +155,12 @@ def _computo(items, titulo: str, subtitulo: str = "") -> list[Bloque]:
     return bloques
 
 
-def _computo_de_zapata(rz):
+def _computo_de(resultado):
     from ..calculo.computos import computar_materiales
     try:
-        return computar_materiales(rz)
+        return computar_materiales(resultado)
     except Exception:  # noqa: BLE001 -- una fundación sin cómputo no impide la memoria
-        logger.exception("No se pudo computar materiales de la zapata")
+        logger.exception("No se pudo computar materiales de la fundación")
         return []
 
 
@@ -199,12 +199,13 @@ def _memoria(titulo: str, meta: dict, bloques: list[Bloque], verifica: bool | No
 
 def memoria_zapata(rz, meta: dict | None = None) -> Memoria:
     meta = meta or {}
-    bloques = _bloques_zapata(rz) + _computo(_computo_de_zapata(rz), "Cómputo de materiales")
+    bloques = _bloques_zapata(rz) + _computo(_computo_de(rz), "Cómputo de materiales")
     return _memoria(rz.titulo, meta, bloques, rz.verifica)
 
 
 def memoria_combinada(rc, meta: dict | None = None) -> Memoria:
-    return _memoria(rc.titulo, meta or {}, _bloques_combinada(rc), rc.verifica)
+    bloques = _bloques_combinada(rc) + _computo(_computo_de(rc), "Cómputo de materiales")
+    return _memoria(rc.titulo, meta or {}, bloques, rc.verifica)
 
 
 def _plano_grilla(proyecto) -> list[Bloque]:
@@ -245,10 +246,10 @@ def memoria_proyecto(proyecto, resultados: dict, meta: dict | None = None) -> Me
             "ingeniero": proyecto.ingeniero, "matricula": proyecto.matricula, **(meta or {})}
     bloques: list[Bloque] = []
     for nombre, rz in resultados.items():
-        parte = _bloques_zapata(rz)
+        parte = _bloques_combinada(rz) if "columnas" in rz.entrada else _bloques_zapata(rz)
         if parte and parte[0].tipo == "titulo":
             parte[0] = Bloque("titulo", f"{nombre} — {parte[0].texto}")
-        bloques += parte + _computo(_computo_de_zapata(rz), "Cómputo de materiales", f"{nombre} — por unidad de fundación")
+        bloques += parte + _computo(_computo_de(rz), "Cómputo de materiales", f"{nombre} — por unidad de fundación")
     bloques += _plano_grilla(proyecto) + _computo_total_obra(proyecto, resultados)
     verifica = all(rz.verifica for rz in resultados.values()) if resultados else None
     return _memoria(proyecto.nombre or "Fundaciones del proyecto", meta, bloques, verifica)

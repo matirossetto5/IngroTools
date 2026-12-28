@@ -18,7 +18,8 @@ if _SHARED_DIR.exists() and str(_SHARED_DIR) not in sys.path:
 
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
-from fundar.core.proyecto import Proyecto, TipoFundacion, cargar, guardar
+from fundar import controlador as ctrl
+from fundar.core.proyecto import Fundacion, Proyecto, TipoFundacion, cargar, guardar
 from fundar.ui_pyside import ventana_proyecto as vp
 from fundar.ui_pyside.pages.grilla_page import (
     GrillaPage, fmt_separaciones, parsear_separaciones,
@@ -139,8 +140,18 @@ def test_exportar_pdf_del_proyecto(ventana, monkeypatch, tmp_path):
     destino = str(tmp_path / "memoria.pdf")
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         staticmethod(lambda *a, **k: (destino, "")))
-    ventana._exportar_proyecto_pdf()
+    ventana._exportar_proyecto("pdf")
     assert os.path.getsize(destino) > 1000
+
+
+def test_el_informe_del_proyecto_calcula_todos_los_tipos(ventana):
+    ventana.proyecto.fundaciones.append(Fundacion(
+        nombre="BC", tipo=TipoFundacion.BASE_COMBINADA, campos=ctrl.campos_por_defecto_combinada(2),
+        hipotesis=ctrl.hipotesis_por_defecto_combinada(2)))
+    ventana.proyecto.fundaciones.append(Fundacion(nombre="M", tipo=TipoFundacion.MURO_CONTENCION))
+    resultados, errores = ventana._recolectar_resultados_proyecto()
+    assert "BC" in resultados and "columnas" in resultados["BC"].entrada
+    assert errores == ["M: Muro de contención todavía no tiene motor de cálculo"]
 
 
 def test_pantalla_inicio_abre_proyecto_y_vuelve(qapp, sin_dialogos, tmp_path, monkeypatch):

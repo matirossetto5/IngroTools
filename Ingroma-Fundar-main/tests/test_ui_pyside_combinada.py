@@ -117,3 +117,33 @@ def test_esquemas_troncos_combinada(qapp):
     # Cargar otros datos borra el resultado y los dibujos.
     p.cargar_datos(campos, datos["hipotesis"])
     assert p.esquemas.canvas is None
+
+
+def test_los_resultados_siempre_corresponden_a_los_datos(qapp, tmp_path, monkeypatch):
+    """Antes, editar un dato después de calcular dejaba en pantalla —y en la memoria exportada— el cálculo viejo."""
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+    p = CombinadaPage()
+    p.tabs.setCurrentIndex(2)                                   # entrar a «Resultado» calcula
+    assert p._resultado is not None
+    p.tabs.setCurrentIndex(0)
+    p._widgets["h"].setText("0.8")
+    p.tabs.setCurrentIndex(3)
+    assert p._resultado.entrada["base"].h == 0.8
+
+    p._widgets["h"].setText("0.9")                              # exportar sin volver a calcular
+    ruta = tmp_path / "bc.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (str(ruta), "")))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    p._exportar("txt")
+    assert "×0.9 m" in ruta.read_text(encoding="utf-8")
+
+    p._widgets["h"].setText("")                                 # dato incompleto: no queda el resultado viejo
+    p.tabs.setCurrentIndex(5)
+    assert p._resultado is None and "h" in p._lbl_estado.text()
+
+
+def test_computos_de_la_base_combinada(qapp):
+    p = CombinadaPage()
+    p.tabs.setCurrentIndex(5)
+    rubros = [p.computos.arbol.topLevelItem(i).text(0) for i in range(p.computos.arbol.topLevelItemCount())]
+    assert rubros == ["Movimiento de suelos", "Hormigón", "Encofrado", "Acero"]

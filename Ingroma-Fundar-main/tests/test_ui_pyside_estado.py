@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication
 
 from fundar import controlador as ctrl
 from fundar.ui_pyside.estado import FALLA, OK, PENDIENTE, EstadoFundacion
-from fundar.ui_pyside.main_window import MainWindow
+from fundar.ui_pyside.zapata_widget import ZapataWidget
 from fundar.ui_pyside.pages.cargas_page import CargasPage
 from fundar.ui_pyside.pages.datos_page import DatosPage, etiqueta_html, m_a_mm, mm_a_m
 
@@ -70,7 +70,7 @@ def test_estado_emite_senales_y_agrupa_cambios(qapp):
 
 def test_cambiar_la_geometria_cambia_el_resultado_de_cargas(qapp):
     """Lo que no se podía hacer antes: Cargas usa los datos reales de Geometría."""
-    ventana = MainWindow()
+    ventana = ZapataWidget()
     datos = ventana.tabs.widget(1)
     ventana.estado.recalcular()
     n_antes = len(ventana.estado.resultado.verificaciones)

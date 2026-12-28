@@ -1,16 +1,14 @@
 """Panel de «Base combinada» (N columnas alineadas) en PySide6.
 
-Migración de `fundar/ui/app_combinada.py`. A diferencia de la zapata aislada, este
-panel es autocontenido (no usa `EstadoFundacion`): guarda sus propios campos e
-hipótesis y calcula al apretar «Calcular», igual que la Tkinter. Expone la misma
-interfaz que usa la gestión de proyectos: `obtener_datos`, `cargar_datos` y
-`set_meta_proyecto`.
+A diferencia de la zapata aislada, este panel es autocontenido (no usa `EstadoFundacion`):
+guarda sus propios campos e hipótesis. Expone la misma interfaz que usa la gestión de
+proyectos: `obtener_datos`, `cargar_datos` y `set_meta_proyecto`.
 
 Sub-pestañas: Geometría y datos (base, N columnas, bloque por columna con su
 tronco, materiales y suelo), Cargas (una fila por hipótesis con las cargas de cada
 columna una al lado de la otra), Resultado (verificaciones, armaduras y exportación),
-Esquemas (planta, cortes, diagramas V/M y troncos: las figuras del PDF) y Vista 3D.
-Esquemas y Vista 3D se dibujan con el último cálculo."""
+Esquemas (planta, cortes, diagramas V/M y troncos: las figuras del PDF), Vista 3D y
+Cómputos. Al entrar a cualquiera de las de resultados se recalcula si cambió algún dato."""
 
 from __future__ import annotations
 
@@ -43,10 +41,17 @@ from ...reporte.dibujo3d import dibujar_base_combinada_3d
 from ...reporte.memoria import memoria_docx_combinada, memoria_pdf_combinada, memoria_txt_combinada
 from ..dialogos import exportar_docx_con_autoinstall
 from ..esquemas import VISTAS_COMBINADA, VisorFiguras
+from .computos_page import TablaComputos
 from .vista3d_page import Visor3D
 
 N_COLUMNAS_MIN = ctrl.MIN_COLUMNAS
 N_COLUMNAS_MAX = 8
+PRIMERA_PESTANA_DE_RESULTADOS = 2        # después de «Geometría y datos» y «Cargas»
+
+# Exportación: extensión -> (nombre, filtro del diálogo, función que la escribe).
+_FORMATOS = {"pdf": ("PDF", "PDF (*.pdf)", memoria_pdf_combinada),
+             "docx": ("Word", "Word (*.docx)", memoria_docx_combinada),
+             "txt": ("Texto", "Texto (*.txt)", memoria_txt_combinada)}
 
 _CAMPOS_BASE = [
     ("L", "L (largo, eje x) [m]"), ("B", "B (ancho, eje y) [m]"),
@@ -115,6 +120,7 @@ class CombinadaPage(QWidget):
         self._extra: dict = {}                   # campos sin widget propio (se conservan)
         self._hipotesis: list[dict] = []
         self._resultado = None
+        self._calculado: dict | None = None      # datos con los que se obtuvo `_resultado`
         self._n_columnas = N_COLUMNAS_MIN
         self._cargando_tabla = False
 
@@ -127,6 +133,9 @@ class CombinadaPage(QWidget):
         self.tabs.addTab(self._con_boton_calcular(self.esquemas), "Esquemas")
         self.vista3d = Visor3D()
         self.tabs.addTab(self._con_boton_calcular(self.vista3d), "Vista 3D")
+        self.computos = TablaComputos()
+        self.tabs.addTab(self._con_boton_calcular(self.computos), "Cómputos")
+        self.tabs.currentChanged.connect(self._al_cambiar_de_pestana)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tabs)
@@ -159,11 +168,8 @@ class CombinadaPage(QWidget):
         self._hipotesis = [dict(h) for h in
                            (hipotesis or ctrl.hipotesis_por_defecto_combinada(n))]
         self._reconstruir_tabla_hip()
-        self._resultado = None
-        self._lbl_estado.setText("Sin calcular.")
-        self._lbl_estado.setStyleSheet("")
-        self._texto.clear()
-        self._actualizar_dibujos()
+        self._sin_resultado("Sin calcular.")
+        self._al_cambiar_de_pestana(self.tabs.currentIndex())
 
     # ==== Construcción de la UI =========================================
     def _campo(self, clave: str, ancho: int = 110) -> QLineEdit:
@@ -314,7 +320,7 @@ class CombinadaPage(QWidget):
         botones.addStretch(1)
         lay.addLayout(botones)
 
-        grupo = QGroupBox("Factores de combinación (A.4.3)")
+        grupo = QGroupBox("Factores de combinación (CIRSOC 101-2025, 2.3.2)")
         fila = QGridLayout(grupo)
         for i, (clave, etiqueta, defecto) in enumerate(_FACTORES):
             fila.addWidget(QLabel(f"{etiqueta}:"), 0, i * 2)
@@ -380,7 +386,6 @@ class CombinadaPage(QWidget):
         boton = QPushButton("Calcular")
         boton.clicked.connect(self._calcular)
         fila.addWidget(boton)
-        fila.addWidget(QLabel("Los dibujos corresponden al último cálculo."))
         fila.addStretch()
         lay.addLayout(fila)
         lay.addWidget(contenido, 1)
@@ -389,6 +394,7 @@ class CombinadaPage(QWidget):
     def _actualizar_dibujos(self) -> None:
         rc = self._resultado
         self.esquemas.mostrar(rc)
+        self.computos.mostrar(rc)
         azim, elev = self.vista3d.limpiar()
         ax = self.vista3d.ax
         if rc is None:
@@ -417,11 +423,9 @@ class CombinadaPage(QWidget):
         self._boton_calcular.clicked.connect(self._calcular)
         botones.addWidget(self._boton_calcular)
         # mismo orden y mismo motor que en la zapata y el resto de las herramientas: PDF · Word · texto
-        for texto, slot in (("Exportar PDF…", self._exportar_pdf),
-                            ("Exportar Word…", self._exportar_docx),
-                            ("Exportar texto…", self._exportar_texto)):
+        for ext, texto in (("pdf", "Exportar PDF…"), ("docx", "Exportar Word…"), ("txt", "Exportar texto…")):
             boton = QPushButton(texto)
-            boton.clicked.connect(slot)
+            boton.clicked.connect(lambda _=False, e=ext: self._exportar(e))
             botones.addWidget(boton)
         self._lbl_estado = QLabel("Sin calcular.")
         botones.addWidget(self._lbl_estado, 1)
@@ -467,18 +471,45 @@ class CombinadaPage(QWidget):
         return campos
 
     # ==== Cálculo ========================================================
-    def _calcular(self) -> None:
+    def _al_dia(self) -> bool:
+        """True si lo que se muestra corresponde a los datos cargados."""
+        return self._resultado is not None and self._calculado == self.obtener_datos()
+
+    def _al_cambiar_de_pestana(self, indice: int) -> None:
+        """Las pestañas de resultados nunca muestran un cálculo viejo: si se tocaron los
+        datos, se recalcula al entrar (sin diálogos: el motivo queda escrito en el estado)."""
+        if indice >= PRIMERA_PESTANA_DE_RESULTADOS and not self._al_dia():
+            motivo = self._recalcular()
+            if motivo:
+                self._sin_resultado(motivo)
+
+    def _recalcular(self) -> str:
+        """Calcula con los datos cargados; devuelve el motivo si no se pudo."""
+        datos = self.obtener_datos()
         try:
-            rc, _combos = ctrl.calcular_desde_hipotesis_combinada(
-                self._leer_campos(), self._hipotesis)
+            rc, _combos = ctrl.calcular_desde_hipotesis_combinada(datos["campos"], datos["hipotesis"])
         except ctrl.EntradaInvalida as exc:
-            QMessageBox.critical(self, "Datos incompletos", str(exc))
-            return
+            return f"Datos incompletos: {exc}"
         except Exception as exc:  # noqa: BLE001 -- se informa al usuario
-            QMessageBox.critical(self, "Error de cálculo", str(exc))
-            return
-        self._resultado = rc
+            return f"Error de cálculo: {exc}"
+        self._resultado, self._calculado = rc, datos
         self._mostrar_resultado(rc)
+        self._actualizar_dibujos()
+        return ""
+
+    def _calcular(self) -> bool:
+        """Botón «Calcular»: a diferencia del cambio de pestaña, avisa con un diálogo."""
+        motivo = self._recalcular()
+        if motivo:
+            self._sin_resultado(motivo)
+            QMessageBox.critical(self, "Base combinada", motivo)
+        return not motivo
+
+    def _sin_resultado(self, mensaje: str) -> None:
+        self._resultado = self._calculado = None
+        self._lbl_estado.setText(mensaje)
+        self._lbl_estado.setStyleSheet("")
+        self._texto.clear()
         self._actualizar_dibujos()
 
     def _mostrar_resultado(self, rc) -> None:
@@ -510,60 +541,39 @@ class CombinadaPage(QWidget):
             escribir(f"Transversal columna {i + 1}: As = {As_y:.0f} mm² "
                      f"(franja tributaria {a['trib'][i]:.2f} m); "
                      f"espera columna {i + 1}: {a['espera'][i]:.0f} mm²\n")
-        escribir(f"Longitudinal superior (hogging): As = {a['As_x_top']:.0f} mm² "
+        escribir(f"Longitudinal superior: As = {a['As_x_top']:.0f} mm² "
                  f"({a['n_barras_top']} Ø, s={a['separacion_top'] * 1000:.0f} mm)\n"
-                 f"Longitudinal inferior (sagging): As = {a['As_x_bot']:.0f} mm² "
+                 f"Longitudinal inferior: As = {a['As_x_bot']:.0f} mm² "
                  f"({a['n_barras_bot']} Ø, s={a['separacion_bot'] * 1000:.0f} mm)\n")
         self._texto.moveCursor(self._texto.textCursor().MoveOperation.Start)
 
     # ==== Exportación ====================================================
-    def _hay_resultado(self, titulo: str) -> bool:
-        if self._resultado is None:
-            QMessageBox.information(self, titulo, "Calculá primero la base combinada.")
-            return False
-        return True
-
     def _nombre_archivo(self) -> str:
         return (self._nombre_fundacion or "base_combinada").replace(" ", "_")
 
     def _meta(self) -> dict:
         return {**self._meta_proyecto, "fundacion": self._nombre_fundacion}
 
-    def _exportar_texto(self) -> None:
-        if not self._hay_resultado("Memoria"):
+    def _exportar(self, extension: str) -> None:
+        """Memoria en PDF, Word o texto, siempre con los datos cargados (recalcula si cambiaron)."""
+        if not self._al_dia() and not self._calcular():
             return
+        formato, filtro, generar = _FORMATOS[extension]
         ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar memoria", f"memoria_{self._nombre_archivo()}.txt", "Texto (*.txt)")
+            self, "Exportar memoria", f"memoria_{self._nombre_archivo()}.{extension}", filtro)
         if not ruta:
+            return
+
+        def exito() -> None:
+            QMessageBox.information(self, formato, f"Memoria guardada en:\n{ruta}")
+
+        if extension == "docx":
+            exportar_docx_con_autoinstall(
+                self, lambda: generar(self._resultado, ruta, self._meta()), exito=exito)
             return
         try:
-            memoria_txt_combinada(self._resultado, ruta, self._meta())
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Memoria", f"No se pudo guardar:\n{exc}")
+            generar(self._resultado, ruta, self._meta())
+        except Exception as exc:  # noqa: BLE001 -- se informa al usuario
+            QMessageBox.critical(self, formato, f"No se pudo generar la memoria:\n{exc}")
             return
-        QMessageBox.information(self, "Memoria", f"Memoria guardada en:\n{ruta}")
-
-    def _exportar_pdf(self) -> None:
-        if not self._hay_resultado("Informe"):
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar informe PDF", f"memoria_{self._nombre_archivo()}.pdf", "PDF (*.pdf)")
-        if not ruta:
-            return
-        try:
-            memoria_pdf_combinada(self._resultado, ruta, self._meta())
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "PDF", f"No se pudo generar el PDF:\n{exc}")
-            return
-        QMessageBox.information(self, "PDF", f"Memoria guardada en:\n{ruta}")
-
-    def _exportar_docx(self) -> None:
-        if not self._hay_resultado("Informe"):
-            return
-        ruta, _ = QFileDialog.getSaveFileName(
-            self, "Exportar informe Word", f"memoria_{self._nombre_archivo()}.docx", "Word (*.docx)")
-        if not ruta:
-            return
-        exportar_docx_con_autoinstall(
-            self, lambda: memoria_docx_combinada(self._resultado, ruta, self._meta()),
-            exito=lambda: QMessageBox.information(self, "Word", f"Memoria guardada en:\n{ruta}"))
+        exito()

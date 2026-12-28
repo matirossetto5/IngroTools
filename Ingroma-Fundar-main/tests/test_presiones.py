@@ -10,6 +10,7 @@ Estrategia de validación:
 
 import math
 
+import numpy as np
 import pytest
 
 from fundar.core.geometria import Base
@@ -74,20 +75,17 @@ def test_despegue_biaxial_equilibrio():
     assert p.caso is CasoPresion.DESPEGUE_BIAXIAL
     assert p.hay_despegue
     assert p.plano is not None
-    # Auto-consistencia: re-integrar el plano hallado y recuperar N, N·e_x, N·e_y.
-    import numpy as np
-    from fundar.calculo.presiones import _integrar_plano
-
+    # Auto-consistencia: integrar el plano hallado (en una grilla, independiente del motor) y
+    # recuperar N, N·e_x, N·e_y.
     a, b, c = p.plano
     n = 400
     xs = np.linspace(-base.L / 2, base.L / 2, n, endpoint=False) + base.L / (2 * n)
     ys = np.linspace(-base.B / 2, base.B / 2, n, endpoint=False) + base.B / (2 * n)
     XC, YC = np.meshgrid(xs, ys, indexing="ij")
-    dA = (base.L / n) * (base.B / n)
-    F, Mx, My = _integrar_plano(a, b, c, XC.ravel(), YC.ravel(), dA)
-    assert math.isclose(F, N, rel_tol=2e-3)
-    assert math.isclose(Mx, N * e_x, rel_tol=3e-3)
-    assert math.isclose(My, N * e_y, rel_tol=3e-3)
+    f = np.maximum(a + b * XC + c * YC, 0.0) * (base.L / n) * (base.B / n)
+    assert math.isclose(f.sum(), N, rel_tol=1e-4)
+    assert math.isclose((f * XC).sum(), N * e_x, rel_tol=1e-4)
+    assert math.isclose((f * YC).sum(), N * e_y, rel_tol=1e-4)
     # Todas las presiones de contacto deben ser de compresión (>=0).
     assert p.sigma_min >= 0.0
     assert p.sigma_max > 0.0

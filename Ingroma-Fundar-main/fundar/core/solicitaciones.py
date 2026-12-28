@@ -28,6 +28,14 @@ class Combinacion:
     """Esfuerzos en el plano de arranque de columna, para una combinación.
 
     N positivo en compresión. Ver convención de signos en `convencion.py`.
+
+    factor_D: factor de la carga permanente en esta combinación (1,4 / 1,2 / 0,9).
+        En las ÚLTIMAS se aplica también al peso propio de la base, el relleno y
+        el tronco al evaluar el contacto con el suelo. Las combinaciones armadas a
+        mano, sin ese dato, usan 0,9 (el peso como acción favorable).
+    N_permanente: axial de la carga permanente, sin mayorar [kN], o None si no se
+        conoce. Limita la compresión que ayuda en el corte por fricción de la
+        junta: el art. 22.9.4.5 solo admite la permanente.
     """
 
     nombre: str
@@ -37,6 +45,8 @@ class Combinacion:
     Vy: float = 0.0     # kN
     Mx: float = 0.0     # kN·m
     My: float = 0.0     # kN·m
+    factor_D: float = 0.9
+    N_permanente: float | None = None
 
     @property
     def es_servicio(self) -> bool:

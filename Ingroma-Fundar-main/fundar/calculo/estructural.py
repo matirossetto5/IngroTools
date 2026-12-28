@@ -2,39 +2,42 @@
 Bloque B — Verificaciones estructurales H°A° (cargas MAYORADAS), CIRSOC 201-2025.
 
 Implementado en este módulo:
-  B.1  Altura útil / recubrimiento        altura_util, verif_altura_util_min
-  B.2  Corte en una dirección             verif_corte_una_direccion
-  B.3  Punzonado biaxial                  verif_punzonado_biaxial
-  B.4  Flexión (armadura)                 dimensionar_flexion, momento_mayorado
-  B.5  Cuantía mínima / controlada tracc. (dentro de dimensionar_flexion)
-  B.6  Anclaje en tracción                longitud_desarrollo_traccion, verif_anclaje
-  B.7  Transferencia columna-base         verif_aplastamiento, armadura_espera_minima,
-                                          longitud_desarrollo_compresion, verif_corte_friccion
+  B.0  Estabilidad al vuelco mayorada     verif_estabilidad_vuelco
+  B.1  Altura útil / recubrimiento        altura_util, verif_altura_util_min, verif_recubrimiento_minimo
+  B.2  Corte en una dirección             corte_una_direccion_Vu, verif_corte_una_direccion
+  B.3  Punzonado biaxial                  secciones_criticas_punzonado, verif_punzonado_biaxial
+  B.4  Flexión (armadura inferior)        momentos_mayorados, dimensionar_flexion
+  B.5  Armadura mínima / control tracc.   armadura_minima (dentro de dimensionar_flexion)
+  B.6  Anclaje en tracción                ld_traccion_con_pasos, ldh_traccion_con_pasos, verif_anclaje
+  B.7  Transferencia columna-base         verifs_transferencia: verif_aplastamiento, armadura_espera,
+                                          verif_corte_friccion, verif_anclaje_compresion y, con Nu ≤ 0,
+                                          verif_traccion_espera y verif_anclaje_traccion_espera
   B.8  Separación de armadura             separacion_barras, verif_separacion_minima/maxima
-  B.9  Levantamiento (Nu ≤ 0, tracción)   verif_levantamiento, verif_anclaje_traccion_espera
+  B.9  Levantamiento y cara superior      verif_levantamiento, dimensionar_armadura_superior_levantamiento,
+                                          cara_superior_sin_armar
   Distribución en franja central (bases rectangulares, art. 13.3.3.3): distribucion_franja_central
 
-Bloque C — Tronco de columna (pedestal), sobre la MISMA sección de `Columna`:
+Bloque C — Tronco de columna (pedestal), sobre la MISMA sección de `Columna` (`verifs_tronco` reúne lo
+que no depende de la combinación y `verif_resistencia_tronco`, lo que sí):
   C.1  Recubrimiento                      verif_recubrimiento_tronco
   C.2  Cuantía longitudinal / pedestal simple
-                                           verif_cuantia_minima_tronco, verif_cuantia_maxima_tronco,
-                                           verif_esbeltez_pedestal_simple, verif_compresion_pedestal_simple
-  C.3  Cantidad mínima de barras           verif_n_barras_tronco
-  C.4  Separación armadura longitudinal    verif_separacion_barras_tronco
-  C.5  Estribos                            verif_estribos_tronco
-  C.6  Empalme espera-tronco               verif_empalme_compresion_tronco, verif_empalme_traccion_tronco
-  C.7  Flexocompresión (biaxial)           verif_flexocompresion_tronco
-  C.8  Esbeltez                            verif_esbeltez_tronco
+                                          verif_cuantia_minima_tronco, verif_cuantia_maxima_tronco,
+                                          verif_esbeltez_pedestal_simple, verif_compresion_pedestal_simple
+  C.3  Cantidad mínima de barras          verif_n_barras_tronco
+  C.4  Separación armadura longitudinal   verif_separacion_barras_tronco
+  C.5  Estribos                           verif_estribos_tronco, verif_diametro_estribos_tronco
+  C.6  Empalme espera-tronco              verif_empalme_compresion_tronco, verif_empalme_traccion_tronco
+  C.7  Flexocompresión (biaxial)          verif_flexocompresion_tronco
+  C.8  Esbeltez                           verif_esbeltez_tronco
 
-Caso de tracción/levantamiento (Nu ≤ 0, art. B.9): cuando la combinación
-mayorada da axial neto de tracción en el arranque de columna, no hay
-reacción de suelo que equilibrar (la base tiende a levantarse, no a
-apoyarse), así que los chequeos B.2/B.3/B.4/B.7-aplastamiento —que parten
-de un campo de presión de contacto— no aplican para esa combinación
-(`es_traccion`). En su lugar se verifica el equilibrio global al
-levantamiento (peso propio + relleno resisten la tracción, B.9) y el
-anclaje en tracción de la armadura de espera. El pipeline (`pipeline.py`)
-hace este ruteo por combinación.
+Presión de contacto: el campo mayorado (`campo_presion_mayorada`, `contacto.py`) sale del equilibrio
+de la columna MÁS el peso propio de la base y el relleno, con el factor de la carga permanente de la
+combinación, y admite despegue parcial. Los esfuerzos de la base se calculan con la presión NETA
+(contacto menos peso propio), que es la que la flexiona.
+
+Levantamiento: con Nu ≤ 0 en el arranque de columna no hay aplastamiento y la espera trabaja a tracción
+(B.7). Mientras el peso propio mantenga contacto con el suelo los chequeos B.2–B.4 se hacen igual, con el
+campo de presión que quede; sin contacto solo queda el equilibrio global de B.9.
 
 Bases normativas (CIRSOC 201-2025):
   - Presión reactiva de diseño: cargas mayoradas / área (C 13.2.6.3).
@@ -55,8 +58,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-import numpy as np
-
 from ..core.geometria import Base, Columna, Tronco
 from ..core.materiales import Hormigon, Acero
 from ..core.normativa import ref
@@ -67,7 +68,6 @@ from ..core.parametros import (
     PHI_COMPRESION_CONTROLADA_ESTRIBOS,
     PHI_PEDESTAL_SIMPLE,
     LAMBDA_PESO_NORMAL,
-    EPS_CONTROL_TRACCION,
     ESBELTEZ_LIMITE_TRONCO,
     CUANTIA_MIN_COLUMNA,
     CUANTIA_MAX_COLUMNA,
@@ -80,10 +80,10 @@ from ..core.parametros import (
     REC_SUELO_DB_MENOR_IGUAL16_CONTROL,
     REC_SUELO_DB_MENOR_IGUAL16_OTROS,
 )
-from ..core.resultado import Verificacion
-from ..core.solicitaciones import Combinacion, EsfuerzosFundacion
+from ..core.resultado import Verificacion, cumple
+from ..core.solicitaciones import Combinacion
 from ..core.suelo import Suelo
-from .presiones import esta_en_kern, _despegue_biaxial
+from .contacto import CampoPresion, campo_neto
 from .traslado import peso_propio_base, peso_relleno, peso_tronco
 
 # Límite de √f'c para corte (art. 22.5.3.1): 8.3 MPa -> f'c efectivo ≤ 68.89 MPa.
@@ -207,125 +207,92 @@ def es_traccion(combo: Combinacion) -> bool:
     return combo.N <= 0
 
 
-def _excentricidad_mayorada(
-    combo: Combinacion, base: Base, columna: Columna,
-) -> tuple[float, float]:
-    """(e_x, e_y) [m] de la resultante mayorada respecto del centro de la base.
-
-    Momentos y cortes de columna trasladados al plano de fundación con el
-    axial mayorado (e = (M + V·h + N·pos)/N; §4). El término N·pos suma el
-    momento del corrimiento del eje de columna respecto del centro de la base
-    (0 para columna centrada). La reacción de diseño no incluye peso propio
-    (C 13.2.6.3). Solo válida para Nu > 0; para Nu ≤ 0 ver el caso de
-    levantamiento (`es_traccion`, B.9).
-    """
-    N = combo.N
-    if N <= 0:
-        raise ValueError(
-            f"Nu ≤ 0 en {combo.nombre!r}: caso de tracción/levantamiento — no hay "
-            "reacción de suelo (usar verif_levantamiento / verif_anclaje_traccion_espera, "
-            "B.9, en lugar de los chequeos de flexión/corte/punzonado por presión de contacto)."
-        )
-    h = base.h
-    e_x = (combo.My + combo.Vx * h + N * columna.pos_x) / N
-    e_y = (combo.Mx + combo.Vy * h + N * columna.pos_y) / N
-    return e_x, e_y
+def momentos_en_fundacion(combo: Combinacion, base: Base, columna: Columna) -> tuple[float, float]:
+    """(Mx, My) [kN·m] de una columna respecto del CENTRO de la base, en el plano
+    de fundación: el corte baja el canto h y el axial aporta N·pos por el
+    corrimiento del eje de la columna (0 si está centrada)."""
+    return (combo.Mx + combo.Vy * base.h + combo.N * columna.pos_y,
+            combo.My + combo.Vx * base.h + combo.N * columna.pos_x)
 
 
-def resultante_dentro_de_base(
-    combo: Combinacion, base: Base, columna: Columna, tol: float = 1e-9,
-) -> bool:
-    """True si la resultante mayorada cae dentro de la planta de la base
-    (|e_x| < L/2 y |e_y| < B/2).
+def peso_base_mayorado(
+    combo: Combinacion, base: Base, columna: Columna, suelo: Suelo, hormigon: Hormigon,
+) -> float:
+    """Peso de la base y del relleno [kN] con el factor de la carga permanente de
+    la combinación (`Combinacion.factor_D`)."""
+    return combo.factor_D * (peso_propio_base(base, hormigon) + peso_relleno(base, columna, suelo))
 
-    Es la condición necesaria para que exista una distribución de presión de
-    contacto de equilibrio (y por lo tanto para que apliquen los chequeos B.2
-    corte, B.4 flexión y B.3 punzonado, que parten de esa presión). Si es
-    False, la base vuelca bajo la combinación mayorada: el pipeline reporta
-    `verif_estabilidad_vuelco` en lugar de integrar un campo de presión
-    inexistente. Solo válida para Nu > 0 (ver `_excentricidad_mayorada`).
-    """
-    e_x, e_y = _excentricidad_mayorada(combo, base, columna)
-    return abs(e_x) < base.L / 2.0 - tol and abs(e_y) < base.B / 2.0 - tol
+
+def campo_presion_mayorada(
+    combo: Combinacion, base: Base, columna: Columna, suelo: Suelo, hormigon: Hormigon,
+) -> CampoPresion | None:
+    """Reacción NETA del suelo bajo cargas mayoradas (ver `contacto.campo_neto`), o
+    None si no hay contacto de equilibrio: la base se levanta (N + γD·W ≤ 0) o la
+    resultante cae fuera de la planta (vuelco, B.0)."""
+    Mx, My = momentos_en_fundacion(combo, base, columna)
+    return campo_neto(combo.N, Mx, My, base.L, base.B,
+                      peso_base_mayorado(combo, base, columna, suelo, hormigon))
+
+
+def paso_campo(N: float, campo: CampoPresion, base: Base) -> str:
+    """Renglón de la memoria con el campo de presiones usado en B.2, B.3 y B.4."""
+    W = campo.w * base.area
+    contacto = campo.area_contacto / base.area
+    return (
+        "Presión neta del suelo q_u: se resuelve el contacto con la carga total "
+        f"N + γD·W = {N:.1f} + {W:.1f} = {N + W:.1f} kN (W: base y relleno, con el factor de la carga "
+        f"permanente) y se descuenta γD·W/A = {campo.w:.1f} kPa, que no flexiona la base (C 13.2.6.3). "
+        f"Zona en contacto: {contacto * 100:.0f} % de la planta; presión neta máxima: "
+        f"{campo.sigma_max - campo.w:.1f} kPa."
+    )
 
 
 def verif_estabilidad_vuelco(
-    combo: Combinacion, base: Base, columna: Columna,
-    suelo: Suelo, hormigon: Hormigon, tronco: Tronco | None = None,
+    N: float, Mx: float, My: float, W: float, factor_D: float, base: Base,
 ) -> Verificacion:
     """B.0 — Estabilidad al vuelco bajo cargas mayoradas: la resultante de TODAS
-    las cargas verticales (axial mayorado de columna + peso propio de la base,
-    relleno y tronco) debe caer dentro de la planta de la base para que no
-    exista vuelco (giro de cuerpo rígido con pérdida de contacto en todo el
-    ancho).
+    las cargas verticales (columna, base y relleno) debe caer dentro de la planta
+    de la base; si no, la base gira como cuerpo rígido.
 
-    El vuelco es un equilibrio de cuerpo rígido: el peso propio de la base y el
-    suelo de relleno que la cubren son fuerzas ESTABILIZANTES y deben incluirse
-    (misma lógica que A.3 Vuelco en servicio, `geotecnia.verif_vuelco`, y que
-    B.9 Levantamiento en el caso de tracción, `verif_levantamiento`). Excluir el
-    peso propio (C 13.2.6.3) es correcto solo para las SOLICITACIONES de diseño
-    del hormigón (flexión/corte/punzonado, cuya presión de contacto neta no lo
-    incluye), pero NO para juzgar la estabilidad: si se lo omite, una
-    combinación con axial neto de columna casi nulo (p. ej. viento que casi
-    equilibra la gravedad, 0.9D+1.6W) da e = M/N → ∞ y reporta un vuelco
-    inexistente aunque la base esté sobredimensionada.
+    El peso propio es una fuerza estabilizante y se incluye con el factor de la
+    carga permanente de la combinación (0,9 en las de viento y sismo con carga
+    favorable), igual que en el campo de presiones de B.2/B.3/B.4.
 
-    demanda = posición relativa de la resultante = max(2·|e_x|/L, 2·|e_y|/B) con
-    e = M_volcador/(N + W); capacidad = 1 (borde de la base). demanda > 1 → la
-    resultante cae fuera de la base → NO VERIFICA (la base vuelca; los chequeos
-    por presión de contacto B.2/B.3/B.4 no aplican para esta combinación).
+    N, Mx, My: cargas de columna referidas al centro de la base en el plano de
+    fundación (`momentos_en_fundacion`). W: peso de la base y del relleno, ya con
+    `factor_D` (`peso_base_mayorado`).
 
-    Nota: el margen de seguridad al vuelco (FS ≥ FS_vuelco) se exige con las
-    combinaciones de SERVICIO en el Bloque A (`geotecnia.verif_vuelco`). Este
-    chequeo mayorado es el piso físico "la base no se tumba" (FS ≥ 1) y la
-    condición de existencia de presión de contacto para el Bloque B.
+    demanda = posición relativa de la resultante, máx(2·|e_x|/L; 2·|e_y|/B);
+    capacidad = 1 (borde de la base).
+
+    El margen de seguridad (FS ≥ FS_vuelco) se exige con las combinaciones de
+    SERVICIO en A.3 (`geotecnia.verif_vuelco`). Este chequeo mayorado es la
+    condición de existencia de la presión de contacto.
     """
-    N = combo.N
-    e_col_x, e_col_y = _excentricidad_mayorada(combo, base, columna)
-    # Momento volcador respecto del centro de la base (el peso propio actúa en
-    # el centro y no contribuye al numerador; sí al denominador estabilizante).
-    M_vol_x = e_col_x * N
-    M_vol_y = e_col_y * N
-    W_base = peso_propio_base(base, hormigon)
-    W_relleno = peso_relleno(base, columna, suelo)
-    W_tronco = peso_tronco(tronco, columna, hormigon)
-    W = W_base + W_relleno + W_tronco
-    N_estab = N + W
-    e_x = M_vol_x / N_estab
-    e_y = M_vol_y / N_estab
-    idx_x = 2.0 * abs(e_x) / base.L
-    idx_y = 2.0 * abs(e_y) / base.B
+    N_total = N + W
+    if N_total <= 0.0:
+        raise ValueError("N + W ≤ 0: la base se levanta (ver `verif_levantamiento`).")
+    e_x, e_y = My / N_total, Mx / N_total
+    idx_x, idx_y = 2.0 * abs(e_x) / base.L, 2.0 * abs(e_y) / base.B
     idx = max(idx_x, idx_y)
     verifica = idx <= 1.0
     pasos = [
-        "Excentricidad de las cargas de columna respecto del centro de la base "
-        f"(momentos y cortes trasladados al plano de fundación, §4): "
-        f"e_col_x = {e_col_x:.3f} m, e_col_y = {e_col_y:.3f} m → momento volcador "
-        f"M = N·e_col = ({M_vol_x:.1f}; {M_vol_y:.1f}) kN·m.",
-        "El vuelco es un equilibrio de cuerpo rígido: el peso propio de la base, "
-        "el relleno y el tronco son fuerzas ESTABILIZANTES y suman a la resultante "
-        f"vertical. W = W_base + W_relleno + W_tronco = {W_base:.1f} + "
-        f"{W_relleno:.1f} + {W_tronco:.1f} = {W:.1f} kN; resultante vertical "
-        f"N + W = {N:.1f} + {W:.1f} = {N_estab:.1f} kN.",
-        "Excentricidad de la resultante total respecto del centro: e = M/(N + W) "
-        f"→ e_x = {e_x:.3f} m, e_y = {e_y:.3f} m. Para que no haya vuelco debe caer "
-        f"dentro de la planta: |e_x| < L/2 = {base.L / 2.0:.3f} m y "
-        f"|e_y| < B/2 = {base.B / 2.0:.3f} m.",
+        "Momentos de las cargas de columna respecto del centro de la base, en el plano de "
+        f"fundación (§4): M_y = {My:.1f} kN·m, M_x = {Mx:.1f} kN·m.",
+        "El peso de la base y del relleno es ESTABILIZANTE y suma a la resultante vertical, con el "
+        f"factor de la carga permanente de la combinación: γD·W = {factor_D:g}·"
+        f"{W / factor_D:.1f} = {W:.1f} kN → N + γD·W = {N:.1f} + {W:.1f} = {N_total:.1f} kN.",
+        f"Excentricidad de la resultante total: e_x = {e_x:.3f} m (L/2 = {base.L / 2.0:.3f} m), "
+        f"e_y = {e_y:.3f} m (B/2 = {base.B / 2.0:.3f} m).",
         "Índice de posición de la resultante: max(2·|e_x|/L; 2·|e_y|/B) = "
-        f"max({idx_x:.3f}; {idx_y:.3f}) = {idx:.3f} "
-        f"{'≤' if verifica else '>'} 1 → "
+        f"max({idx_x:.3f}; {idx_y:.3f}) = {idx:.3f} {'≤' if verifica else '>'} 1 → "
         + ("la resultante cae dentro de la base: no hay vuelco (VERIFICA)."
            if verifica else
-           "la resultante cae FUERA de la base: la base vuelca bajo esta "
-           "combinación mayorada aun computando el peso propio estabilizante. No "
-           "hay reacción de suelo de equilibrio, por lo que las verificaciones "
-           "por presión de contacto (corte B.2, flexión B.4, punzonado B.3) NO "
-           "aplican para esta combinación. Para reducir el índice, ampliar las "
-           "dimensiones EN PLANTA (L, B) en la dirección de la excentricidad, "
-           "reducir la excentricidad de las cargas de columna (menor M/V, o "
-           "columna más centrada) o aumentar el peso estabilizante (mayor canto o "
-           "relleno). El margen de seguridad al vuelco (FS ≥ FS_vuelco) se exige "
-           "en servicio (Bloque A, A.3) (NO VERIFICA)."),
+           "la resultante cae FUERA de la base: vuelca bajo esta combinación aun contando el peso "
+           "propio (NO VERIFICA). No hay presión de contacto de equilibrio, así que el corte (B.2), "
+           "el punzonado (B.3) y la flexión (B.4) no se pueden evaluar para esta combinación. "
+           "Ampliar la planta en la dirección de la excentricidad, centrar la columna o aumentar el "
+           "peso estabilizante (canto o relleno)."),
     ]
     return Verificacion(
         nombre="B.0 Estabilidad al vuelco (cargas mayoradas)",
@@ -334,97 +301,55 @@ def verif_estabilidad_vuelco(
         unidad="",
         referencia=ref("vuelco"),
         detalle=(
-            f"e_x={e_x:.3f} m (L/2={base.L / 2.0:.3f}), "
-            f"e_y={e_y:.3f} m (B/2={base.B / 2.0:.3f}) con e=M/(N+W), "
-            f"W={W:.1f} kN; max(2|e_x|/L; 2|e_y|/B)={idx:.3f} "
+            f"e_x={e_x:.3f} m (L/2={base.L / 2.0:.3f}), e_y={e_y:.3f} m (B/2={base.B / 2.0:.3f}) con "
+            f"e=M/(N+γD·W), γD·W={W:.1f} kN; max(2|e_x|/L; 2|e_y|/B)={idx:.3f} "
             f"{'≤' if verifica else '>'} 1"
         ),
         pasos=pasos,
     )
 
 
-def _campo_presion_mayorada(combo: Combinacion, base: Base, columna: Columna):
-    """Devuelve una función q(x, y) [kPa] de la reacción neta del suelo bajo
-    cargas mayoradas (C 13.2.6.3). N = axial mayorado de columna (la reacción
-    de diseño no incluye peso propio, que se equilibra directamente).
-
-    Momentos trasladados al plano de fundación con e = (M + V·h + N·pos)/N
-    respecto del centro de la base (§4); el término N·pos suma el momento
-    introducido por el corrimiento del eje de columna (`columna.pos_x/pos_y`)
-    respecto del centro de la base — 0 para columna centrada.
-
-    Solo válida para Nu > 0 (columna en compresión: hay reacción de suelo que
-    genera el campo de presión). Para Nu ≤ 0 usar el caso de levantamiento
-    (`es_traccion`, `verif_levantamiento`, `verif_anclaje_traccion_espera`):
-    el pipeline rutea por combinación y no llama a esta función en ese caso.
-    """
-    N = combo.N
-    e_x, e_y = _excentricidad_mayorada(combo, base, columna)
-    L, B, A = base.L, base.B, base.area
-
-    if esta_en_kern(e_x, e_y, base):
-        def q(x, y):
-            return N / A * (1.0 + 12.0 * e_x * x / L**2 + 12.0 * e_y * y / B**2)
-        return q
-
-    # Con despegue: usar el plano truncado del solver biaxial (cubre uniaxial).
-    esf = EsfuerzosFundacion(N, e_x, e_y, combo.Vx, combo.Vy, combo.nombre)
-    pres = _despegue_biaxial(esf, base)
-    a, b, c = pres.plano
-
-    def q(x, y):
-        s = a + b * x + c * y
-        return np.where(s > 0.0, s, 0.0)
-
-    return q
-
-
-def _grilla(base: Base, n: int = 240):
-    L, B = base.L, base.B
-    xs = np.linspace(-L / 2, L / 2, n, endpoint=False) + L / (2 * n)
-    ys = np.linspace(-B / 2, B / 2, n, endpoint=False) + B / (2 * n)
-    XC, YC = np.meshgrid(xs, ys, indexing="ij")
-    dA = (L / n) * (B / n)
-    return XC, YC, dA
-
-
 # ---------------------------------------------------------------------------
 # B.4 — Momento mayorado en la cara de columna
 # ---------------------------------------------------------------------------
-def momento_mayorado(
-    combo: Combinacion, base: Base, columna: Columna, direccion: str, n: int = 240,
-    campo=None,
-) -> float:
-    """Mu [kN·m] en la sección crítica (cara de columna, art. 13.2.7.1).
+def momentos_en_caras(
+    campo: CampoPresion, base: Base, columna: Columna, direccion: str,
+    franja: tuple[float, float] | None = None,
+) -> tuple[float, float]:
+    """(M−, M+) [kN·m] del voladizo hacia el lado negativo y hacia el positivo, cada uno
+    en su cara de columna (sección crítica del art. 13.2.7.1). Positivo = tracciona la
+    cara inferior; negativo = la superior (parte de la base separada del suelo cuelga).
 
-    direccion="x": flexión que traccionan las barras paralelas a x (plano de
-    corte perpendicular a x, voladizo en x). "y": análogo.
-    Se toma el mayor de los dos voladizos (±); con columna excéntrica
-    (`columna.pos_x/pos_y`) cada voladizo se mide desde su propia cara.
-
-    campo: función q(x,y) [kPa] ya construida, para reusar un campo de
-        presión mayorada calculado externamente (p. ej. la resultante de
-        varias columnas en una base combinada, `calculo.combinada`). Si es
-        None (caso por defecto, zapata aislada), se construye a partir de
-        `combo` y `columna` como siempre.
-    """
-    q = campo if campo is not None else _campo_presion_mayorada(combo, base, columna)
-    XC, YC, dA = _grilla(base, n)
-    Q = q(XC, YC)
-
+    direccion="x": flexión que toman las barras paralelas a x (voladizo en x);
+    "y": análogo.
+    franja: límites del ancho considerado en la dirección perpendicular; por defecto
+        toda la base (la combinada pasa la franja tributaria de cada columna)."""
+    L2, B2 = base.L / 2.0, base.B / 2.0
     if direccion == "x":
-        xf_pos, xf_neg = columna.cara_x_pos, columna.cara_x_neg
-        # Voladizo +x: región x > xf_pos, brazo (x - xf_pos).
-        m_pos = np.sum(np.where(XC > xf_pos, Q * (XC - xf_pos), 0.0)) * dA
-        m_neg = np.sum(np.where(XC < xf_neg, Q * (xf_neg - XC), 0.0)) * dA
+        lo, hi = franja or (-B2, B2)
+        F, X, _ = campo.integrar(columna.cara_x_pos, L2, lo, hi)
+        m_pos = X - F * columna.cara_x_pos
+        F, X, _ = campo.integrar(-L2, columna.cara_x_neg, lo, hi)
+        m_neg = F * columna.cara_x_neg - X
     elif direccion == "y":
-        yf_pos, yf_neg = columna.cara_y_pos, columna.cara_y_neg
-        m_pos = np.sum(np.where(YC > yf_pos, Q * (YC - yf_pos), 0.0)) * dA
-        m_neg = np.sum(np.where(YC < yf_neg, Q * (yf_neg - YC), 0.0)) * dA
+        lo, hi = franja or (-L2, L2)
+        F, _, Y = campo.integrar(lo, hi, columna.cara_y_pos, B2)
+        m_pos = Y - F * columna.cara_y_pos
+        F, _, Y = campo.integrar(lo, hi, -B2, columna.cara_y_neg)
+        m_neg = F * columna.cara_y_neg - Y
     else:
         raise ValueError("direccion debe ser 'x' o 'y'")
+    return m_neg, m_pos
 
-    return float(max(m_pos, m_neg))
+
+def momentos_mayorados(
+    campo: CampoPresion, base: Base, columna: Columna, direccion: str,
+    franja: tuple[float, float] | None = None,
+) -> tuple[float, float]:
+    """(Mu_inf, Mu_sup) [kN·m]: el mayor momento que tracciona la cara inferior y el
+    mayor que tracciona la superior entre los dos voladizos (`momentos_en_caras`)."""
+    caras = momentos_en_caras(campo, base, columna, direccion, franja)
+    return max(*caras, 0.0), max(-min(caras), 0.0)
 
 
 @dataclass
@@ -437,17 +362,20 @@ class ResultadoFlexion:
     verificacion: Verificacion
 
 
+def armadura_minima(b: float, base: Base) -> float:
+    """As mínima [mm²] de retracción y temperatura en un ancho b [m] (art. 8.6.1.1):
+    0.0018·Ag."""
+    return 0.0018 * (b * 1000.0) * (base.h * 1000.0)
+
+
 def dimensionar_flexion(
     Mu: float, b: float, d: float, base: Base, horm: Hormigon, acero: Acero,
-    ancho_gross: float | None = None,
 ) -> ResultadoFlexion:
     """B.4/B.5 — Arma a flexión una franja de ancho b [m], altura útil d [m].
 
     Mu [kN·m]. Devuelve As requerida, mínima (art. 8.6.1.1: 0.0018·Ag) y adoptada,
-    la cuantía, si la sección es controlada por tracción (εt≥0.005 → φ=0.90) y la
-    Verificación φMn ≥ Mu.
-
-    ancho_gross: ancho para As_min = 0.0018·b·h (por defecto = b).
+    la cuantía, si la sección es controlada por tracción (εt ≥ εty+0.003 → φ=0.90) y
+    la Verificación φMn ≥ Mu.
     """
     fc, fy = horm.fc, acero.fy
     b_mm, d_mm = b * 1000.0, d * 1000.0
@@ -470,22 +398,18 @@ def dimensionar_flexion(
 
     # Armadura requerida por resistencia (bloque rectangular, art. 22.2.2.4).
     Rn = Mu_Nmm / (phi * b_mm * d_mm**2) if Mu_Nmm > 0 else 0.0
-    radicando = 1.0 - 2.0 * Rn / (0.85 * fc)
-    seccion_insuficiente = radicando < 0
+    seccion_insuficiente = Mu > phiMn_max
     if seccion_insuficiente:
-        # La sección no alcanza a resistir Mu como simplemente armada. En lugar
-        # de abortar todo el cálculo, se arma al máximo controlado por tracción
-        # y se deja que la Verificación (demanda=Mu > capacidad=φMn_max) informe
-        # NO VERIFICA. El usuario debe aumentar h (o f'c) — ver `pasos`.
+        # La sección no alcanza a resistir Mu simplemente armada y controlada por
+        # tracción, que es lo que se exige a las losas y bases (art. 8.3.3.1). Se
+        # arma al máximo y la Verificación (Mu > φMn_max) informa NO VERIFICA.
         rho = As_tc / (b_mm * d_mm)
         As_req = As_tc
     else:
-        rho = (0.85 * fc / fy) * (1.0 - radicando**0.5)
+        rho = (0.85 * fc / fy) * (1.0 - math.sqrt(1.0 - 2.0 * Rn / (0.85 * fc)))
         As_req = rho * b_mm * d_mm
 
-    # Armadura mínima (retracción/temperatura, art. 8.6.1.1): 0.0018·Ag.
-    bg = (ancho_gross if ancho_gross is not None else b) * 1000.0
-    As_min = 0.0018 * bg * (base.h * 1000.0)
+    As_min = armadura_minima(b, base)
 
     As_adopt = max(As_req, As_min)
 
@@ -497,14 +421,12 @@ def dimensionar_flexion(
     c_mm = a_mm / beta1
     eps_t = 0.003 * (d_mm - c_mm) / c_mm if c_mm > 0 else float("inf")
     # Controlada por tracción (φ=0.90): εt ≥ εty + 0.003 (Tabla 21.2.2).
-    controlada = eps_t >= eps_limite
+    controlada = eps_t >= eps_limite - 1e-9
 
     pasos = [
         "Momento mayorado en la sección crítica (cara de columna, art. 13.2.7.1): "
-        f"Mu = {Mu:.1f} kN·m — obtenido integrando la presión reactiva mayorada "
-        "q_u(x,y) por su brazo respecto de la cara, sobre el voladizo más "
-        "desfavorable (reacción de diseño = cargas mayoradas/área, C 13.2.6.3; "
-        "no incluye el peso propio, que se equilibra directamente).",
+        f"Mu = {Mu:.1f} kN·m — integral de la presión neta del suelo q_u(x,y) por su "
+        "brazo respecto de la cara, en el voladizo más desfavorable.",
         f"Franja de diseño: b = {b*1000:.0f} mm (ancho completo de la base en la "
         f"dirección transversal), altura útil d = {d*1000:.0f} mm; materiales "
         f"f'c = {fc:g} MPa, fy = {fy:g} MPa.",
@@ -528,7 +450,7 @@ def dimensionar_flexion(
         f"Armadura requerida por resistencia: As_req = ρ·b·d = {rho:.5f}·"
         f"{b_mm:.0f}·{d_mm:.0f} = {As_req:.0f} mm².",
         "Armadura mínima de retracción y temperatura (art. 8.6.1.1): "
-        f"As_min = 0.0018·Ag = 0.0018·{bg:.0f}·{base.h*1000:.0f} = {As_min:.0f} mm².",
+        f"As_min = 0.0018·Ag = 0.0018·{b_mm:.0f}·{base.h*1000:.0f} = {As_min:.0f} mm².",
         f"Armadura adoptada: As = max(As_req; As_min) = max({As_req:.0f}; "
         f"{As_min:.0f}) = {As_adopt:.0f} mm² "
         f"({'gobierna la mínima' if As_min >= As_req else 'gobierna la resistencia'}).",
@@ -543,8 +465,8 @@ def dimensionar_flexion(
         f"{'≥' if controlada else '<'} εty + 0.003 = {eps_limite:.4f} → "
         + ("sección controlada por tracción, corresponde φ = 0.90."
            if controlada else "NO controlada por tracción — revisar φ."),
-        f"Verificación: Mu = {Mu:.1f} kN·m {'≤' if Mu <= phiMn else '>'} "
-        f"φMn = {phiMn:.1f} kN·m → {'VERIFICA' if Mu <= phiMn else 'NO VERIFICA'}.",
+        f"Verificación: Mu = {Mu:.1f} kN·m {'≤' if cumple(Mu, phiMn) else '>'} "
+        f"φMn = {phiMn:.1f} kN·m → {'VERIFICA' if cumple(Mu, phiMn) else 'NO VERIFICA'}.",
     ]
     v = Verificacion(
         nombre="B.4 Flexión (φMn ≥ Mu)",
@@ -575,34 +497,25 @@ def _beta1(fc: float) -> float:
 # B.2 — Corte en una dirección
 # ---------------------------------------------------------------------------
 def corte_una_direccion_Vu(
-    combo: Combinacion, base: Base, columna: Columna, d: float,
-    direccion: str, n: int = 240, campo=None,
+    campo: CampoPresion, base: Base, columna: Columna, d: float, direccion: str,
+    franja: tuple[float, float] | None = None,
 ) -> float:
-    """Vu [kN] en la sección crítica a 'd' de la cara (art. 13.2.7.2).
+    """Vu [kN] en la sección crítica a 'd' de la cara (art. 13.2.7.2): resultante
+    de la presión neta más allá de esa sección, en el voladizo más desfavorable.
 
-    direccion="x": plano perpendicular a x, a xf+d de cada cara. Se toma el
-    mayor voladizo; con columna excéntrica cada voladizo se mide desde su
-    propia cara (`columna.pos_x/pos_y`).
-
-    campo: ver `momento_mayorado` (reutilizar un campo de presión ya
-        construido, p. ej. en una base combinada).
-    """
-    q = campo if campo is not None else _campo_presion_mayorada(combo, base, columna)
-    XC, YC, dA = _grilla(base, n)
-    Q = q(XC, YC)
-
+    direccion="x": plano perpendicular a x. franja: ver `momentos_mayorados`."""
+    L2, B2 = base.L / 2.0, base.B / 2.0
     if direccion == "x":
-        xc_pos, xc_neg = columna.cara_x_pos + d, columna.cara_x_neg - d
-        v_pos = np.sum(np.where(XC > xc_pos, Q, 0.0)) * dA
-        v_neg = np.sum(np.where(XC < xc_neg, Q, 0.0)) * dA
+        lo, hi = franja or (-B2, B2)
+        v_pos = campo.integrar(columna.cara_x_pos + d, L2, lo, hi)[0]
+        v_neg = campo.integrar(-L2, columna.cara_x_neg - d, lo, hi)[0]
     elif direccion == "y":
-        yc_pos, yc_neg = columna.cara_y_pos + d, columna.cara_y_neg - d
-        v_pos = np.sum(np.where(YC > yc_pos, Q, 0.0)) * dA
-        v_neg = np.sum(np.where(YC < yc_neg, Q, 0.0)) * dA
+        lo, hi = franja or (-L2, L2)
+        v_pos = campo.integrar(lo, hi, columna.cara_y_pos + d, B2)[0]
+        v_neg = campo.integrar(lo, hi, -B2, columna.cara_y_neg - d)[0]
     else:
         raise ValueError("direccion debe ser 'x' o 'y'")
-
-    return float(max(v_pos, v_neg))
+    return max(abs(v_pos), abs(v_neg))
 
 
 def verif_corte_una_direccion(
@@ -619,9 +532,8 @@ def verif_corte_una_direccion(
     pasos = [
         "Corte mayorado en la sección crítica, ubicada a una distancia d de la "
         f"cara de columna (art. 13.2.7.2): Vu = {Vu:.1f} kN — resultante de la "
-        "presión reactiva mayorada q_u(x,y) integrada sobre la zona de base que "
-        "queda más allá de esa sección (voladizo más desfavorable; reacción de "
-        "diseño = cargas mayoradas/área, C 13.2.6.3).",
+        "presión neta del suelo q_u(x,y) en la zona de base que queda más allá de "
+        "esa sección (voladizo más desfavorable).",
         f"√f'c = √{horm.fc:g} = {horm.raiz_fc:.3f} MPa"
         + (f" > 8.3 MPa → se limita a {raiz_fc:.1f} MPa (art. 22.5.3.1)."
            if horm.raiz_fc > _RAIZ_FC_MAX else " (≤ 8.3 MPa, sin limitar; art. 22.5.3.1)."),
@@ -658,38 +570,26 @@ _ALFA_S = {"interior": 40.0, "borde": 30.0, "esquina": 20.0}
 
 
 def vc_punzonado(
-    horm: Hormigon, beta_col: float, d: float, bo: float,
-    alfa_s: float, lambda_s: float = 1.0,
+    horm: Hormigon, beta_col: float, d: float, bo: float, alfa_s: float,
 ) -> float:
     """vc de punzonado [MPa] (Tabla 22.6.5.2), menor de las tres expresiones.
 
     beta_col = lado largo / lado corto de la columna.
-    lambda_s = factor de efecto tamaño; para bases se toma 1.0 (art. 13.2.6.2(b)).
+    El factor de efecto tamaño λs es 1.0 en bases (art. 13.2.6.2(b)).
     √f'c limitado a 8.3 MPa (art. 22.6.3.1).
     """
     raiz_fc = min(horm.raiz_fc, _RAIZ_FC_MAX)
-    vc_a = 0.33 * lambda_s * raiz_fc
-    vc_b = 0.17 * (1.0 + 2.0 / beta_col) * lambda_s * raiz_fc
-    vc_c = 0.083 * (2.0 + alfa_s * d / bo) * lambda_s * raiz_fc
+    vc_a = 0.33 * raiz_fc
+    vc_b = 0.17 * (1.0 + 2.0 / beta_col) * raiz_fc
+    vc_c = 0.083 * (2.0 + alfa_s * d / bo) * raiz_fc
     return min(vc_a, vc_b, vc_c)
 
 
-def _jc_y_gamma(c1: float, c2: float, d: float):
-    """Devuelve (Jc, c, γv) para la dirección cuya luz es c1 (dim. de columna
-    paralela a la excentricidad) y c2 perpendicular. Columna interior (art. 8.4.4.2
-    y C 8.4.4.2). c1, c2, d en m.
-
-    b1 = c1 + d ; b2 = c2 + d.
-    γf = 1/(1 + (2/3)·√(b1/b2)) ; γv = 1 − γf.
-    Jc = d·b1³/6 + b1·d³/6 + d·b2·b1²/2 ; c = b1/2.
-    """
-    b1 = c1 + d
-    b2 = c2 + d
-    gamma_f = 1.0 / (1.0 + (2.0 / 3.0) * (b1 / b2) ** 0.5)
-    gamma_v = 1.0 - gamma_f
-    Jc = d * b1**3 / 6.0 + b1 * d**3 / 6.0 + d * b2 * b1**2 / 2.0
-    c = b1 / 2.0
-    return Jc, c, gamma_v
+def _gamma_v(b1: float, b2: float) -> float:
+    """Fracción del momento transferida por excentricidad de corte (art. 8.4.4.2):
+    γv = 1 − 1/(1 + (2/3)·√(b1/b2)); b1 = lado del perímetro crítico en la
+    dirección del momento, b2 = el perpendicular."""
+    return 1.0 - 1.0 / (1.0 + (2.0 / 3.0) * math.sqrt(b1 / b2))
 
 
 @dataclass(frozen=True)
@@ -733,26 +633,41 @@ class SeccionCriticaPunzonado:
         return pts
 
 
-def seccion_critica_punzonado(base: Base, columna: Columna, d: float) -> SeccionCriticaPunzonado:
-    """Perímetro crítico a d/2 de la cara de la columna, recortado por la base.
-    Un lado del rectángulo que cae FUERA de la base (columna a menos de d/2 del
-    borde) se elimina, y los lados contiguos se acortan hasta el borde."""
-    tol = 1e-9
+def secciones_criticas_punzonado(base: Base, columna: Columna, d: float) -> list[SeccionCriticaPunzonado]:
+    """Perímetros críticos posibles, a d/2 de la cara de la columna (art. 22.6.4.1).
+
+    El primero es el cerrado; un lado que cae fuera de la base (columna a menos de
+    d/2 del borde) no existe, y los contiguos se acortan hasta el borde. Si además la
+    cara de la columna está a menos de d de un borde, la rotura puede ser abierta
+    hacia él (C 22.6.4.1): el lado se elimina y los contiguos se prolongan hasta el
+    borde. Se agrega cuando así bo es menor. Gobierna la de mayor vu/φ·vc y no la de
+    menor bo a secas: un perímetro abierto encierra más reacción del suelo."""
     L2, B2 = base.L / 2.0, base.B / 2.0
-    xa0, xb0 = columna.cara_x_neg - d / 2.0, columna.cara_x_pos + d / 2.0
-    ya0, yb0 = columna.cara_y_neg - d / 2.0, columna.cara_y_pos + d / 2.0
-    xa, xb = max(xa0, -L2), min(xb0, L2)
-    ya, yb = max(ya0, -B2), min(yb0, B2)
-    lados = []
-    if xa0 >= -L2 - tol:
-        lados.append(("v", xa0, ya, yb))
-    if xb0 <= L2 + tol:
-        lados.append(("v", xb0, ya, yb))
-    if ya0 >= -B2 - tol:
-        lados.append(("h", ya0, xa, xb))
-    if yb0 <= B2 + tol:
-        lados.append(("h", yb0, xa, xb))
-    return SeccionCriticaPunzonado(xa, xb, ya, yb, tuple(lados))
+    distancia = {"xa": columna.cara_x_neg + L2, "xb": L2 - columna.cara_x_pos,
+                 "ya": columna.cara_y_neg + B2, "yb": B2 - columna.cara_y_pos}
+    fuera = {k for k, v in distancia.items() if v < d / 2.0 - 1e-9}
+
+    def armar(sin_lado: set[str]) -> SeccionCriticaPunzonado:
+        xa = -L2 if "xa" in sin_lado else columna.cara_x_neg - d / 2.0
+        xb = L2 if "xb" in sin_lado else columna.cara_x_pos + d / 2.0
+        ya = -B2 if "ya" in sin_lado else columna.cara_y_neg - d / 2.0
+        yb = B2 if "yb" in sin_lado else columna.cara_y_pos + d / 2.0
+        todos = {"xa": ("v", xa, ya, yb), "xb": ("v", xb, ya, yb),
+                 "ya": ("h", ya, xa, xb), "yb": ("h", yb, xa, xb)}
+        return SeccionCriticaPunzonado(xa, xb, ya, yb, tuple(t for k, t in todos.items() if k not in sin_lado))
+
+    cerrada = armar(fuera)
+    secciones = [cerrada]
+    # En cada eje se abre a lo sumo un lado, y ninguno si ya falta uno.
+    opciones = [[()] if fuera & set(eje) else [()] + [(k,) for k in eje if distancia[k] < d]
+                for eje in (("xa", "xb"), ("ya", "yb"))]
+    for ox in opciones[0]:
+        for oy in opciones[1]:
+            if ox or oy:
+                abierta = armar(fuera | set(ox + oy))
+                if abierta.bo < cerrada.bo:
+                    secciones.append(abierta)
+    return secciones
 
 
 @dataclass(frozen=True)
@@ -794,189 +709,104 @@ def propiedades_seccion_critica(sec: SeccionCriticaPunzonado, d: float) -> Propi
     return PropiedadesSeccionCritica(Ac, xc, yc, Jx, Jy)
 
 
-_ORDEN_TIPO_COLUMNA = {"interior": 0, "borde": 1, "esquina": 2}
+ORDEN_TIPO_COLUMNA = {"interior": 0, "borde": 1, "esquina": 2}
 
 
 def verif_punzonado_biaxial(
     combo: Combinacion, base: Base, columna: Columna,
-    d_x: float, d_y: float, horm: Hormigon,
-    tipo_columna: str = "interior", n: int = 240, campo=None,
-    grilla: tuple | None = None,
+    d_x: float, d_y: float, horm: Hormigon, campo: CampoPresion,
+    tipo_columna: str = "interior",
 ) -> Verificacion:
     """B.3 — Punzonado con transferencia de momento en dos direcciones.
 
-    Sección crítica a d/2 de la cara (perímetro bo), d = promedio de d_x, d_y
-    (art. 22.6.2.1), RECORTADA por los bordes de la base (art. 22.6.4.1): una
-    columna a menos de d/2 de un borde (medianera/lindero) tiene un perímetro de
-    3 lados (borde) o 2 lados (esquina), y la ubicación se deduce de la
-    geometría. `tipo_columna` es un mínimo declarado por el usuario: se usa la
-    más desfavorable (menos lados) entre la declarada y la geométrica para αs
-    (art. 22.6.5.3).
+    Sección crítica a d/2 de la cara, con d = promedio de d_x y d_y (art. 22.6.2.1):
+    de las posibles (`secciones_criticas_punzonado`) gobierna la de mayor vu/φ·vc. La
+    ubicación de la columna se deduce de la cantidad de lados; `tipo_columna` es un
+    mínimo declarado: para αs (art. 22.6.5.3) se usa la más desfavorable de las dos.
 
-    Tensión combinada (art. 8.4.4.2), con eje de momentos por el centroide de la
+    Tensión combinada (art. 8.4.4.2), con los momentos por el centroide de la
     sección crítica:
         v(P) = Vu/Ac + [γv,My·Msc,y + Vu·g_x]·(x_P − x_c)/Jc_x
                      + [γv,Mx·Msc,x + Vu·g_y]·(y_P − y_c)/Jc_y
-    evaluada en los vértices del perímetro (g = corrimiento entre el centroide
-    de la columna y el de la sección crítica; 0 en columnas interiores). Con
-    Vu = Nu − (reacción del suelo dentro de la sección crítica).
+    evaluada en los vértices del perímetro; g = corrimiento entre el centroide de la
+    columna y el de la sección crítica (0 en columnas interiores). Con
+    Vu = Nu − (reacción neta del suelo dentro de la sección crítica); si la columna
+    tira hacia arriba, Vu es negativo y el mecanismo es el mismo hacia arriba: se
+    toma el mayor |v|.
 
-    d_x, d_y en m (alturas útiles de cada capa). Devuelve la Verificación vu ≤ φ·vc.
-
-    campo: ver `momento_mayorado` (reutilizar un campo de presión ya
-        construido, p. ej. la reacción combinada de varias columnas en una
-        base combinada — el corte directo se sigue integrando localmente
-        dentro del perímetro crítico de ESTA columna, y el momento
-        desbalanceado sigue tomándose de `combo`, la solicitación propia de
-        esta columna).
-    grilla: (XC, YC, dA, Q) ya calculada con `Q = campo(XC, YC)` sobre la
-        MISMA malla que produciría `n` — para reutilizarla entre columnas de
-        una misma combinación (ver `calculo.combinada.calcular_base_combinada`,
-        que la arma una vez por combinación en vez de una vez por columna).
-        Si es None (uso normal, zapata aislada), se calcula acá como antes.
+    combo: solicitación de ESTA columna en la cara superior de la base.
+    campo: presión neta del suelo (en una base combinada, la de todas las columnas).
     """
     d = 0.5 * (d_x + d_y)
-    bx, by = columna.bx, columna.by
-    sec = seccion_critica_punzonado(base, columna, d)
-
-    # Ubicación efectiva: la más desfavorable entre la declarada y la geométrica.
-    tipo_geom = sec.tipo or "esquina"
-    tipo_efectivo = tipo_columna
-    if _ORDEN_TIPO_COLUMNA[tipo_geom] > _ORDEN_TIPO_COLUMNA[tipo_columna]:
-        tipo_efectivo = tipo_geom
-    recortada = sec.n_lados in (2, 3)
-
-    if grilla is not None:
-        XC, YC, dA, Q = grilla
-    else:
-        q = campo if campo is not None else _campo_presion_mayorada(combo, base, columna)
-        XC, YC, dA = _grilla(base, n)
-        Q = q(XC, YC)
-
     h = base.h
-    if recortada:
-        # Corte directo: reacción dentro del rectángulo recortado por la base.
-        dentro = (XC >= sec.xa) & (XC <= sec.xb) & (YC >= sec.ya) & (YC <= sec.yb)
-        reaccion_interna = float(np.sum(np.where(dentro, Q, 0.0)) * dA)
-        Vu = combo.N - reaccion_interna       # kN
+    beta_col = max(columna.bx, columna.by) / min(columna.bx, columna.by)
+    Msc_y = combo.My + combo.Vx * h        # con signo: + = carga hacia +x
+    Msc_x = combo.Mx + combo.Vy * h        # con signo: + = carga hacia +y
+
+    secciones = secciones_criticas_punzonado(base, columna, d)
+    evaluadas = []
+    for sec in secciones:
         props = propiedades_seccion_critica(sec, d)
-        bo, Ac = sec.bo, props.Ac
-        ext_x, ext_y = sec.xb - sec.xa, sec.yb - sec.ya
-        gv_My = 1.0 - 1.0 / (1.0 + (2.0 / 3.0) * (ext_x / ext_y) ** 0.5)
-        gv_Mx = 1.0 - 1.0 / (1.0 + (2.0 / 3.0) * (ext_y / ext_x) ** 0.5)
-        Msc_y = combo.My + combo.Vx * h        # con signo: + = carga hacia +x
-        Msc_x = combo.Mx + combo.Vy * h        # con signo: + = carga hacia +y
-        g_x, g_y = columna.pos_x - props.xc, columna.pos_y - props.yc
-        My_cort = gv_My * Msc_y + Vu * g_x     # momento resistido por corte, eje y
-        Mx_cort = gv_Mx * Msc_x + Vu * g_y
-        mejor = None
-        for (xp, yp) in sec.vertices:
-            v_kPa = (Vu / Ac + My_cort * (xp - props.xc) / props.Jx
-                     + Mx_cort * (yp - props.yc) / props.Jy)
-            if mejor is None or v_kPa > mejor[0]:
-                mejor = (v_kPa, xp, yp)
-        vu_kPa, x_crit, y_crit = mejor
-        b1x, b1y = ext_x, ext_y
-    else:
-        b1x, b1y = bx + d, by + d            # lados de la sección crítica
-        bo = 2.0 * (b1x + b1y)
-        Ac = bo * d                          # m²
-
-        # Corte directo Vu = Nu − reacción del suelo dentro de la sección crítica.
-        # El perímetro crítico está centrado en la columna (columna.pos_x/pos_y),
-        # no en el centro de la base.
-        dentro = (np.abs(XC - columna.pos_x) <= b1x / 2.0) & (np.abs(YC - columna.pos_y) <= b1y / 2.0)
-        reaccion_interna = float(np.sum(np.where(dentro, Q, 0.0)) * dA)
+        reaccion_interna = campo.integrar(sec.xa, sec.xb, sec.ya, sec.yb)[0]
         Vu = combo.N - reaccion_interna       # kN
-
-        # Momentos desbalanceados transferidos (en el plano de fundación).
-        Msc_y = abs(combo.My + combo.Vx * h)  # momento sobre eje y -> excentricidad en x
-        Msc_x = abs(combo.Mx + combo.Vy * h)  # momento sobre eje x -> excentricidad en y
-
-        Jc_x, cx, gv_My = _jc_y_gamma(bx, by, d)   # dirección x (luz = bx)
-        Jc_y, cy, gv_Mx = _jc_y_gamma(by, bx, d)   # dirección y (luz = by)
-
-        # Tensión combinada [kPa] -> MPa.
-        vu_kPa = (
-            Vu / Ac
-            + gv_My * Msc_y * cx / Jc_x
-            + gv_Mx * Msc_x * cy / Jc_y
-        )
+        b1x, b1y = sec.xb - sec.xa, sec.yb - sec.ya
+        gv_My, gv_Mx = _gamma_v(b1x, b1y), _gamma_v(b1y, b1x)
+        My_cort = gv_My * Msc_y + Vu * (columna.pos_x - props.xc)     # momento resistido por corte, eje y
+        Mx_cort = gv_Mx * Msc_x + Vu * (columna.pos_y - props.yc)
+        v_con_signo, x_crit, y_crit = max(
+            ((Vu / props.Ac + My_cort * (xp - props.xc) / props.Jx + Mx_cort * (yp - props.yc) / props.Jy, xp, yp)
+             for xp, yp in sec.vertices),
+            key=lambda t: abs(t[0]))
+        tipo_efectivo = max(tipo_columna, sec.tipo or "esquina", key=ORDEN_TIPO_COLUMNA.__getitem__)
+        alfa_s = _ALFA_S[tipo_efectivo]
+        vc = vc_punzonado(horm, beta_col, d, sec.bo, alfa_s)
+        evaluadas.append((abs(v_con_signo) / vc, sec, props, reaccion_interna, Vu, gv_My, gv_Mx, My_cort, Mx_cort,
+                          abs(v_con_signo), x_crit, y_crit, tipo_efectivo, alfa_s, vc))
+    (_, sec, props, reaccion_interna, Vu, gv_My, gv_Mx, My_cort, Mx_cort,
+     vu_kPa, x_crit, y_crit, tipo_efectivo, alfa_s, vc) = max(evaluadas, key=lambda e: e[0])
+    bo, Ac = sec.bo, props.Ac
+    b1x, b1y = sec.xb - sec.xa, sec.yb - sec.ya
+    g_x, g_y = columna.pos_x - props.xc, columna.pos_y - props.yc
+    tipo_geom = sec.tipo or "esquina"
     vu = vu_kPa / 1000.0                  # MPa
-
-    beta_col = max(bx, by) / min(bx, by)
-    alfa_s = _ALFA_S[tipo_efectivo]
-    vc = vc_punzonado(horm, beta_col, d, bo, alfa_s, lambda_s=1.0)
     phi_vc = PHI_CORTE * vc
 
     raiz_fc = min(horm.raiz_fc, _RAIZ_FC_MAX)
     vc_a = 0.33 * raiz_fc
     vc_b = 0.17 * (1.0 + 2.0 / beta_col) * raiz_fc
     vc_c = 0.083 * (2.0 + alfa_s * d / bo) * raiz_fc
-    nota_tipo = ""
+    nota_perimetro = ""
+    if sec.n_lados < 4:
+        nota_perimetro = (
+            f" La columna está cerca del borde de la base: el perímetro crítico tiene "
+            f"{sec.n_lados} lados ({tipo_geom}) y llega hasta el borde.")
+    if len(secciones) > 1:
+        nota_perimetro += (
+            f" Se evaluaron {len(secciones)} perímetros (cerrado y abiertos hacia los bordes a menos de d, "
+            "C 22.6.4.1); se informa el de mayor vu/φ·vc.")
     if tipo_efectivo != tipo_columna:
-        nota_tipo = (f" La ubicación declarada era «{tipo_columna}», pero la geometría la "
-                     f"convierte en «{tipo_efectivo}» ({sec.n_lados} lados): se usa la más "
-                     "desfavorable.")
-    if recortada:
-        pasos = [
-            f"Sección crítica de punzonado a d/2 de cada cara de columna (art. 22.6.4.1), con "
-            f"d = (d_x + d_y)/2 = ({d_x*1000:.0f} + {d_y*1000:.0f})/2 = {d*1000:.0f} mm "
-            f"(art. 22.6.2.1), RECORTADA por el borde de la base: la columna está a menos de "
-            f"d/2 del borde, así que el perímetro tiene {sec.n_lados} lados "
-            f"({'borde' if sec.n_lados == 3 else 'esquina'}) y no se prolonga más allá del "
-            f"borde libre. Lados del rectángulo recortado: {b1x:.3f} m (x) × {b1y:.3f} m (y)."
-            + nota_tipo,
-            f"Perímetro crítico: bo = {bo:.3f} m (suma de los {sec.n_lados} lados); área de "
-            f"corte Ac = bo·d = {bo:.3f}·{d:.3f} = {Ac:.4f} m². Centroide de la sección "
-            f"crítica: x_c = {props.xc:+.3f} m, y_c = {props.yc:+.3f} m (columna en "
-            f"({columna.pos_x:+.3f}; {columna.pos_y:+.3f}) m → g_x = {g_x:+.3f} m, "
-            f"g_y = {g_y:+.3f} m).",
-            f"Corte directo: Vu = Nu − reacción del suelo dentro del perímetro crítico "
-            f"= {combo.N:.1f} − {reaccion_interna:.1f} = {Vu:.1f} kN.",
-            "Momentos desbalanceados en el plano de fundación (con signo): "
-            f"Msc,y = My + Vx·h = {combo.My:.1f} + {combo.Vx:.1f}·{h:g} = {Msc_y:.1f} kN·m; "
-            f"Msc,x = Mx + Vy·h = {combo.Mx:.1f} + {combo.Vy:.1f}·{h:g} = {Msc_x:.1f} kN·m.",
-            "Fracción transferida por corte (art. 8.4.4.2): γv = 1 − 1/(1 + (2/3)·√(b1/b2)), "
-            "con b1 = lado del perímetro recortado en la dirección del momento y b2 el "
-            f"perpendicular → γv,My = {gv_My:.3f}, γv,Mx = {gv_Mx:.3f}. Momentos tomados por "
-            f"corte respecto del centroide de la sección crítica (incluye Vu·g): "
-            f"M'y = γv,My·Msc,y + Vu·g_x = {My_cort:.1f} kN·m; "
-            f"M'x = γv,Mx·Msc,x + Vu·g_y = {Mx_cort:.1f} kN·m. "
-            f"Jc,x = {props.Jx:.5f} m⁴, Jc,y = {props.Jy:.5f} m⁴ (definición del ACI 318, "
-            "Fig. R8.4.4.2.3).",
-            f"Tensión máxima: v = Vu/Ac + M'y·(x − x_c)/Jc,x + M'x·(y − y_c)/Jc,y, evaluada en "
-            f"los vértices del perímetro; gobierna el punto ({x_crit:+.3f}; {y_crit:+.3f}) m: "
-            f"vu = {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
-        ]
-    else:
-        pasos = [
-            "Sección crítica de punzonado a d/2 de cada cara de columna "
-            f"(art. 22.6.4.1), con d = (d_x + d_y)/2 = ({d_x*1000:.0f} + "
-            f"{d_y*1000:.0f})/2 = {d*1000:.0f} mm (art. 22.6.2.1): lados "
-            f"b1 = bx + d = {b1x:.3f} m, b2 = by + d = {b1y:.3f} m." + nota_tipo,
-            f"Perímetro crítico: bo = 2·(b1 + b2) = 2·({b1x:.3f} + {b1y:.3f}) "
-            f"= {bo:.3f} m; área de corte Ac = bo·d = {bo:.3f}·{d:.3f} "
-            f"= {Ac:.4f} m².",
-            f"Corte directo: Vu = Nu − reacción del suelo dentro del perímetro "
-            f"crítico = {combo.N:.1f} − {reaccion_interna:.1f} = {Vu:.1f} kN "
-            "(Nu, axial mayorado de la combinación; la reacción interna se integra "
-            "del campo de presión mayorada q_u dentro de la sección crítica).",
-            "Momentos desbalanceados transferidos a la base, trasladados el canto h "
-            f"al plano de fundación: Msc,y = |My + Vx·h| = |{combo.My:.1f} + "
-            f"{combo.Vx:.1f}·{h:g}| = {Msc_y:.1f} kN·m; Msc,x = |Mx + Vy·h| = "
-            f"|{combo.Mx:.1f} + {combo.Vy:.1f}·{h:g}| = {Msc_x:.1f} kN·m.",
-            "Fracción transferida por excentricidad de corte (art. 8.4.4.2): "
-            "γv = 1 − 1/(1 + (2/3)·√(b1/b2)) → "
-            f"γv,My = {gv_My:.3f}, γv,Mx = {gv_Mx:.3f}; propiedades de la sección "
-            f"crítica: Jc,x = {Jc_x:.5f} m⁴ (cx = {cx:.3f} m), "
-            f"Jc,y = {Jc_y:.5f} m⁴ (cy = {cy:.3f} m).",
-            "Tensión máxima combinada: vu = Vu/Ac + γv,My·Msc,y·cx/Jc,x + "
-            f"γv,Mx·Msc,x·cy/Jc,y = {Vu/Ac:.1f} + "
-            f"{gv_My * Msc_y * cx / Jc_x:.1f} + {gv_Mx * Msc_x * cy / Jc_y:.1f} "
-            f"= {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
-        ]
-    pasos += [
+        nota_perimetro += (f" La ubicación declarada era «{tipo_columna}»; se usa «{tipo_efectivo}», "
+                           "más desfavorable.")
+    pasos = [
+        f"Sección crítica de punzonado a d/2 de cada cara de columna (art. 22.6.4.1), con "
+        f"d = (d_x + d_y)/2 = ({d_x*1000:.0f} + {d_y*1000:.0f})/2 = {d*1000:.0f} mm (art. 22.6.2.1): "
+        f"b1 = {b1x:.3f} m (x), b2 = {b1y:.3f} m (y)." + nota_perimetro,
+        f"Perímetro crítico: bo = {bo:.3f} m ({sec.n_lados} lados); área de corte Ac = bo·d = "
+        f"{bo:.3f}·{d:.3f} = {Ac:.4f} m²."
+        + (f" Centroide de la sección crítica: x_c = {props.xc:+.3f} m, y_c = {props.yc:+.3f} m (columna "
+           f"en ({columna.pos_x:+.3f}; {columna.pos_y:+.3f}) m → g_x = {g_x:+.3f} m, g_y = {g_y:+.3f} m)."
+           if sec.n_lados < 4 else ""),
+        f"Corte directo: Vu = Nu − reacción neta del suelo dentro del perímetro crítico = "
+        f"{combo.N:.1f} − ({reaccion_interna:.1f}) = {Vu:.1f} kN.",
+        "Momentos desbalanceados transferidos a la base, llevados al plano de fundación: "
+        f"Msc,y = My + Vx·h = {combo.My:.1f} + {combo.Vx:.1f}·{h:g} = {Msc_y:.1f} kN·m; "
+        f"Msc,x = Mx + Vy·h = {combo.Mx:.1f} + {combo.Vy:.1f}·{h:g} = {Msc_x:.1f} kN·m.",
+        "Fracción transferida por excentricidad de corte (art. 8.4.4.2): "
+        f"γv = 1 − 1/(1 + (2/3)·√(b1/b2)) → γv,My = {gv_My:.3f}, γv,Mx = {gv_Mx:.3f}. Momentos tomados por "
+        f"corte{' (incluyen Vu·g)' if sec.n_lados < 4 else ''}: M'y = {My_cort:.1f} kN·m, "
+        f"M'x = {Mx_cort:.1f} kN·m; Jc,x = {props.Jx:.5f} m⁴, Jc,y = {props.Jy:.5f} m⁴.",
+        "Tensión máxima: vu = |Vu/Ac + M'y·(x − x_c)/Jc,x + M'x·(y − y_c)/Jc,y| en los vértices del "
+        f"perímetro; gobierna ({x_crit:+.3f}; {y_crit:+.3f}) m: vu = {vu_kPa:.1f} kPa = {vu:.3f} MPa.",
         "Resistencia del hormigón (Tabla 22.6.5.2, la menor de tres, con "
         f"λs = 1.0 para bases, art. 13.2.6.2(b), y √f'c = {raiz_fc:.3f} MPa): "
         f"(a) 0.33·λs·√f'c = {vc_a:.3f} MPa; "
@@ -1011,32 +841,11 @@ def verif_punzonado_biaxial(
 _LD_MIN = 0.300  # m (art. 25.4.2.1(b))
 
 
-def longitud_desarrollo_traccion(
-    db: float, horm: Hormigon, acero: Acero,
-    confinamiento_favorable: bool = True, barra_superior: bool = False,
-) -> float:
-    """Longitud de anclaje en tracción ld [m] (Tabla 25.4.2.3 simplificada).
-
-    db: diámetro de barra [m].
-    confinamiento_favorable: True si se cumplen las condiciones de separación y
-        recubrimiento de la columna izquierda de la Tabla 25.4.2.3 (caso común
-        en bases); False para "otros casos" (más exigente).
-    barra_superior: True si hay > 300 mm de hormigón fresco bajo la barra
-        (ψt=1.3, art. 25.4.2.5); en bases la armadura inferior es ψt=1.0.
-
-    ld = (fy·ψt·ψe·ψg / (C·λ·√f'c))·db, con C según db y confinamiento.
-    √f'c limitado a 8.3 MPa (art. 25.4.1.4). ld ≥ 300 mm.
-    """
-    ld, _pasos = ld_traccion_con_pasos(db, horm, acero, confinamiento_favorable,
-                                       barra_superior)
-    return ld
-
-
 def ld_traccion_con_pasos(
     db: float, horm: Hormigon, acero: Acero,
     confinamiento_favorable: bool = True, barra_superior: bool = False,
 ) -> tuple[float, list[str]]:
-    """Como `longitud_desarrollo_traccion`, devolviendo además el desarrollo
+    """Longitud de anclaje en tracción ld [m] (art. 25.4.2) de una barra recta y el desarrollo
     paso a paso (para la memoria de cálculo)."""
     fy = acero.fy
     raiz_fc = min(horm.raiz_fc, _RAIZ_FC_MAX)
@@ -1086,109 +895,115 @@ def patilla_gancho_90(db: float) -> float:
 
 
 def ldh_traccion_con_pasos(
-    db: float, horm: Hormigon, acero: Acero, confinamiento_favorable: bool = True,
+    db: float, horm: Hormigon, acero: Acero, recub_lateral: float, recub_prolongacion: float,
 ) -> tuple[float, list[str]]:
-    """Longitud de desarrollo en tracción con gancho estándar a 90°, ldh [m]
+    """Longitud de anclaje en tracción con gancho normal a 90°, ldh [m]
     (art. 25.4.3.1), con el desarrollo paso a paso.
 
-    ldh = [fy·ψe·ψc·ψr / (47.9·λ·√f'c)]·db ; ldh ≥ max(8·db, 150 mm).
-    confinamiento_favorable: True si se cumple el recubrimiento lateral y de
-    la patilla, y el confinamiento con estribos de la Tabla 25.4.3.2 (ψc=0.7);
-    False para "otros casos" (ψc=1.0). Sin epoxi (ψe=1.0) ni barra > db32 (ψr=1.0).
+    ldh = [0,24·fy·ψe·ψs·ψcc·ψr/(λ·√f'c)]·db ≥ máx(8·db; 150 mm)
+
+    Factores de la Tabla 25.4.3.2: ψs según el diámetro (1,0 / 1,15 / 1,3);
+    ψcc = 0,7 con db ≤ 32 mm, recubrimiento lateral (normal al plano del gancho)
+    ≥ 65 mm y sobre la prolongación recta ≥ 50 mm; ψr = 1,0 (sin estribos que
+    rodeen el gancho); ψe = 1,0 (sin epoxi).
     """
     fy = acero.fy
     raiz_fc = min(horm.raiz_fc, _RAIZ_FC_MAX)
-    psi_e = 1.0
-    psi_c = 0.7 if confinamiento_favorable else 1.0
-    psi_r = 1.0
     db_mm = db * 1000.0
+    psi_s = 1.0 if db_mm <= 25.0 else 1.15 if db_mm <= 32.0 else 1.3
+    recubierto = db_mm <= 32.0 and recub_lateral >= 0.065 - 1e-9 and recub_prolongacion >= 0.050 - 1e-9
+    psi_cc = 0.7 if recubierto else 1.0
 
-    ldh_mm = (fy * psi_e * psi_c * psi_r / (47.9 * LAMBDA_PESO_NORMAL * raiz_fc)) * db_mm
+    ldh_mm = 0.24 * fy * psi_s * psi_cc / (LAMBDA_PESO_NORMAL * raiz_fc) * db_mm
     minimo_mm = max(_LDH_MIN_DB * db_mm, _LDH_MIN_MM)
     ldh = max(ldh_mm, minimo_mm) / 1000.0
-    patilla = patilla_gancho_90(db)
     pasos = [
-        "Longitud de desarrollo con gancho estándar a 90° (art. 25.4.3.1): "
-        "ldh = [fy·ψe·ψc·ψr/(47.9·λ·√f'c)]·db, con "
-        f"ψe = {psi_e:g} (sin revestimiento epoxi), "
-        f"ψc = {psi_c:g} ({'recubrimiento y confinamiento con estribos favorables, Tabla 25.4.3.2' if confinamiento_favorable else 'otros casos'}), "
-        f"ψr = {psi_r:g} (db ≤ 32 mm), λ = {LAMBDA_PESO_NORMAL:g}, "
+        "Longitud de anclaje con gancho normal a 90° (art. 25.4.3.1): "
+        "ldh = [0.24·fy·ψe·ψs·ψcc·ψr/(λ·√f'c)]·db, con (Tabla 25.4.3.2) "
+        f"ψe = 1 (sin epoxi), ψs = {psi_s:g} (db = {db_mm:.0f} mm), "
+        f"ψcc = {psi_cc:g} (recubrimiento lateral {recub_lateral*1000:.0f} mm "
+        f"{'≥' if recub_lateral >= 0.065 - 1e-9 else '<'} 65 mm y sobre la prolongación "
+        f"{recub_prolongacion*1000:.0f} mm {'≥' if recub_prolongacion >= 0.050 - 1e-9 else '<'} 50 mm), "
+        f"ψr = 1 (sin estribos en el gancho), λ = {LAMBDA_PESO_NORMAL:g}, "
         f"√f'c = {raiz_fc:.3f} MPa (≤ 8.3, art. 25.4.1.4).",
-        f"ldh = [{fy:g}·{psi_e:g}·{psi_c:g}·{psi_r:g}/(47.9·{LAMBDA_PESO_NORMAL:g}·"
-        f"{raiz_fc:.3f})]·{db_mm:.0f} = {ldh_mm:.0f} mm "
-        f"≥ max(8·db; 150 mm) = {minimo_mm:.0f} mm → ldh = {ldh*1000:.0f} mm.",
-        f"Patilla del gancho a 90° (tramo recto final, art. 25.3.1): "
-        f"12·db = 12·{db_mm:.0f} = {patilla*1000:.0f} mm.",
+        f"ldh = [0.24·{fy:g}·{psi_s:g}·{psi_cc:g}/({LAMBDA_PESO_NORMAL:g}·{raiz_fc:.3f})]·{db_mm:.0f} = "
+        f"{ldh_mm:.0f} mm; mínimo max(8·db; 150 mm) = {minimo_mm:.0f} mm → ldh = {ldh*1000:.0f} mm.",
+        f"Prolongación recta del gancho a 90° (art. 25.3.1): 12·db = {patilla_gancho_90(db)*1000:.0f} mm.",
     ]
     return ldh, pasos
 
 
 def verif_anclaje(
-    ld: float, base: Base, columna: Columna, direccion: str,
-    pasos_ld: list[str] | None = None,
-    db: float | None = None, horm: Hormigon | None = None, acero: Acero | None = None,
+    base: Base, columna: Columna, direccion: str, db: float, horm: Hormigon, acero: Acero,
+    confinamiento_favorable: bool = True, *,
+    Mu_caras: tuple[float, float] | None = None, ancho: float | None = None,
 ) -> Verificacion:
-    """B.6 — La longitud disponible desde la sección crítica (cara de columna)
-    hasta el borde de la base debe alcanzar ld (art. 13.2.8 + 25.4).
+    """B.6 — La armadura inferior debe anclar entre la sección crítica (cara de
+    columna) y el borde de la base (art. 13.2.8 + 25.4).
 
-    Disponible = distancia (cara de columna -> borde de base) − recubrimiento
-    lateral, tomando el lado más corto (con columna excéntrica los dos lados
-    de un mismo eje pueden tener distinta longitud disponible; gobierna el
-    menor). Si no alcanza, se requieren ganchos (art. 25.4.3).
-    demanda = ld, capacidad = disponible.
+    Disponible = distancia de la cara al borde − recubrimiento, en el lado más corto.
+    Primero se prueba la barra recta (ld); si no alcanza, el gancho a 90° (ldh), que
+    la armadura inferior siempre lleva. demanda = la longitud que se usa.
 
-    db/horm/acero (opcionales): si se pasan, y la barra recta no alcanza a
-    anclar, se calcula además la longitud de desarrollo con gancho a 90°
-    (ldh) y la altura de patilla correspondiente (12·db, art. 25.3.1).
+    Mu_caras: momentos envolventes que traccionan la cara inferior en la cara − y en la
+        cara + de la columna, sobre `ancho`. Con ellos se resuelve la columna de
+        medianera: si en la cara del voladizo corto el hormigón simple ya resiste el
+        momento, ahí la barra no trabaja (art. 13.2.8.2: se ancla la fuerza calculada en
+        cada sección) y lo que hay que anclar es la tracción de la cara opuesta, que
+        cuenta además con el ancho de la columna.
     """
     if direccion == "x":
-        disp_pos = base.L / 2.0 - columna.cara_x_pos - base.recubrimiento
-        disp_neg = columna.cara_x_neg - (-base.L / 2.0) - base.recubrimiento
+        voladizos = (columna.cara_x_neg + base.L / 2.0, base.L / 2.0 - columna.cara_x_pos)
+        lado, b = columna.bx, ancho or base.B
     elif direccion == "y":
-        disp_pos = base.B / 2.0 - columna.cara_y_pos - base.recubrimiento
-        disp_neg = columna.cara_y_neg - (-base.B / 2.0) - base.recubrimiento
+        voladizos = (columna.cara_y_neg + base.B / 2.0, base.B / 2.0 - columna.cara_y_pos)
+        lado, b = columna.by, ancho or base.L
     else:
         raise ValueError("direccion debe ser 'x' o 'y'")
-    disponible = min(disp_pos, disp_neg)
+    libres = [v - base.recubrimiento for v in voladizos]
 
-    dim_etq = "L" if direccion == "x" else "B"
-    pasos = list(pasos_ld or [])
-    pasos += [
-        "Longitud recta disponible desde la sección crítica (cara de columna) "
-        f"hasta el borde de la base, menos el recubrimiento lateral (dirección "
-        f"{direccion}, dimensión {dim_etq}): lado + = {disp_pos*1000:.0f} mm, "
-        f"lado − = {disp_neg*1000:.0f} mm → gobierna el menor: "
-        f"{disponible*1000:.0f} mm.",
-        f"Verificación: ld = {ld*1000:.0f} mm {'≤' if ld <= disponible else '>'} "
-        f"disponible = {disponible*1000:.0f} mm → "
-        + ("VERIFICA (la barra recta ancla sin ganchos)." if ld <= disponible
-           else "NO VERIFICA con barra recta → disponer ganchos normales "
-                "(art. 25.4.3) o reducir el diámetro de barra."),
-    ]
-    if ld > disponible and db is not None and horm is not None and acero is not None:
-        ldh, pasos_ldh = ldh_traccion_con_pasos(db, horm, acero)
+    ld, pasos = ld_traccion_con_pasos(db, horm, acero, confinamiento_favorable)
+    ldh, pasos_ldh = ldh_traccion_con_pasos(db, horm, acero, base.recubrimiento, base.recubrimiento)
+    pasos.append(
+        "Longitud disponible desde la sección crítica (cara de columna) hasta el borde de la base, "
+        f"menos el recubrimiento (dirección {direccion}): lado − = {libres[0]*1000:.0f} mm, "
+        f"lado + = {libres[1]*1000:.0f} mm.")
+    if Mu_caras is not None:
+        phiMn = phi_mn_hormigon_simple(b, base, horm)
+        for k, signo in enumerate("−+"):
+            if libres[k] < ldh and Mu_caras[k] <= phiMn:
+                libres[k] += lado
+                pasos.append(
+                    f"En la cara del lado {signo} el momento es Mu = {Mu_caras[k]:.1f} kN·m ≤ φ·Mn = {phiMn:.1f} kN·m "
+                    "del hormigón simple (art. 14.5.2.1): esa sección no necesita la armadura. Lo que se ancla de "
+                    "ese lado es la tracción de la cara opuesta (art. 13.2.8.2), con el ancho de la columna: "
+                    f"{libres[k]*1000:.0f} mm.")
+    disponible = max(min(libres), 0.0)
+    recta = ld <= disponible
+    pasos.append(
+        f"Barra recta: ld = {ld*1000:.0f} mm {'≤' if recta else '>'} disponible = {disponible*1000:.0f} mm → "
+        + ("VERIFICA sin contar el gancho." if recta else "no alcanza; se cuenta el gancho a 90°."))
+    demanda = ld if recta else ldh
+    if not recta:
         pasos += pasos_ldh
         pasos.append(
-            f"Verificación con gancho: ldh = {ldh*1000:.0f} mm "
-            f"{'≤' if ldh <= disponible else '>'} disponible = {disponible*1000:.0f} mm → "
-            + ("VERIFICA con gancho a 90°." if ldh <= disponible
-               else "NO VERIFICA ni con gancho → reducir diámetro de barra o "
-                    "aumentar la base.")
-        )
-    v = Verificacion(
-        nombre=f"B.6 Anclaje armadura ({direccion}) (ld ≤ disponible)",
-        demanda=ld,
+            f"Verificación con gancho: ldh = {ldh*1000:.0f} mm {'≤' if ldh <= disponible else '>'} "
+            f"disponible = {disponible*1000:.0f} mm → "
+            + ("VERIFICA con gancho a 90°." if ldh <= disponible else
+               "NO VERIFICA ni con gancho: reducir el diámetro de barra o ampliar la base."))
+    return Verificacion(
+        nombre=f"B.6 Anclaje de la armadura inferior ({direccion})",
+        demanda=demanda,
         capacidad=disponible,
         unidad="m",
         referencia=ref("anclaje"),
         detalle=(
-            f"ld={ld*1000:.0f} mm; disponible (recta) = "
-            f"{disponible*1000:.0f} mm"
-            + ("" if ld <= disponible else "  → requiere ganchos (art. 25.4.3)")
+            f"{'ld' if recta else 'ldh'}={demanda*1000:.0f} mm "
+            f"({'barra recta' if recta else f'con gancho; recta ld={ld*1000:.0f} mm'}); "
+            f"disponible = {disponible*1000:.0f} mm"
         ),
         pasos=pasos,
     )
-    return v
 
 
 # ---------------------------------------------------------------------------
@@ -1276,27 +1091,52 @@ def armadura_espera_minima(columna: Columna) -> float:
     return 0.005 * columna.area * 1e6
 
 
+def _compresion_permanente(combo: Combinacion) -> float:
+    """Nc [kN]: compresión PERMANENTE que ayuda en la fricción de la junta (art.
+    22.9.4.5): la de la combinación, pero no más que 0,9 veces el axial de la carga
+    permanente cuando se lo conoce (la sobrecarga puede no estar)."""
+    limite = combo.N if combo.N_permanente is None else min(combo.N, 0.9 * combo.N_permanente)
+    return max(limite, 0.0)
+
+
+def armadura_espera(
+    combos: list[Combinacion], columna: Columna, acero: Acero, superficie: str = "no_rugoso",
+) -> float:
+    """Armadura de espera necesaria [mm²]: la mínima de la interfaz (0,005·Ag) o la
+    que pidan las combinaciones últimas, que es la suma de la tracción neta (art.
+    16.3.1.2(b): la espera la toma toda) y la de corte por fricción que la compresión
+    permanente no cubre (art. 22.9.4.6). Se limita al 8 % de la sección."""
+    As = armadura_espera_minima(columna)
+    mu, fy_v = _MU[superficie], min(acero.fy, 420.0)
+    for c in combos:
+        As_t = max(-c.N, 0.0) * 1000.0 / (PHI_FLEXION_TRACCION * acero.fy)
+        Avf = (math.hypot(c.Vx, c.Vy) / (PHI_CORTE * mu) - _compresion_permanente(c)) * 1000.0 / fy_v
+        As = max(As, As_t + max(Avf, 0.0))
+    return min(As, CUANTIA_MAX_COLUMNA * columna.area * 1e6)
+
+
 # Coeficientes de fricción μ (Tabla 22.9.4.2), hormigón de peso normal.
 _MU = {"monolitico": 1.4, "rugoso": 1.0, "no_rugoso": 0.6, "acero": 0.7}
 
 
 def verif_corte_friccion(
-    Vu_h: float, As_dowel: float, Nu: float, columna: Columna, horm: Hormigon,
-    acero: Acero, superficie: str = "no_rugoso", compresion_permanente: bool = True,
+    combo: Combinacion, As_espera: float, columna: Columna, horm: Hormigon,
+    acero: Acero, superficie: str = "no_rugoso",
 ) -> Verificacion:
     """B.7 — Corte por fricción en la junta columna-base (art. 22.9.4).
 
-    Vn = μ·(Avf·fy + Nc), Nc = compresión permanente a través del plano
-    (art. 22.9.4.5). Limitado por Tabla 22.9.4.4. φ = 0.75.
-
-    Vu_h: corte horizontal mayorado [kN]; As_dowel: armadura que cruza la junta
-    [mm²]; Nu: axial de compresión [kN] (se usa si compresion_permanente).
+    Vn = μ·(Avf·fy + Nc), limitado por la Tabla 22.9.4.4; φ = 0.75. Nc es solo la
+    compresión permanente (art. 22.9.4.5) y, con tracción neta, la armadura que la
+    toma no cuenta para la fricción (art. 22.9.4.6).
     """
+    Vu_h = math.hypot(combo.Vx, combo.Vy)
     mu = _MU[superficie]
     fy = min(acero.fy, 420.0)  # límite fyt para corte por fricción (art. 20.2.1.3)
-    Nc = Nu if compresion_permanente else 0.0
+    Nc = _compresion_permanente(combo)
+    As_t = max(-combo.N, 0.0) * 1000.0 / (PHI_FLEXION_TRACCION * acero.fy)
+    Avf = max(As_espera - As_t, 0.0)
     # Avf·fy en kN: As[mm²]·fy[MPa] = N -> /1000.
-    Vn_sin_limite = mu * (As_dowel * fy / 1000.0 + Nc)     # kN
+    Vn_sin_limite = mu * (Avf * fy / 1000.0 + Nc)     # kN
 
     # Límite Tabla 22.9.4.4 (Ac = área de la interfaz ≈ columna). fc en MPa,
     # Ac en mm² -> límites en N -> /1000 kN.
@@ -1307,21 +1147,21 @@ def verif_corte_friccion(
     else:
         Vn_max = min(0.2 * fc, 5.5) * Ac_mm2 / 1000.0
     Vn = min(Vn_sin_limite, Vn_max)
-
     phi_Vn = PHI_CORTE * Vn
+
+    texto_Nc = ("no hay compresión permanente que ayude" if Nc == 0.0 else
+                "compresión permanente a través del plano (art. 22.9.4.5)"
+                + ("" if combo.N_permanente is None else
+                   f": min(Nu; 0.9·N_D) = min({combo.N:.1f}; 0.9·{combo.N_permanente:.1f})"))
     pasos = [
-        f"Corte horizontal mayorado en la junta columna-base: Vu = √(Vx²+Vy²) "
-        f"= {Vu_h:.1f} kN (cortes de la combinación).",
-        f"Coeficiente de fricción: μ = {mu:g} (superficie «{superficie}», "
-        "Tabla 22.9.4.2, hormigón de peso normal).",
-        f"Armadura que cruza la junta (espera/dowels): Avf = {As_dowel:.0f} mm²; "
-        f"fy = {fy:g} MPa (limitado a 420 MPa para corte por fricción, "
-        "art. 20.2.1.3); compresión permanente a través del plano: Nc = "
-        f"{Nc:.1f} kN (art. 22.9.4.5"
-        + (", axial mayorado de la combinación)." if compresion_permanente
-           else "; no se computa por tratarse de una combinación de tracción)."),
-        f"Vn = μ·(Avf·fy + Nc) = {mu:g}·({As_dowel:.0f}·{fy:g}·10^{{−3}} + {Nc:.1f}) "
-        f"= {Vn_sin_limite:.0f} kN.",
+        f"Corte horizontal mayorado en la junta columna-base: Vu = √(Vx²+Vy²) = {Vu_h:.1f} kN.",
+        f"Coeficiente de fricción: μ = {mu:g} (superficie «{superficie}», Tabla 22.9.4.2, hormigón de "
+        "peso normal).",
+        f"Armadura de espera que cruza la junta: As = {As_espera:.0f} mm²"
+        + (f", menos la que toma la tracción neta (art. 22.9.4.6), |Nu|/(φ·fy) = {As_t:.0f} mm²" if As_t else "")
+        + f" → Avf = {Avf:.0f} mm²; fy = {fy:g} MPa (≤ 420 MPa, art. 20.2.1.3). "
+        f"Nc = {Nc:.1f} kN: {texto_Nc}.",
+        f"Vn = μ·(Avf·fy + Nc) = {mu:g}·({Avf:.0f}·{fy:g}·10^{{−3}} + {Nc:.1f}) = {Vn_sin_limite:.0f} kN.",
         f"Límite superior (Tabla 22.9.4.4, sobre el área de la interfaz "
         f"Ac = {columna.area:.4f} m²): Vn,max = {Vn_max:.0f} kN → "
         f"Vn = min({Vn_sin_limite:.0f}; {Vn_max:.0f}) = {Vn:.0f} kN.",
@@ -1337,9 +1177,37 @@ def verif_corte_friccion(
         unidad="kN",
         referencia=ref("corte_friccion"),
         detalle=(
-            f"μ={mu:g} ({superficie}); Vn=μ·(As·fy+Nc)={Vn:.0f} kN "
-            f"(límite {Vn_max:.0f} kN); φ·Vn={phi_Vn:.0f} kN"
+            f"μ={mu:g} ({superficie}); Vn=μ·(Avf·fy+Nc)={Vn:.0f} kN "
+            f"(Avf={Avf:.0f} mm², Nc={Nc:.1f} kN; límite {Vn_max:.0f} kN); φ·Vn={phi_Vn:.0f} kN"
         ),
+        pasos=pasos,
+    )
+
+
+def verif_traccion_espera(
+    combo: Combinacion, As_espera: float, columna: Columna, acero: Acero,
+) -> Verificacion:
+    """B.9 — Con tracción neta, la armadura de espera toma toda la fuerza que cruza
+    la junta (art. 16.3.1.2(b)): φ·As·fy ≥ |Nu|, φ = 0.90."""
+    Nt = max(-combo.N, 0.0)
+    capacidad = PHI_FLEXION_TRACCION * As_espera * acero.fy / 1000.0
+    ok = Nt <= capacidad
+    pasos = [
+        f"El hormigón de la junta no toma tracción: |Nu| = {Nt:.1f} kN pasa completo por la armadura de "
+        "espera (art. 16.3.1.2(b)).",
+        f"Resistencia: φ·As·fy = {PHI_FLEXION_TRACCION:g}·{As_espera:.0f}·{acero.fy:g}·10^{{−3}} = "
+        f"{capacidad:.0f} kN.",
+        f"Verificación: |Nu| = {Nt:.1f} kN {'≤' if ok else '>'} {capacidad:.0f} kN → "
+        + ("VERIFICA." if ok else "NO VERIFICA: la espera necesaria supera el 8 % de la sección; "
+                                  "agrandar la columna."),
+    ]
+    return Verificacion(
+        nombre="B.9 Tracción en la armadura de espera (|Nu| ≤ φ·As·fy)",
+        demanda=Nt,
+        capacidad=capacidad,
+        unidad="kN",
+        referencia=ref("traccion_espera"),
+        detalle=f"|Nu|={Nt:.1f} kN; As={As_espera:.0f} mm²; φ·As·fy={capacidad:.0f} kN",
         pasos=pasos,
     )
 
@@ -1350,24 +1218,10 @@ def verif_corte_friccion(
 _LDC_MIN = 0.200  # m (art. 25.4.9.1(b))
 
 
-def longitud_desarrollo_compresion(
-    db: float, horm: Hormigon, acero: Acero, confinada: bool = False,
-) -> float:
-    """Longitud de anclaje en compresión ldc [m] (art. 25.4.9).
-
-    confinada: True si la barra está dentro de zuncho/estribos cerrados con
-    separación ≤ 100 mm (art. 25.4.9.3, ψr=0.75); en dowels de zapata sin
-    confinamiento especial, dejar en False (ψr=1.0).
-    ldc = max[(0.24·fy·ψr/(λ√f'c)) ; 0.043·fy·ψr] · db ; ldc ≥ 200 mm.
-    """
-    ldc, _pasos = ldc_compresion_con_pasos(db, horm, acero, confinada)
-    return ldc
-
-
 def ldc_compresion_con_pasos(
     db: float, horm: Hormigon, acero: Acero, confinada: bool = False,
 ) -> tuple[float, list[str]]:
-    """Como `longitud_desarrollo_compresion`, devolviendo además el desarrollo
+    """Longitud de anclaje en compresión ldc [m] (art. 25.4.9) y el desarrollo
     paso a paso (para la memoria de cálculo)."""
     fy = acero.fy
     psi_r = 0.75 if confinada else 1.0
@@ -1390,19 +1244,26 @@ def ldc_compresion_con_pasos(
     return ldc, pasos
 
 
+def _disponible_espera(base: Base, db_flexion: float) -> tuple[float, str]:
+    """Longitud vertical [m] para anclar la espera: se apoya sobre las dos capas de
+    la armadura inferior de la base."""
+    disponible = base.h - base.recubrimiento - 2.0 * db_flexion
+    return disponible, (
+        "Longitud vertical disponible dentro de la base, hasta la armadura inferior: h − recubrimiento "
+        f"− 2·db = {base.h*1000:.0f} − {base.recubrimiento*1000:.0f} − 2·{db_flexion*1000:.0f} = "
+        f"{disponible*1000:.0f} mm.")
+
+
 def verif_anclaje_compresion(
-    ldc: float, base: Base, pasos_ldc: list[str] | None = None,
+    base: Base, db_espera: float, db_flexion: float, horm: Hormigon, acero: Acero,
+    confinada: bool = False,
 ) -> Verificacion:
-    """B.7 — La longitud de anclaje en compresión debe caber dentro del
-    canto disponible bajo la armadura de la columna (aprox. h − recubrimiento
-    inferior − diámetro de la capa de flexión, aquí simplificado a h − recub).
-    """
-    disponible = base.h - base.recubrimiento
-    pasos = list(pasos_ldc or [])
+    """B.7 — La longitud de anclaje en compresión de la espera (ldc) debe caber en
+    el canto de la base."""
+    ldc, pasos = ldc_compresion_con_pasos(db_espera, horm, acero, confinada)
+    disponible, texto = _disponible_espera(base, db_flexion)
     pasos += [
-        "Longitud vertical disponible dentro del canto de la base: "
-        f"h − recubrimiento = {base.h*1000:.0f} − {base.recubrimiento*1000:.0f} "
-        f"= {disponible*1000:.0f} mm.",
+        texto,
         f"Verificación: ldc = {ldc*1000:.0f} mm "
         f"{'≤' if ldc <= disponible else '>'} disponible = "
         f"{disponible*1000:.0f} mm → "
@@ -1429,8 +1290,7 @@ def verif_levantamiento(
 ) -> Verificacion:
     """B.9 — Equilibrio al levantamiento cuando Nu ≤ 0 (`es_traccion`).
 
-    Sin reacción de suelo que equilibrar, el mecanismo resistente es el peso
-    propio de la base, el suelo de relleno que la cubre y, si está cargado,
+    El mecanismo resistente es el peso propio de la base, el suelo de relleno que la cubre y, si está cargado,
     el peso propio del tronco de columna sobre la base (empuje pasivo
     lateral y fricción del fuste NO se incluyen, del lado de la seguridad).
     Misma lógica de FS que A.3 Vuelco (`geotecnia.verif_vuelco`), aplicada acá
@@ -1454,8 +1314,7 @@ def verif_levantamiento(
     pasos = [
         f"La combinación da axial neto de TRACCIÓN en el arranque de columna: "
         f"Nu = {combo.N:.1f} kN ≤ 0 → tracción a equilibrar = {Nu_traccion:.1f} kN. "
-        "No hay reacción de suelo: no aplican los chequeos por presión de "
-        "contacto; se verifica el equilibrio global al levantamiento.",
+        "Se verifica el equilibrio global al levantamiento.",
         f"Peso propio de la base: W_base = L·B·h·γ_hormigón = {base.L:g}·{base.B:g}·"
         f"{base.h:g}·{hormigon.peso_especifico:g} = {W_base:.1f} kN.",
         f"Peso del relleno sobre la base: W_relleno = (A_base − A_col)·(Df − h)·"
@@ -1498,81 +1357,71 @@ def verif_levantamiento(
 
 
 def verif_anclaje_traccion_espera(
-    ld: float, base: Base, pasos_ld: list[str] | None = None,
-    db: float | None = None, horm: Hormigon | None = None, acero: Acero | None = None,
-    con_gancho: bool = False, confinamiento_favorable: bool = True,
+    base: Base, columna: Columna, db_espera: float, db_flexion: float, horm: Hormigon, acero: Acero,
+    con_gancho: bool = False, confinamiento_favorable: bool = False, recub_columna: float = 0.0,
 ) -> Verificacion:
-    """B.9 — Anclaje en tracción de la armadura de espera (dowels) cuando el
-    arranque de columna trabaja en tracción neta (Nu ≤ 0).
+    """B.9 — Anclaje en tracción de la armadura de espera dentro del canto de la
+    base, cuando el arranque de columna trabaja en tracción neta (Nu ≤ 0).
 
-    La longitud disponible es el canto de la base menos el recubrimiento
-    inferior (anclaje vertical; mismo criterio geométrico que
-    `verif_anclaje_compresion`, pero con `ld` de tracción —
-    `longitud_desarrollo_traccion`— en vez de compresión).
-
-    con_gancho: True si los hierros de espera (o longitudinales del tronco,
-        `Tronco.gancho_espera`) llevan gancho estándar a 90° en su extremo
-        (art. 25.4.3). En ese caso la longitud requerida es ldh (más corta
-        que ld) — aumenta la capacidad de anclaje y, con ella, la capacidad
-        al levantamiento por tracción. Requiere db/horm/acero para calcular
-        ldh (`ldh_traccion_con_pasos`); si no se pasan, se ignora.
-    demanda = ld (o ldh con gancho), capacidad = disponible.
+    con_gancho: la espera termina en gancho a 90° (`Tronco.gancho_espera`): se
+        exige ldh en vez de ld.
+    recub_columna: distancia de la cara de la columna a la espera [m], que se suma a
+        la distancia al borde de la base para el recubrimiento lateral del gancho.
     """
-    disponible = base.h - base.recubrimiento
-    pasos = list(pasos_ld or [])
-    pasos += [
-        "Con el arranque de columna en tracción, la espera debe anclar en "
-        "TRACCIÓN dentro del canto de la base. Longitud vertical disponible: "
-        f"h − recubrimiento = {base.h*1000:.0f} − {base.recubrimiento*1000:.0f} "
-        f"= {disponible*1000:.0f} mm.",
-        f"Verificación con barra recta: ld = {ld*1000:.0f} mm "
-        f"{'≤' if ld <= disponible else '>'} disponible = {disponible*1000:.0f} mm → "
-        + ("VERIFICA." if ld <= disponible else "NO VERIFICA con barra recta."),
-    ]
-
-    demanda = ld
-    con_gancho_calc = con_gancho and db is not None and horm is not None and acero is not None
-    if con_gancho_calc:
-        ldh, pasos_ldh = ldh_traccion_con_pasos(db, horm, acero, confinamiento_favorable)
-        pasos.append(
-            "Los hierros de espera (o longitudinales del tronco) se disponen "
-            "con gancho estándar a 90° en su extremo (art. 25.4.3), para "
-            "reducir la longitud de anclaje requerida y aumentar la capacidad "
-            "al levantamiento por tracción:"
-        )
+    disponible, texto = _disponible_espera(base, db_flexion)
+    ld, pasos = ld_traccion_con_pasos(db_espera, horm, acero, confinamiento_favorable)
+    pasos += [texto]
+    if con_gancho:
+        al_borde = min(base.L / 2.0 - abs(columna.pos_x) - columna.bx / 2.0,
+                       base.B / 2.0 - abs(columna.pos_y) - columna.by / 2.0)
+        demanda, pasos_ldh = ldh_traccion_con_pasos(
+            db_espera, horm, acero, al_borde + recub_columna, base.recubrimiento)
+        pasos += ["La espera termina en gancho normal a 90° apoyado en la armadura inferior de la base."]
         pasos += pasos_ldh
-        pasos.append(
-            f"Verificación con gancho: ldh = {ldh*1000:.0f} mm "
-            f"{'≤' if ldh <= disponible else '>'} disponible = {disponible*1000:.0f} mm → "
-            + ("VERIFICA con gancho a 90°." if ldh <= disponible else
-               "NO VERIFICA ni con gancho → reducir diámetro de barra o aumentar el canto.")
-        )
-        demanda = ldh
-    elif ld > disponible:
-        pasos.append(
-            "→ usar gancho, cabeza de anclaje o placa/perno de anclaje "
-            "(configurar patilla/gancho en los hierros de espera del tronco "
-            "de columna, `Tronco.gancho_espera`, para aumentar la capacidad "
-            "al levantamiento)."
-        )
-
-    v_nombre = "B.9 Anclaje en tracción de la espera (ld ≤ disponible)"
-    if con_gancho_calc:
-        v_nombre += " — con gancho"
+    else:
+        demanda = ld
+    etiqueta = "ldh" if con_gancho else "ld"
+    ok = demanda <= disponible
+    consejo = ("reducir el diámetro de barra o aumentar el canto" if con_gancho else
+               "usar gancho a 90° en la espera, reducir el diámetro de barra o aumentar el canto")
+    pasos.append(
+        f"Verificación: {etiqueta} = {demanda*1000:.0f} mm {'≤' if ok else '>'} disponible = "
+        f"{disponible*1000:.0f} mm → " + ("VERIFICA." if ok else f"NO VERIFICA: {consejo}."))
     return Verificacion(
-        nombre=v_nombre,
+        nombre="B.9 Anclaje en tracción de la espera" + (" (con gancho)" if con_gancho else " (barra recta)"),
         demanda=demanda,
         capacidad=disponible,
         unidad="m",
         referencia=ref("anclaje"),
-        detalle=(
-            f"{'ldh' if con_gancho_calc else 'ld'}={demanda*1000:.0f} mm; "
-            f"disponible en el canto = {disponible*1000:.0f} mm"
-            + ("" if demanda <= disponible else
-               "  → longitud insuficiente: usar gancho, cabeza de anclaje o placa/perno de anclaje")
-        ),
+        detalle=(f"{etiqueta}={demanda*1000:.0f} mm; disponible en el canto = {disponible*1000:.0f} mm"
+                 + ("" if ok else f"  → {consejo}")),
         pasos=pasos,
     )
+
+
+def verifs_transferencia(
+    combo: Combinacion, base: Base, columna: Columna, hormigon: Hormigon, acero: Acero,
+    As_espera: float, *, db_espera: float, db_flexion: float, superficie_junta: str = "no_rugoso",
+    confinamiento_dowels: bool = False, tronco: Tronco | None = None,
+) -> list[Verificacion]:
+    """Transferencia de esfuerzos en la junta columna-base para una combinación
+    última: B.7 si la columna comprime, B.9 si tira hacia arriba."""
+    friccion = verif_corte_friccion(combo, As_espera, columna, hormigon, acero, superficie_junta)
+    if not es_traccion(combo):
+        return [
+            verif_aplastamiento(combo.N, columna, base, hormigon),
+            friccion,
+            verif_anclaje_compresion(base, db_espera, db_flexion, hormigon, acero, confinamiento_dowels),
+        ]
+    return [
+        friccion,
+        verif_traccion_espera(combo, As_espera, columna, acero),
+        verif_anclaje_traccion_espera(
+            base, columna, db_espera, db_flexion, hormigon, acero,
+            con_gancho=bool(tronco and tronco.gancho_espera),
+            confinamiento_favorable=confinamiento_dowels,
+            recub_columna=tronco.recubrimiento if tronco else 0.0),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1580,37 +1429,30 @@ def verif_anclaje_traccion_espera(
 # ---------------------------------------------------------------------------
 def momento_levantamiento_con_pasos(
     base: Base, columna: Columna, direccion: str, hormigon: Hormigon, suelo: Suelo,
-    ancho: float | None = None,
+    factor_D: float = 1.0,
 ) -> tuple[float, list[str]]:
     """Mu [kN·m] en la sección crítica (cara de columna) de la flexión
     INVERTIDA que arma la cara SUPERIOR cuando Nu ≤ 0 (B.9, levantamiento).
 
-    Sin reacción de suelo, el peso propio de la base y el del relleno sobre
-    ella —cargas gravitatorias UNIFORMES, w = γ_hormigón·h + γ_suelo·(Df−h)
-    [kPa]— "cuelgan" del único apoyo (la columna, en tracción): el voladizo
-    se flexiona en sentido opuesto al de la presión de contacto habitual y
-    traicona la cara SUPERIOR. Corte de cuerpo libre estáticamente
-    determinado (el momento en la cara de columna depende solo del peso
-    sobre el voladizo y su brazo, no requiere conocer la reacción en la
-    columna): Mu = w·ancho·voladizo²/2, tomando el mayor de los dos lados (±).
+    El peso de la base y el del relleno —carga uniforme w = γ_hormigón·h +
+    γ_suelo·(Df−h) [kPa]— "cuelgan" de la columna: el voladizo flexiona al revés
+    que con la presión de contacto y tracciona la cara SUPERIOR. Con la base del
+    todo despegada, Mu = w·ancho·voladizo²/2 (lado más largo); si queda contacto en
+    parte de la planta el momento es menor, así que esto es una cota segura.
 
-    ancho: ancho de la franja de diseño [m] (por defecto, todo el lado
-        perpendicular de la base: B para dirección x, L para dirección y —
-        igual criterio que B.4/`momento_mayorado`). Pasar la longitud
-        tributaria de una columna para usarlo en una base combinada.
+    factor_D: factor de la carga permanente de la combinación; w se mayora con él
+        cuando supera 1.
 
-    El peso propio del tronco de columna NO se incluye: baja directo por la
-    columna al suelo (o, en tracción, es sostenido directamente por ella) y
-    no flexiona el voladizo de la base.
+    El peso del tronco NO se incluye: lo sostiene directamente la columna.
     """
-    w = hormigon.peso_especifico * base.h + suelo.peso_especifico * base.suelo_sobre_base
+    w = max(factor_D, 1.0) * (hormigon.peso_especifico * base.h + suelo.peso_especifico * base.suelo_sobre_base)
 
     if direccion == "x":
-        b = ancho if ancho is not None else base.B
+        b = base.B
         vol_pos = base.L / 2.0 - columna.cara_x_pos
         vol_neg = columna.cara_x_neg - (-base.L / 2.0)
     elif direccion == "y":
-        b = ancho if ancho is not None else base.L
+        b = base.L
         vol_pos = base.B / 2.0 - columna.cara_y_pos
         vol_neg = columna.cara_y_neg - (-base.B / 2.0)
     else:
@@ -1622,15 +1464,11 @@ def momento_levantamiento_con_pasos(
     voladizo_gob = vol_pos if m_pos >= m_neg else vol_neg
 
     pasos = [
-        "Con Nu ≤ 0 (tracción neta en el arranque de columna, B.9) no hay "
-        "reacción de suelo: el peso propio de la base y el del relleno sobre "
-        "ella flexionan el voladizo en sentido INVERTIDO al habitual (la base "
-        "\"cuelga\" del único apoyo, la columna en tracción), traccionando la "
-        "cara SUPERIOR — se arma esa cara con el mismo procedimiento de B.4/B.5.",
-        f"Carga gravitatoria uniforme: w = γ_hormigón·h + γ_suelo·(Df−h) = "
-        f"{hormigon.peso_especifico:g}·{base.h:g} + {suelo.peso_especifico:g}·"
-        f"{base.suelo_sobre_base:g} = {w:.2f} kPa (no incluye el peso del tronco "
-        "de columna, que no flexiona el voladizo de la base).",
+        "Con Nu ≤ 0 (la columna tira hacia arriba, B.9) el peso de la base y el del relleno "
+        "cuelgan de la columna y flexionan el voladizo al revés que la presión de contacto, "
+        "traccionando la cara SUPERIOR: se arma esa cara con el procedimiento de B.4/B.5.",
+        f"Carga gravitatoria uniforme: w = {f'{factor_D:g}·' if factor_D > 1.0 else ''}"
+        f"[γ_hormigón·h + γ_suelo·(Df−h)] = {w:.2f} kPa (el peso del tronco no flexiona el voladizo).",
         f"Momento en la sección crítica (cara de columna, mismo criterio de "
         f"B.4, art. 13.2.7.1), corte de cuerpo libre del voladizo: "
         f"Mu = w·ancho·voladizo²/2, con voladizo + = {vol_pos:.3f} m, "
@@ -1642,7 +1480,7 @@ def momento_levantamiento_con_pasos(
 
 def dimensionar_armadura_superior_levantamiento(
     base: Base, columna: Columna, direccion: str, hormigon: Hormigon, acero: Acero,
-    suelo: Suelo, d: float, ancho: float | None = None,
+    suelo: Suelo, d: float, factor_D: float = 1.0,
 ) -> ResultadoFlexion:
     """B.9 — Arma la cara SUPERIOR de la base para la flexión invertida bajo
     levantamiento (Nu ≤ 0), reutilizando `dimensionar_flexion` con el Mu de
@@ -1654,19 +1492,55 @@ def dimensionar_armadura_superior_levantamiento(
     dirección (`altura_util`) — válido si el recubrimiento adoptado es igual
     en ambas caras.
     """
-    Mu, pasos_mu = momento_levantamiento_con_pasos(base, columna, direccion, hormigon, suelo, ancho)
-    b = ancho if ancho is not None else (base.B if direccion == "x" else base.L)
+    Mu, pasos_mu = momento_levantamiento_con_pasos(base, columna, direccion, hormigon, suelo, factor_D)
+    b = base.B if direccion == "x" else base.L
     rf = dimensionar_flexion(Mu, b, d, base, hormigon, acero)
     v = rf.verificacion
     # El primer paso de `dimensionar_flexion` describe la obtención de Mu por
-    # integración de la presión de contacto — no aplica acá (Mu viene del
-    # peso propio + relleno, ver `pasos_mu`) — se reemplaza por ese desarrollo.
+    # integración de la presión de contacto; acá viene del peso de la base y del relleno.
     v2 = replace(
         v,
         nombre=f"B.9 Flexión armadura superior — levantamiento (dir. {direccion})",
         pasos=pasos_mu + v.pasos[1:],
     )
     return replace(rf, verificacion=v2)
+
+
+def phi_mn_hormigon_simple(ancho: float, base: Base, horm: Hormigon) -> float:
+    """φ·Mn [kN·m] de la base sin armadura (art. 14.5.2.1): φ·0.42·λ·√f'c·Sm, con φ = 0.60 y
+    Sm con h − 50 mm, por estar hormigonada contra el suelo (art. 14.5.1.7)."""
+    Sm = ancho * max(base.h - 0.050, 0.0) ** 2 / 6.0                          # m³
+    return PHI_PEDESTAL_SIMPLE * 0.42 * LAMBDA_PESO_NORMAL * horm.raiz_fc * 1000.0 * Sm
+
+
+def cara_superior_sin_armar(
+    Mu: float, ancho: float, base: Base, horm: Hormigon, direccion: str,
+) -> Verificacion:
+    """B.4 — Con despegue parcial, la parte de la base que se separa del suelo cuelga
+    y tracciona la cara superior. Si el hormigón simple la resiste
+    (`phi_mn_hormigon_simple`) no hace falta armadura superior."""
+    phiMn = phi_mn_hormigon_simple(ancho, base, horm)
+    Sm = ancho * max(base.h - 0.050, 0.0) ** 2 / 6.0
+    ft = 0.42 * LAMBDA_PESO_NORMAL * horm.raiz_fc                             # MPa
+    ok = Mu <= phiMn
+    pasos = [
+        "Con esta combinación parte de la base se separa del suelo y su peso (con el del relleno) cuelga: "
+        f"tracciona la cara superior con Mu = {Mu:.1f} kN·m en la cara de columna (dirección {direccion}).",
+        f"Resistencia sin armadura (hormigón simple, art. 14.5.2.1): φ·Mn = φ·0.42·λ·√f'c·Sm = "
+        f"{PHI_PEDESTAL_SIMPLE:g}·{ft:.2f}·10³·{Sm:.4f} = {phiMn:.1f} kN·m, con Sm = b·(h − 50 mm)²/6 "
+        "(art. 14.5.1.7).",
+        f"Verificación: Mu = {Mu:.1f} kN·m {'≤' if ok else '>'} {phiMn:.1f} kN·m → "
+        + ("no hace falta armadura superior." if ok else "hace falta armadura superior."),
+    ]
+    return Verificacion(
+        nombre=f"B.4 Cara superior sin armadura (despegue parcial, dir. {direccion})",
+        demanda=Mu,
+        capacidad=phiMn,
+        unidad="kN·m",
+        referencia=ref("cara_superior_simple"),
+        detalle=f"Mu,sup={Mu:.1f} kN·m; φMn (hormigón simple)={phiMn:.1f} kN·m",
+        pasos=pasos,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1736,66 +1610,77 @@ def area_barra(db: float) -> float:
     return math.pi * db_mm**2 / 4.0
 
 
-def separacion_barras(As_total: float, ancho: float, db: float, recub: float) -> tuple[int, float]:
-    """Número de barras y separación entre ejes [m] para cubrir As_total en un
-    ancho dado, con diámetro db y recubrimiento lateral recub.
+def separacion_barras(
+    As_total: float, ancho: float, db: float, recub: float, s_max: float | None = None,
+) -> tuple[int, float, list[str]]:
+    """Barras de diámetro db para cubrir As_total [mm²] en un ancho dado [m], con
+    recubrimiento lateral recub y separación entre ejes no mayor que s_max.
 
-    Devuelve (n_barras, separacion_centro_a_centro).
+    Devuelve (n_barras, separación entre ejes [m], desarrollo para la memoria).
     """
-    n = max(2, math.ceil(As_total / area_barra(db)))
     disponible = ancho - 2.0 * (recub + db / 2.0)
+    n_As = max(2, math.ceil(As_total / area_barra(db) - 1e-9))
+    n_s = math.ceil(disponible / s_max - 1e-9) + 1 if s_max else 2
+    n = max(n_As, n_s)
     s = disponible / (n - 1)
-    return n, s
-
-
-def verif_separacion_maxima(s: float, base: Base, seccion_critica: bool = True) -> Verificacion:
-    """B.8 — s ≤ min(2h;300mm) en sección crítica, min(3h;300mm) en otras
-    (art. 8.7.2.2). demanda=s, capacidad=s_max.
-    """
-    factor = 2.0 if seccion_critica else 3.0
-    s_max = min(factor * base.h, 0.300)
     pasos = [
-        f"Separación máxima admitida en la sección "
-        f"{'crítica' if seccion_critica else 'no crítica'} (art. 8.7.2.2): "
-        f"s_max = min({factor:g}·h; 300 mm) = min({factor:g}·{base.h*1000:.0f}; "
-        f"300) = {s_max*1000:.0f} mm.",
-        f"Verificación: s = {s*1000:.0f} mm (separación entre ejes de barras "
-        f"adoptada) {'≤' if s <= s_max else '>'} s_max = {s_max*1000:.0f} mm → "
-        f"{'VERIFICA' if s <= s_max else 'NO VERIFICA (agregar barras)'}.",
+        f"Barras para As = {As_total:.0f} mm² con Ø{db*1000:.0f} (Ab = {area_barra(db):.0f} mm²): "
+        f"n = As/Ab → {n_As}"
+        + (f"; por la separación máxima de {s_max*1000:.0f} mm → {n_s}" if s_max else "")
+        + f" → {n} barras. Separación entre ejes: s = [ancho − 2·(recub + db/2)]/(n − 1) = "
+        f"[{ancho*1000:.0f} − 2·({recub*1000:.0f} + {db*1000:.0f}/2)]/{n - 1} = {s*1000:.0f} mm.",
+    ]
+    return n, s, pasos
+
+
+def separacion_maxima(base: Base) -> float:
+    """Separación máxima en la sección crítica [m]: min(2h; 300 mm) (art. 8.7.2.2)."""
+    return min(2.0 * base.h, 0.300)
+
+
+def verif_separacion_maxima(s: float, base: Base) -> Verificacion:
+    """B.8 — s ≤ min(2h; 300 mm) en la sección crítica (art. 8.7.2.2)."""
+    s_max = separacion_maxima(base)
+    pasos = [
+        f"Separación máxima admitida en la sección crítica (art. 8.7.2.2): s_max = min(2·h; 300 mm) = "
+        f"min(2·{base.h*1000:.0f}; 300) = {s_max*1000:.0f} mm.",
+        f"Verificación: s = {s*1000:.0f} mm {'≤' if s <= s_max + 1e-9 else '>'} s_max = {s_max*1000:.0f} mm → "
+        f"{'VERIFICA' if s <= s_max + 1e-9 else 'NO VERIFICA (agregar barras)'}.",
     ]
     return Verificacion(
         nombre="B.8 Separación máxima de armadura",
-        demanda=s,
+        demanda=min(s, s_max) if s <= s_max + 1e-9 else s,
         capacidad=s_max,
         unidad="m",
         referencia=ref("separacion_maxima"),
-        detalle=f"s={s*1000:.0f} mm ≤ min({factor:g}h; 300mm) = {s_max*1000:.0f} mm",
+        detalle=f"s={s*1000:.0f} mm ≤ min(2h; 300 mm) = {s_max*1000:.0f} mm",
         pasos=pasos,
     )
 
 
 def verif_separacion_minima(
-    s: float, db: float, d_agg: float = 0.020,
+    s: float, db: float, d_agg: float = 0.020, columna: bool = False,
 ) -> Verificacion:
-    """B.8 — separación libre ≥ max(25mm; db; (4/3)dagg) (art. 25.2.1).
+    """B.8/C.4 — Separación libre mínima entre barras: máx(25 mm; db; 4/3·dagg) en una
+    capa horizontal (art. 25.2.1) y máx(40 mm; 1,5·db; 4/3·dagg) en la armadura
+    longitudinal de columnas (art. 25.2.3).
 
-    d_agg: tamaño máximo nominal del agregado grueso [m]; 20 mm por defecto
-    (valor típico a confirmar contra la granulometría real del hormigón).
+    d_agg: tamaño máximo nominal del agregado grueso [m].
     demanda = s_min requerida, capacidad = separación libre disponible.
     """
     s_libre = s - db   # separación entre ejes menos un diámetro = libre
-    s_min = max(0.025, db, (4.0 / 3.0) * d_agg)
+    piso, k, articulo = (0.040, 1.5, "25.2.3") if columna else (0.025, 1.0, "25.2.1")
+    s_min = max(piso, k * db, (4.0 / 3.0) * d_agg)
+    k_db = "1.5·db" if columna else "db"
+    ok = s_libre >= s_min
     pasos = [
         f"Separación libre entre barras: s_libre = s − db = {s*1000:.0f} − "
-        f"{db*1000:.0f} = {s_libre*1000:.0f} mm (separación entre ejes menos "
-        "un diámetro).",
-        "Mínimo reglamentario (art. 25.2.1): s_min = max(25 mm; db; (4/3)·dagg) "
-        f"= max(25; {db*1000:.0f}; (4/3)·{d_agg*1000:.0f}) = {s_min*1000:.0f} mm "
-        f"(dagg = {d_agg*1000:.0f} mm supuesto — confirmar contra la "
-        "granulometría real del hormigón).",
-        f"Verificación: s_libre = {s_libre*1000:.0f} mm "
-        f"{'≥' if s_libre >= s_min else '<'} s_min = {s_min*1000:.0f} mm → "
-        f"{'VERIFICA' if s_libre >= s_min else 'NO VERIFICA (menos barras o mayor diámetro)'}.",
+        f"{db*1000:.0f} = {s_libre*1000:.0f} mm.",
+        f"Mínimo reglamentario (art. {articulo}): s_min = max({piso*1000:.0f} mm; {k_db}; (4/3)·dagg) "
+        f"= max({piso*1000:.0f}; {k*db*1000:.0f}; (4/3)·{d_agg*1000:.0f}) = {s_min*1000:.0f} mm "
+        f"(dagg = {d_agg*1000:.0f} mm, tamaño máximo del agregado).",
+        f"Verificación: s_libre = {s_libre*1000:.0f} mm {'≥' if ok else '<'} s_min = {s_min*1000:.0f} mm → "
+        f"{'VERIFICA' if ok else 'NO VERIFICA (menos barras o de mayor diámetro)'}.",
     ]
     return Verificacion(
         nombre="B.8 Separación mínima de armadura",
@@ -1803,11 +1688,8 @@ def verif_separacion_minima(
         capacidad=s_libre,
         unidad="m",
         referencia=ref("separacion_minima"),
-        detalle=(
-            f"s_libre={s_libre*1000:.0f} mm ≥ max(25; db={db*1000:.0f}; "
-            f"(4/3)·dagg={(4/3)*d_agg*1000:.0f}) mm = {s_min*1000:.0f} mm"
-            "  [dagg supuesto: confirmar contra granulometría real]"
-        ),
+        detalle=(f"s_libre={s_libre*1000:.0f} mm ≥ max({piso*1000:.0f}; {k_db}={k*db*1000:.0f}; "
+                 f"(4/3)·dagg={(4/3)*d_agg*1000:.0f}) mm = {s_min*1000:.0f} mm"),
         pasos=pasos,
     )
 
@@ -1978,56 +1860,58 @@ def verif_esbeltez_pedestal_simple(tronco: Tronco, columna: Columna) -> Verifica
 def verif_compresion_pedestal_simple(
     combo: Combinacion, tronco: Tronco, columna: Columna, hormigon: Hormigon,
 ) -> Verificacion:
-    """C.2 — Resistencia a compresión pura del pedestal de hormigón simple:
-    φPn = φ·0.85·f'c·Ag (φ=0.60), válida solo si la excentricidad de la
-    combinación cae dentro del núcleo central de la sección (e ≤ h/6 en
-    ambas direcciones) y el axial es de compresión — un pedestal sin armar
-    no admite tracción ni excentricidades apreciables.
+    """C.2 — Pedestal de hormigón simple con carga axial y flexión biaxial (Tabla
+    14.5.4.1), en el pie del tronco. Se verifican las dos caras:
+
+        comprimida:   Mux/φMnx + Muy/φMny + Pu/φPn ≤ 1
+        traccionada:  Mux/Sx + Muy/Sy − Pu/Ag ≤ φ·0.42·λ·√f'c
+
+    con Pn = 0.60·f'c·Ag·[1 − (lc/(32·h))²] (art. 14.5.3.1), Mn = 0.85·f'c·S (art.
+    14.5.2.1(b)) y φ = 0.60. La tracción neta no se admite sin armadura.
     """
-    N, Mx_pie, My_pie = _demanda_tronco(combo, tronco)
-    ex = abs(My_pie) / N if N > 0 else math.inf
-    ey = abs(Mx_pie) / N if N > 0 else math.inf
-    dentro_nucleo = N > 0 and ex <= columna.bx / 6.0 and ey <= columna.by / 6.0
+    N, Mx, My = _demanda_tronco(combo, tronco)
+    Mx, My = abs(Mx), abs(My)
+    fc, bx, by, Ag = hormigon.fc, columna.bx, columna.by, columna.area
+    phi = PHI_PEDESTAL_SIMPLE
+    Sx, Sy = bx * by ** 2 / 6.0, by * bx ** 2 / 6.0           # m³, para Mx y para My
+    esbeltez = min(tronco.altura / (32.0 * min(bx, by)), 1.0)
+    phi_Pn = phi * 0.60 * fc * 1000.0 * Ag * (1.0 - esbeltez ** 2)               # kN
+    phi_Mnx, phi_Mny = (phi * 0.85 * fc * 1000.0 * S for S in (Sx, Sy))          # kN·m
+    phi_ft = phi * 0.42 * LAMBDA_PESO_NORMAL * hormigon.raiz_fc                  # MPa
 
-    Ag_mm2 = columna.area * 1e6
-    Pn = 0.85 * hormigon.fc * Ag_mm2 / 1000.0    # kN
-    phi_Pn = PHI_PEDESTAL_SIMPLE * Pn
-
+    compresion = Mx / phi_Mnx + My / phi_Mny + max(N, 0.0) / phi_Pn if phi_Pn > 0.0 else math.inf
+    sigma_t = (Mx / Sx + My / Sy - N / Ag) / 1000.0                              # MPa
+    traccion = max(sigma_t, 0.0) / phi_ft
     pasos = [
-        f"Excentricidades en la sección crítica del tronco: ex = |My_pie|/N = "
-        f"{ex*1000:.0f} mm, ey = |Mx_pie|/N = {ey*1000:.0f} mm "
-        f"(N = {N:.1f} kN; My_pie = {My_pie:.1f}, Mx_pie = {Mx_pie:.1f} kN·m, "
-        "trasladados a través de la altura del tronco).",
-        f"Núcleo central de la sección: ex ≤ bx/6 = {columna.bx/6*1000:.0f} mm, "
-        f"ey ≤ by/6 = {columna.by/6*1000:.0f} mm → "
-        + ("dentro del núcleo, sin tracción." if dentro_nucleo
-           else "FUERA del núcleo o con tracción neta: un pedestal sin armar "
-                "no admite esta solicitación → requiere armadura longitudinal."),
+        f"Solicitación en el pie del tronco: N = {N:.1f} kN, |Mx| = {Mx:.1f} kN·m, |My| = {My:.1f} kN·m "
+        "(el corte suma momento en la altura del tronco).",
+        f"Sección: Ag = {Ag:.4f} m², Sx = bx·by²/6 = {Sx:.5f} m³, Sy = by·bx²/6 = {Sy:.5f} m³.",
     ]
-    if dentro_nucleo:
-        pasos += [
-            f"Resistencia a compresión pura: Pn = 0.85·f'c·Ag = 0.85·{hormigon.fc:g}·"
-            f"{Ag_mm2:.0f}·10^{{−3}} = {Pn:.0f} kN; φPn = {PHI_PEDESTAL_SIMPLE:g}·"
-            f"{Pn:.0f} = {phi_Pn:.0f} kN (φ = {PHI_PEDESTAL_SIMPLE:g}, hormigón "
-            "estructural simple, Cap. 14).",
-            f"Verificación: N = {N:.1f} kN {'≤' if N <= phi_Pn else '>'} φPn = "
-            f"{phi_Pn:.0f} kN → {'VERIFICA' if N <= phi_Pn else 'NO VERIFICA'}.",
-        ]
-        demanda, capacidad = N, phi_Pn
+    if N <= 0.0:
+        razon = math.inf
+        pasos.append("Hay tracción neta: un tronco sin armadura longitudinal no la toma (NO VERIFICA). "
+                     "Armar el tronco.")
     else:
-        demanda, capacidad = 1.0, 0.0
-
+        razon = max(compresion, traccion)
+        pasos += [
+            f"Resistencias (φ = {phi:g}): φPn = φ·0.60·f'c·Ag·[1 − (lc/(32·h))²] = {phi_Pn:.0f} kN (art. "
+            f"14.5.3.1); φMn = φ·0.85·f'c·S = {phi_Mnx:.1f} kN·m (Mx) y {phi_Mny:.1f} kN·m (My) (art. "
+            f"14.5.2.1); tracción φ·0.42·λ·√f'c = {phi_ft:.2f} MPa.",
+            f"Cara comprimida (Tabla 14.5.4.1): Mux/φMnx + Muy/φMny + Pu/φPn = {Mx/phi_Mnx:.3f} + "
+            f"{My/phi_Mny:.3f} + {N/phi_Pn:.3f} = {compresion:.3f}.",
+            f"Cara traccionada: Mux/Sx + Muy/Sy − Pu/Ag = {sigma_t:.2f} MPa → {traccion:.3f} de la "
+            "resistencia a tracción.",
+            f"Verificación: máx({compresion:.3f}; {traccion:.3f}) = {razon:.3f} {'≤' if razon <= 1 else '>'} 1 → "
+            + ("VERIFICA." if razon <= 1.0 else "NO VERIFICA: armar el tronco o agrandar la sección."),
+        ]
     return Verificacion(
-        nombre="C.2 Compresión del pedestal de hormigón simple (tronco)",
-        demanda=demanda,
-        capacidad=capacidad,
-        unidad="kN",
+        nombre="C.2 Resistencia del pedestal de hormigón simple (tronco)",
+        demanda=razon if N > 0.0 else 1.0,
+        capacidad=1.0 if N > 0.0 else 0.0,
+        unidad="(razón)",
         referencia=ref("pedestal_simple_tronco"),
-        detalle=(
-            f"N={N:.1f} kN; φPn={phi_Pn:.0f} kN"
-            if dentro_nucleo else
-            "Excentricidad fuera del núcleo o tracción neta: requiere armadura longitudinal"
-        ),
+        detalle=(f"cara comprimida {compresion:.3f}; cara traccionada {traccion:.3f} ≤ 1" if N > 0.0 else
+                 f"N={N:.1f} kN: tracción neta, requiere armadura longitudinal"),
         pasos=pasos,
     )
 
@@ -2166,17 +2050,11 @@ def _posiciones_y_diametros_barras_tronco(
     return pts
 
 
-def _posiciones_barras_tronco(tronco: Tronco, columna: Columna) -> list[tuple[float, float]]:
-    """Coordenadas (x, y) [m] de las barras longitudinales del tronco (ver
-    `_posiciones_y_diametros_barras_tronco`), sin el diámetro por barra."""
-    return [(x, y) for x, y, _d in _posiciones_y_diametros_barras_tronco(tronco, columna)]
-
-
 def verif_separacion_barras_tronco(
     tronco: Tronco, columna: Columna, d_agg: float = 0.020,
 ) -> Verificacion:
     """C.4 — Separación libre entre barras longitudinales del tronco ≥
-    max(25 mm; db; (4/3)·dagg) (art. 25.2.1), tomando el par de barras
+    max(40 mm; 1.5·db; (4/3)·dagg) (art. 25.2.3), tomando el par de barras
     adyacentes con menor separación libre en su distribución real alrededor
     del núcleo (`_posiciones_y_diametros_barras_tronco`). Si las barras
     adyacentes tienen distinto diámetro (p. ej. esquina vs. cara), se toma
@@ -2195,7 +2073,7 @@ def verif_separacion_barras_tronco(
     else:
         s_centro = columna.bx
         db_par = tronco.diametro_max_long
-    v = verif_separacion_minima(s_centro, db_par, d_agg)
+    v = verif_separacion_minima(s_centro, db_par, d_agg, columna=True)
     return replace(
         v, nombre="C.4 Separación mínima de armadura longitudinal (tronco)",
         pasos=[
@@ -2250,41 +2128,73 @@ def verif_estribos_tronco(tronco: Tronco, columna: Columna) -> Verificacion:
     )
 
 
+def verif_diametro_estribos_tronco(tronco: Tronco) -> Verificacion:
+    """C.5 — Diámetro mínimo de los estribos según el de las barras longitudinales
+    (art. 25.7.2.2)."""
+    db = tronco.diametro_max_long
+    minimo = 0.006 if db <= 0.016 else 0.008 if db <= 0.025 else 0.010 if db <= 0.032 else 0.012
+    ok = tronco.d_estribos >= minimo - 1e-9
+    return Verificacion(
+        nombre="C.5 Diámetro de estribos (tronco)",
+        demanda=minimo,
+        capacidad=max(tronco.d_estribos, minimo) if ok else tronco.d_estribos,
+        unidad="m",
+        referencia=ref("estribos_tronco"),
+        detalle=f"Ø{tronco.d_estribos*1000:.0f} ≥ Ø{minimo*1000:.0f} para barras Ø{db*1000:.0f}",
+        pasos=[
+            f"Diámetro mínimo de estribo para barras longitudinales Ø{db*1000:.0f} (art. 25.7.2.2: Ø6 hasta "
+            f"Ø16; Ø8 hasta Ø25; Ø10 hasta Ø32; Ø12 más allá): Ø{minimo*1000:.0f}.",
+            f"Verificación: Ø{tronco.d_estribos*1000:.0f} {'≥' if ok else '<'} Ø{minimo*1000:.0f} → "
+            f"{'VERIFICA' if ok else 'NO VERIFICA'}.",
+        ],
+    )
+
+
 # ---------------------------------------------------------------------------
 # C.6 — Empalme por yuxtaposición espera → armadura longitudinal del tronco
 # ---------------------------------------------------------------------------
+def lsc_empalme_compresion(db: float, acero: Acero) -> float:
+    """Longitud de empalme por yuxtaposición en compresión lsc [m] (art. 25.5.5.1,
+    f'c ≥ 20 MPa): 0.07·fy·db con fy ≤ 420 MPa, (0.13·fy − 24)·db si es mayor; ≥ 300 mm."""
+    k = 0.07 * acero.fy if acero.fy <= 420.0 else 0.13 * acero.fy - 24.0
+    return max(k * db, 0.300)
+
+
 def verif_empalme_compresion_tronco(
     tronco: Tronco, db_espera: float, hormigon: Hormigon, acero: Acero,
 ) -> Verificacion:
-    """C.6 — Empalme por yuxtaposición en COMPRESIÓN (art. 25.5.5.1) entre la
-    armadura de espera (dowels, diámetro db_espera) y la armadura
-    longitudinal del tronco: la longitud de solape debe caber dentro de la
-    altura del tronco. Se toma ldc de la barra de MAYOR diámetro entre
-    ambas, del lado de la seguridad."""
-    db_tronco = tronco.diametro_max_long
-    db_mayor = max(db_espera, db_tronco)
-    ldc, pasos_ldc = ldc_compresion_con_pasos(db_mayor, hormigon, acero, confinada=False)
-    disponible = tronco.altura
+    """C.6 — Empalme por yuxtaposición en COMPRESIÓN entre la armadura de espera
+    (db_espera) y la longitudinal del tronco: debe caber en la altura del tronco.
+    Con barras de distinto diámetro, el mayor entre ldc de la más gruesa y lsc de la
+    más fina (art. 25.5.5.4)."""
+    db_menor = min(db_espera, tronco.diametro_min_long)
+    db_mayor = max(db_espera, tronco.diametro_max_long)
+    lsc = lsc_empalme_compresion(db_menor, acero)
+    formula = ("0.07·fy·db" if acero.fy <= 420.0 else "(0.13·fy − 24)·db")
     pasos = [
-        f"Empalme por yuxtaposición en compresión entre la espera (Ø{db_espera*1000:.0f} mm) "
-        f"y la armadura longitudinal del tronco (Ø{db_tronco*1000:.0f} mm"
-        + (" [mayor diámetro entre los grupos de armadura del tronco]"
-           if len(set(tronco.diametros_presentes)) > 1 else "") + "): "
-        f"se adopta ldc de la barra de mayor diámetro, Ø{db_mayor*1000:.0f} mm "
-        "(art. 25.5.5.1).",
-    ] + pasos_ldc + [
-        f"Longitud disponible: la altura del tronco = {disponible*1000:.0f} mm.",
-        f"Verificación: ldc = {ldc*1000:.0f} mm {'≤' if ldc <= disponible else '>'} "
-        f"disponible = {disponible*1000:.0f} mm → "
-        f"{'VERIFICA' if ldc <= disponible else 'NO VERIFICA (aumentar la altura del tronco o reducir el diámetro de barra)'}.",
+        f"Empalme en compresión entre la espera (Ø{db_espera*1000:.0f}) y la armadura longitudinal del "
+        f"tronco (Ø{' y Ø'.join(f'{x*1000:.0f}' for x in sorted(set(tronco.diametros_presentes)))}): "
+        f"lsc = {formula} ≥ 300 mm (art. 25.5.5.1) = {lsc*1000:.0f} mm con Ø{db_menor*1000:.0f}.",
     ]
+    requerida = lsc
+    if db_mayor > db_menor + 1e-9:
+        ldc, pasos_ldc = ldc_compresion_con_pasos(db_mayor, hormigon, acero)
+        requerida = max(lsc, ldc)
+        pasos += [f"Las barras tienen distinto diámetro: también debe cubrir ldc de la mayor, "
+                  f"Ø{db_mayor*1000:.0f} (art. 25.5.5.4)."] + pasos_ldc
+    disponible = tronco.altura
+    ok = requerida <= disponible
+    pasos.append(
+        f"Verificación: empalme = {requerida*1000:.0f} mm {'≤' if ok else '>'} altura del tronco = "
+        f"{disponible*1000:.0f} mm → "
+        f"{'VERIFICA' if ok else 'NO VERIFICA (aumentar la altura del tronco o reducir el diámetro de barra)'}.")
     return Verificacion(
-        nombre="C.6 Empalme espera-tronco en compresión (ldc ≤ altura tronco)",
-        demanda=ldc,
+        nombre="C.6 Empalme espera-tronco en compresión (≤ altura del tronco)",
+        demanda=requerida,
         capacidad=disponible,
         unidad="m",
         referencia=ref("empalme_tronco"),
-        detalle=f"ldc={ldc*1000:.0f} mm ≤ altura tronco={disponible*1000:.0f} mm",
+        detalle=f"empalme={requerida*1000:.0f} mm ≤ altura tronco={disponible*1000:.0f} mm",
         pasos=pasos,
     )
 
@@ -2339,7 +2249,7 @@ def _interaccion_tronco(
     variar la tensión a lo largo de x, asociada al momento My; "y": análogo,
     asociada a Mx). Bloque rectangular de tensiones (art. 22.2.2.4);
     armadura longitudinal discretizada en su posición real alrededor del
-    perímetro del núcleo (`_posiciones_barras_tronco`); se descuenta el
+    perímetro del núcleo; se descuenta el
     hormigón desplazado por las barras comprimidas dentro del bloque a.
     """
     fc, fy, Es = hormigon.fc, acero.fy, acero.Es
@@ -2372,12 +2282,13 @@ def _interaccion_tronco(
     Mn /= 1e6                                 # kN·m
 
     eps_y = fy / Es
-    if eps_t >= EPS_CONTROL_TRACCION:
+    eps_tc = eps_y + 0.003                    # controlada por tracción (Tabla 21.2.2)
+    if eps_t >= eps_tc:
         phi = PHI_FLEXION_TRACCION
     elif eps_t <= eps_y:
         phi = PHI_COMPRESION_TRONCO
     else:
-        phi = PHI_COMPRESION_TRONCO + (eps_t - eps_y) / (EPS_CONTROL_TRACCION - eps_y) * (
+        phi = PHI_COMPRESION_TRONCO + (eps_t - eps_y) / (eps_tc - eps_y) * (
             PHI_FLEXION_TRACCION - PHI_COMPRESION_TRONCO
         )
     return Pn, Mn, phi
@@ -2400,9 +2311,9 @@ def _capacidad_en_excentricidad(
     hormigon: Hormigon, acero: Acero,
 ) -> tuple[float, float, float]:
     """Punto (Pn, Mn, φ) del diagrama de interacción sobre el rayo de
-    excentricidad e = M/N (e ≥ 0), por bisección sobre c. Limita Pn a
-    0.80·Po (art. 22.4.2.1, columnas con estribos: máxima resistencia axial
-    admitida, independiente de la excentricidad)."""
+    excentricidad e = M/N (e ≥ 0), por bisección sobre c. Sin el tope de 0.80·Po
+    (art. 22.4.2.1), que se aplica al final sobre el Pn biaxial: recortar Pnx y Pny
+    antes de la fórmula de Bresler lo castigaría dos veces."""
     h = columna.bx if direccion == "x" else columna.by
     c_lo, c_hi = 1e-4 * h, 20.0 * h
 
@@ -2423,11 +2334,7 @@ def _capacidad_en_excentricidad(
                 c_lo, g_lo = c_mid, g_mid
         c = 0.5 * (c_lo + c_hi)
 
-    Pn, Mn, phi = _interaccion_tronco(c, direccion, columna, tronco, hormigon, acero)
-    Pn_max = 0.80 * _po_tronco(columna, tronco, hormigon, acero)
-    if Pn > Pn_max:
-        Pn, Mn, phi = Pn_max, e * Pn_max, PHI_COMPRESION_TRONCO
-    return Pn, Mn, phi
+    return _interaccion_tronco(c, direccion, columna, tronco, hormigon, acero)
 
 
 def _mn0_tronco(
@@ -2511,10 +2418,10 @@ def verif_flexocompresion_tronco(
         )
         unidad = "kN"
     else:
-        Mnx0, _ = _mn0_tronco("y", columna, tronco, hormigon, acero)   # Mx_pie <-> dirección "y"
-        Mny0, _ = _mn0_tronco("x", columna, tronco, hormigon, acero)   # My_pie <-> dirección "x"
+        Mnx0, phi_x = _mn0_tronco("y", columna, tronco, hormigon, acero)   # Mx_pie <-> dirección "y"
+        Mny0, phi_y = _mn0_tronco("x", columna, tronco, hormigon, acero)   # My_pie <-> dirección "x"
         Pnt = _pnt_tronco(tronco, acero)
-        phi = PHI_FLEXION_TRACCION
+        phi = min(phi_x, phi_y)
         aprov_N = abs(N) / (phi * Pnt) if N < 0 else 0.0
         aprov_Mx = Mx_b / (phi * Mnx0) if Mnx0 > 0 else math.inf
         aprov_My = My_b / (phi * Mny0) if Mny0 > 0 else math.inf
@@ -2523,8 +2430,8 @@ def verif_flexocompresion_tronco(
             f"Nu = {N:.1f} kN < 0.10·Po (o tracción neta): se usa la interacción "
             "LINEAL de momentos (más conservadora que Bresler para bajo axial).",
             f"Flexión pura: Mnx0 = {Mnx0:.1f} kN·m, Mny0 = {Mny0:.1f} kN·m; "
-            f"tracción pura: Pnt = Ast·fy = {Pnt:.0f} kN; φ = {phi:g} "
-            "(tracción-controlada en todo este rango).",
+            f"tracción pura: Pnt = Ast·fy = {Pnt:.0f} kN; φ = {phi:.2f} "
+            "(según εt en flexión pura, Tabla 21.2.2).",
             f"Razón de interacción: |Nu|/(φ·Pnt) + Mx_pie/(φ·Mnx0) + "
             f"My_pie/(φ·Mny0) = {aprov_N:.3f} + {aprov_Mx:.3f} + {aprov_My:.3f} "
             f"= {razon:.3f}.",
@@ -2589,3 +2496,41 @@ def verif_esbeltez_tronco(columna: Columna, tronco: Tronco) -> Verificacion:
         detalle=f"k·Lu/r={kLu_r_max:.1f} ≤ {ESBELTEZ_LIMITE_TRONCO:g} (dir. {direccion_g})",
         pasos=pasos,
     )
+
+
+# ---------------------------------------------------------------------------
+# Bloque C completo, para la zapata aislada y para cada columna de la combinada
+# ---------------------------------------------------------------------------
+def verifs_tronco(
+    tronco: Tronco, columna: Columna, hormigon: Hormigon, acero: Acero, *,
+    db_espera: float, d_agg: float, hay_traccion: bool,
+) -> list[Verificacion]:
+    """Chequeos del tronco que no dependen de la combinación."""
+    v = [verif_recubrimiento_tronco(tronco)]
+    if tronco.n_barras_long > 0:
+        v += [
+            verif_cuantia_minima_tronco(tronco, columna),
+            verif_cuantia_maxima_tronco(tronco, columna),
+            verif_n_barras_tronco(tronco),
+            verif_separacion_barras_tronco(tronco, columna, d_agg),
+            verif_estribos_tronco(tronco, columna),
+        ]
+        if tronco.d_estribos > 0.0:
+            v.append(verif_diametro_estribos_tronco(tronco))
+        v.append(verif_empalme_compresion_tronco(tronco, db_espera, hormigon, acero))
+        if hay_traccion:
+            v.append(verif_empalme_traccion_tronco(tronco, db_espera, hormigon, acero))
+    else:
+        v.append(verif_esbeltez_pedestal_simple(tronco, columna))
+    v.append(verif_esbeltez_tronco(columna, tronco))
+    return v
+
+
+def verif_resistencia_tronco(
+    combo: Combinacion, tronco: Tronco, columna: Columna, hormigon: Hormigon, acero: Acero,
+) -> Verificacion:
+    """Resistencia del tronco para una combinación última: C.7 si está armado, C.2 si
+    es un pedestal de hormigón simple."""
+    if tronco.n_barras_long > 0:
+        return verif_flexocompresion_tronco(combo, columna, tronco, hormigon, acero)
+    return verif_compresion_pedestal_simple(combo, tronco, columna, hormigon)

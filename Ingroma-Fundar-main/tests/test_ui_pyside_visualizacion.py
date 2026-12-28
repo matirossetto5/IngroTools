@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication
 from fundar.calculo.computos import computar_materiales
 from fundar.ui_pyside.esquemas import EsquemasWidget
 from fundar.ui_pyside.estado import EstadoFundacion
-from fundar.ui_pyside.main_window import MainWindow
+from fundar.ui_pyside.zapata_widget import ZapataWidget
 from fundar.ui_pyside.modelo import excentricidad, valor
 from fundar.ui_pyside.pages.computos_page import ComputosPage
 from fundar.ui_pyside.pages.vista3d_page import VISTAS_3D, Vista3DPage
@@ -158,14 +158,16 @@ def test_computos_se_actualiza_con_el_estado(estado):
 
 
 def test_ventana_tiene_las_pestanas_migradas(qapp):
-    w = MainWindow()
+    w = ZapataWidget()
     assert isinstance(w.tabs.widget(2), Vista3DPage) and isinstance(w.tabs.widget(3), ComputosPage)
 
 
 # ---- Esquemas del tronco ---------------------------------------------------
 def test_esquemas_tronco_solo_si_esta_armado(qapp):
     from fundar import controlador as ctrl
-    sin = EstadoFundacion()
+    campos = ctrl.campos_por_defecto()
+    campos.update(tronco_n_esquina="", tronco_n_cara_x="", tronco_n_cara_y="")
+    sin = EstadoFundacion(campos)
     sin.recalcular()
     w = EsquemasWidget(sin)
     assert w.vistas_disponibles() == ["planta", "corte_x", "corte_y"]
@@ -181,6 +183,6 @@ def test_esquemas_tronco_solo_si_esta_armado(qapp):
         assert w.canvas is not None
 
     # Si el tronco deja de estar armado, la vista elegida vuelve a la planta.
-    con.set_campos(tronco_n_esquina="", tronco_de_esq="")
+    con.set_campos(tronco_n_esquina="", tronco_n_cara_x="", tronco_n_cara_y="")
     con.recalcular()
     assert w.vista == "planta" and "tronco_x" not in w.vistas_disponibles()

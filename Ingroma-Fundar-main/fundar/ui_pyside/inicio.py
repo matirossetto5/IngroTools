@@ -1,5 +1,4 @@
-"""Pantalla de entrada (PySide6): lista, crea y abre proyectos. Migración de `PantallaInicio`
-de `fundar/ui/proyectos.py`."""
+"""Pantalla de entrada (PySide6): lista, crea y abre proyectos."""
 
 from __future__ import annotations
 

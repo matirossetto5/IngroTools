@@ -1,6 +1,6 @@
 """Pestaña "Geometría y datos" (PySide6): base, excentricidad, tronco,
 materiales, suelo, asentamientos y opciones de armado, más el resumen de
-verificaciones. Migración de `fundar/ui/app.py::_build_datos` (Tkinter).
+verificaciones.
 
 Los widgets leen y escriben el `EstadoFundacion` compartido: cada edición actualiza
 `estado.campos` (los mismos textos que consume `fundar.controlador`) y agenda el
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.resultado import Estado
 from ..descripciones import DESCRIPCIONES
 from ..esquemas import EsquemasWidget
 from ..estado import ERROR, FALLA, OK, EstadoFundacion
@@ -53,7 +54,7 @@ TIPOS_COLUMNA = ["interior", "borde", "esquina"]
 JUNTAS = ["no_rugoso", "rugoso", "monolitico"]
 
 # Combos de diámetro del tronco: clave -> valor que muestra la interfaz cuando el
-# dato está vacío (la Tkinter hace lo mismo: el combo siempre muestra un diámetro).
+# dato está vacío (el combo siempre muestra un diámetro).
 DIAMETROS_TRONCO = {
     "tronco_de_esq": "12", "tronco_de_cx": "12", "tronco_de_cy": "12", "tronco_de": "6",
 }
@@ -62,7 +63,7 @@ _SUB = re.compile(r"_([A-Za-z0-9]+)")
 
 
 def etiqueta_html(texto: str) -> str:
-    """'f_y' -> 'f<sub>y</sub>' (los subíndices que dibujaba la Tkinter a mano)."""
+    """'f_y' -> 'f<sub>y</sub>'."""
     return _SUB.sub(r"<sub>\1</sub>", texto)
 
 
@@ -273,7 +274,7 @@ class DatosPage(QWidget):
             if v.nombre not in falla:
                 orden.append(v.nombre)
                 falla[v.nombre] = False
-            if v.demanda > v.capacidad:
+            if v.estado is Estado.NO_VERIFICA:
                 falla[v.nombre] = True
         orden.sort(key=lambda n: not falla[n])          # las que fallan, primero
         if not orden:
@@ -314,7 +315,7 @@ class DatosPage(QWidget):
             self._estado.set_campos(**defectos)
 
     def _limpiar_dist_si_centrada(self, lado: str) -> None:
-        """Con la columna centrada no hay distancia al borde (igual que la Tkinter)."""
+        """Con la columna centrada no hay distancia al borde."""
         if lado == "centrada":
             with QSignalBlocker(self._edits["ecc_dist"]):
                 self._edits["ecc_dist"].clear()

@@ -1,6 +1,6 @@
 # Fundar web
 
-Versión web instalable (PWA) de Fundar: fundaciones directas de hormigón armado (CIRSOC 201-2024) con dos tipologías,
+Versión web instalable (PWA) de Fundar: fundaciones directas de hormigón armado (CIRSOC 201-2025) con dos tipologías,
 **zapata aislada** y **base combinada** de 2 a 8 columnas.
 
 **No hay una segunda copia de las fórmulas.** El cálculo es el mismo código Python de la aplicación de escritorio
@@ -21,7 +21,7 @@ web/
 
 Los formularios no están escritos a mano en la web: `web_api.py` describe secciones, campos, unidades, ayudas y
 condiciones y el formulario común (`shared/web/tipologias.tsx`) los dibuja. Las hipótesis de carga (D, L, W…) se cargan en una tabla;
-las combinaciones del CIRSOC 201 las arma el motor.
+las combinaciones del CIRSOC 101-2025 las arma el motor.
 
 Lo común a todas las webs (barra de arriba, guardar y abrir, login, motor de Python, uso sin conexión) está en
 `../../shared/web` (ver su README); acá queda solo lo propio de la herramienta.
@@ -45,7 +45,7 @@ correspondan a esa versión (`pyodide-lock.json` dice cuáles).
 
 - Incluye: cálculo en vivo de ambas tipologías (servicio y últimas: capacidad portante, vuelco, deslizamiento,
   flexión, corte, punzonado, anclaje, tronco), resumen por verificación, armaduras adoptadas, combinaciones, cómputo
-  de materiales (zapata aislada), esquemas (planta, cortes, cargas y 3D), informe paso a paso (pantalla, imprimir / guardar PDF, texto), guardar y abrir datos
+  de materiales, esquemas (planta, cortes, cargas y 3D), informe paso a paso (pantalla, imprimir / guardar PDF, texto), guardar y abrir datos
   (`.json`), datos de la obra y uso sin conexión.
 - No incluye todavía: la grilla / plano de replanteo, el cómputo total del proyecto
   con varias fundaciones y la exportación a Word / PDF del escritorio (el PDF sale del diálogo de impresión del

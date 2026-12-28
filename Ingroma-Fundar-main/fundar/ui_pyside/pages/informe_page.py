@@ -1,6 +1,5 @@
 """Pestaña "Informe" (PySide6): memoria de cálculo completa (cada verificación con su
-desarrollo, combinaciones críticas, recomendaciones) y exportación a PDF y Word.
-Migración de `fundar/ui/app.py::_render_informe` y los botones de exportar.
+desarrollo, combinaciones críticas, recomendaciones) y exportación a PDF, Word y texto.
 
 Armar el informe cuesta (renderiza decenas de fórmulas), así que solo se re-renderiza
 cuando la pestaña está visible: si el resultado cambia estando en otra pestaña, queda
@@ -20,8 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...reporte.memoria import memoria_pdf, memoria_txt
-from ...reporte.memoria_docx import memoria_docx
+from ...reporte.memoria import memoria_docx, memoria_pdf, memoria_txt
 from ..dialogos import exportar_docx_con_autoinstall
 from ..estado import EstadoFundacion
 from ..informe_html import construir_html

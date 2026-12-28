@@ -22,7 +22,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
               <li key={v.nombre} className="flex items-center gap-2 text-xs">
                 <span className={`font-bold w-4 ${v.verifica ? 'text-green-700' : 'text-red-700'}`}>{v.verifica ? '✓' : '✗'}</span>
                 <span className="flex-1 min-w-0 text-slate-700">{v.nombre}</span>
-                <span className="tabular-nums text-slate-500 w-14 text-right">{v.uso.toFixed(0)} %</span>
+                <span className="tabular-nums text-slate-500 w-14 text-right">{v.uso === null ? "—" : `${v.uso.toFixed(0)} %`}</span>
               </li>
             ))}
           </ul>
