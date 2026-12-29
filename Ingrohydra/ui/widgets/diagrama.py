@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QWidget
 from ingrohydra.procedimientos import canales
 from ingrohydra.reporte.memoria import texto_eficiencia
 
-# ---- Paleta (idéntica a gui/diagrama.py) -----------------------------------
+# ---- Paleta ------------------------------------------------------------------
 COLOR_FONDO = "#ffffff"
 COLOR_PARED = "#3a4149"
 COLOR_AGUA = "#cbe6fb"

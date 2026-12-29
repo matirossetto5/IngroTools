@@ -105,13 +105,9 @@ def faltantes(module: ModuleInfo, python_exe: str) -> list[tuple[str, str]]:
 
 
 def _mensaje_faltantes(module: ModuleInfo, python_exe: str, faltan: list[tuple[str, str]]) -> str:
-    pip = [paquete for _, paquete in faltan if paquete != "tkinter"]
-    lineas = [f"Faltan dependencias de '{module.name}': {', '.join(p for _, p in faltan)}."]
-    if pip:
-        lineas.append(f"Instalalas con:\n    \"{python_exe}\" -m pip install {' '.join(pip)}")
-    if any(paquete == "tkinter" for _, paquete in faltan):
-        lineas.append("tkinter viene con Python (en Linux: instalá el paquete python3-tk).")
-    return "\n\n".join(lineas)
+    paquetes = [paquete for _, paquete in faltan]
+    return (f"Faltan dependencias de '{module.name}': {', '.join(paquetes)}.\n\n"
+            f"Instalalas con:\n    \"{python_exe}\" -m pip install {' '.join(paquetes)}")
 
 
 def launch(module: ModuleInfo, obra: Obra | None = None, archivo: Path | None = None) -> subprocess.Popen:

@@ -261,5 +261,5 @@ def generar_reporte_paneles(args: argparse.Namespace) -> str:
             L.append(f"  Frecuencia reducida Ns = n·Lc/V = {r.ns:.3f} [Ec. 4.5-12] (insumo de la Fig. 4.5-11, no implementada)")
     L += ["", "4. Observaciones"] + [f"  · {x}" for x in r.avisos]
     L += ["  · La ubicación del panel en su zona y su posición en la fila las declara el usuario; no se derivan de la planta.",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)

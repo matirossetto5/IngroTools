@@ -15,7 +15,7 @@ Sintaxis:
     \\sqrt{arg}        raiz cuadrada
     ·                 producto
 
-Este modulo es puro (sin tkinter) para no acoplar el nucleo a la interfaz.
+Este modulo no depende de la interfaz, para no acoplarla al nucleo.
 
 Nodos: ('text', s) | ('row', [nodos]) | ('sup', base, exp) |
        ('sub', base, sub) | ('frac', num, den) | ('sqrt', arg)

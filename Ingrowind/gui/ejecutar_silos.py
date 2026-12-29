@@ -245,5 +245,5 @@ def generar_reporte_silo(args: argparse.Namespace) -> str:
           "se usa la tabla y se muestra la fórmula al lado.",
           "    Revisar contra otra edición o AS/NZS 1170.2 antes de usar en un proyecto real.",
           "  · Con presión interna GCpi: p = qh·(GCp − GCpi). Para recipientes cerrados cargá el GCpi que corresponda.",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)

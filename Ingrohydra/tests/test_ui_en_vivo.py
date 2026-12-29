@@ -1,5 +1,4 @@
-"""Paridad de la interfaz PySide6 (`ui/`) con la Tkinter original (`gui/`):
-cálculo en vivo, línea de derivados e identificación compartida. Corre sin
+"""Interfaz (`ui/`): cálculo en vivo, línea de derivados, identificación compartida y exportación. Corre sin
 display (offscreen); se salta si PySide6 no está instalado."""
 
 from __future__ import annotations

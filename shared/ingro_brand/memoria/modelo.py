@@ -90,10 +90,5 @@ class Memoria:
     palabras_clave: Sequence[str] = ()
     nota_caratula: str = ""
 
-    @classmethod
-    def desde_segmentos(cls, segmentos: Sequence[tuple[str, str]], **kw) -> "Memoria":
-        """Memoria a partir de la lista (etiqueta, texto) que ya producen las herramientas con segmentos."""
-        return cls(bloques=[Bloque(t, x) for t, x in segmentos], **kw)
-
     def agregar(self, tipo: str, texto: str = "", imagen: object = None, **kw) -> None:
         self.bloques.append(Bloque(tipo, texto, imagen, **kw))

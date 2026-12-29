@@ -202,7 +202,7 @@ def generar_reporte_curvas(args: argparse.Namespace) -> str:
         L += ["  · Caso A: Cp lineal sobre arcos paralelos al viento entre A–B y B–C. Caso B: Cp de A constante hasta θ = 25°,",
               "    luego lineal hacia B y de B a C (nota 1). Los dos casos deben verificarse.",
               "  · Cp leídos del gráfico (±0,03). Para f/D < 0,05 corresponde la Fig. 2.4-1 (no incluida acá)."]
-    L += ["  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+    L += ["  · Valores sin verificación técnica externa."]
     return "\n".join(L)
 
 

@@ -379,5 +379,5 @@ def generar_reporte_cr(args: argparse.Namespace) -> str:
     L += ["", f"{n + 1}. Observaciones"] + [f"  · {x}" for x in r.avisos]
     L += ["  · Cada componente se diseña para la presión positiva y la negativa máximas (Nota 4, Figs. 5.3-1/5.3-2).",
           "  · No se deriva la geometría de zonas: ubicar cada elemento en la zona que le corresponda según las figuras.",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)

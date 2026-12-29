@@ -202,5 +202,5 @@ def generar_reporte_ca(args: argparse.Namespace) -> str:
     L += ["  · CN es presión neta (ambas superficies de la cubierta): no se resta GCpi. Signos: + hacia la superficie superior.",
           "  · No se aplica la presión mínima de C&R del Art. 5.2.2 (0,80 kN/m²): verificar si corresponde en este caso.",
           "  · No incluye el Art. 2.4.3.1 (cenefas/parapetos, θ ≤ 5°) ni la fuerza de fricción (Tabla 2.4-1).",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)

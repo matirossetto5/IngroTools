@@ -147,12 +147,6 @@ class Documento:
         """Agrega una entrada al índice que apunta a la última página creada."""
         self._indice.append(_Entrada(texto, nivel, len(self._paginas) - 1))
 
-    def agrupar(self, texto: str) -> None:
-        """Entrada de nivel 0 justo antes de la última, en su misma página (p. ej. «Vistas 3D por caso» sobre
-        la primera vista)."""
-        ultima = self._indice[-1]
-        self._indice.insert(len(self._indice) - 1, _Entrada(texto, 0, ultima.pagina))
-
     def encabezado(self, fig: Figure, texto: str, nivel: int = 0, indexar: bool = True) -> float:
         """Título de sección al tope del área útil; devuelve la coordenada y libre debajo."""
         x0, _, x1, y1 = self.area(fig)

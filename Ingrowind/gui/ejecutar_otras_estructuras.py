@@ -240,5 +240,5 @@ def generar_reporte_oe(args: argparse.Namespace) -> str:
             L += ["", f"{n}. {seccion}", "  " + "─" * (_ANCHO - 2)] + [_linea(f) for f in filas]
     L += ["", f"{n + 1}. Observaciones"] + [f"  · {x}" for x in r.avisos]
     L += ["  · La zona donde cae el elemento la declara el usuario; no se deriva de la planta.",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)

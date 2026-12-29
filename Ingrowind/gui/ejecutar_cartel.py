@@ -265,5 +265,5 @@ def generar_reporte_cartel(args: argparse.Namespace) -> str:
     L += ["", "5. Observaciones"]
     L += [f"  · {x}" for x in r.avisos]
     L += ["  · Carteles adosados a una pared (Art. 4.4.2): se calculan como paredes del Cap. 5 con GCpi = 0.",
-          "  · Valores sin verificación técnica externa (ver ESTADO_PROYECTO.md, sección 8)."]
+          "  · Valores sin verificación técnica externa."]
     return "\n".join(L)
