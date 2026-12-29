@@ -16,6 +16,7 @@ usa las de la herramienta que lo compila.
 | `tipologias.tsx`, `resultado.tsx` | Formularios descriptos desde Python, pestañas, avisos y memoria |
 | `ui.tsx`, `memoriaArchivo.ts` | Campos de formulario, impresión y descargas |
 | `vite.ts`, `tsconfig.base.json`, `tailwind.cjs`, `estilos.css` | Configuración de compilación |
+| `empaquetar.py` | Arma el .zip con el código de Python y revisa que no falte ningún archivo |
 | `preparar.mjs`, `plantillas/` | Copia Pyodide y arma `sw.js` y `py-worker.js` de cada herramienta (datos en `web/ingro.json`) |
 
 Las pruebas (`*.test.ts`) corren con `npm test` desde cualquiera de las herramientas; las que simulan el navegador

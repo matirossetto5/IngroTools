@@ -6,13 +6,16 @@ los esquemas, lo carga el navegador recién cuando se pide uno)."""
 
 from __future__ import annotations
 
-import zipfile
+import sys
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1]
 WIND = WEB.parent
-SALIDA = WEB / "public" / "py" / "ingrowind.zip"
-SUELTOS = ["web_api.py", "gui/__init__.py", "reportes/__init__.py", "reportes/unidades.py",
+sys.path.insert(0, str(WIND.parent / "shared" / "web"))
+
+from empaquetar import empaquetar  # noqa: E402
+
+SUELTOS = ["web_api.py", "gui/__init__.py", "gui/numeros.py", "reportes/__init__.py", "reportes/unidades.py",
            "reportes/escena_3d.py", "reportes/escenas_tipologias.py", "reportes/visual_edificio.py",
            "reportes/mapa_zonas_cr.py", "reportes/esquemas.py", "ui/__init__.py",
            "ui/citas.py", "ui/widgets/__init__.py", "ui/widgets/memoria_html.py"]
@@ -27,14 +30,5 @@ def archivos():
             yield ruta
 
 
-def main() -> int:
-    SALIDA.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(SALIDA, "w", zipfile.ZIP_DEFLATED) as z:
-        for ruta in archivos():
-            z.write(ruta, ruta.relative_to(WIND).as_posix())
-    print(f"{SALIDA.relative_to(WEB)}: {SALIDA.stat().st_size / 1024:.0f} KB")
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(empaquetar(WEB / "public" / "py" / "ingrowind.zip", ((r, r.relative_to(WIND)) for r in archivos())))

@@ -5,12 +5,15 @@ el puente `web_api.py`: no hay una segunda copia de las fórmulas. Quedan afuera
 
 from __future__ import annotations
 
-import zipfile
+import sys
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1]
 CZ = WEB.parent
-SALIDA = WEB / "public" / "py" / "ingrocz.zip"
+sys.path.insert(0, str(CZ.parent / "shared" / "web"))
+
+from empaquetar import empaquetar  # noqa: E402
+
 EXCLUIDOS = {"ui_dibujos.py", "informe_pdf.py", "excel_estudio.py", "resumen_proyecto.py",
              "estudio_correas.py", "predefinidos.py"}
 
@@ -22,14 +25,5 @@ def archivos():
             yield ruta
 
 
-def main() -> int:
-    SALIDA.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(SALIDA, "w", zipfile.ZIP_DEFLATED) as z:
-        for ruta in archivos():
-            z.write(ruta, ruta.relative_to(CZ).as_posix())
-    print(f"{SALIDA.relative_to(WEB)}: {SALIDA.stat().st_size / 1024:.0f} KB")
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(empaquetar(WEB / "public" / "py" / "ingrocz.zip", ((r, r.relative_to(CZ)) for r in archivos())))

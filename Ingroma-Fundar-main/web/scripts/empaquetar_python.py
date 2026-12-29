@@ -6,12 +6,15 @@ Quedan afuera los tests, la interfaz Qt, la grilla y el plano."""
 
 from __future__ import annotations
 
-import zipfile
+import sys
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1]
 FUNDAR = WEB.parent
-SALIDA = WEB / "public" / "py" / "fundar.zip"
+sys.path.insert(0, str(FUNDAR.parent / "shared" / "web"))
+
+from empaquetar import empaquetar  # noqa: E402
+
 SUELTOS = ["web_api.py", "fundar/__init__.py", "fundar/controlador.py", "fundar/reporte/__init__.py",
            "fundar/reporte/informe.py", "fundar/reporte/esquemas.py", "fundar/reporte/dibujo3d.py"]
 
@@ -23,14 +26,5 @@ def archivos():
         yield from sorted((FUNDAR / "fundar" / sub).rglob("*.py"))
 
 
-def main() -> int:
-    SALIDA.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(SALIDA, "w", zipfile.ZIP_DEFLATED) as z:
-        for ruta in archivos():
-            z.write(ruta, ruta.relative_to(FUNDAR).as_posix())
-    print(f"{SALIDA.relative_to(WEB)}: {SALIDA.stat().st_size / 1024:.0f} KB")
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(empaquetar(WEB / "public" / "py" / "fundar.zip", ((r, r.relative_to(FUNDAR)) for r in archivos())))
