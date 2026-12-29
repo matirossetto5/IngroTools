@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { PRICE_GROUPS, cleanPrices, costTakeoff, money, parseAmount, parsePricesCsv, priceKeys, pricesToCsv, totalCost } from "./costs";
+import { PRICE_GROUPS, cleanPrices, costTakeoff, money, parsePricesCsv, priceKeys, pricesToCsv, totalCost } from "./costs";
 import { DEFAULT_TAKEOFF_SETTINGS, deckTakeoff, shapTakeoff } from "./takeoff";
 import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK } from "./steelDeck";
 import { DEFAULT_SEARCH, rankByCost, searchAll } from "./optimizer";
-import { DEFAULT_INPUTS } from "../constants";
+import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
 import { normalizeCase, EMPTY_PROJECT } from "./projectFile";
-import { shapSectionGeometry, stadiumArea, voidWidth } from "../components/Schemes";
-import { SHAP_CATALOG } from "../constants";
+import { shapSectionGeometry, voidWidth } from "./alveolos";
+import { parseAmount } from "./format";
 
 const cerca = (a: number, b: number, tol = 1e-9) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(b)));
 
 describe("análisis económico", () => {
   const inputs = DEFAULT_INPUTS; // SHAP 60 LH-12-2 con capa de 5 cm H25
-  const t = shapTakeoff(inputs, calculateSlab(inputs))!;
+  const t = shapTakeoff(inputs, calculateSlab(inputs)!)!;
   const prices = {
     [priceKeys.shap("SHAP 60", "SHAP 60 LH-12-2")]: 45000,
     [priceKeys.mortar]: 90000,
@@ -93,6 +93,12 @@ describe("análisis económico", () => {
     expect(ranked.findIndex((c) => !c.passed)).toBeGreaterThanOrEqual(res.shap.filter((c) => c.passed).length);
   });
 });
+
+// Área de un estadio de ancho a y alto c
+const stadiumArea = (a: number, c: number) => {
+  const m = Math.min(a, c);
+  return m * (Math.max(a, c) - m) + (Math.PI * m * m) / 4;
+};
 
 describe("esquema del corte SHAP", () => {
   it("el alvéolo de estadio tiene el área pedida", () => {

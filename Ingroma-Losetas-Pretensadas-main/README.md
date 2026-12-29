@@ -1,15 +1,15 @@
 # INGROMA — Entrepisos
 
-(Antes «Losetas Pretensadas».) Verificación de dos sistemas de entrepiso, con memoria de cálculo imprimible:
+Verificación de dos sistemas de entrepiso, con memoria de cálculo imprimible:
 
 - **Losas huecas pretensadas SHAP** (SHAP 30, 60 y 120; ficha técnica LHP rev. 0.7) con capa de compresión opcional:
   servicio contra el momento admisible de la ficha, flexión, corte vertical, corte horizontal (rasante), etapa
-  constructiva, flecha activa, longitudes estándar de SHAP 30 y recomendaciones de la ficha.
+  constructiva con o sin puntales, flechas, longitudes estándar de SHAP 30 y recomendaciones de la ficha.
 - **Placa colaborante (steel deck) Alcor 75** (manual técnico 2025): sobrecarga admisible de las tablas del fabricante
   (con y sin conectores), longitud sin apuntalar y líneas de puntales, más la justificación teórica para la memoria
   (flexión de la sección compuesta, corte vertical y flecha según SDI C-2017 / CIRSOC 201), las reacciones sobre vigas y,
   opcional, vibraciones por caminata (AISC Design Guide 11).
-- **Voladizos** en los dos sistemas: armadura superior (ADN 420) y corte; en SHAP, el largo máximo de la ficha.
+- **Voladizos** en los dos sistemas: armadura superior (ADN 420), corte y espesor mínimo; en SHAP, el largo máximo de la ficha.
 - **Buscar y comparar**: prueba todas las opciones de los dos sistemas para una luz y cargas y las ordena por peso propio.
 - **Cómputo de materiales por m²** de cada sistema (hormigón, mortero, mallas, placa, fijaciones, conectores, puntales,
   armadura del voladizo), con superficie y desperdicio para el total de obra; también en la memoria y en la comparación.
@@ -45,24 +45,25 @@ npm test                     # tests de la lógica de cálculo (vitest)
 python -m pytest tests       # tests de escritorio: servidor local, ventana y memoria
 ```
 
-**Después de tocar el código de `components/`, `utils/` o `constants.ts`, correr `npm run build` y commitear `www/`.**
+**Después de tocar el código de esta carpeta o de `../shared/web`, correr `npm run build` y commitear `www/`.**
 La integración continua lo verifica: falla si `www/` no coincide con lo que genera el código fuente.
 
 ## Dónde está cada cosa
 
 | Archivo | Qué es |
 |---|---|
-| `utils/calculations.ts` | Lógica de cálculo de las losas SHAP (TypeScript puro, sin React). Es lo que cubren los tests. |
-| `constants.ts` | Catálogo SHAP (líneas 30/60/120) y valores por defecto. |
+| `NOTAS_TECNICAS.md` | Criterios, fuentes y datos a confirmar del cálculo (**leer antes de usar los resultados en un proyecto**). |
+| `constants.ts` | Catálogo SHAP (líneas 30/60/120), propiedades estimadas y valores por defecto. |
 | `steelDeck/alcor75.ts` | Datos del manual Alcor 75 (propiedades, pesos, tablas N° 1, 2 y 3), transcriptos sin estimar nada. |
-| `utils/takeoff.ts`, `utils/costs.ts` | Cómputo de materiales por m² y análisis económico (precios, costo, planilla CSV). |
-| `components/Schemes.tsx` | Esquemas del caso (SVG). `assets/ficha-shap/` y `assets/alcor75/`: dibujos recortados de los catálogos (`components/CatalogFigures.tsx`). |
-| `utils/steelDeck.ts` | Verificación del steel deck: tablas del fabricante + verificaciones teóricas complementarias. |
-| `types.ts` | Tipos de entrada y resultado. |
-| `components/` | Interfaz React (formularios, resultados, memorias de cálculo, catálogo) |
+| `utils/calculations.ts`, `utils/steelDeck.ts` | Cálculo de cada sistema (TypeScript puro, sin React). |
+| `utils/cantilever.ts`, `utils/combinaciones.ts` | Voladizos y combinaciones de carga, comunes a los dos. |
+| `utils/takeoff.ts`, `utils/costs.ts`, `utils/tablas.ts` | Cómputo por m², precios y las tablas que comparten el panel y la memoria. |
+| `utils/optimizer.ts` | Buscar y comparar. |
+| `utils/memoria.ts`, `utils/recomendaciones.ts` | La memoria, única para la pantalla, la impresión y el escritorio. |
+| `utils/documento.ts`, `utils/projectFile.ts`, `utils/limites.ts` | El caso: qué se guarda, cómo se completa al abrirlo y qué valores se admiten. Lo demás (autoguardado, archivos, login) está en `../shared/web`. |
+| `components/` | Interfaz React. `Schemes.tsx`: esquemas del caso (SVG); `CatalogFigures.tsx`: dibujos de los catálogos (`assets/`). |
 | `run_local.py`, `ventana.py` | Escritorio: servidor local y ventana Qt (menú Archivo, guardar, aviso al cerrar, precios recordados). |
-| `utils/documento.ts`, `utils/projectFile.ts` | El caso: qué se guarda y cómo se completa al abrirlo. Lo demás (autoguardado, archivos, login) está en `../shared/web`. |
-| `NOTAS_TECNICAS.md` | Supuestos y puntos a revisar del cálculo (**leer antes de usar los resultados en un proyecto**). |
+| `memoria_web.py`, `svg_raster.py` | La memoria de la página, en PDF, Word y texto con el motor común. |
 
 ## Servidor local
 
@@ -71,13 +72,10 @@ mínimo que: escucha **solo en 127.0.0.1** (puerto efímero, no accesible desde 
 (rutas con `..`, `.env.local`, el código fuente y el listado de carpetas devuelven 404), acepta solo lectura (GET/HEAD) y
 se cierra con la ventana. Cubierto por `tests/test_run_local.py`.
 
-## Web en ventana Qt o reescritura en PySide6
+## Por qué es una web dentro de Qt
 
-Hoy funciona como web dentro de Qt. Decisión tomada (2026-10-09): **mantenerlo así por ahora**. Reescribirlo en
-PySide6 serviría para unificar el aspecto con el resto de la plataforma y sacar el paso de compilación con Node, pero
-implica portar `calculations.ts`, el formulario, los gráficos y el informe, con riesgo de que cambien los números. Si se
-decide hacerlo, los tests de `utils/calculations.test.ts` sirven como valores de referencia del portado. Conviene
-reevaluarlo si se quiere embeber el módulo en el shell.
+Las demás herramientas son PySide6. Esta se mantiene como web para tener un solo cálculo y una sola interfaz en el escritorio y en el
+navegador. Pasarla a PySide6 obligaría a portar el cálculo, y los tests de `utils/` servirían como valores de referencia.
 
 ## Versión web instalable (PWA)
 

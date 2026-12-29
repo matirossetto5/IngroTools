@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { BookImage, X } from 'lucide-react';
+import { BookImage } from 'lucide-react';
+import { Tarjeta } from './resultados';
+import Ventana from './Ventana';
 import apoyosSimples from '../assets/ficha-shap/apoyos-simples.webp';
 import apoyosVinculacion from '../assets/ficha-shap/apoyos-vinculacion.webp';
 import juntas from '../assets/ficha-shap/juntas.webp';
@@ -23,7 +25,7 @@ import aPases from '../assets/alcor75/pases.webp';
 import aGuia from '../assets/alcor75/guia-rapida.webp';
 
 // Dibujos de los catálogos de los fabricantes, recortados de sus PDF sin modificar (solo se quitó el rótulo del plano).
-export interface CatalogFigure {
+interface CatalogFigure {
   id: string;
   title: string;
   src: string;
@@ -100,52 +102,23 @@ export const alcorFigureSet = (o: { connectors: boolean; shored: boolean; cantil
 export const CatalogFiguresCard: React.FC<{ set: FigureSet }> = ({ set }) => {
   const [open, setOpen] = useState<CatalogFigure>();
   return (
-    <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-      <div className="flex items-center gap-2 mb-4 border-b pb-2">
-        <BookImage size={18} className="text-slate-600" />
-        <h3 className="font-semibold text-slate-800">{set.title}</h3>
-      </div>
+    <Tarjeta icono={BookImage} titulo={set.title}>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {set.figures.map(f => (
-          <button key={f.id} onClick={() => setOpen(f)} className="text-left group">
+        {set.figures.map((f) => (
+          <button key={f.id} type="button" onClick={() => setOpen(f)} className="text-left group">
             <div className="h-28 bg-white border border-slate-200 rounded flex items-center justify-center overflow-hidden group-hover:border-blue-400">
-              <img src={f.src} alt={f.title} className="max-h-full max-w-full object-contain" />
+              <img src={f.src} alt="" loading="lazy" className="max-h-full max-w-full object-contain" />
             </div>
             <p className="text-xs font-medium text-slate-700 mt-1 group-hover:text-blue-700">{f.title}</p>
           </button>
         ))}
       </div>
-      <p className="text-[11px] text-slate-500 mt-3">{set.source} Clic en un dibujo para verlo en grande.</p>
+      <p className="text-[11px] text-slate-500 mt-3">{set.source} Un clic en el dibujo lo agranda.</p>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm" onClick={() => setOpen(undefined)}>
-          <div className="bg-white rounded-xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between p-3 border-b border-slate-200">
-              <h4 className="font-bold text-slate-800">{open.title}</h4>
-              <button onClick={() => setOpen(undefined)} className="p-1 hover:bg-slate-200 rounded-full"><X size={20} className="text-slate-500" /></button>
-            </div>
-            <div className="p-4 overflow-auto flex justify-center">
-              <img src={open.src} alt={open.title} className="max-w-full h-auto" />
-            </div>
-            <p className="px-4 pb-4 text-sm text-slate-600">{open.caption}</p>
-          </div>
-        </div>
+        <Ventana titulo={open.title} ancho="max-w-5xl" onCerrar={() => setOpen(undefined)} pie={<p className="text-sm text-slate-600">{open.caption}</p>}>
+          <img src={open.src} alt={open.title} className="max-w-full h-auto mx-auto p-4" />
+        </Ventana>
       )}
-    </div>
+    </Tarjeta>
   );
 };
-
-// Sección de la memoria: los detalles marcados para la memoria, con su leyenda
-export const CatalogFiguresReport: React.FC<{ title: string; set: FigureSet }> = ({ title, set }) => (
-  <section className="page-break-always mt-8">
-    <h3 className="text-lg font-bold border-b border-slate-300 mb-3 text-slate-800 uppercase text-sm">{title}</h3>
-    <div className="grid grid-cols-2 gap-4">
-      {set.figures.filter(f => f.report).map(f => (
-        <figure key={f.id} className={`page-break-avoid ${f.id === 'capa-compresion' ? 'row-span-2' : ''}`}>
-          <img src={f.src} alt={f.title} className="w-full h-auto border border-slate-200 rounded" />
-          <figcaption className="text-[11px] text-slate-600 mt-1"><strong>{f.title}.</strong> {f.caption}</figcaption>
-        </figure>
-      ))}
-    </div>
-    <p className="text-xs text-slate-500 italic mt-2">* Dibujos de: {set.source}</p>
-  </section>
-);

@@ -6,6 +6,8 @@ import { CAMARA_INICIAL, escenaDeck, escenaShap, estadio, proyectar } from "./es
 import { memoriaShap, memoriaSteelDeck } from "./memoria";
 import { EMPTY_PROJECT } from "./projectFile";
 
+const SLAB = calculateSlab(DEFAULT_INPUTS)!.slab;
+
 const finita = (e: ReturnType<typeof escenaShap>) => {
   expect(e.caras.length).toBeGreaterThan(50);
   for (const c of e.caras) for (const p of c.pts) for (const v of p) expect(Number.isFinite(v)).toBe(true);
@@ -13,8 +15,7 @@ const finita = (e: ReturnType<typeof escenaShap>) => {
 
 describe("vista 3D", () => {
   it("SHAP: losas con alvéolos, apoyos y la luz del caso", () => {
-    const r = calculateSlab(DEFAULT_INPUTS);
-    const e = escenaShap(DEFAULT_INPUTS, r.slabProperties!, false);
+    const e = escenaShap(DEFAULT_INPUTS, SLAB);
     finita(e);
     expect(e.caras.some((c) => c.color === "#334155")).toBe(true); // huecos de los alvéolos
     const xs = e.caras.flatMap((c) => c.pts.map((p) => p[0]));
@@ -23,9 +24,8 @@ describe("vista 3D", () => {
   });
 
   it("SHAP con voladizo y apuntalada suma puntales", () => {
-    const inputs = { ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: true }, cantilever: { length: 1, edgeLoad: 100 } };
-    const sin = escenaShap({ ...inputs, cantilever: undefined }, calculateSlab(inputs).slabProperties!, false);
-    const con = escenaShap(inputs, calculateSlab(inputs).slabProperties!, true);
+    const sin = escenaShap(DEFAULT_INPUTS, SLAB);
+    const con = escenaShap({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, shored: true }, cantilever: { length: 1, edgeLoad: 100 } }, SLAB);
     const puntales = (e: typeof sin) => e.caras.filter((c) => c.color === "#a16207").length;
     expect(puntales(con)).toBeGreaterThan(puntales(sin));
     expect(con.rotulos.some((r) => r.texto.startsWith("voladizo"))).toBe(true);
@@ -46,7 +46,7 @@ describe("vista 3D", () => {
   });
 
   it("proyección: ordena de atrás hacia adelante y da una caja finita", () => {
-    const e = escenaShap(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS).slabProperties!, false);
+    const e = escenaShap(DEFAULT_INPUTS, SLAB);
     const p = proyectar(e, CAMARA_INICIAL);
     // las caras traseras de los sólidos opacos se descartan: quedan menos, pero más de la mitad
     expect(p.caras.length).toBeLessThan(e.caras.length);
@@ -55,7 +55,7 @@ describe("vista 3D", () => {
   });
 
   it("la memoria trae la vista 3D en los dos sistemas", () => {
-    const m1 = memoriaShap(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS), EMPTY_PROJECT)!;
+    const m1 = memoriaShap(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS)!, EMPTY_PROJECT);
     const m2 = memoriaSteelDeck(DEFAULT_STEEL_DECK, calculateSteelDeck(DEFAULT_STEEL_DECK), EMPTY_PROJECT)!;
     for (const m of [m1, m2]) expect(m.bloques.some((b) => b.tipo === "figura" && b.texto === "Vista 3D" && b.svg?.includes("<polygon"))).toBe(true);
   });

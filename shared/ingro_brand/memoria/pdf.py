@@ -24,13 +24,15 @@ from ingro_brand.memoria.documento_pdf import (
     Documento,
     _linea,
 )
-from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria, columnas_numericas, es_numero
+from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria, columnas_numericas, es_numero, parrafos
 
 _MM_MONO = 7.6 * 1.32 * 25.4 / 72        # paso de renglón preformateado
 _COLORES = {"formula": "#7A869A", "calculo": "#3A4A58", "resultado": "#0B6E4F", "dato": "#222222",
             "nota": "#8a6d1f", "ok": "#1B7A3D", "nok": "#B03030"}
 _COLS_MONO = 98          # columnas de 7,6 pt que entran en el ancho útil (170 mm)
-_COLS_TEXTO = 104
+_LETRA_TEXTO = 8.4         # puntos
+_VINETA_MM = 3.5
+_LETRA_LEYENDA = 8.0
 _FIGURA_MAX_MM = 106.0    # entran dos por hoja
 _LETRA_TABLA = 7.8         # puntos
 _AIRE_CELDA_MM = 3.0      # 1,5 mm a cada lado del texto
@@ -93,24 +95,24 @@ def _ancho_letra(letra: str, familia: tuple[str, ...], negrita: bool) -> float:
     return _LETRA_TABLA * 25.4 / 72
 
 
-def _ancho_texto(texto: str, negrita: bool = False) -> float:
+def _ancho_texto(texto: str, negrita: bool = False, letra: float = _LETRA_TABLA) -> float:
     familia = tuple(rcParams["font.family"])
-    return sum(_ancho_letra(c, familia, negrita) for c in texto)
+    return sum(_ancho_letra(c, familia, negrita) for c in texto) * letra / _LETRA_TABLA
 
 
-def _partir(texto: str, ancho: float, negrita: bool) -> list[str]:
-    """Parte el texto en renglones que entran en `ancho` mm; una palabra más larga que la columna se corta."""
+def _partir(texto: str, ancho: float, negrita: bool = False, letra: float = _LETRA_TABLA) -> list[str]:
+    """Parte el texto en renglones que entran en `ancho` mm; una palabra más larga que ese ancho se corta."""
     renglones, actual = [], ""
     for palabra in texto.split():
         propuesta = f"{actual} {palabra}" if actual else palabra
-        if _ancho_texto(propuesta, negrita) <= ancho:
+        if _ancho_texto(propuesta, negrita, letra) <= ancho:
             actual = propuesta
             continue
         if actual:
             renglones.append(actual)
-        while len(palabra) > 1 and _ancho_texto(palabra, negrita) > ancho:
+        while len(palabra) > 1 and _ancho_texto(palabra, negrita, letra) > ancho:
             n = 1
-            while n < len(palabra) - 1 and _ancho_texto(palabra[:n + 1], negrita) <= ancho:
+            while n < len(palabra) - 1 and _ancho_texto(palabra[:n + 1], negrita, letra) <= ancho:
                 n += 1
             renglones.append(palabra[:n])
             palabra = palabra[n:]
@@ -185,6 +187,25 @@ def _medidas_figura(b: Bloque, ancho: float) -> tuple[float, float]:
     return alto * ancho_px / alto_px, alto
 
 
+def _renglones(texto: str, ancho: float) -> list[tuple[bool, float, str]]:
+    """(lleva viñeta, sangría en mm, renglón) de un bloque «texto», partido al ancho de la hoja."""
+    salida = []
+    for p in parrafos(texto):
+        vineta = p.startswith("• ")
+        sangria = _VINETA_MM if vineta else 0.0
+        partes = _partir(p[2:] if vineta else p, ancho - sangria, letra=_LETRA_TEXTO)
+        salida += [(vineta and k == 0, sangria, r) for k, r in enumerate(partes)]
+    return salida
+
+
+def _leyenda(b: Bloque, ancho: float) -> list[str]:
+    return _partir(b.texto, ancho, letra=_LETRA_LEYENDA) if b.texto else []
+
+
+def _alto_figura(b: Bloque, ancho: float) -> float:
+    return _medidas_figura(b, ancho)[1] + 8.4 + 3.6 * max(1, len(_leyenda(b, ancho)))
+
+
 def _alto_con_lo_que_sigue(bloques: list[Bloque], i: int, ancho: float) -> float:
     """Alto [mm] que hay que reservar para que el título `i` no quede solo al pie de la hoja: el suyo, el de los
     subtítulos o el texto corto que lo siguen y el de la figura (o el comienzo) de lo que viene después."""
@@ -194,10 +215,10 @@ def _alto_con_lo_que_sigue(bloques: list[Bloque], i: int, ancho: float) -> float
             alto += 10.5
         elif b.tipo == "sub":
             alto += 6.7
-        elif b.tipo == "texto" and len(b.texto) <= 2 * _COLS_TEXTO:
-            alto += 4.4 * max(1, len(textwrap.wrap(b.texto, _COLS_TEXTO)))
+        elif b.tipo == "texto" and len(renglones := _renglones(b.texto, ancho)) <= 2:
+            alto += 4.4 * len(renglones)
         elif b.tipo == "figura" and b.imagen is not None:
-            return alto + _medidas_figura(b, ancho)[1] + 12
+            return alto + _alto_figura(b, ancho)
         else:
             break
     return alto + 9
@@ -236,9 +257,11 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             cur.texto(izq, b.texto.strip(), fontsize=8.8, weight="bold", color=AZUL_MEDIO)
             cur.y += 5.2
         elif t == "texto":
-            for linea in textwrap.wrap(" ".join(b.texto.split()), _COLS_TEXTO) or [""]:
+            for vineta, sangria, linea in _renglones(b.texto, ancho):
                 cur.necesita(4.6)
-                cur.texto(izq, linea, fontsize=8.4, color="#222222")
+                if vineta:
+                    cur.texto(izq, "•", fontsize=_LETRA_TEXTO, color="#222222")
+                cur.texto(izq + sangria, linea, fontsize=_LETRA_TEXTO, color="#222222")
                 cur.y += 4.4
         elif t in MATEMATICOS:
             expr = mk.to_mathtext(b.texto.strip())
@@ -283,14 +306,15 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             cur.y += 3
         elif t == "figura" and b.imagen is not None:
             ancho_mm, alto_mm = _medidas_figura(b, ancho)
-            cur.necesita(alto_mm + 12)
+            cur.necesita(_alto_figura(b, ancho))
             fig = cur.fig
             doc._imagen(fig, (doc.x(fig, izq + (ancho - ancho_mm) / 2), doc.y(fig, cur.y + alto_mm),
                               doc.x(fig, ancho_mm), alto_mm / doc._mm(fig)[1]), b.imagen)
             cur.y += alto_mm + 1
-            if b.texto:
-                fig.text(0.5, doc.y(fig, cur.y), b.texto, ha="center", va="top", fontsize=8, color="#555555")
-                cur.y += 6
+            for linea in _leyenda(b, ancho):
+                fig.text(0.5, doc.y(fig, cur.y), linea, ha="center", va="top", fontsize=_LETRA_LEYENDA, color="#555555")
+                cur.y += 3.6
+            cur.y += 2.4 if b.texto else 0
 
 
 def exportar_pdf(memoria: Memoria, ruta: str) -> str:

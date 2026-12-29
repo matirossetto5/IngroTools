@@ -2,9 +2,11 @@
 // Al abrir se completan con los valores por defecto los campos que falten (archivos de versiones anteriores).
 
 import { InputState } from "../types";
-import { DEFAULT_INPUTS } from "../constants";
-import { DEFAULT_STEEL_DECK, OCCUPANCY_LIMITS, SteelDeckInputs } from "./steelDeck";
-import { GAUGES, TOPPINGS } from "../steelDeck/alcor75";
+import { DEFAULT_INPUTS, SHAP_GRADES, catalogForLine } from "../constants";
+import { CantileverInputs } from "./cantilever";
+import { DAMPING, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, OCCUPANCY_LIMITS, SteelDeckInputs } from "./steelDeck";
+import { DECK_GRADES, GAUGES, TOPPINGS } from "../steelDeck/alcor75";
+import { RANGO, Rango, enRango } from "./limites";
 import { DEFAULT_SEARCH, SearchInputs } from "./optimizer";
 import { DEFAULT_TAKEOFF_SETTINGS, TakeoffSettings } from "./takeoff";
 import { cleanPrices } from "./costs";
@@ -55,30 +57,77 @@ const mergeLike = <T>(def: T, src: unknown, optional: Record<string, unknown> = 
   return out as T;
 };
 
-const CANTILEVER_SHAPE = { length: 1, edgeLoad: 0 };
-const VIBRATION_SHAPE = { occupancy: "oficina", damping: 0.03, liveLoad: 50, beamSpan: 6, beamInertia: 0, floorWidth: 12 };
+const CANTILEVER: CantileverInputs = { length: 1, edgeLoad: 0 };
+
+// Cada campo numérico con el rango de su formulario: fuera de rango vuelve al valor por defecto.
+const acotar = <T extends object>(o: T, def: T, rangos: Partial<Record<keyof T, Rango>>): T => {
+  const out = { ...o };
+  for (const k of Object.keys(rangos) as (keyof T)[]) {
+    if (!enRango(out[k] as number, rangos[k]!)) out[k] = def[k];
+  }
+  return out;
+};
+const deLista = <T>(v: T, lista: readonly T[], def: T): T => (lista.includes(v) ? v : def);
+const voladizo = (c: CantileverInputs | undefined) => c && acotar(c, CANTILEVER, { length: RANGO.voladizo, edgeLoad: RANGO.carga });
+const CAPA_M: Rango = [RANGO.capa[0] / 100, RANGO.capa[1] / 100];
+
+const normalizeSlab = (raw: unknown): InputState => {
+  const s = mergeLike(DEFAULT_INPUTS, raw, { cantilever: CANTILEVER });
+  const { selection: sel, geometry: g } = DEFAULT_INPUTS;
+  const made = catalogForLine(s.selection.line).some((e) => e.type === s.selection.type && e.series === s.selection.series);
+  return {
+    selection: made ? s.selection : sel,
+    geometry: acotar(s.geometry, g, { span: RANGO.luz, toppingThickness: CAPA_M }),
+    materials: { concreteGrade: deLista(s.materials.concreteGrade, SHAP_GRADES, DEFAULT_INPUTS.materials.concreteGrade) },
+    loads: acotar(s.loads, DEFAULT_INPUTS.loads, { deadLoad: RANGO.carga, liveLoad: RANGO.carga }),
+    ...(s.cantilever && { cantilever: voladizo(s.cantilever) }),
+  };
+};
+
+const normalizeDeck = (raw: unknown): SteelDeckInputs => {
+  const def = DEFAULT_STEEL_DECK;
+  const s = mergeLike(def, raw, { cantilever: CANTILEVER, vibration: DEFAULT_VIBRATION });
+  const v = s.vibration;
+  return {
+    ...acotar(s, def, { span: RANGO.separacion, deadLoad: RANGO.carga, liveLoad: RANGO.carga }),
+    gauge: deLista(s.gauge, GAUGES, def.gauge),
+    topping: deLista(s.topping, TOPPINGS, def.topping),
+    spans: deLista(s.spans, [1, 2, 3], def.spans),
+    concreteGrade: deLista(s.concreteGrade, DECK_GRADES, def.concreteGrade),
+    ...(s.cantilever && { cantilever: voladizo(s.cantilever) }),
+    ...(v && {
+      vibration: {
+        ...acotar(v, DEFAULT_VIBRATION, { liveLoad: RANGO.sobrecargaPresente, beamSpan: RANGO.luzViga, beamInertia: RANGO.inercia, floorWidth: RANGO.anchoPiso }),
+        occupancy: v.occupancy in OCCUPANCY_LIMITS ? v.occupancy : DEFAULT_VIBRATION.occupancy,
+        damping: deLista(v.damping, DAMPING.map(([x]) => x), DEFAULT_VIBRATION.damping),
+      },
+    }),
+  };
+};
+
+const normalizeSearch = (raw: unknown): SearchInputs => {
+  const s = mergeLike(DEFAULT_SEARCH, raw);
+  return {
+    ...acotar(s, DEFAULT_SEARCH, { clearSpan: RANGO.luz, supportWidth: RANGO.apoyo, deadLoad: RANGO.carga, liveLoad: RANGO.carga, toppingThickness: CAPA_M }),
+    toppingGrade: deLista(s.toppingGrade, SHAP_GRADES, DEFAULT_SEARCH.toppingGrade),
+    deckSpans: deLista(s.deckSpans, [1, 2, 3], DEFAULT_SEARCH.deckSpans),
+  };
+};
 
 // Datos de un caso leído (archivo o copia guardada en el dispositivo), completos y con valores que el cálculo admite.
 export const normalizeCase = (raw: unknown): CaseState => {
   if (!isObj(raw)) return EMPTY_CASE;
-  const system: System = raw.system === "steeldeck" || raw.system === "buscar" ? raw.system : "losetas";
-  const steelDeck = mergeLike(DEFAULT_STEEL_DECK, raw.steelDeck, { cantilever: CANTILEVER_SHAPE, vibration: VIBRATION_SHAPE });
-  // Valores que tienen que ser de una lista (si no, el cálculo no tiene tabla para ellos)
-  if (!GAUGES.includes(steelDeck.gauge)) steelDeck.gauge = DEFAULT_STEEL_DECK.gauge;
-  if (!TOPPINGS.includes(steelDeck.topping)) steelDeck.topping = DEFAULT_STEEL_DECK.topping;
-  if (![1, 2, 3].includes(steelDeck.spans)) steelDeck.spans = DEFAULT_STEEL_DECK.spans;
-  if (steelDeck.vibration && !(steelDeck.vibration.occupancy in OCCUPANCY_LIMITS)) steelDeck.vibration.occupancy = "oficina";
-  const search = mergeLike(DEFAULT_SEARCH, raw.search);
-  if (![1, 2, 3].includes(search.deckSpans)) search.deckSpans = DEFAULT_SEARCH.deckSpans;
-  // Los precios son un diccionario de claves libres: mergeLike solo copia las claves del valor por defecto
-  const takeoff = mergeLike(DEFAULT_TAKEOFF_SETTINGS, raw.takeoff);
-  takeoff.prices = cleanPrices(isObj(raw.takeoff) ? raw.takeoff.prices : undefined);
   return {
-    system,
+    system: raw.system === "steeldeck" || raw.system === "buscar" ? raw.system : "losetas",
     project: mergeLike(EMPTY_PROJECT, raw.project),
-    losetas: mergeLike(DEFAULT_INPUTS, raw.losetas, { cantilever: CANTILEVER_SHAPE }),
-    steelDeck,
-    search,
-    takeoff,
+    losetas: normalizeSlab(raw.losetas),
+    steelDeck: normalizeDeck(raw.steelDeck),
+    search: normalizeSearch(raw.search),
+    takeoff: {
+      ...acotar(mergeLike(DEFAULT_TAKEOFF_SETTINGS, raw.takeoff), DEFAULT_TAKEOFF_SETTINGS,
+        { area: RANGO.superficie, waste: RANGO.desperdicio, edgeLength: RANGO.borde, usdRate: [0, 1e9] }),
+      // Los precios son un diccionario de claves libres: mergeLike solo copia las claves del valor por defecto
+      prices: cleanPrices(isObj(raw.takeoff) ? raw.takeoff.prices : undefined),
+    },
   };
 };

@@ -4,7 +4,8 @@ import { calculateSlab } from "./calculations";
 import { calculateSteelDeck, DEFAULT_STEEL_DECK, DEFAULT_VIBRATION, SteelDeckInputs } from "./steelDeck";
 import { DEFAULT_SEARCH, axisSpan, deckCandidates, rankCandidates, searchAll, shapCandidates } from "./optimizer";
 import { EMPTY_CASE, EMPTY_PROJECT, normalizeCase } from "./projectFile";
-import { fmt } from "./format";
+import { fmt, leerEnRango } from "./format";
+import { RANGO } from "./limites";
 import { DEFAULT_TAKEOFF_SETTINGS, deckTakeoff, shapTakeoff, totalQty, totalUnit, withWaste } from "./takeoff";
 import { DEFAULT_INPUTS, SHAP_CATALOG } from "../constants";
 import type { InputState } from "../types";
@@ -23,13 +24,17 @@ describe("formato de la memoria (es-AR)", () => {
 });
 
 describe("voladizos: armadura superior y corte", () => {
-  const p = { length: 1.2, edgeLoad: 100, wDead: 450, wLive: 200, hTotal: 17, bComp: 100, fcComp: 30, shearArea: 22 * 14, fcShear: 30 };
+  const p = { length: 1.2, edgeLoad: 100, wDead: 450, wLive: 200, hTotal: 17, bComp: 100, fcComp: 30, webWidth: 22, fcShear: 30 };
   const r = designCantilever(p);
-  const wu = 1.2 * 450 + 1.6 * 200;
 
-  it("Mu = qu·L²/2 + 1,2·P·L y Vu = qu·L + 1,2·P", () => {
-    cerca(r.Mu, (wu * 1.44) / 2 + 1.2 * 100 * 1.2);
-    cerca(r.Vu, wu * 1.2 + 120);
+  it("1,2·D + 1,6·L con P como permanente; 1,4·D si es mayor", () => {
+    cerca(r.MD, (450 * 1.44) / 2 + 100 * 1.2);
+    cerca(r.ML, (200 * 1.44) / 2);
+    cerca(r.Mu, 1.2 * 444 + 1.6 * 144);
+    cerca(r.Vu, 1.2 * 640 + 1.6 * 240);
+    const solo = designCantilever({ ...p, wLive: 0 });
+    cerca(solo.Mu, 1.4 * 444);
+    cerca(solo.Vu, 1.4 * 640);
   });
 
   it("As de la ecuación cuadrática cumple Mu = φ·As·fy·(d − a/2); se toma el mínimo 0,0018·b·h si es mayor", () => {
@@ -42,8 +47,17 @@ describe("voladizos: armadura superior y corte", () => {
     expect(r.phiMn).toBeGreaterThanOrEqual(r.Mu);
   });
 
-  it("φVc = 0,75·0,17·√f'c·área", () => {
-    cerca(r.phiVc, 0.75 * 0.17 * Math.sqrt(30) * MPA * 22 * 14);
+  it("φVc sin estribos (Tabla 22.5.5.1): 0,66·λs·ρw^⅓·√f'c·bw·d, con λs = 1 hasta 25 cm de altura útil", () => {
+    cerca(r.phiVc, 0.75 * 0.66 * Math.cbrt(r.bars!.area / (22 * 14)) * Math.sqrt(30) * MPA * 22 * 14);
+    expect(r.lambdaS).toBe(1);
+    cerca(designCantilever({ ...p, hTotal: 38 }).lambdaS, Math.sqrt(2 / (1 + 0.004 * 350)));
+  });
+
+  it("espesor mínimo sin calcular la flecha: Lv/10 (Tabla 7.3.1.1)", () => {
+    cerca(r.hMin, 12);
+    const chk = (length: number) => calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length, edgeLoad: 0 } })!.checks.find((c) => c.label.startsWith("Voladizo: espesor"))!;
+    expect(chk(1.7).passed).toBe(true); // 17 cm de losa con capa
+    expect(chk(1.75)).toMatchObject({ passed: false, info: "Aumentar el espesor o calcular la flecha aparte" });
   });
 
   it("barras: la de menor área por metro que cubre As, con separación de 10 a 25 cm", () => {
@@ -68,28 +82,29 @@ describe("voladizos: armadura superior y corte", () => {
     expect(shapCantileverLimit("LH12", 12, 3)).toBeUndefined(); // la ficha no lo da: consultar
   });
 
-  it("losa SHAP: con capa verifica largo, flexión y corte; sin capa falla porque la ficha exige capa", () => {
-    const con = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.2, edgeLoad: 100 } });
+  it("losa SHAP: con capa verifica largo, flexión, corte y espesor; sin capa falla porque la ficha exige capa", () => {
+    const con = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.2, edgeLoad: 100 } })!;
     const v = con.checks.filter((c) => c.label.startsWith("Voladizo"));
     expect(v.map((c) => c.label)).toEqual([
       "Voladizo: longitud (ficha SHAP)", "Voladizo: flexión negativa (Mu vs φMn)", "Voladizo: corte en el empotramiento (Vu vs φVc)",
+      "Voladizo: espesor mínimo sin calcular la flecha (Lv/10)",
     ]);
     expect(v.every((c) => c.passed)).toBe(true);
     // carga muerta de la losa (pp + capa + adicional) = 180 + 120 + 150; viva 200
     expect(con.cantilever!.design!.wDead).toBe(450);
-    const sin = calculateSlab({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: false }, cantilever: { length: 1.2, edgeLoad: 100 } });
+    const sin = calculateSlab({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: false }, cantilever: { length: 1.2, edgeLoad: 100 } })!;
     expect(sin.checks.find((c) => c.label.startsWith("Voladizo: longitud"))!.info).toMatch(/capa/);
     expect(sin.cantilever!.design).toBeUndefined();
-    const largo = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.5, edgeLoad: 100 } });
+    const largo = calculateSlab({ ...DEFAULT_INPUTS, cantilever: { length: 1.5, edgeLoad: 100 } })!;
     expect(largo.checks.find((c) => c.label.startsWith("Voladizo: longitud"))!.passed).toBe(false);
   });
 
-  it("steel deck: compresión en los nervios (ancho medio) y corte con Ac del manual", () => {
+  it("steel deck: compresión y corte en los nervios, con su ancho medio", () => {
     const r = calculateSteelDeck({ ...DEFAULT_STEEL_DECK, cantilever: { length: 1.2, edgeLoad: 100 } });
     const d = r.cantilever!.design;
     cerca(d.b, r.deflection.ribRatio * 100);
     cerca(d.d, 12.5 - 3);
-    cerca(d.phiVc, r.shear.phiVn);
+    cerca(d.bw, r.deflection.ribRatio * 100);
     cerca(d.wDead, r.systemWeight + 150);
     expect(r.checks.filter((c) => c.label.startsWith("Voladizo")).every((c) => c.passed)).toBe(true);
     expect(r.warnings.join(" ")).toMatch(/apuntalar/);
@@ -158,19 +173,27 @@ describe("buscador y comparación", () => {
       expect(list.slice(0, ok.length).every((c) => c.passed)).toBe(true);
       ok.slice(1).forEach((c, i) => expect(c.weight).toBeGreaterThanOrEqual(ok[i].weight));
     }
-    expect(all.bestShap?.passed).toBe(true);
-    expect(all.bestDeck?.passed).toBe(true);
+    expect(all.shap[0].passed).toBe(true);
+    expect(all.deck[0].passed).toBe(true);
   });
 
   it("cada opción reproduce el cálculo de su pestaña; steel deck entre ejes = luz libre + ancho de apoyo", () => {
-    const c = all.bestShap!;
-    const direct = calculateSlab(c.slabInputs as InputState);
+    const c = all.shap[0];
+    const direct = calculateSlab(c.slabInputs!)!;
     expect(direct.checks.every((x) => x.passed)).toBe(true);
     expect(c.slabInputs!.geometry.span).toBe(DEFAULT_SEARCH.clearSpan);
-    const d = all.bestDeck!;
+    const d = all.deck[0];
     expect(d.deckInputs!.span).toBeCloseTo(axisSpan(DEFAULT_SEARCH), 9);
     expect(calculateSteelDeck(d.deckInputs!).checks.every((x) => x.passed)).toBe(true);
     cerca(d.reaction, (d.weight + 150 + 300) * axisSpan(DEFAULT_SEARCH));
+  });
+
+  it("si con capa la loseta no aguanta el hormigonado, la ofrece apuntalada", () => {
+    const c = shapCandidates({ ...DEFAULT_SEARCH, clearSpan: 4.9, liveLoad: 200 }).find((x) => x.shoring === "1 línea")!;
+    expect(c.passed).toBe(true);
+    expect(c.slabInputs!.geometry.shored).toBe(true);
+    const sola = { ...c.slabInputs!, geometry: { ...c.slabInputs!.geometry, shored: false } };
+    expect(calculateSlab(sola)!.checks.every((x) => x.passed)).toBe(false);
   });
 
   it("más carga nunca agrega opciones que verifiquen", () => {
@@ -227,11 +250,33 @@ it("el catálogo no cambió con las funciones nuevas", () => {
   expect(SHAP_CATALOG).toHaveLength(24);
 });
 
+it("valores que el cálculo no admite vuelven al valor por defecto", () => {
+  const s = normalizeCase({
+    losetas: { selection: { line: "SHAP 120", type: "LH10", series: 1 }, geometry: { span: 1e9, toppingThickness: -1 }, materials: { concreteGrade: 17 }, cantilever: { length: 0, edgeLoad: 50 } },
+    steelDeck: { span: 0, deadLoad: -5, concreteGrade: 40, vibration: { occupancy: "baile", damping: 0, beamSpan: 0, liveLoad: 40 } },
+    search: { clearSpan: null, toppingGrade: 1, deckSpans: 9, liveLoad: 250 },
+    takeoff: { area: -3, waste: 500, prices: { malla: 5 } },
+  });
+  expect(s.losetas).toEqual({ ...DEFAULT_INPUTS, cantilever: { length: 1, edgeLoad: 50 } }); // SHAP 120 no fabrica LH10
+  expect(s.steelDeck).toEqual({ ...DEFAULT_STEEL_DECK, vibration: { ...DEFAULT_VIBRATION, liveLoad: 40 } });
+  expect(s.search).toEqual({ ...DEFAULT_SEARCH, liveLoad: 250 });
+  expect(s.takeoff).toEqual({ ...DEFAULT_TAKEOFF_SETTINGS, prices: { malla: 5 } });
+});
+
+it("lo que se escribe en un campo: coma o punto, miles si entran en el rango y nada a medio escribir", () => {
+  expect(leerEnRango("4,5", RANGO.luz)).toBe(4.5);
+  expect(leerEnRango("4.5", RANGO.luz)).toBe(4.5);
+  expect(leerEnRango("1.250", RANGO.carga)).toBe(1250);
+  expect(leerEnRango("1.250", RANGO.luz)).toBe(1.25);
+  for (const t of ["", " ", "-3", "abc", "4,5 m", "45", "1e3", ","]) expect(leerEnRango(t, RANGO.luz), t).toBeUndefined();
+  expect(leerEnRango("0", RANGO.carga)).toBe(0);
+});
+
 describe("cómputo de materiales por m²", () => {
   const item = (list: { item: string; qty: number }[], txt: string) => list.find((x) => x.item.includes(txt))!;
 
   it("losa SHAP (caso por defecto: SHAP 60 LH-12-2 con capa de 5 cm)", () => {
-    const t = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS))!;
+    const t = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS)!);
     expect(item(t.perM2, "Losa hueca").qty).toBe(1);
     cerca(item(t.perM2, "Mortero").qty, 6.1 / 0.6); // 6,1 l por metro de junta, una junta cada 0,60 m
     cerca(item(t.perM2, "capa de compresión").qty, 0.05);
@@ -243,7 +288,7 @@ describe("cómputo de materiales por m²", () => {
 
   it("SHAP 120 tiene la mitad de juntas por m²; sin capa no hay hormigón de capa ni malla", () => {
     const i: InputState = { ...DEFAULT_INPUTS, selection: { line: "SHAP 120", type: "LH12", series: 2 }, geometry: { ...DEFAULT_INPUTS.geometry, hasTopping: false } };
-    const t = shapTakeoff(i, calculateSlab(i))!;
+    const t = shapTakeoff(i, calculateSlab(i)!);
     cerca(item(t.perM2, "Mortero").qty, 6.1 / 1.2);
     expect(t.perM2.some((x) => x.item.includes("Malla"))).toBe(false);
     expect(t.steelInSitu).toBe(0);
@@ -254,7 +299,7 @@ describe("cómputo de materiales por m²", () => {
     cerca(item(t.perM2, "Acero de la placa").qty, 8.3);
     cerca(item(t.perM2, "Hormigón").qty, 0.088);
     cerca(item(t.perM2, "Malla").qty, 2.06);
-    cerca(item(t.perM2, "Fijaciones").qty, 3 / 2.5); // 3 valles por metro de viga, una viga cada 2,50 m
+    cerca(item(t.perM2, "Fijaciones").qty, 3 / 0.85 / 2.5); // 3 valles por placa de 850 mm, una viga cada 2,50 m
     cerca(item(t.perM2, "costura").qty, 1 / 0.85 / 0.35);
     expect(t.perM2.some((x) => x.item.includes("Conectores"))).toBe(false);
     cerca(t.steelInSitu, 8.3 + 2.06);
@@ -264,7 +309,7 @@ describe("cómputo de materiales por m²", () => {
     const i: SteelDeckInputs = { ...DEFAULT_STEEL_DECK, connectors: true, topping: 55, spans: 1, span: 3, cantilever: { length: 1.2, edgeLoad: 100 } };
     const r = calculateSteelDeck(i);
     const t = deckTakeoff(i, r)!;
-    cerca(item(t.perM2, "Conectores").qty, 3 / 3);
+    cerca(item(t.perM2, "Conectores").qty, 3 / 0.85 / 3);
     cerca(item(t.perM2, "puntales").qty, r.unshored.shoreLines / 3);
     const bars = r.cantilever!.design.bars!;
     const w = { 6: 0.222, 8: 0.395, 10: 0.617, 12: 0.888 }[bars.d as 6 | 8 | 10 | 12];
@@ -272,10 +317,10 @@ describe("cómputo de materiales por m²", () => {
   });
 
   it("el buscador informa hormigón y acero en obra de cada opción", () => {
-    const { bestDeck } = searchAll(DEFAULT_SEARCH);
-    const t = deckTakeoff(bestDeck!.deckInputs!, calculateSteelDeck(bestDeck!.deckInputs!))!;
-    cerca(bestDeck!.concreteInSitu, t.concreteInSitu);
-    cerca(bestDeck!.steelInSitu, t.steelInSitu);
+    const c = searchAll(DEFAULT_SEARCH).deck[0];
+    const t = deckTakeoff(c.deckInputs!, calculateSteelDeck(c.deckInputs!))!;
+    cerca(c.concreteInSitu, t.concreteInSitu);
+    cerca(c.steelInSitu, t.steelInSitu);
   });
 });
 
@@ -286,10 +331,10 @@ describe("cómputo: desperdicio y totales de obra", () => {
   it("el desperdicio se aplica al hormigón, mallas y fijaciones, no a la placa (hecha a medida)", () => {
     cerca(withWaste(it_("Hormigón"), 5), 0.088 * 1.05);
     cerca(withWaste(it_("Malla"), 5), 2.06 * 1.05);
-    cerca(withWaste(it_("Fijaciones"), 10), 1.2 * 1.1);
+    cerca(withWaste(it_("Fijaciones"), 10), (3 / 0.85 / 2.5) * 1.1);
     expect(withWaste(it_("Placa colaborante"), 5)).toBe(1);
     expect(withWaste(it_("Acero de la placa"), 5)).toBe(8.3);
-    const shap = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS))!;
+    const shap = shapTakeoff(DEFAULT_INPUTS, calculateSlab(DEFAULT_INPUTS)!);
     expect(withWaste(shap.perM2[0], 5)).toBe(1); // la losa SHAP se fabrica a medida
   });
 

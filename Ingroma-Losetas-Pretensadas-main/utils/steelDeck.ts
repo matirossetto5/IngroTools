@@ -3,7 +3,10 @@ import {
   CONCRETE_BY_TOPPING, DECK, DECK_SECTIONS, DeckSection, Gauge, LOAD_NO_CONNECTORS, LOAD_SPANS,
   LOAD_WITH_CONNECTORS, SpanCount, UNSHORED_LENGTH, UNSHORED_TOPPINGS,
 } from "../steelDeck/alcor75";
-import { CantileverDesign, CantileverInputs, designCantilever } from "./cantilever";
+import { MPA_TO_KGCM2 } from "../constants";
+import { CantileverDesign, CantileverInputs, cantileverChecks, designCantilever } from "./cantilever";
+import { combinacionUltima, nombreCombinacion } from "./combinaciones";
+import { fmt } from "./format";
 
 // Verificación de la placa colaborante Alcor 75.
 //
@@ -16,9 +19,9 @@ import { CantileverDesign, CantileverInputs, designCantilever } from "./cantilev
 //
 // Unidades: kg, cm y m; tensiones en kg/cm² salvo donde dice MPa.
 
-const MPA_TO_KGCM2 = 1 / 0.0980665; // 1 MPa = 10,197 kg/cm²
 const ES_MPA = 200000; // módulo de elasticidad del acero
 const EPS_CU = 0.003; // deformación última del hormigón (CIRSOC 201)
+const GRAVITY = 980.665; // cm/s²
 
 export interface SteelDeckInputs {
   gauge: Gauge;
@@ -41,20 +44,23 @@ export const OCCUPANCY_LIMITS: Record<Occupancy, { label: string; limit: number 
   comercio: { label: "Comercios, centros comerciales", limit: 0.015 },
   exterior: { label: "Pasarelas exteriores", limit: 0.05 },
 };
+export const DAMPING: [number, string][] = [
+  [0.02, "sin tabiques ni cielorraso, poco mobiliario"],
+  [0.03, "mobiliario y cielorraso"],
+  [0.05, "tabiques a toda altura"],
+];
 export interface VibrationInputs {
   occupancy: Occupancy;
-  damping: number; // β: 0,02 sin tabiques ni cielorraso, 0,03 con mobiliario y cielorraso, 0,05 con tabiques
+  damping: number; // β, uno de DAMPING
   liveLoad: number; // kg/m², sobrecarga realmente presente (DG11: ≈ 50 oficinas, ≈ 30 viviendas)
   beamSpan: number; // m, luz de las vigas que reciben la placa (= ancho del paño de losa)
   beamInertia: number; // cm⁴, inercia de la viga (compuesta, transformada); 0 = solo el paño de losa
   floorWidth: number; // m, ancho del piso perpendicular a las vigas (limita el ancho efectivo de la viga)
 }
 export const DEFAULT_VIBRATION: VibrationInputs = { occupancy: "oficina", damping: 0.03, liveLoad: 50, beamSpan: 6, beamInertia: 0, floorWidth: 12 };
-const ES_KGCM2 = 200000 / 0.0980665;
-const P0_KG = 0.29 / 0.00980665; // 0,29 kN (65 lb) en kg
-const G_CMS2 = 980.665;
+const P0_KG = 0.29 / 0.00980665; // 0,29 kN (65 lb), valor de la guía para entrepisos
 
-export interface VibrationResult {
+interface VibrationResult {
   weight: number; // kg/m², peso para vibraciones (pp + muerta adicional + sobrecarga presente)
   EcDyn: number; nDyn: number; IuDyn: number; // kg/cm², –, cm⁴/m
   de: number; Ds: number; // cm, cm⁴/cm (rigidez transversal de la losa)
@@ -76,7 +82,7 @@ export const DEFAULT_STEEL_DECK: SteelDeckInputs = {
   pointLoads: false,
 };
 
-export interface TableLookup {
+interface TableLookup {
   value: number; // kg/m², sobrecarga admisible interpolada
   spanLo: number; spanHi: number; qLo: number; qHi: number; // los dos puntos de la tabla que se usaron
   outOfRange: boolean; // luz mayor que la última de la tabla (5,00 m)
@@ -102,7 +108,7 @@ export interface SteelDeckResult {
     subSpanMax: number; // m, longitud admisible con la continuidad que dan los puntales
   };
   flexure: {
-    wu: number; Mu: number; // kg/m, kgm/m
+    wu: number; Mu: number; combination: string; // kg/m, kgm/m, combinación que gobierna
     T: number; a: number; c: number; d: number; yBot: number; // kg, cm
     Mn: number; phiMn: number; phi: number; // kgm/m
     fullYield: boolean; // la placa fluye entera (fibra superior de la chapa con ε >= εy)
@@ -117,7 +123,7 @@ export interface SteelDeckResult {
     Id: number; // (Iu + Ic)/2
     delta: number; limit: number; naInTopping: boolean; // cm
   };
-  reactions: { interior: number; edge: number }; // kg/m de viga, servicio, tramos simples
+  reactions: { interior: number; edge: number; service: number }; // kg/m de viga en servicio, tramos simples; service: kg/m² totales
   cantilever?: { inputs: CantileverInputs; design: CantileverDesign };
   vibration?: VibrationResult;
   checks: VerificationCheck[];
@@ -206,7 +212,7 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
   const phiFlex = 0.9;
   const Mn = (T * (d - a / 2)) / 100; // kgm/m
   const phiMn = phiFlex * Mn;
-  const wu = 1.2 * (systemWeight + dead) + 1.6 * live; // kg/m² = kg/m por metro de ancho
+  const wu = combinacionUltima(systemWeight + dead, live); // kg/m² = kg/m por metro de ancho
   const Mu = (wu * L * L) / 8;
 
   // --- 4. Corte vertical (complementaria) ---
@@ -250,7 +256,8 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
   const deltaLimit = Lcm / 360;
 
   // --- 6. Reacciones de servicio sobre las vigas (tramos simples, como las tablas) ---
-  const wService = systemWeight + superimposed;
+  // Con las cargas reales: el 30 % por cargas puntuales es para verificar la losa, no llega a las vigas.
+  const wService = systemWeight + inp.deadLoad + inp.liveLoad;
 
   const checks: VerificationCheck[] = [
     {
@@ -259,7 +266,6 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       limit: lookup.value,
       unit: "kg/m²",
       passed: !lookup.outOfRange && superimposed <= lookup.value + 1e-9,
-      type: 'max',
       info: lookup.outOfRange ? "Luz fuera de la tabla (máx. 5,00 m)" : superimposed > lookup.value ? "Supera la sobrecarga admisible del fabricante" : undefined,
     },
     {
@@ -268,7 +274,6 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       limit: phiMn,
       unit: "kgm/m",
       passed: fullYield && Mu <= phiMn,
-      type: 'max',
       info: !fullYield ? "La chapa no fluye entera: fuera del alcance de la fórmula" : Mu > phiMn ? "No verifica" : undefined,
     },
     {
@@ -277,7 +282,6 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       limit: phiVn,
       unit: "kg/m",
       passed: Vu <= phiVn,
-      type: 'max',
       info: Vu > phiVn ? "Sin contar las almas de la chapa: revisar con el fabricante" : undefined,
     },
     {
@@ -286,13 +290,12 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       limit: deltaLimit,
       unit: "cm",
       passed: delta <= deltaLimit,
-      type: 'max',
     },
   ];
 
   // --- 7. Voladizo (opcional) ---
   // El manual: en voladizo la placa es solo encofrado perdido; armadura superior según hormigón armado. Compresión en la
-  // cara inferior de los nervios (ancho medio Wr/Cs por metro), corte con el hormigón (Ac del manual).
+  // cara inferior de los nervios y corte en los nervios, los dos con su ancho medio por metro (Wr/Cs).
   let cantilever: SteelDeckResult["cantilever"];
   if (inp.cantilever && inp.cantilever.length > 0 && section && concrete) {
     const design = designCantilever({
@@ -303,27 +306,11 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       hTotal: h,
       bComp: ribRatio * 100,
       fcComp: inp.concreteGrade,
-      shearArea: Ac,
+      webWidth: ribRatio * 100,
       fcShear: inp.concreteGrade,
     });
     cantilever = { inputs: inp.cantilever, design };
-    checks.push({
-      label: "Voladizo: flexión negativa (Mu vs φMn)",
-      value: design.Mu,
-      limit: design.phiMn,
-      unit: "kgm/m",
-      passed: design.sectionOk && design.Mu <= design.phiMn,
-      type: 'max',
-      info: design.sectionOk ? undefined : "La sección no alcanza: aumentar el espesor",
-    });
-    checks.push({
-      label: "Voladizo: corte en el empotramiento (Vu vs φVc)",
-      value: design.Vu,
-      limit: design.phiVc,
-      unit: "kg/m",
-      passed: design.Vu <= design.phiVc,
-      type: 'max',
-    });
+    checks.push(...cantileverChecks(design, h));
   }
 
   // --- 8. Vibraciones por caminata (opcional, AISC Design Guide 11, 2.ª ed., cap. 4) ---
@@ -342,21 +329,20 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
     const IuDyn = uncracked(nDyn).I;
     const de = hc + dd / 2;
     const Ds = de ** 3 / 12;
-    const g = G_CMS2;
     const slabDelta = (5 * (weight / 100) * Lcm ** 4) / (384 * EcDyn * IuDyn);
     const slabD = IuDyn / 100;
     const slabB = Math.min(2.0 * (Ds / slabD) ** 0.25 * L, (2 / 3) * vb.beamSpan);
-    const slabMode = { delta: slabDelta, fn: 0.18 * Math.sqrt(g / slabDelta), D: slabD, B: slabB, W: weight * slabB * L };
+    const slabMode = { delta: slabDelta, fn: 0.18 * Math.sqrt(GRAVITY / slabDelta), D: slabD, B: slabB, W: weight * slabB * L };
     let beamMode: VibrationResult["beam"];
     if (vb.beamInertia > 0 && vb.beamSpan > 0) {
       const Lg = vb.beamSpan * 100;
-      const delta = (5 * (weight * L / 100) * Lg ** 4) / (384 * ES_KGCM2 * vb.beamInertia);
+      const delta = (5 * (weight * L / 100) * Lg ** 4) / (384 * ES_MPA * MPA_TO_KGCM2 * vb.beamInertia);
       const D = vb.beamInertia / Lcm;
       const B = Math.min(1.8 * (slabD / D) ** 0.25 * vb.beamSpan, (2 / 3) * vb.floorWidth);
-      beamMode = { delta, fn: 0.18 * Math.sqrt(g / delta), D, B, W: weight * B * vb.beamSpan };
+      beamMode = { delta, fn: 0.18 * Math.sqrt(GRAVITY / delta), D, B, W: weight * B * vb.beamSpan };
     }
     const deltaTotal = slabMode.delta + (beamMode?.delta ?? 0);
-    const fn = 0.18 * Math.sqrt(g / deltaTotal);
+    const fn = 0.18 * Math.sqrt(GRAVITY / deltaTotal);
     const W = beamMode ? (slabMode.delta * slabMode.W + beamMode.delta * beamMode.W) / deltaTotal : slabMode.W;
     const ratio = (P0_KG * Math.exp(-0.35 * fn)) / (vb.damping * W);
     const limit = OCCUPANCY_LIMITS[vb.occupancy].limit;
@@ -367,15 +353,16 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
       limit: limit * 100,
       unit: "% g",
       passed: ratio <= limit && fn >= 3,
-      type: 'max',
       info: fn < 3 ? "Frecuencia menor que 3 Hz: rigidizar" : ratio > limit ? "Aceleración mayor que el límite del uso" : undefined,
     });
   }
 
   const warnings: string[] = [];
   if (cantilever) warnings.push("Voladizo: apuntalar durante el hormigonado (el manual remite al departamento técnico de Alcor para la longitud sin puntales) y anclar la armadura superior en el tramo interior.");
-  if (vibration && vibration.fn > 9) warnings.push(`Vibraciones: fn = ${vibration.fn.toFixed(1)} Hz > 9 Hz, piso de alta frecuencia; según DG11 conviene verificar además la rigidez ante carga puntual.`);
+  if (vibration && vibration.fn > 9) warnings.push(`Vibraciones: fn = ${fmt(vibration.fn, 1)} Hz > 9 Hz, piso de alta frecuencia; según DG11 conviene verificar además la rigidez ante carga puntual.`);
   if (vibration && !vibration.beam) warnings.push("Vibraciones: sin la inercia de la viga se verifica solo el paño de losa; cargarla para el modo combinado losa-viga.");
+  if (vibration && vb?.occupancy === "exterior") warnings.push("Vibraciones: en pasarelas la DG11 da una fuerza de paso mayor que los 0,29 kN de los entrepisos que se usan acá, y menos amortiguamiento: confirmar los dos valores en la tabla de la guía.");
+  if (row && !inp.connectors && inp.gauge === 20 && L > 2.0 + 1e-9 && L < 2.4 - 1e-9) warnings.push("Tabla N° 2, calibre 20: los valores a 2,20 m quedan un 12 % por encima de la curva que marcan los de 2,00 y 2,40 m en todos los espesores. Puede ser un error del manual: confirmarlo con Alcor antes de usarlo.");
   if (lookup.belowRange) warnings.push("Luz menor que 1,80 m: se toma la sobrecarga admisible de 1,80 m (del lado seguro).");
   if (unshored.interpolated) warnings.push("La Tabla N° 1 no tabula 60 mm sobre la cresta: la longitud sin apuntalar se interpoló entre 55 y 80 mm.");
   if (inp.concreteGrade > DECK.concreteMinGrade) warnings.push(`Las tablas del fabricante son para H21; con H${inp.concreteGrade} se usan igual (del lado seguro). Las verificaciones complementarias usan H${inp.concreteGrade}.`);
@@ -396,10 +383,10 @@ export const calculateSteelDeck = (inp: SteelDeckInputs): SteelDeckResult => {
     superimposed,
     table: { ...lookup, name: tableName },
     unshored: { maxLength: unshored.value, interpolated: unshored.interpolated, required: shoreLines > 0, shoreLines, subSpan, subSpanMax },
-    flexure: { wu, Mu, T, a, c, d, yBot, Mn, phiMn, phi: phiFlex, fullYield, blockInTopping },
+    flexure: { wu, Mu, combination: nombreCombinacion(systemWeight + dead, live), T, a, c, d, yBot, Mn, phiMn, phi: phiFlex, fullYield, blockInTopping },
     shear: { Ac, Vc, phiVn, Vu, phi: phiShear },
     deflection: { Ec, n, ribRatio, ycc, Ic, yccU, Iu, Id, delta, limit: deltaLimit, naInTopping: ycc <= hc },
-    reactions: { interior: wService * L, edge: (wService * L) / 2 },
+    reactions: { interior: wService * L, edge: (wService * L) / 2, service: wService },
     cantilever,
     vibration,
     checks: error ? [] : checks,

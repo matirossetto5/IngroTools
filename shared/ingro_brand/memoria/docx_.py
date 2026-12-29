@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 
 from ingro_brand.memoria import mathmarkup as mk
-from ingro_brand.memoria.modelo import MATEMATICOS, Memoria, columnas_numericas, es_numero
+from ingro_brand.memoria.modelo import MATEMATICOS, Memoria, columnas_numericas, es_numero, parrafos
 
 DISPONIBLE = True
 try:
@@ -147,8 +147,10 @@ def _volcar(documento, b) -> None:
         r.bold = True
         _color(r, "sub")
     elif t == "texto":
-        p = documento.add_paragraph()
-        _color(p.add_run(" ".join(b.texto.split())), "texto")
+        for texto in parrafos(b.texto):
+            vineta = texto.startswith("• ")
+            p = documento.add_paragraph(style="List Bullet" if vineta else None)
+            _color(p.add_run(texto[2:] if vineta else texto), "texto")
     elif t in MATEMATICOS:
         p = documento.add_paragraph()
         sangria = len(b.texto) - len(b.texto.lstrip(" "))

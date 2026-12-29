@@ -148,3 +148,25 @@ def test_el_encabezado_de_la_tabla_se_repite_al_pasar_de_hoja(tmp_path):
         hojas = [p.get_text() for p in d if "Caudal" in p.get_text() or ",50" in p.get_text()]
     assert len(hojas) >= 3 and all(h.count("Caudal") == 1 for h in hojas)
     assert all(f"T{n}\n" in "".join(hojas) for n in range(1, 120))
+
+
+def test_las_vinetas_van_cada_una_en_su_renglon():
+    from ingro_brand.memoria.modelo import parrafos
+    assert parrafos("Un párrafo\n   escrito en dos renglones") == ["Un párrafo escrito en dos renglones"]
+    assert parrafos("• Uno\n• Dos,\n  que sigue") == ["• Uno", "• Dos, que sigue"]
+    assert parrafos("") == [""]
+
+
+def test_ningun_renglon_ni_leyenda_se_sale_de_la_hoja(tmp_path):
+    from ingro_brand.memoria.documento_pdf import MARGEN_LATERAL_MM
+    largo = "Apuntalamiento temporal al centro de la luz con tabla de 300 mm y pisada mínima de 50 mm. " * 4
+    m = Memoria("Prueba", "", "Prueba", bloques=[
+        Bloque("texto", f"• {largo}\n• {largo}"), Bloque("texto", largo.upper()),
+        Bloque("figura", largo, np.full((60, 200, 4), 200, dtype=np.uint8))])
+    exportar_pdf(m, str(tmp_path / "m.pdf"))
+    margen = MARGEN_LATERAL_MM / 25.4 * 72
+    with pymupdf.open(tmp_path / "m.pdf") as pdf:
+        for hoja in pdf:
+            for x0, _, x1, _, texto, *_ in hoja.get_text("words"):
+                assert x0 >= margen - 1 and x1 <= hoja.rect.width - margen + 1, texto
+        assert sum(p.get_text().count("•") for p in pdf) == 2

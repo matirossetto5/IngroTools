@@ -3,6 +3,7 @@
 
 export type Gauge = 22 | 20 | 18;
 export const GAUGES: Gauge[] = [22, 20, 18];
+export const DECK_GRADES = [21, 25, 30]; // hormigones que ofrece la herramienta
 
 // Propiedades de la sección de acero sin hormigón (por metro de ancho). Acero ZAR 250, Fy = 250 MPa, galvanizado Z-275.
 // Sx+ es el módulo efectivo para la fibra superior y Sx- para la inferior.

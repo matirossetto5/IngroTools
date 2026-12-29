@@ -36,7 +36,7 @@ const calc = (line: string, tipo: string, serie: number, span: number, liveLoad:
     selection: { line, type: tipo, series: serie },
     geometry: { ...DEFAULT_INPUTS.geometry, span, hasTopping },
     loads: { deadLoad: 0, liveLoad },
-  });
+  })!;
 const lineaDe = (tipo: string) => (tipo === "SHAP30" ? "SHAP 30" : "SHAP 60");
 
 describe("catálogo SHAP contra la ficha LHP rev. 0.7", () => {
@@ -84,8 +84,8 @@ describe("catálogo SHAP contra la ficha LHP rev. 0.7", () => {
 });
 
 describe("SHAP 30 con capa de compresión y longitudes estándar", () => {
-  const servicio = (r: ReturnType<typeof calculateSlab>) => r.checks.find((c) => c.label.startsWith("Servicio"))!;
-  const longitud = (r: ReturnType<typeof calculateSlab>) => r.checks.find((c) => c.label.startsWith("Longitud"));
+  const servicio = (r: ReturnType<typeof calc>) => r.checks.find((c) => c.label.startsWith("Servicio"))!;
+  const longitud = (r: ReturnType<typeof calc>) => r.checks.find((c) => c.label.startsWith("Longitud"));
 
   it("con capa usa el Madm compuesto de la ficha: A 903, B 1691 y C 2098 hasta 4,60 m / 1757 hasta 5,30 m", () => {
     expect(servicio(calc("SHAP 30", "SHAP30", 1, 3, 200, true)).limit).toBe(903);
@@ -113,16 +113,16 @@ describe("SHAP 30 con capa de compresión y longitudes estándar", () => {
   });
 
   it("avisa si la pieza es más corta que la serie (corresponde a una serie menor)", () => {
-    expect(calc("SHAP 30", "SHAP30", 3, 3, 200).warnings.join(" ")).toMatch(/serie C se fabrica de 4.60 a 5.50/);
+    expect(calc("SHAP 30", "SHAP30", 3, 3, 200).warnings.join(" ")).toMatch(/serie C se fabrica de 4,60 a 5,50/);
     expect(calc("SHAP 30", "SHAP30", 3, 4.5, 200).warnings.join(" ")).not.toMatch(/serie/);
   });
 });
 
 describe("recomendaciones de la ficha para la capa de compresión", () => {
-  const conCapa = (t: number, grado = 25) =>
-    calculateSlab({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, toppingThickness: t }, materials: { concreteGrade: grado } });
+  const conCapa = (t: number, grado = 25, g: Partial<typeof DEFAULT_INPUTS.geometry> = {}) =>
+    calculateSlab({ ...DEFAULT_INPUTS, geometry: { ...DEFAULT_INPUTS.geometry, isRoughSurface: true, ...g, toppingThickness: t }, materials: { concreteGrade: grado } })!;
 
-  it("4 a 6 cm de H20 o superior no genera avisos", () => {
+  it("4 a 6 cm de H20 o superior y superficie rugosa no genera avisos", () => {
     expect(conCapa(0.04).warnings).toEqual([]);
     expect(conCapa(0.06, 20).warnings).toEqual([]);
   });
@@ -130,7 +130,12 @@ describe("recomendaciones de la ficha para la capa de compresión", () => {
   it("avisa fuera de 4-6 cm, por capas de más de 6 cm sin apuntalar y por hormigón menor que H20", () => {
     expect(conCapa(0.03).warnings.join(" ")).toMatch(/4 a 6 cm/);
     expect(conCapa(0.08).warnings.join(" ")).toMatch(/capas de 5 cm/);
+    expect(conCapa(0.08, 25, { shored: true }).warnings.join(" ")).not.toMatch(/capas de 5 cm/);
     expect(conCapa(0.05, 17).warnings.join(" ")).toMatch(/H20/);
+  });
+
+  it("con superficie lisa avisa que el reglamento no da resistencia sin conectores", () => {
+    expect(conCapa(0.05, 25, { isRoughSurface: false }).warnings.join(" ")).toMatch(/16\.4\.4\.2/);
   });
 
   it("sin capa y con luz/espesor > 40 recomienda junta de contracción en pisos rígidos", () => {

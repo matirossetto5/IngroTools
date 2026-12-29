@@ -5,13 +5,14 @@
 
 import { SHAP_LINES, catalogForLine, designation } from "../constants";
 import { GAUGES } from "../steelDeck/alcor75";
+import { parseAmount } from "./format";
 import { Takeoff, TakeoffItem, priceKeys, withWaste } from "./takeoff";
 
 export { priceKeys };
 
-export type Prices = Record<string, number>; // clave → precio por unidad de precio (sin precio = no está o vale 0)
+type Prices = Record<string, number>; // clave → precio por unidad de precio (sin precio = no está o vale 0)
 
-export interface PriceEntry {
+interface PriceEntry {
   key: string;
   label: string;
   unit: string; // unidad del precio
@@ -60,7 +61,7 @@ export const PRICE_GROUPS: { title: string; entries: PriceEntry[] }[] = [
 ];
 
 const ENTRY_BY_KEY: Record<string, PriceEntry> = Object.fromEntries(PRICE_GROUPS.flatMap((g) => g.entries).map((e) => [e.key, e]));
-export const priceEntry = (key: string): PriceEntry | undefined => ENTRY_BY_KEY[key];
+const priceEntry = (key: string): PriceEntry | undefined => ENTRY_BY_KEY[key];
 
 export const hasPrice = (prices: Prices, key?: string): boolean => key !== undefined && (prices[key] ?? 0) > 0;
 
@@ -74,7 +75,7 @@ export const cleanPrices = (raw: unknown): Prices => {
   return out;
 };
 
-export interface CostLine {
+interface CostLine {
   item: string;
   key?: string; // sin clave: el ítem no lleva precio propio (p. ej. el peso de acero de la placa, que va en el m²)
   unit: string; // unidad del precio
@@ -159,15 +160,6 @@ export const pricesToCsv = (prices: Prices, currency: string): string => {
     }
   }
   return rows.join("\r\n") + "\r\n";
-};
-
-// Número escrito en es-AR («1.234,5») o con punto decimal («1234.5»)
-export const parseAmount = (text: string): number => {
-  let t = text.replace(/[^\d.,-]/g, "");
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); // «12.500»: punto de miles
-  const x = parseFloat(t);
-  return Number.isFinite(x) ? x : NaN;
 };
 
 // Lee una planilla de precios: cada fila se reconoce por la clave o por la descripción de la lista; el precio es la

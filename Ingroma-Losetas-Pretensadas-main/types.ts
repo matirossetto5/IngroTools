@@ -5,46 +5,42 @@ export interface CatalogEntry {
   thickness: number; // cm
   series: number;
   seriesLabel?: string; // etiqueta del fabricante si no es numérica (SHAP 30: A, B, C)
-  lines: string[]; // líneas de producto SHAP en las que se fabrica ('SHAP 30', 'SHAP 60', 'SHAP 120')
-  weight: number; // kg/m2
-  madm: number; // kgm/m (Admissible Moment in kgm)
+  lines: string[]; // líneas en las que se fabrica ('SHAP 30', 'SHAP 60', 'SHAP 120')
+  weight: number; // kg/m²
+  madm: number; // kgm/m, momento admisible de servicio de la ficha
   mortar?: number; // litros por metro de junta (consumo de mortero, ficha SHAP)
   // Solo SHAP 30: Madm con capa de compresión de la ficha, por tramos de luz libre (el primero cuya luz no se supera;
   // sin maxSpan vale para cualquier luz)
   madmTopping?: Array<{ maxSpan?: number; madm: number }>;
   pieceLength?: { min: number; max: number }; // m, longitudes estándar de la serie (SHAP 30)
-  // Advanced properties for deflection & shear
-  area: number; // cm2/m (Estimated Area)
-  inertia: number; // cm4/m (Gross Inertia)
-  prestressForce: number; // kg/m (Effective Prestress Force Pe in kg)
-  eccentricity: number; // cm (Eccentricity of strands)
-  webWidth: number; // cm (bw: Sum of web thicknesses)
+  // Estimadas (la ficha no las da), por metro de ancho; ver constants.ts
+  area: number; // cm²
+  inertia: number; // cm⁴
+  tendonForce: number; // kg, fuerza de los cordones en rotura (T)
+  prestressForce: number; // kg, pretensado efectivo (Pe)
+  eccentricity: number; // cm
+  webWidth: number; // cm, suma de los anchos de almas (bw)
 }
 
-export interface Geometry {
-  span: number; // meters
-  // Width is effectively 1m for calculation purposes or the slab width, 
-  // but calculations are per meter width as per table units.
-  hasTopping: boolean; // Toggle for compression layer
-  toppingThickness: number; // meters (capa de compresión)
-  isRoughSurface: boolean; // Rugosidad >= 6mm intencional
+interface Geometry {
+  span: number; // m, luz libre
+  hasTopping: boolean; // capa de compresión
+  toppingThickness: number; // m
+  isRoughSurface: boolean; // rugosidad intencional ≥ 6 mm en la cara superior de la losa
+  shored: boolean; // una línea de puntales al centro mientras se hormigona la capa
 }
 
-export interface Materials {
-  concreteGrade: number; // MPa (e.g. 21, 25, 30) -> Will be converted to kg/cm2 internally if needed
+interface Materials {
+  concreteGrade: number; // MPa, hormigón de la capa
 }
 
-export interface Loads {
-  deadLoad: number; // kg/m2 (Carga muerta adicional: pisos, instalaciones)
-  liveLoad: number; // kg/m2 (Sobrecarga de uso)
+interface Loads {
+  deadLoad: number; // kg/m², muerta adicional (pisos, cielorraso)
+  liveLoad: number; // kg/m², sobrecarga de uso
 }
 
 export interface InputState {
-  selection: {
-    line: string; // 'SHAP 30' | 'SHAP 60' | 'SHAP 120'
-    type: string;
-    series: number;
-  };
+  selection: { line: string; type: string; series: number };
   geometry: Geometry;
   materials: Materials;
   loads: Loads;
@@ -57,86 +53,60 @@ export interface VerificationCheck {
   limit: number;
   unit: string;
   passed: boolean;
-  type: 'max' | 'min'; // value < limit (max) or value > limit (min)
-  info?: string; // Additional info (e.g. "Requiere macizado")
-  estimated?: boolean; // depende de propiedades de sección estimadas (no de la ficha del fabricante): no usar solo para decidir
+  info?: string; // aclaración (por ejemplo, «Requiere macizado»)
+  estimated?: boolean; // depende de propiedades de sección estimadas: no usar sola para decidir
 }
 
-export interface DeflectionData {
-  camber: number; // Contraflecha (Up)
-  instantDead: number; // Peso propio instantaneo
-  instantLive: number; // Sobrecarga instantanea
-  longTerm: number; // Deformación diferida total
-  totalDeflection: number; // Flecha final total
-  activeDeflection: number; // Flecha activa (CIRSOC)
-  limits: {
-    l240: number;
-    l480: number;
-  }
-}
-
-export interface ShearResultPoint {
-  x: number;
-  Vu: number; // Ultimate Shear in kg
-  phiVn: number; // Design Strength in kg
-  Vcw: number; // Web-Shear Strength in kg
-  Vci: number; // Flexure-Shear Strength in kg
-}
-
-// New Interface for detailed report
-export interface CalculationDetails {
-    loads: {
-        w_slab: number; // kg/m
-        w_topping: number; // kg/m
-        w_dead_add: number; // kg/m
-        w_live: number; // kg/m
-        w_u: number; // kg/m (Ultima)
-    };
-    section: {
-        I_base: number; // cm4
-        I_comp: number; // cm4
-        y_bot: number; // cm
-        Sb: number; // cm3
-        Ag: number; // cm2
-        b_eff: number; // cm
-        n_ratio: number;
-    };
-    stress: {
-        Pe: number; // kg
-        fpc: number; // MPa
-        fpe: number; // MPa (Effective prestress at bottom fiber)
-    };
-    coeffs: {
-        lambda: number;
-        phi_flexure: number;
-        phi_shear: number;
-    }
+// Corte vertical en una sección (CIRSOC 201, 22.5.6.3). Tensiones en kg/cm², esfuerzos en kg, momentos en kgm.
+export interface ShearSection {
+  x: number; // m, desde el apoyo teórico
+  transfer: number; // fracción del pretensado ya transferida al hormigón (0 a 1)
+  Vu: number;
+  fpc: number; // compresión por pretensado en el baricentro de la sección que resiste
+  Vcw: number;
+  fpe: number; fd: number; // tensiones en la fibra inferior: pretensado y cargas permanentes
+  Vd: number;
+  Mcre: number;
+  Vci: number; // infinito en el apoyo, donde el momento es nulo
+  phiVn: number; // 0,75·mín(Vci, Vcw)
 }
 
 export interface CalculationResult {
-  slabProperties: CatalogEntry | undefined;
-  forces: {
-    momentService: number; // kgm
-    momentUltimate: number; // kgm
-    shearUltimate: number; // kg
-    totalLoad: number; // kg/m
+  slab: CatalogEntry;
+  designSpan: number; // m, luz de cálculo = luz libre + 0,10
+  loads: {
+    self: number; topping: number; dead: number; live: number; // kg/m²
+    permanent: number; // peso propio + capa + muerta adicional
+    ultimate: number;
+    combination: string; // la que gobierna: «1,4·D» o «1,2·D + 1,6·L»
   };
-  capacity: {
-    baseMadm: number; // kgm (Converted from table)
-    compositeMn: number; // kgm (Calculated with topping)
-    phiMn: number; // kgm
+  forces: { momentService: number; momentUltimate: number; shearUltimate: number }; // kgm, kgm y kg por metro
+  section: {
+    n: number; // relación de módulos capa/loseta
+    I: number; yBot: number; Sb: number; // sección que resiste (con capa si la hay): cm⁴, cm, cm³
+    SbSlab: number; // cm³, loseta sola
   };
-  composite: {
-    shoredRequired: boolean; // Requiere puntales?
-    horizontalShearPassed: boolean;
-    minMeshArea: number; // cm2/m
-    suggestedMesh: string;
+  capacity: { Mn: number; phiMn: number; phi: number; a: number; d: number }; // kgm y cm
+  service: { value: number; limit: number; fromSheet: boolean }; // kgm; fromSheet: el límite sale de la ficha
+  shear: { critical: ShearSection; worst: ShearSection }; // a h/2 de la cara del apoyo y la de mayor relación de uso
+  topping?: {
+    mesh: string; meshArea: number; // malla de retracción y cuantía mínima (cm²/m)
+    shoringRequired: boolean; // sin puntales la loseta sola no resiste el hormigonado
+    shored: boolean; // el caso se calcula apuntalado
+    shoreLoad: number; // kg por metro de línea de puntales (capa y operarios)
   };
-  deflections: DeflectionData;
-  shearData: ShearResultPoint[];
+  deflections: { // cm, positivas hacia abajo
+    camber: number; // contraflecha del pretensado
+    instantDead: number;
+    instantLive: number;
+    longTerm: number; // diferida: 2·(permanentes − contraflecha)
+    active: number; // la mayor en valor absoluto entre la diferida sola y la diferida más la sobrecarga
+    limitActive: number; // L/480
+    limitLive: number; // L/360
+  };
   checks: VerificationCheck[];
-  warnings: string[]; // recomendaciones de la ficha SHAP que no se cumplen (no son verificaciones de resistencia)
+  warnings: string[]; // recomendaciones (no son verificaciones de resistencia)
   cantilever?: { inputs: CantileverInputs; limit?: number; design?: CantileverDesign };
-  chartData: Array<{ x: number; moment: number; shear: number }>;
-  details?: CalculationDetails; // Added for the report
+  shearData: Array<{ x: number; Vu: number; phiVn: number }>; // media luz
+  chartData: Array<{ x: number; moment: number; shear: number }>; // luz completa
 }

@@ -8,7 +8,7 @@ import html as _html
 import io
 
 from ingro_brand.memoria import mathmarkup as mk
-from ingro_brand.memoria.modelo import MATEMATICOS, PREFORMATEADOS, Memoria
+from ingro_brand.memoria.modelo import MATEMATICOS, PREFORMATEADOS, Memoria, parrafos
 
 COLORES = {
     "titulo": "#1a3b5d", "seccion": "#1a3b5d", "sub": "#33475b", "texto": "#222222",
@@ -108,6 +108,6 @@ def bloques_a_html(memoria: Memoria) -> str:
                 p.append(f'<div style="text-align:center;margin:8px 0;"><img src="{uri}" width="560"/>'
                          f'<br/><i style="color:#64738a;">{_html.escape(b.texto)}</i></div>')
         else:  # texto
-            p.append(f'<p style="color:{color};margin:3px 0;">{_html.escape(b.texto)}</p>')
+            p += [f'<p style="color:{color};margin:3px 0;">{_html.escape(x)}</p>' for x in parrafos(b.texto)]
     p.append("</div>")
     return "".join(p)

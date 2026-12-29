@@ -54,6 +54,12 @@ class Bloque:
 _NUMERO = re.compile(r"[$US ]*[-−+]?[$ ]*\d[\d.,]*( ?[^\s\d]{1,6}[²³]?)?")   # con su unidad: «20 %», «6 mm²»
 
 
+def parrafos(texto: str) -> list[str]:
+    """Párrafos de un bloque «texto». Cada renglón que empieza con «• » es una viñeta y va aparte; los demás saltos de
+    línea son del código que lo escribió y se leen como espacios."""
+    return [" ".join(p.split()) for p in re.split(r"\n(?=\s*• )", texto)]
+
+
 def es_numero(celda: str) -> bool:
     return bool(_NUMERO.fullmatch(celda.strip()))
 

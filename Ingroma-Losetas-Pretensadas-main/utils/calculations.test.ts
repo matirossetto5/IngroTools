@@ -1,407 +1,374 @@
 import { describe, expect, it } from "vitest";
 import { calculateSlab } from "./calculations";
-import { SHAP_CATALOG, SHAP_LINES, catalogForLine, CONCRETE_DENSITY, DEFAULT_INPUTS, GRAVITY } from "../constants";
-import type { InputState } from "../types";
+import { SHAP_CATALOG, SHAP_LINES, catalogForLine, DEFAULT_INPUTS } from "../constants";
+import type { CalculationResult, InputState } from "../types";
 
-// Los valores esperados se calculan acá a mano con las fórmulas del reglamento / de estática, no con el código
-// bajo prueba. Unidades como en la app: kg, kgm, cm; internamente SI.
+// Los valores esperados se calculan acá con las fórmulas del reglamento y de la estática, no con el código bajo prueba.
+// Unidades: kg, cm, m (momentos en kgm); 1 MPa = 10,1972 kg/cm².
 
+const MPA = 1 / 0.0980665;
 const con = (cambios: {
   selection?: Partial<InputState["selection"]>;
   geometry?: Partial<InputState["geometry"]>;
   materials?: Partial<InputState["materials"]>;
   loads?: Partial<InputState["loads"]>;
-}): InputState => ({
+} = {}): InputState => ({
   selection: { ...DEFAULT_INPUTS.selection, ...cambios.selection },
   geometry: { ...DEFAULT_INPUTS.geometry, ...cambios.geometry },
   materials: { ...DEFAULT_INPUTS.materials, ...cambios.materials },
   loads: { ...DEFAULT_INPUTS.loads, ...cambios.loads },
 });
-const sinCapa = (c: Parameters<typeof con>[0] = {}) => con({ ...c, geometry: { ...c.geometry, hasTopping: false } });
+const calc = (c?: Parameters<typeof con>[0]) => calculateSlab(con(c))!;
+const sinCapa = (c: Parameters<typeof con>[0] = {}) => calc({ ...c, geometry: { ...c.geometry, hasTopping: false } });
+const check = (r: CalculationResult, prefijo: string) => r.checks.find((c) => c.label.startsWith(prefijo))!;
 const cerca = (real: number, esperado: number, tol = 1e-6) =>
-  expect(Math.abs(real - esperado)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(esperado)));
+  expect(Math.abs(real - esperado), `${real} ≠ ${esperado}`).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(esperado)));
 
-const BASE = SHAP_CATALOG.find((s) => s.type === "LH12" && s.series === 2)!; // loseta del caso por defecto
-const L = DEFAULT_INPUTS.geometry.span + 0.1; // SHAP: luz de cálculo = luz libre + 0,10 m
-const E_LOSETA = 4700 * Math.sqrt(30) * 1e6; // Pa, hormigón de la loseta H30
+// Loseta del caso por defecto: LH12 serie 2, 180 kg/m², Madm 1424 kgm; luz de cálculo 4,60 m; capa de 5 cm H25
+const BASE = SHAP_CATALOG.find((s) => s.type === "LH12" && s.series === 2)!;
+const L = 4.6;
+const E = 4700 * Math.sqrt(30) * MPA; // kg/cm², hormigón de la loseta H30
+const I1 = (100 * 12 ** 3) / 12 - (450 * 9 ** 2) / 12; // cm⁴: 450 cm² de vacíos de 0,75·h de alto
+// Fuerza de los cordones: T·(9 − a/2) = 1,6·Madm con a = T/(0,85·f'c·b)
+const T = (() => { const k = 0.85 * 30 * MPA * 100; return k * (9 - Math.sqrt(81 - (2 * 1.6 * 142400) / k)); })();
+const PE = 0.65 * T;
+// Sección compuesta con la capa transformada
+const n = Math.sqrt(25 / 30), A2 = 500 * n;
+const Y = (750 * 6 + A2 * 14.5) / (750 + A2);
+const IC = I1 + 750 * (Y - 6) ** 2 + (100 * n * 125) / 12 + A2 * (14.5 - Y) ** 2;
 
-describe("catálogos", () => {
-  it("tienen las cantidades esperadas y ninguna loseta repetida", () => {
+describe("catálogo", () => {
+  it("24 losetas, ninguna repetida", () => {
     expect(SHAP_CATALOG).toHaveLength(24);
-    for (const lista of [SHAP_CATALOG]) {
-      const claves = lista.map((s) => `${s.type}|${s.series}`);
-      expect(new Set(claves).size).toBe(claves.length);
+    expect(new Set(SHAP_CATALOG.map((s) => `${s.type}|${s.series}`)).size).toBe(24);
+  });
+
+  it("el momento admisible y el pretensado crecen con la serie; el peso y el espesor son del tipo", () => {
+    for (const tipo of new Set(SHAP_CATALOG.map((s) => s.type))) {
+      const series = SHAP_CATALOG.filter((s) => s.type === tipo).sort((a, b) => a.series - b.series);
+      series.forEach((s, i) => {
+        if (i > 0) {
+          expect(s.madm, `${tipo}-${s.series}`).toBeGreaterThan(series[i - 1].madm);
+          expect(s.prestressForce, `${tipo}-${s.series}`).toBeGreaterThan(series[i - 1].prestressForce);
+        }
+        expect(s.weight).toBe(series[0].weight);
+        expect(s.thickness).toBe(tipo === "SHAP30" ? 9.5 : Number(tipo.replace(/\D/g, "")));
+      });
     }
   });
 
-  it("el momento admisible crece con la serie dentro de cada tipo, y el peso y el espesor son del tipo", () => {
-    for (const lista of [SHAP_CATALOG]) {
-      const porTipo = new Map<string, typeof lista>();
-      lista.forEach((s) => porTipo.set(s.type, [...(porTipo.get(s.type) ?? []), s]));
-      for (const [tipo, series] of porTipo) {
-        const ordenadas = [...series].sort((a, b) => a.series - b.series);
-        ordenadas.forEach((s, i) => {
-          if (i > 0) expect(s.madm, `${tipo} serie ${s.series}`).toBeGreaterThan(ordenadas[i - 1].madm);
-          expect(s.weight).toBe(series[0].weight);
-          expect(s.thickness).toBe(series[0].thickness);
-        });
-        expect(series[0].thickness).toBe(tipo === "SHAP30" ? 9.5 : Number(tipo.replace(/\D/g, "")));
-      }
-    }
+  it("propiedades estimadas de LH12-2: área del peso, inercia sin los alvéolos y pretensado del equilibrio en rotura", () => {
+    cerca(BASE.area, 750);
+    cerca(BASE.inertia, I1);
+    cerca(BASE.eccentricity, 3);
+    cerca(BASE.tendonForce, T);
+    cerca(BASE.prestressForce, PE);
+    expect(T).toBeCloseTo(26857, 0);
   });
 
-  it("el área sale del peso propio de la ficha (hormigón de 2400 kg/m³) y la inercia se escala con el mismo factor de vacíos", () => {
-    for (const s of SHAP_CATALOG) {
-      cerca(s.area, (s.weight / 2400) * 10000);
-      const vacios = s.area / (100 * s.thickness);
-      expect(vacios).toBeGreaterThan(0.5);
-      expect(vacios).toBeLessThan(0.75);
-      cerca(s.inertia, (vacios * 100 * s.thickness ** 3) / 12);
-      cerca(s.eccentricity, s.thickness / 2 - 3);
-      expect(s.prestressForce).toBe(15000 + s.series * 6000 + s.thickness * 500);
+  it("bajo el Madm la fibra inferior queda cerca de 0,5·√f'c, la tracción admisible en servicio (LH12-2 a LH30-2)", () => {
+    for (const s of SHAP_CATALOG.filter((x) => x.thickness >= 12 && !(x.type === "LH12" && x.series === 1))) {
+      const S = s.inertia / (s.thickness / 2);
+      const sigma = (s.madm * 100) / S - s.prestressForce * (1 / s.area + s.eccentricity / S); // tracción, kg/cm²
+      expect(sigma / (Math.sqrt(30) * MPA), `${s.type}-${s.series}`).toBeGreaterThan(0.3);
+      expect(sigma / (Math.sqrt(30) * MPA), `${s.type}-${s.series}`).toBeLessThan(0.7);
     }
   });
 });
 
-describe("caso por defecto (SHAP LH12 serie 2, 4,5 m, capa de 5 cm H25)", () => {
-  const r = calculateSlab(DEFAULT_INPUTS);
+describe("caso por defecto (SHAP 60 LH-12-2, 4,50 m, capa de 5 cm H25)", () => {
+  const r = calc();
 
-  it("cargas: pp 180 + capa 120 + muerta 150 = 450 kg/m; u = 1,2·450 + 1,6·200 = 860 kg/m", () => {
-    expect(r.details!.loads.w_slab).toBeCloseTo(180, 6);
-    expect(r.details!.loads.w_topping).toBeCloseTo(0.05 * CONCRETE_DENSITY, 6);
-    expect(r.details!.loads.w_dead_add).toBeCloseTo(150, 6);
-    expect(r.details!.loads.w_live).toBeCloseTo(200, 6);
-    expect(r.details!.loads.w_u).toBeCloseTo(860, 6);
+  it("cargas: 180 + 120 + 150 = 450 kg/m; qu = 1,2·450 + 1,6·200 = 860 kg/m", () => {
+    expect(r.loads).toMatchObject({ self: 180, dead: 150, live: 200, combination: "1,2·D + 1,6·L" });
+    cerca(r.loads.topping, 120);
+    cerca(r.loads.permanent, 450);
+    cerca(r.loads.ultimate, 860);
   });
 
-  it("esfuerzos con la luz de cálculo L+0,10: M = wL²/8 y V = wL/2", () => {
+  it("esfuerzos con la luz de cálculo 4,60 m", () => {
+    cerca(r.designSpan, L);
     cerca(r.forces.momentService, (650 * L * L) / 8);
     cerca(r.forces.momentUltimate, (860 * L * L) / 8);
     cerca(r.forces.shearUltimate, (860 * L) / 2);
-    expect(r.forces.momentUltimate).toBeCloseTo(2274.7, 1);
   });
 
-  it("resultado coherente: aprueba las 6 verificaciones y no pide puntales", () => {
-    expect(r.checks.map((c) => c.label)).toEqual([
-      "Flexión (Mu vs φMn)", "Corte Vertical (Vu vs φVn)", "Corte Horizontal (Rasante)", "Etapa Constructiva", "Flecha Activa",
-      "Servicio (M vs Madm del catálogo)",
+  it("aprueba todas las verificaciones, sin puntales; las que dependen de valores estimados van marcadas", () => {
+    expect(r.checks.map((c) => [c.label, !!c.estimated])).toEqual([
+      ["Flexión (Mu vs φMn)", false],
+      ["Servicio con capa (M equivalente vs Madm)", true],
+      ["Corte vertical (Vu vs φVn)", true],
+      ["Corte horizontal losa-capa (Vu vs φVnh)", false],
+      ["Etapa constructiva (hormigonado de la capa)", false],
+      ["Flecha activa (L/480)", true],
+      ["Flecha inmediata por sobrecarga (L/360)", true],
     ]);
-    expect(r.checks.every((c) => c.passed)).toBe(true);
-    expect(r.composite.shoredRequired).toBe(false);
-  });
-});
-
-describe("luz de cálculo según el fabricante", () => {
-  it("SHAP usa L+0,10 m, igual en SHAP 60 y SHAP 120 (misma tabla por metro de ancho)", () => {
-    for (const line of ["SHAP 60", "SHAP 120"]) {
-      const shap = calculateSlab(sinCapa({ selection: { line, type: "LH12", series: 2 }, loads: { deadLoad: 0, liveLoad: 0 } }));
-      cerca(shap.forces.momentService, (BASE.weight * (4.6 * 4.6)) / 8);
-    }
+    expect(r.checks.filter((c) => !c.passed)).toEqual([]);
+    expect(r.topping).toMatchObject({ shoringRequired: false, shored: false });
   });
 });
 
 describe("combinación de cargas", () => {
-  it("la carga viva entra con 1,6 y la muerta con 1,2", () => {
-    const a = calculateSlab(con({ loads: { deadLoad: 100, liveLoad: 100 } })).details!.loads.w_u;
-    cerca(calculateSlab(con({ loads: { deadLoad: 100, liveLoad: 200 } })).details!.loads.w_u - a, 1.6 * 100);
-    cerca(calculateSlab(con({ loads: { deadLoad: 200, liveLoad: 100 } })).details!.loads.w_u - a, 1.2 * 100);
+  const qu = (deadLoad: number, liveLoad: number) => calc({ loads: { deadLoad, liveLoad } }).loads;
+  it("1,2·D + 1,6·L, o 1,4·D si es mayor (sobrecarga menor que D/8)", () => {
+    cerca(qu(150, 200).ultimate, 1.2 * 450 + 1.6 * 200);
+    cerca(qu(700, 100).ultimate, 1.4 * 1000);
+    expect(qu(700, 100).combination).toBe("1,4·D");
+    cerca(qu(700, 125).ultimate, 1.2 * 1000 + 1.6 * 125); // D/8: dan lo mismo
   });
 });
 
-describe("capacidad a flexión", () => {
-  it("sin capa de compresión: Mn = 1,6·Madm y φ = 0,9 (CIRSOC 201, sección controlada por tracción)", () => {
-    const r = calculateSlab(sinCapa());
-    cerca(r.capacity.baseMadm, BASE.madm);
-    cerca(r.capacity.compositeMn, 1.6 * BASE.madm);
-    expect(r.capacity.phiMn).toBeCloseTo(0.9 * r.capacity.compositeMn, 9);
-    expect(r.details!.coeffs.phi_flexure).toBe(0.9);
-    const flex = r.checks.find((c) => c.label.startsWith("Flexión"))!;
-    expect(flex.limit).toBeCloseTo(r.capacity.phiMn, 9);
+describe("flexión", () => {
+  it("sin capa: Mn = 1,6·Madm y φ = 0,9", () => {
+    const { capacity } = sinCapa();
+    cerca(capacity.Mn, 1.6 * 1424);
+    cerca(capacity.phiMn, 0.9 * 1.6 * 1424);
   });
 
-  it("con capa: brazo interno aumentado, Mn = T·(h+t−0,03 − a/2) con a = T/(0,85·f'c·b)", () => {
-    const fc = 25e6;
-    const h = BASE.thickness / 100;
-    const T = (1.6 * BASE.madm * GRAVITY) / (0.85 * (h - 0.025));
-    const a = T / (0.85 * fc * 1.0);
-    const esperado = (T * (h + 0.05 - 0.03 - a / 2)) / GRAVITY;
-    cerca(calculateSlab(DEFAULT_INPUTS).capacity.compositeMn, esperado);
+  it("con capa: la misma T con más brazo, T·(h + t − 3 − a/2) y el bloque en la capa", () => {
+    const { capacity } = calc();
+    const a = T / (0.85 * 25 * MPA * 100);
+    cerca(capacity.a, a);
+    cerca(capacity.Mn, (T * (14 - a / 2)) / 100);
   });
 
-  it("la capa mejora la capacidad y un hormigón de capa más resistente la mejora un poco más", () => {
-    const sin = calculateSlab(sinCapa()).capacity.compositeMn;
-    const h25 = calculateSlab(con({ materials: { concreteGrade: 25 } })).capacity.compositeMn;
-    const h35 = calculateSlab(con({ materials: { concreteGrade: 35 } })).capacity.compositeMn;
-    expect(sin).toBeLessThan(h25);
-    expect(h25).toBeLessThan(h35);
+  it("si el bloque no entra en la capa, el resto comprime la loseta", () => {
+    const s = SHAP_CATALOG.find((x) => x.type === "LH30" && x.series === 2)!;
+    const r = calc({ selection: { type: "LH30", series: 2 }, geometry: { span: 8, toppingThickness: 0.03 }, materials: { concreteGrade: 20 } });
+    const kc = 0.85 * 20 * MPA * 100, ks = 0.85 * 30 * MPA * 100;
+    const C1 = kc * 3, C2 = s.tendonForce - C1;
+    expect(C2).toBeGreaterThan(0); // premisa del caso
+    cerca(r.capacity.Mn, (C1 * (30 - 1.5) + C2 * (30 - 3 - C2 / ks / 2)) / 100);
   });
 
-  it("crece con la serie", () => {
-    const m = [1, 2, 3, 4].map((s) => calculateSlab(con({ selection: { type: "LH12", series: s } })).capacity.compositeMn);
-    expect([...m].sort((a, b) => a - b)).toEqual(m);
-  });
-});
-
-describe("sección compuesta", () => {
-  it("sin capa la inercia compuesta es la de la loseta", () => {
-    const d = calculateSlab(sinCapa()).details!;
-    cerca(d.section.I_comp, d.section.I_base);
-    cerca(d.section.I_base, BASE.inertia);
-    expect(d.section.n_ratio).toBe(1);
-  });
-
-  it("con capa: relación modular √(25/30), fibra neutra entre h/2 y h+t, mayor inercia", () => {
-    const d = calculateSlab(DEFAULT_INPUTS).details!;
-    cerca(d.section.n_ratio, Math.sqrt(25 / 30));
-    cerca(d.section.b_eff, 100 * Math.sqrt(25 / 30));
-    expect(d.section.y_bot).toBeGreaterThan(BASE.thickness / 2);
-    expect(d.section.y_bot).toBeLessThan(BASE.thickness + 5);
-    expect(d.section.I_comp).toBeGreaterThan(d.section.I_base);
-  });
-
-  it("con capa del mismo hormigón que la loseta (H30) la sección transformada es la suma geométrica", () => {
-    const d = calculateSlab(con({ materials: { concreteGrade: 30 } })).details!;
-    const h = 12, t = 5, A1 = BASE.area, A2 = 100 * t;
-    const y = (A1 * (h / 2) + A2 * (h + t / 2)) / (A1 + A2);
-    cerca(d.section.y_bot, y);
-    const I = BASE.inertia + A1 * (y - h / 2) ** 2 + (100 * t ** 3) / 12 + A2 * (h + t / 2 - y) ** 2;
-    cerca(d.section.I_comp, I);
-  });
-});
-
-describe("flechas", () => {
-  const r = calculateSlab(DEFAULT_INPUTS);
-  const d = r.details!;
-  const Ipp = BASE.inertia / 1e8; // m4
-  const Icomp = d.section.I_comp / 1e8;
-  const dd = (w_kgm: number, I: number) => (5 * w_kgm * GRAVITY * L ** 4) / (384 * E_LOSETA * I);
-
-  it("contraflecha del pretensado: Pe·e·L²/(8EI)", () => {
-    cerca(r.deflections.camber, 100 * ((BASE.prestressForce * GRAVITY * (BASE.eccentricity / 100) * L ** 2) / (8 * E_LOSETA * Ipp)), 1e-9);
-    expect(r.deflections.camber).toBeCloseTo(1.1084, 3);
-  });
-
-  it("flecha instantánea: pp y capa con la inercia de la loseta, muerta adicional y viva con la compuesta", () => {
-    cerca(r.deflections.instantDead, 100 * (dd(180, Ipp) + dd(120, Ipp) + dd(150, Icomp)), 1e-9);
-    cerca(r.deflections.instantLive, 100 * dd(200, Icomp), 1e-9);
-  });
-
-  it("flecha activa = viva + λ·(sostenida − contraflecha), con λ = 2, y es la que se verifica contra L/480", () => {
-    const sostenida = r.deflections.instantDead / 100;
-    const activa = r.deflections.instantLive / 100 + 2 * (sostenida - r.deflections.camber / 100);
-    cerca(r.deflections.activeDeflection, activa * 100, 1e-9);
-    cerca(r.deflections.limits.l480, (L * 100) / 480);
-    cerca(r.deflections.limits.l240, (L * 100) / 240);
-    const chequeo = r.checks.find((c) => c.label === "Flecha Activa")!;
-    expect(chequeo.passed).toBe(Math.abs(r.deflections.activeDeflection) <= r.deflections.limits.l480);
-  });
-
-  it("la flecha viva crece con la luz a la cuarta potencia", () => {
-    const a = calculateSlab(con({ geometry: { span: 4 } })).deflections.instantLive;
-    const b = calculateSlab(con({ geometry: { span: 5 } })).deflections.instantLive;
-    cerca(b / a, (5.1 / 4.1) ** 4, 1e-9);
-  });
-});
-
-describe("corte vertical", () => {
-  const r = calculateSlab(DEFAULT_INPUTS);
-
-  it("diagrama de media luz con 41 puntos: Vu(0) = wuL/2 y Vu = 0 en el centro", () => {
-    expect(r.shearData).toHaveLength(41);
-    cerca(r.shearData[0].Vu, (860 * L) / 2, 1e-4);
-    expect(Math.abs(r.shearData[40].Vu)).toBeLessThan(1e-6);
-    cerca(r.shearData[40].x, L / 2, 1e-3);
-  });
-
-  it("φVcw = 0,75·(0,29√f'c + 0,3·fpc)·bw·dp con f'c = 30 MPa", () => {
-    const fpc = (BASE.prestressForce * GRAVITY) / (BASE.area / 1e4) / 1e6; // MPa
-    const esperado = (0.75 * (0.29 * Math.sqrt(30) + 0.3 * fpc) * 0.22 * (0.17 - 0.03) * 1e6) / GRAVITY;
-    cerca(r.shearData[0].Vcw, esperado, 1e-4);
-    expect(esperado).toBeCloseTo(6790.6, 1);
-  });
-
-  it("la resistencia de diseño nunca supera φVcw ni φVci, y φ = 0,75", () => {
-    for (const p of r.shearData) {
-      expect(p.phiVn).toBeLessThanOrEqual(Math.min(p.Vcw, p.Vci) + 1e-6);
-      expect(p.phiVn).toBeGreaterThan(0);
+  it("todas las series: la capa nunca baja la resistencia y crece con su hormigón", () => {
+    for (const s of catalogForLine("SHAP 60")) {
+      const selection = { type: s.type, series: s.series };
+      const sin = sinCapa({ selection }).capacity.Mn;
+      const h20 = calc({ selection, materials: { concreteGrade: 20 } }).capacity.Mn;
+      const h35 = calc({ selection, materials: { concreteGrade: 35 } }).capacity.Mn;
+      expect(h20, s.type).toBeGreaterThan(sin);
+      expect(h35, s.type).toBeGreaterThan(h20);
     }
-    expect(r.details!.coeffs.phi_shear).toBe(0.75);
-  });
-
-  it("la sección crítica (h/2 del apoyo) coincide con el diagrama", () => {
-    const x = 0.17 / 2;
-    const chequeo = r.checks.find((c) => c.label.startsWith("Corte Vertical"))!;
-    cerca(chequeo.value, 860 * (L / 2 - x), 2e-2); // 40 puntos: se toma el más cercano a h/2
   });
 });
 
-describe("corte horizontal (rasante) de la capa", () => {
-  const lim = (rugosa: boolean) =>
-    calculateSlab(con({ geometry: { isRoughSurface: rugosa } })).checks.find((c) => c.label.startsWith("Corte Horizontal"))!.limit;
-
-  it("superficie rugosa 0,55 MPa frente a lisa 0,20 MPa: relación 2,75", () => {
-    cerca(lim(true) / lim(false), 0.55 / 0.2);
+describe("sección que resiste", () => {
+  it("sin capa es la loseta sola", () => {
+    const { section } = sinCapa();
+    cerca(section.I, I1);
+    cerca(section.yBot, 6);
+    cerca(section.Sb, I1 / 6);
+    expect(section.n).toBe(1);
   });
 
-  it("φVnh = 0,75·ν·bv·d con d = h + t − 0,03", () => {
-    cerca(lim(false), (0.75 * 0.2e6 * 1.0 * (0.12 + 0.05 - 0.03)) / GRAVITY, 1e-9);
+  it("con capa: transformada con n = √(25/30)", () => {
+    const { section } = calc();
+    cerca(section.n, n);
+    cerca(section.yBot, Y);
+    cerca(section.I, IC);
+    cerca(section.Sb, IC / Y);
+    cerca(section.SbSlab, I1 / 6);
+  });
+});
+
+describe("servicio contra el Madm de la ficha", () => {
+  it("sin capa: (peso + cargas)·L²/8 ≤ Madm", () => {
+    const c = check(sinCapa({ loads: { deadLoad: 0, liveLoad: 300 } }), "Servicio");
+    cerca(c.value, (480 * L * L) / 8);
+    expect(c).toMatchObject({ limit: 1424, passed: true });
+    expect(c.estimated).toBeUndefined();
   });
 
-  it("sin capa no corresponde y no puede fallar", () => {
-    const c = calculateSlab(sinCapa()).checks.find((x) => x.label.startsWith("Corte Horizontal"))!;
-    expect(c.passed).toBe(true);
-    expect(c.info).toBe("N/A");
+  it("falla apenas supera el Madm aunque la flexión mayorada todavía pase", () => {
+    // q = 100 y 6,40 m: 280·6,5²/8 = 1479 > 1424, pero 1,2·180 + 1,6·100 = 376 → 1986 < 0,9·1,6·1424 = 2051
+    const r = sinCapa({ geometry: { span: 6.4 }, loads: { deadLoad: 0, liveLoad: 100 } });
+    expect(check(r, "Servicio")).toMatchObject({ passed: false, info: "Supera el Madm del catálogo" });
+    expect(check(r, "Flexión").passed).toBe(true);
+  });
+
+  it("alrededor de la luz máxima de la ficha (5,38 m, redondeada al cm) pasa de verificar a no verificar", () => {
+    const uso = (span: number) => { const c = check(sinCapa({ geometry: { span }, loads: { deadLoad: 0, liveLoad: 200 } }), "Servicio"); return c.value / c.limit; };
+    expect(uso(5.37)).toBeGreaterThan(0.99);
+    expect(uso(5.37)).toBeLessThanOrEqual(1);
+    expect(uso(5.39)).toBeGreaterThan(1);
+  });
+
+  it("con capa: la tracción inferior, M1/S1 + M2/Sb, no pasa la de la loseta sola bajo su Madm", () => {
+    const S1 = I1 / 6, Sb = IC / Y, k = (L * L) / 8;
+    cerca(check(calc(), "Servicio").value, 300 * k + (350 * k * S1) / Sb); // la loseta carga su peso y la capa
+    cerca(check(calc({ geometry: { shored: true } }), "Servicio").value, 180 * k + (470 * k * S1) / Sb); // apuntalada, solo su peso
+  });
+});
+
+describe("corte vertical (22.5.6.3)", () => {
+  const r = calc();
+  const S1 = I1 / 6, Sb = IC / Y, yc = Y - 6, web = 22 * 14, raiz = Math.sqrt(30) * MPA;
+
+  it("en la sección crítica, a h/2 de la cara del apoyo, con el pretensado transferido en parte", () => {
+    const x = 0.05 + 0.17 / 2;
+    const s = r.shear.critical;
+    cerca(s.x, x);
+    cerca(s.transfer, (x + 0.02) / 0.475); // pieza 2 cm más allá del apoyo teórico; transferencia 50·9,5 mm
+    cerca(s.Vu, 860 * (2.3 - x));
+    const m = ((x * (L - x)) / 2) * 100; // momento por kg/m², en kg·cm
+    const P = PE * s.transfer;
+    const fpc = P / 750 - (P * 3 * yc) / I1 + (300 * m * yc) / I1;
+    cerca(s.fpc, fpc);
+    cerca(s.Vcw, (0.29 * raiz + 0.3 * fpc) * web);
+  });
+
+  it("lejos del apoyo: Vci con el momento de fisuración de la sección compuesta", () => {
+    const { x, Vci, Mcre, Vd, phiVn, transfer } = r.shear.worst;
+    expect(transfer).toBe(1); // premisa: pretensado completo
+    const m = ((x * (L - x)) / 2) * 100;
+    const fd = (300 * m) / S1 + (150 * m) / Sb;
+    const mcre = (Sb * (0.5 * raiz + PE * (1 / 750 + 3 / S1) - fd)) / 100;
+    cerca(Mcre, mcre);
+    cerca(Vd, 450 * (2.3 - x));
+    cerca(Vci, 0.05 * raiz * web + Vd + ((L - 2 * x) / (x * (L - x))) * mcre);
+    cerca(phiVn, 0.75 * Vci);
+  });
+
+  it("la verificación toma la sección más exigida del diagrama", () => {
+    const c = check(r, "Corte vertical");
+    const uso = c.value / c.limit;
+    for (const p of r.shearData.filter((q) => q.x >= r.shear.critical.x)) expect(p.Vu / p.phiVn).toBeLessThanOrEqual(uso + 1e-3);
+    expect(r.shearData).toHaveLength(41);
+    cerca(r.shearData[0].Vu, 860 * 2.3);
+    expect(Math.abs(r.shearData[40].Vu)).toBeLessThan(1e-9);
+  });
+});
+
+describe("corte horizontal losa-capa", () => {
+  const limite = (isRoughSurface: boolean) => check(calc({ geometry: { isRoughSurface } }), "Corte horizontal").limit;
+  it("φVnh = 0,75·ν·b·d con 0,55 MPa (rugosa) o 0,20 MPa (lisa)", () => {
+    cerca(limite(true), 0.75 * 0.55 * MPA * 100 * 14);
+    cerca(limite(false), 0.75 * 0.2 * MPA * 100 * 14);
+  });
+  it("sin capa no corresponde: no figura, ni la etapa constructiva", () => {
+    const r = sinCapa();
+    expect(r.checks.some((c) => /Corte horizontal|Etapa/.test(c.label))).toBe(false);
+    expect(r.topping).toBeUndefined();
   });
 });
 
 describe("etapa constructiva", () => {
-  const momentoConst = (span: number, e: number) => {
-    const Lc = span + 0.1;
-    const w = 1.2 * BASE.weight + 1.6 * (e * CONCRETE_DENSITY) + 1.6 * 100;
-    return (w * Lc * Lc) / 8;
-  };
-
-  it("momento de obra = (1,2·pp + 1,6·capa + 1,6·100 kg/m²)·L²/8 frente a φ·1,6·Madm con φ = 0,9", () => {
-    const r = calculateSlab(DEFAULT_INPUTS);
-    const c = r.checks.find((x) => x.label === "Etapa Constructiva")!;
-    cerca(c.value, momentoConst(4.5, 0.05));
-    cerca(c.limit, 0.9 * 1.6 * BASE.madm);
-    expect(c.passed).toBe(momentoConst(4.5, 0.05) <= 0.9 * 1.6 * BASE.madm);
+  it("sin puntales: la loseta sola con la capa fresca y 100 kg/m² de operarios, última o de servicio", () => {
+    const k = (L * L) / 8;
+    const ult = ((1.2 * 180 + 1.6 * 220) * k) / (0.9 * 1.6 * 1424), serv = (400 * k) / 1424;
+    const c = check(calc(), "Etapa");
+    cerca(c.value / c.limit, Math.max(ult, serv));
   });
 
-  it("pide puntales cuando el momento de obra supera la capacidad de la loseta sola, y avisa", () => {
-    const i = con({ geometry: { span: 6.5 } });
-    expect(momentoConst(6.5, 0.05)).toBeGreaterThan(0.9 * 1.6 * BASE.madm); // premisa del caso
-    const r = calculateSlab(i);
-    expect(r.composite.shoredRequired).toBe(true);
-    const c = r.checks.find((x) => x.label === "Etapa Constructiva")!;
-    expect(c.passed).toBe(false);
-    expect(c.info).toBe("REQUIERE PUNTALES");
+  it("si no alcanza lo avisa; con la línea de puntales la capa carga dos tramos continuos (9/128·q·(L/2)²)", () => {
+    const geometry = { span: 5.4, toppingThickness: 0.06 };
+    const Lc = 5.5, wet = 0.06 * 2400 + 100;
+    const sin = calc({ geometry });
+    expect(((180 + wet) * Lc * Lc) / 8).toBeGreaterThan(1424); // premisa del caso
+    expect(check(sin, "Etapa")).toMatchObject({ passed: false, info: "Requiere una línea de puntales al centro" });
+    expect(sin.topping).toMatchObject({ shoringRequired: true, shored: false });
+    const con1 = calc({ geometry: { ...geometry, shored: true } });
+    const c = check(con1, "Etapa");
+    const k = (Lc * Lc) / 8, kp = (9 / 128) * (Lc / 2) ** 2;
+    cerca(c.value / c.limit, Math.max((1.2 * 180 * k + 1.6 * wet * kp) / (0.9 * 1.6 * 1424), (180 * k + wet * kp) / 1424));
+    expect(c.passed).toBe(true);
+    cerca(con1.topping!.shoreLoad, 1.25 * wet * (Lc / 2)); // reacción central de dos tramos
   });
 
-  it("sin capa no hay etapa constructiva que verificar", () => {
-    expect(calculateSlab(sinCapa({ geometry: { span: 6.5 } })).checks.find((x) => x.label === "Etapa Constructiva")!.passed).toBe(true);
+  it("sin capa el apuntalamiento guardado no cambia nada", () => {
+    expect(sinCapa({ geometry: { shored: true } })).toEqual(sinCapa());
   });
 });
 
-describe("malla de retracción (0,0018·b·t)", () => {
-  const malla = (t: number) => calculateSlab(con({ geometry: { toppingThickness: t } })).composite;
+describe("flechas", () => {
+  const Lcm = 460;
+  const delta = (q: number, I: number) => (5 * (q / 100) * Lcm ** 4) / (384 * E * I);
+  const contraflecha = (PE * 3 * Lcm ** 2) / (8 * E * I1);
+
+  it("contraflecha Pe·e·L²/(8·E·I); peso y capa sobre la loseta, el resto sobre la compuesta", () => {
+    const { deflections: d } = calc();
+    cerca(d.camber, contraflecha);
+    cerca(d.instantDead, delta(300, I1) + delta(150, IC));
+    cerca(d.instantLive, delta(200, IC));
+    cerca(calc({ geometry: { shored: true } }).deflections.instantDead, delta(180, I1) + delta(270, IC));
+  });
+
+  it("activa: diferida = 2·(permanentes − contraflecha), con la sobrecarga si la aumenta", () => {
+    const { deflections: d } = calc();
+    const diferida = 2 * (delta(300, I1) + delta(150, IC) - contraflecha);
+    cerca(d.longTerm, diferida);
+    cerca(d.active, diferida + delta(200, IC)); // las dos hacia abajo
+    cerca(d.limitActive, 460 / 480);
+    cerca(d.limitLive, 460 / 360);
+  });
+
+  it("si la losa sigue subiendo la sobrecarga la alivia: gobierna la diferida sola, en valor absoluto", () => {
+    const r = sinCapa({ selection: { type: "LH30", series: 2 }, geometry: { span: 6.5 } });
+    expect(r.deflections.longTerm).toBeLessThan(0);
+    expect(r.deflections.active).toBe(r.deflections.longTerm);
+    const c = check(r, "Flecha activa");
+    expect(c.passed).toBe(-r.deflections.active <= r.deflections.limitActive);
+    expect(c.passed).toBe(false);
+    expect(c.info).toMatch(/subiendo/);
+  });
+});
+
+describe("malla de retracción (0,0018·100·t)", () => {
   it.each([
     [0.05, 0.9, "Q131 (Ø5 c/15)"],
     [0.07, 1.26, "Q131 (Ø5 c/15)"],
     [0.08, 1.44, "Q188 (Ø6 c/15)"],
-    [0.1, 1.8, "Q188 (Ø6 c/15)"],
     [0.12, 2.16, "Q335 (Ø8 c/15)"],
-    [0.18, 3.24, "Q335 (Ø8 c/15)"],
     [0.2, 3.6, "Q524 (Ø10 c/15)"],
-    [0.28, 5.04, "Q524 (Ø10 c/15)"],
     [0.3, 5.4, "Especial (>Q524)"],
-  ])("capa de %f m -> %f cm²/m -> %s", (t, area, nombre) => {
-    cerca(malla(t).minMeshArea, area, 1e-9);
-    expect(malla(t).suggestedMesh).toBe(nombre);
-  });
-
-  it("sin capa no hay malla", () => {
-    const r = calculateSlab(sinCapa()).composite;
-    expect(r.minMeshArea).toBe(0);
-    expect(r.suggestedMesh).toBe("");
+  ])("capa de %f m → %f cm²/m → %s", (toppingThickness, area, nombre) => {
+    const t = calc({ geometry: { toppingThickness } }).topping!;
+    cerca(t.meshArea, area);
+    expect(t.mesh).toBe(nombre);
   });
 });
 
 describe("diagramas", () => {
-  const r = calculateSlab(DEFAULT_INPUTS);
-  it("momento nulo en los apoyos y máximo wL²/8 en el centro; cortante antisimétrico", () => {
+  it("momento nulo en los apoyos y máximo en el centro; corte antisimétrico", () => {
+    const r = calc();
     expect(r.chartData).toHaveLength(41);
-    expect(r.chartData[0].moment).toBe(0);
-    expect(r.chartData[40].moment).toBe(0);
-    cerca(r.chartData[20].moment, r.forces.momentUltimate, 1e-4);
-    cerca(r.chartData[0].shear, -r.chartData[40].shear, 1e-4);
-    expect(Math.max(...r.chartData.map((p) => p.moment))).toBe(r.chartData[20].moment);
+    cerca(r.chartData[0].moment, 0);
+    cerca(r.chartData[40].moment, 0);
+    cerca(r.chartData[20].moment, r.forces.momentUltimate);
+    cerca(r.chartData[0].shear, -r.chartData[40].shear);
   });
 });
 
 describe("robustez", () => {
-  it("una loseta inexistente devuelve un resultado vacío en vez de fallar", () => {
-    const r = calculateSlab(con({ selection: { type: "XX99", series: 9 } }));
-    expect(r.slabProperties).toBeUndefined();
-    expect(r.checks).toEqual([]);
-    expect(r.forces.momentUltimate).toBe(0);
-    // una loseta que la línea no fabrica: SHAP 120 no tiene LH10
-    expect(calculateSlab(con({ selection: { line: "SHAP 120", type: "LH10", series: 1 } })).slabProperties).toBeUndefined();
+  it("una loseta que no existe o que la línea no fabrica no da resultado", () => {
+    expect(calculateSlab(con({ selection: { type: "XX99", series: 9 } }))).toBeUndefined();
+    expect(calculateSlab(con({ selection: { line: "SHAP 120", type: "LH10", series: 1 } }))).toBeUndefined();
   });
 
-  it("todas las losetas de las tres líneas dan números finitos con y sin capa, de 1 a 9 m", () => {
-    const finito = (x: unknown): boolean =>
-      typeof x === "number" ? Number.isFinite(x) : Array.isArray(x) ? x.every(finito)
-        : x && typeof x === "object" ? Object.values(x).every(finito) : true;
-    for (const marca of SHAP_LINES) {
-      for (const s of catalogForLine(marca)) {
-        for (const span of [1, 2.5, 4.5, 7, 9]) {
-          for (const hasTopping of [true, false]) {
-            const r = calculateSlab(con({ selection: { line: marca, type: s.type, series: s.series }, geometry: { span, hasTopping } }));
-            expect(finito(r), `${marca} ${s.type}/${s.series} L=${span} capa=${hasTopping}`).toBe(true);
+  it("todas las losetas dan números finitos y verificaciones coherentes, con y sin capa, de 0,5 a 20 m", () => {
+    for (const line of SHAP_LINES) {
+      for (const s of catalogForLine(line)) {
+        for (const span of [0.5, 2.5, 4.5, 9, 20]) {
+          for (const geometry of [{ hasTopping: false }, { hasTopping: true }, { hasTopping: true, shored: true }]) {
+            const r = calculateSlab({ ...con({ selection: { line, type: s.type, series: s.series }, geometry: { span, ...geometry } }), cantilever: { length: 1, edgeLoad: 100 } })!;
+            const caso = `${line} ${s.type}/${s.series} L=${span} ${JSON.stringify(geometry)}`;
+            for (const c of r.checks) {
+              expect(Number.isFinite(c.value) && Number.isFinite(c.limit), `${caso}: ${c.label}`).toBe(true);
+              if (c.passed) expect(Math.abs(c.value), `${caso}: ${c.label}`).toBeLessThanOrEqual(c.limit + 1e-9);
+            }
+            for (const p of r.shearData) expect(Number.isFinite(p.Vu) && Number.isFinite(p.phiVn), caso).toBe(true);
           }
         }
       }
     }
   });
 
-  it("más luz o más carga nunca mejoran el resultado: el momento de cálculo es monótono", () => {
-    const mu = (span: number, live: number) => calculateSlab(con({ geometry: { span }, loads: { liveLoad: live } })).forces.momentUltimate;
-    expect(mu(3, 200)).toBeLessThan(mu(4, 200));
-    expect(mu(4, 200)).toBeLessThan(mu(4, 400));
-  });
-
-  it("coherencia de cada verificación: pasa si y solo si el valor no supera el límite (las condicionadas a la capa aparte)", () => {
-    for (const span of [2, 4.5, 6, 8]) {
-      for (const live of [100, 300, 800]) {
-        const r = calculateSlab(con({ geometry: { span }, loads: { liveLoad: live } }));
-        for (const c of r.checks) {
-          if (c.label.startsWith("Flexión") || c.label.startsWith("Corte Vertical")) expect(c.passed).toBe(c.value <= c.limit);
-        }
-      }
+  it("más sobrecarga nunca mejora la flexión, el servicio ni el corte", () => {
+    const uso = (liveLoad: number, p: string) => { const c = check(calc({ loads: { liveLoad } }), p); return c.value / c.limit; };
+    for (const p of ["Flexión", "Servicio", "Corte vertical", "Corte horizontal"]) {
+      expect(uso(300, p), p).toBeGreaterThan(uso(200, p));
+      expect(uso(600, p), p).toBeGreaterThan(uso(300, p));
     }
-  });
-
-  describe("verificación de servicio contra el Madm del catálogo", () => {
-    const servicio = (r: ReturnType<typeof calculateSlab>) => r.checks.find((c) => c.label.startsWith("Servicio"))!;
-
-    it("sin capa compara (peso + sobrecarga)·L²/8 con el Madm de la ficha", () => {
-      const r = calculateSlab(sinCapa({ loads: { deadLoad: 0, liveLoad: 300 } }));
-      const c = servicio(r);
-      cerca(c.value, ((BASE.weight + 300) * L * L) / 8, 1e-9);
-      cerca(c.limit, BASE.madm, 1e-9);
-      expect(c.passed).toBe(true);
-    });
-
-    it("falla apenas se supera el Madm aunque la flexión mayorada todavía pase", () => {
-      // LH12-2 (Madm 1424, peso 180) con q = 100 y 6,40 m: M de servicio = 280·6,5²/8 = 1479 > 1424, pero
-      // Mu = 376·6,5²/8 = 1986 < φ·1,6·Madm = 2051. Con φ = 0,9 esa ventana existe solo si q < 1,5·peso propio.
-      const r = calculateSlab(sinCapa({ geometry: { span: 6.4 }, loads: { deadLoad: 0, liveLoad: 100 } }));
-      expect(servicio(r).passed).toBe(false);
-      expect(servicio(r).info).toMatch(/Madm/);
-      expect(r.checks.find((x) => x.label.startsWith("Flexión"))!.passed).toBe(true);
-    });
-
-    it("con la luz máxima de la ficha da el Madm y pasa; 5 cm más ya no", () => {
-      const justo = calculateSlab(sinCapa({ geometry: { span: 5.38 }, loads: { deadLoad: 0, liveLoad: 200 } }));
-      expect(servicio(justo).value / servicio(justo).limit).toBeGreaterThan(0.99);
-      expect(servicio(calculateSlab(sinCapa({ geometry: { span: 5.43 }, loads: { deadLoad: 0, liveLoad: 200 } }))).passed).toBe(false);
-    });
-
-    it("con capa de compresión en SHAP 60/120 no se aplica (N/A) porque la ficha no trae el Madm compuesto", () => {
-      const c = servicio(calculateSlab(con({ geometry: { span: 8 } })));
-      expect(c.passed).toBe(true);
-      expect(c.info).toMatch(/N\/A/);
-    });
-  });
-});
-
-describe("verificaciones estimadas", () => {
-  it("el corte vertical y la flecha se marcan como estimados; la flexión no", () => {
-    const r = calculateSlab(DEFAULT_INPUTS);
-    const marcadas = r.checks.filter((c) => c.estimated).map((c) => c.label);
-    expect(marcadas).toEqual(["Corte Vertical (Vu vs φVn)", "Flecha Activa"]);
-    expect(r.checks.find((c) => c.label.startsWith("Flexión"))!.estimated).toBeUndefined();
   });
 });

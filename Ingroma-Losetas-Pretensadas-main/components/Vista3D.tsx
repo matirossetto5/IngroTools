@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box } from 'lucide-react';
 import { CAMARA_INICIAL, Camara, Escena, proyectar } from '../utils/escena3d';
+import { Tarjeta } from './resultados';
 
 // Vista 3D del entrepiso en SVG (sin librerías). `Vista3DSvg` es estática: la usa la memoria (PDF/Word) con la cámara
 // inicial. `Vista3DCard` la hace interactiva: arrastrar gira, la rueda acerca, doble clic vuelve a la vista inicial.
@@ -48,11 +49,7 @@ export const Vista3DCard: React.FC<{ escena: Escena }> = ({ escena }) => {
     return () => el.removeEventListener('wheel', rueda);
   }, []);
   return (
-    <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-      <div className="flex items-center gap-2 mb-3 border-b pb-2">
-        <Box size={18} className="text-slate-600" />
-        <h3 className="font-semibold text-slate-800">Vista 3D</h3>
-      </div>
+    <Tarjeta icono={Box} titulo="Vista 3D">
       <div
         ref={caja}
         className="cursor-grab active:cursor-grabbing select-none touch-none rounded-lg overflow-hidden"
@@ -69,6 +66,6 @@ export const Vista3DCard: React.FC<{ escena: Escena }> = ({ escena }) => {
         <Vista3DSvg escena={escena} camara={cam} zoom={zoom} />
       </div>
       <p className="text-[11px] text-slate-500 mt-2">Arrastrá para girar · rueda para acercar · doble clic vuelve a la vista inicial. {VISTA_3D_NOTA}</p>
-    </div>
+    </Tarjeta>
   );
 };

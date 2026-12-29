@@ -4,7 +4,9 @@ import { CatalogEntry, InputState } from '../types';
 import { designation } from '../constants';
 import { SteelDeckInputs, SteelDeckResult } from '../utils/steelDeck';
 import { DECK } from '../steelDeck/alcor75';
-import { fmt } from '../utils/format';
+import { fmt, fmtMax } from '../utils/format';
+import { Tarjeta } from './resultados';
+import { shapSectionGeometry, slabWidth } from '../utils/alveolos';
 
 // Esquemas del caso dibujados con sus datos: corte transversal y esquema longitudinal de cada sistema.
 // Los cortes están a escala; en los esquemas longitudinales el espesor se dibuja ampliado para que se lea.
@@ -43,52 +45,17 @@ const Leader = ({ x, y, tx, ty, text, anchor = 'start' }: { x: number; y: number
   </g>
 );
 
-// Alvéolo de forma de estadio de área A y alto c. Vertical (ancho a ≤ c, semicírculos arriba y abajo):
-// k·a² − c·a + A = 0 con k = 1 − π/4. Si A supera el círculo de diámetro c (losas finas), horizontal: A = c·(a − c) + π·c²/4.
-export const stadiumArea = (a: number, c: number) => {
-  const m = Math.min(a, c);
-  return m * (Math.max(a, c) - m) + (Math.PI * m * m) / 4;
-};
-export const voidWidth = (A: number, c: number): number => {
-  if (A > (Math.PI * c * c) / 4) return (A - (Math.PI * c * c) / 4) / c + c; // más que un círculo de diámetro c
-  const k = 1 - Math.PI / 4;
-  return (c - Math.sqrt(c * c - 4 * k * A)) / (2 * k);
-};
-
-// Geometría del corte de una losa SHAP: alvéolos cuyo vacío total da el área de hormigón que sale del peso de la ficha
-export const shapSectionGeometry = (slab: CatalogEntry, width: number) => {
-  const h = slab.thickness; // cm
-  const b = width * 100; // cm
-  const n = Math.max(3, Math.round(b / 12)); // un alvéolo cada ~12 cm (la ficha dibuja 5 en la SHAP 60)
-  const pitch = b / n;
-  const voidArea = Math.max(0, (b * h - (slab.area * b) / 100) / n); // cm² por alvéolo
-  const c = Math.max(h - 2 * 2.0, h * 0.55); // alto del alvéolo: alas de ~2 cm
-  const a = Math.min(voidWidth(voidArea, Math.min(c, h * 0.75)), pitch - 2.5);
-  return { h, b, n, pitch, a, c: Math.min(c, h * 0.75) };
-};
-
-const Card = ({ title, children, note }: { title: string; children: React.ReactNode; note?: string }) => (
-  <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-    <div className="flex items-center gap-2 mb-3 border-b pb-2">
-      <PenTool size={18} className="text-slate-600" />
-      <h3 className="font-semibold text-slate-800">{title}</h3>
-    </div>
-    {children}
-    {note && <p className="text-[11px] text-slate-500 mt-2">{note}</p>}
-  </div>
-);
-
 // ---------- Losas SHAP ----------
 
 // Corte transversal: una losa entera y el arranque de las vecinas, con las juntas llenas, la capa y la malla
-export const ShapSection: React.FC<{ inputs: InputState; slab: CatalogEntry; mesh?: string }> = ({ inputs, slab, mesh }) => {
-  const width = inputs.selection.line === 'SHAP 120' ? 1.2 : 0.6;
+const ShapSection: React.FC<{ inputs: InputState; slab: CatalogEntry; mesh?: string }> = ({ inputs, slab, mesh }) => {
+  const width = slabWidth(inputs.selection.line);
   const g = shapSectionGeometry(slab, width);
   const t = inputs.geometry.hasTopping ? inputs.geometry.toppingThickness * 100 : 0;
   const stub = 14; // cm de las losas vecinas
   const totalW = g.b + 2 * stub;
   const s = Math.min(640 / totalW, 9); // px por cm
-  const x0 = 70, yTop = 50 + (t > 0 ? 0 : 0);
+  const x0 = 70, yTop = 50;
   const yS = yTop + t * s; // cara superior de la losa
   const H = g.h * s;
   const W = 70 + totalW * s + 170;
@@ -126,8 +93,8 @@ export const ShapSection: React.FC<{ inputs: InputState; slab: CatalogEntry; mes
         <circle key={i} cx={x} cy={yS + H - 3.2 * s} r={Math.max(1.6, 0.45 * s)} fill={C.steel} />
       ))}
       <DimH x1={xb} x2={xc} y={yS + H + 22} text={`${fmt(width, 2)} m`} below ext={yS + H + 3} />
-      <DimV x={xa - 14} y1={yS} y2={yS + H} text={`${fmt(g.h, g.h % 1 ? 1 : 0)} cm`} left />
-      {t > 0 && <DimV x={xd + 12} y1={yTop} y2={yS} text={`${fmt(t, t % 1 ? 1 : 0)} cm`} />}
+      <DimV x={xa - 14} y1={yS} y2={yS + H} text={`${fmtMax(g.h)} cm`} left />
+      {t > 0 && <DimV x={xd + 12} y1={yTop} y2={yS} text={`${fmtMax(t)} cm`} />}
       <Leader x={(xb + xc) / 2 + g.pitch * s * 0.5} y={yS + H * 0.5} tx={xd + 40} ty={yS + H * 0.75} text={designation(inputs.selection.line, slab)} />
       <Leader x={xc} y={yS + H * 0.4} tx={xd + 40} ty={yS + H + 20} text="Junta: mortero 1:3" />
       {t > 0 && <Leader x={xc + 30} y={yTop + t * s * 0.45} tx={xd + 40} ty={yTop - 18} text={mesh ? `Malla ${mesh.split(' ')[0]}` : 'Malla'} />}
@@ -191,7 +158,7 @@ const SpanElevation: React.FC<{
   );
 };
 
-export const ShapSchemes: React.FC<{ inputs: InputState; slab: CatalogEntry; mesh?: string; shored: boolean }> = ({ inputs, slab, mesh, shored }) => {
+export const ShapSchemes: React.FC<{ inputs: InputState; slab: CatalogEntry; mesh?: string }> = ({ inputs, slab, mesh }) => {
   const g = inputs.geometry;
   const t = g.hasTopping ? g.toppingThickness * 100 : 0;
   const scale = 26 / Math.max(slab.thickness + t, 1);
@@ -203,7 +170,7 @@ export const ShapSchemes: React.FC<{ inputs: InputState; slab: CatalogEntry; mes
         span={g.span} spanLabel={`luz libre ${fmt(g.span, 2)} m`} bearing="apoyo ≥ 7 cm"
         thicknessPx={slab.thickness * scale} toppingPx={t * scale}
         load={`D = ${fmt(inputs.loads.deadLoad)} kg/m² + L = ${fmt(inputs.loads.liveLoad)} kg/m²`}
-        cantilever={cv} shores={shored && g.hasTopping ? 1 : 0}
+        cantilever={cv} shores={g.shored && g.hasTopping ? 1 : 0}
         supportsLabel="Apoyos: encadenado o viga de hormigón o acero, coplanares"
       />
     </>
@@ -213,7 +180,7 @@ export const ShapSchemes: React.FC<{ inputs: InputState; slab: CatalogEntry; mes
 export const SHAP_SCHEMES_NOTE = 'Corte a escala: el tamaño de los alvéolos sale del peso propio de la ficha (su forma es ilustrativa). En el esquema longitudinal el espesor está ampliado; en marrón, puntales (provisorios).';
 
 export const ShapSchemesCard: React.FC<React.ComponentProps<typeof ShapSchemes>> = (props) => (
-  <Card title="Esquemas del entrepiso" note={SHAP_SCHEMES_NOTE}><ShapSchemes {...props} /></Card>
+  <Tarjeta icono={PenTool} titulo="Esquemas del entrepiso"><ShapSchemes {...props} /><p className="text-[11px] text-slate-500 mt-2">{SHAP_SCHEMES_NOTE}</p></Tarjeta>
 );
 
 // ---------- Steel deck ----------
@@ -288,5 +255,5 @@ export const DeckSchemes: React.FC<{ inputs: SteelDeckInputs; r: SteelDeckResult
 export const DECK_SCHEMES_NOTE = 'Corte a escala de una placa (850 mm): nervio de 75 mm y crestas cada 286 mm del detalle 1 de los Detalles constructivos Alcor 75; ancho medio del nervio del volumen de hormigón del manual. En el esquema longitudinal el espesor está ampliado; en marrón, puntales al hormigonar.';
 
 export const DeckSchemesCard: React.FC<React.ComponentProps<typeof DeckSchemes>> = (props) => (
-  <Card title="Esquemas del entrepiso" note={DECK_SCHEMES_NOTE}><DeckSchemes {...props} /></Card>
+  <Tarjeta icono={PenTool} titulo="Esquemas del entrepiso"><DeckSchemes {...props} /><p className="text-[11px] text-slate-500 mt-2">{DECK_SCHEMES_NOTE}</p></Tarjeta>
 );

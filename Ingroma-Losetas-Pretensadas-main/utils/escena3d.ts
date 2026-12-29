@@ -7,9 +7,11 @@ import { CatalogEntry, InputState } from '../types';
 import { DECK } from '../steelDeck/alcor75';
 import { designation } from '../constants';
 import { SteelDeckInputs, SteelDeckResult } from './steelDeck';
+import { shapSectionGeometry, slabWidth } from './alveolos';
+import { fmt } from './format';
 
-export type P3 = [number, number, number];
-export interface Cara {
+type P3 = [number, number, number];
+interface Cara {
   pts: P3[];
   color: string;
   opacidad?: number;
@@ -22,7 +24,7 @@ export interface Cara {
 export interface Rotulo { p: P3; texto: string }
 export interface Escena { caras: Cara[]; rotulos: Rotulo[] }
 
-export const COLORES = {
+const COLORES = {
   hormigon: '#cbd5e1', capa: '#e2e8f0', borde: '#475569', hueco: '#334155', acero: '#1e40af',
   apoyo: '#94a3b8', puntal: '#a16207', junta: '#64748b',
 };
@@ -30,7 +32,7 @@ export const COLORES = {
 const TRAMOS = 14; // partes en que se divide una cara larga a lo largo de la luz
 
 // Prisma recto de sección poligonal `sec` (pares y, z, en sentido cualquiera) extruido de x0 a x1.
-export function extruir(sec: [number, number][], x0: number, x1: number, color: string, extra: Partial<Cara> = {}, partir = true): Cara[] {
+function extruir(sec: [number, number][], x0: number, x1: number, color: string, extra: Partial<Cara> = {}, partir = true): Cara[] {
   const caras: Cara[] = [];
   const n = partir ? Math.max(1, Math.ceil(((x1 - x0) / 6) * TRAMOS)) : 1;
   const xs = Array.from({ length: n + 1 }, (_, i) => x0 + ((x1 - x0) * i) / n);
@@ -86,27 +88,17 @@ function apoyosYPuntales(caras: Cara[], apoyosX: number[], ancho: number, zInf: 
   }
 }
 
-const fmt = (v: number, d = 2) => v.toFixed(d).replace('.', ',');
-
 // ---------------------------------------------------------------------------------------------------- SHAP
-export function escenaShap(inputs: InputState, slab: CatalogEntry, apuntalada: boolean): Escena {
+export function escenaShap(inputs: InputState, slab: CatalogEntry): Escena {
   const g = inputs.geometry;
-  const ancho = inputs.selection.line === 'SHAP 120' ? 1.2 : 0.6;
+  const ancho = slabWidth(inputs.selection.line);
   const nLosas = Math.min(6, Math.max(3, Math.round(3 / ancho)));
   const h = slab.thickness / 100;
   const t = g.hasTopping ? g.toppingThickness : 0;
   const voladizo = inputs.cantilever && inputs.cantilever.length > 0 ? inputs.cantilever.length : 0;
   const apoyo = 0.07;
   const x0 = -apoyo, x1 = g.span + voladizo + (voladizo > 0 ? 0 : apoyo);
-  // Alvéolos con la misma geometría que el corte a escala (ver shapSectionGeometry en components/Schemes.tsx)
-  const b = ancho * 100;
-  const n = Math.max(3, Math.round(b / 12));
-  const paso = b / n;
-  const hueco = Math.max(0, (b * slab.thickness - (slab.area * b) / 100) / n);
-  const c = Math.min(Math.max(slab.thickness - 4, slab.thickness * 0.55), slab.thickness * 0.75);
-  const kk = 1 - Math.PI / 4;
-  let a = hueco > (Math.PI * c * c) / 4 ? (hueco - (Math.PI * c * c) / 4) / c + c : (c - Math.sqrt(Math.max(0, c * c - 4 * kk * hueco))) / (2 * kk);
-  a = Math.min(a, paso - 2.5);
+  const { n, pitch, a, c } = shapSectionGeometry(slab, ancho);
   const caras: Cara[] = [];
   const junta = 0.01;
   for (let i = 0; i < nLosas; i++) {
@@ -114,21 +106,21 @@ export function escenaShap(inputs: InputState, slab: CatalogEntry, apuntalada: b
     caras.push(...caja(x0, x1, y0, y1, 0, h, COLORES.hormigon, { borde: COLORES.borde }));
     if (a > 0) {
       for (let k = 0; k < n; k++) {
-        const contorno = estadio(y0 + ((k + 0.5) * paso) / 100, h / 2, a / 100, c / 100);
+        const contorno = estadio(y0 + ((k + 0.5) * pitch) / 100, h / 2, a / 100, c / 100);
         for (const x of [x0, x1]) caras.push({ pts: contorno.map(([y, z]) => [x, y, z] as P3), color: COLORES.hueco, capa: 1, sombreado: false, ancla: [x, (y0 + y1) / 2, h / 2] });
       }
     }
   }
   const W = nLosas * ancho;
   if (t > 0) caras.push(...caja(x0, x1, 0, W, h, h + t, COLORES.capa, { opacidad: 0.55, borde: COLORES.borde }));
-  const puntales = apuntalada && g.hasTopping ? [g.span / 2] : [];
+  const puntales = g.hasTopping && g.shored ? [g.span / 2] : [];
   if (voladizo > 0) puntales.push(g.span + voladizo - 0.05);
   apoyosYPuntales(caras, [0, g.span], W, 0, Math.max(0.45, g.span * 0.08), puntales);
   const rotulos: Rotulo[] = [
-    { p: [g.span / 2, -0.15, h + t], texto: `luz libre ${fmt(g.span)} m` },
+    { p: [g.span / 2, -0.15, h + t], texto: `luz libre ${fmt(g.span, 2)} m` },
     { p: [g.span / 2, W + 0.15, h + t], texto: `${nLosas} losas ${designation(inputs.selection.line, slab)}` },
   ];
-  if (voladizo > 0) rotulos.push({ p: [g.span + voladizo / 2, -0.15, h + t], texto: `voladizo ${fmt(voladizo)} m` });
+  if (voladizo > 0) rotulos.push({ p: [g.span + voladizo / 2, -0.15, h + t], texto: `voladizo ${fmt(voladizo, 2)} m` });
   return { caras, rotulos };
 }
 
@@ -179,10 +171,10 @@ export function escenaDeck(inputs: SteelDeckInputs, r: SteelDeckResult): Escena 
   if (voladizo > 0) puntales.push(L + voladizo - 0.05);
   apoyosYPuntales(caras, apoyos, W, 0, Math.max(0.45, inputs.span * 0.08), puntales);
   const rotulos: Rotulo[] = [
-    { p: [inputs.span / 2, -0.15, hr + hc], texto: `${fmt(inputs.span)} m entre ejes` },
+    { p: [inputs.span / 2, -0.15, hr + hc], texto: `${fmt(inputs.span, 2)} m entre ejes` },
     { p: [inputs.span / 2, W + 0.15, hr + hc], texto: `Alcor 75 cal. ${inputs.gauge} + ${inputs.topping} mm de hormigón` },
   ];
-  if (voladizo > 0) rotulos.push({ p: [L + voladizo / 2, -0.15, hr + hc], texto: `voladizo ${fmt(voladizo)} m` });
+  if (voladizo > 0) rotulos.push({ p: [L + voladizo / 2, -0.15, hr + hc], texto: `voladizo ${fmt(voladizo, 2)} m` });
   return { caras, rotulos };
 }
 
@@ -191,8 +183,8 @@ export interface Camara { giro: number; inclinacion: number } // grados: giro al
 export const CAMARA_INICIAL: Camara = { giro: -35, inclinacion: 28 };
 const LUZ: P3 = (() => { const v: P3 = [-0.35, -0.55, 0.76]; const m = Math.hypot(...v); return v.map((x) => x / m) as P3; })();
 
-export interface CaraProyectada { puntos: [number, number][]; color: string; opacidad: number; borde?: string }
-export interface Proyeccion { caras: CaraProyectada[]; rotulos: { x: number; y: number; texto: string }[]; caja: [number, number, number, number] }
+interface CaraProyectada { puntos: [number, number][]; color: string; opacidad: number; borde?: string }
+interface Proyeccion { caras: CaraProyectada[]; rotulos: { x: number; y: number; texto: string }[]; caja: [number, number, number, number] }
 
 const tono = (hex: string, f: number) => {
   const n = parseInt(hex.slice(1), 16);
