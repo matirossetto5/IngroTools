@@ -1,6 +1,6 @@
-# Estado del proyecto — Núcleo de cálculo SPRFV Edificio (CIRSOC 102-25)
+# Ingrowind — qué está hecho, con qué criterios y qué falta (CIRSOC 102-25)
 
-> Qué está hecho, qué no y con qué criterios: leer este archivo antes de tocar el cálculo, y después el archivo de
+> Leer este archivo antes de tocar el cálculo, y después el archivo de
 > `estado/` del bloque que corresponda.
 
 ## 1. Qué es esto
@@ -25,7 +25,7 @@ ilustrativos: la zona de cada elemento la elige quien calcula.
 |---|---|
 | `PROMPT_edificio_SPRFV_CIRSOC102-2025.md` | Especificación original de este bloque (pipeline, requisitos no negociables, orden de validación por bloques). Sigue vigente como contrato de trabajo. |
 | `Reglamento-CIRSOC-102-25.pdf` | **Fuente de verdad normativa única.** Nunca asumir un valor de memoria ni tomarlo de un resumen sin verificarlo contra este PDF. |
-| `Reglamento-CIRSOC-102-05.pdf` | Edición julio 2005. Fuente normativa del paquete `viento102/edificio_sprfv_2005/` y del comparador 2005/2025 (solo Edificio SPRFV por ahora); ver `estado/14-norma-2005-y-comparador.md`. **No** es fuente del cálculo 2025. |
+| `Reglamento-CIRSOC-102-05.pdf` | Edición julio 2005. Fuente normativa de los paquetes `viento102/*_2005/` (edificio SPRFV y C&R, cartel, cubierta aislada) y del comparador 2005/2025; ver `estado/14-norma-2005-y-comparador.md`. **No** es fuente del cálculo 2025. |
 | `ESTADO_PROYECTO.md` | Este archivo. |
 | `viento102/` | Paquete Python del núcleo de cálculo. |
 | `viento102/edificio_sprfv/` | Módulos del SPRFV de Edificio (Bloques 1a-1f). |
@@ -45,7 +45,7 @@ ilustrativos: la zona de cada elemento la elige quien calcula.
    antes de escribir la primera línea de cada bloque.
 3. **Validación por bloques, en orden, sin avanzar sin confirmación**: 1a → 1b →
    1c → 1d → 1e → 1f (ver estado de cada uno más abajo). El plan original pedía
-   trabajar así; ahora además cada bloque se trabaja en un **chat separado**.
+   trabajar así.
 4. **Tests con valores de referencia**: cada bloque tiene al menos un caso
    resuelto a mano o verificado contra un ejemplo del propio reglamento.
 5. Sin UI ni dependencias gráficas — Python puro, dataclasses, pytest.

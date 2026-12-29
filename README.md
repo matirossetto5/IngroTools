@@ -8,12 +8,13 @@ escritorio (Windows) y en la web.
 |---|---|---|
 | Ingroma Solar | `Ingroma Solar/` | Instalaciones fotovoltaicas: diseño eléctrico, energía, economía, memoria técnica y propuesta comercial. La web es una cotización rápida. |
 | Ingrohydra | `Ingrohydra/` | Pluviales (canales, bajadas, conductales) y conducciones a presión. |
-| Ingrowind | `Ingrowind/` | Viento según CIRSOC 102-2025, con comparación contra la edición 2005 en edificios. |
+| Ingrowind | `Ingrowind/` | Viento según CIRSOC 102-2025, con comparación contra la edición 2005 en edificios, carteles y cubiertas aisladas. |
 | Ingroma Fundar | `Ingroma-Fundar-main/` | Zapatas aisladas, bases combinadas, proyectos y plano de replanteo. |
 | IngroCZ | `IngroCZ/` | Correas C y Z de chapa conformada (CIRSOC 303). |
 | Entrepisos | `Ingroma-Losetas-Pretensadas-main/` | Losas huecas SHAP y steel deck Alcor 75. |
 
-El README de cada carpeta dice qué calcula, con qué criterios y qué falta confirmar. Lo que está abierto en toda la plataforma está en
+El README de cada carpeta dice qué calcula, con qué criterios y qué falta confirmar (Ingrowind: `ESTADO_PROYECTO.md`; Entrepisos, además:
+`NOTAS_TECNICAS.md`). Lo que está abierto en toda la plataforma está en
 `PENDIENTES.md`.
 
 ```
