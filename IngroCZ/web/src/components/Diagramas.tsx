@@ -64,7 +64,7 @@ const Curva: React.FC<PropsCurva> = ({ titulo, x, y, color, etiquetaY, xTotal, r
   const extra = lineasH.flatMap((l) => [l.y * s]);
   let yMin = Math.min(0, ...ys, ...extra), yMax = Math.max(0, ...ys, ...extra);
   if (yMax - yMin < 1e-9) { yMin -= 1; yMax += 1; }
-  const pad = (yMax - yMin) * 0.22;
+  const pad = (yMax - yMin) * 0.3;
   yMin -= pad; yMax += pad;
   const W = ANCHO - ML - MR, H = ALTO - MT - MB;
   const px = (v: number) => ML + (v / (xTotal || 1)) * W;
@@ -190,6 +190,14 @@ const Seccion: React.FC<{ s: Diagramas['seccion']; lateral: boolean }> = ({ s, l
       <text x={tx} y={ty} fontSize={10.5} fill={TXT} textAnchor="middle" transform={rot ? `rotate(-90 ${tx} ${ty})` : undefined}>{t}</text>
     </g>
   );
+  // La cota de B solo vale si el ancho dibujado es el de un ala: en la Z es B + B2 y en las armadas, el de los dos perfiles.
+  const alaIgual = s.armado === 'simple' && s.tipo === 'C' && Math.abs(s.B2 - s.B) < 1e-6;
+  const datos = [
+    ...(alaIgual ? [] : s.armado !== 'simple' ? [`B = ${n(s.B, 0)} mm`] : [`B = ${n(s.B, 0)} mm (sup.)`, `B2 = ${n(s.B2, 0)} mm (inf.)`]),
+    `D = ${n(s.D, 0)} mm`, `t = ${n(s.t, 1)} mm`, `R = ${n(s.R, 1)} mm`,
+    ...(s.armado === 'simple' ? [] : ['canal A (azul) + B (verde)',
+      s.armado === 'tubo' ? 'enfrentados por las alas' : s.separacion ? `${n(s.separacion, 0)} mm entre almas` : 'almas en contacto']),
+  ];
   const armado = s.armado === 'tubo' ? 'tubo (C+C enfrentados)' : s.armado === 'espalda_espalda' ? 'espalda con espalda' : '';
   return (
     <Svg alto={AL} ancho={A}>
@@ -199,24 +207,21 @@ const Seccion: React.FC<{ s: Diagramas['seccion']; lateral: boolean }> = ({ s, l
       {lineas.map((l, i) => (
         <g key={i}>
           <path d={l.map(([x, y], j) => `${j ? 'L' : 'M'}${px(x).toFixed(1)},${py(y).toFixed(1)}`).join(' ')}
-            fill="none" stroke={colores[i]} strokeWidth={2.2} strokeLinejoin="round" />
+            fill={colores[i]} fillOpacity={0.09} stroke={colores[i]} strokeWidth={2.2} strokeLinejoin="round" />
         </g>
       ))}
       {!lateral ? (
         <>
           {cota(X0 - 16, Y1, X0 - 16, Y0, `H = ${n(s.H, 0)} mm`, X0 - 22, (Y0 + Y1) / 2, true)}
-          {s.armado === 'simple' && cota(X0, Y0 - 14, X1, Y0 - 14, `B = ${n(s.B, 0)} mm`, (X0 + X1) / 2, Y0 - 19)}
-          {s.armado === 'simple' && Math.abs(s.B2 - s.B) > 1e-6 && cota(X0, Y1 + 14, X1, Y1 + 14, `B2 = ${n(s.B2, 0)} mm`, (X0 + X1) / 2, Y1 + 27)}
+          {alaIgual && cota(X0, Y0 - 14, X1, Y0 - 14, `B = ${n(s.B, 0)} mm`, (X0 + X1) / 2, Y0 - 19)}
         </>
       ) : (
         <>
           {cota(X0, Y1 + 14, X1, Y1 + 14, `H = ${n(s.H, 0)} mm`, (X0 + X1) / 2, Y1 + 27)}
-          {s.armado === 'simple' && cota(X1 + 14, Y1, X1 + 14, Y0, `B = ${n(s.B, 0)} mm`, X1 + 26, (Y0 + Y1) / 2, true)}
+          {alaIgual && cota(X1 + 14, Y1, X1 + 14, Y0, `B = ${n(s.B, 0)} mm`, X1 + 26, (Y0 + Y1) / 2, true)}
         </>
       )}
-      {[`D = ${n(s.D, 0)} mm`, `t = ${n(s.t, 1)} mm`, `R = ${n(s.R, 1)} mm`,
-        ...(s.armado === 'espalda_espalda' ? [s.separacion ? `sep. almas ${n(s.separacion, 0)} mm` : 'almas en contacto'] : [])]
-        .map((t, i) => <text key={t} x={A - 6} y={AL - 52 + i * 13} textAnchor="end" fontSize={10.5} fill={TXT}>{t}</text>)}
+      {datos.map((t, i) => <text key={t} x={A - 4} y={AL - 6 - (datos.length - 1 - i) * 13} textAnchor="end" fontSize={10.5} fill={TXT}>{t}</text>)}
     </Svg>
   );
 };
@@ -314,7 +319,9 @@ export const GraficosCombinacion: React.FC<{ d: Diagramas; sel: Seleccion }> = (
       }
     }
     if (!debil && m && m.V.comb === sel.comb && m.V.x != null) {
-      const i = cerca(m.V.x);
+      // En un apoyo hay dos valores (antes y después del salto): el de cálculo es el mayor.
+      const xV = p.x[cerca(m.V.x)];
+      const i = p.x.reduce((b, xi, k) => (Math.abs(xi - xV) < 1e-6 && Math.abs(p.V[k]) > Math.abs(p.V[b]) ? k : b), cerca(m.V.x));
       pV.push({ x: p.x[i], y: p.V[i], texto: `V cálculo = ${n(p.V[i], 3)} kN\nx = ${n(p.x[i])} m`, estrella: true });
     } else {
       const i = ext(p.V.map(Math.abs), (a, b) => a > b);
