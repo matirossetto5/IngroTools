@@ -1,64 +1,55 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import type { Escena } from '@comun/camara3d';
 import type { Hipotesis } from '@comun/tipologias';
-import { pedirEsquema } from '../python';
+import { Visor3D } from '@comun/Visor3D';
+import { AyudaVisor, Pestanas3D, limpiarSvg, usePedido, type Pestana3D } from '@comun/vistas';
+import { pedirEscena, pedirEsquema } from '../python';
 
-// Esquemas de la fundación: las mismas figuras de matplotlib que la pestaña «Esquemas» del escritorio (planta, cortes,
-// tronco, cargas pésimas, 3D y diagramas V/M de la base combinada). Python las arma como SVG con los datos del último
-// cálculo; acá solo se elige la vista (y en el 3D, el giro).
+// Modelo 3D y esquemas de la fundación, los mismos que el escritorio. El modelo lo arma Python y lo pinta el visor
+// compartido con Ingrowind (no necesita matplotlib: aparece enseguida); los esquemas 2D son las figuras de matplotlib
+// (planta, cortes, tronco, cargas pésimas y diagramas V/M de la base combinada) en SVG.
 
 type Vista = { clave: string; etiqueta: string };
-type Giro = { elev: number; azim: number };
-const GIRO_INICIAL: Giro = { elev: 30, azim: -60 };
-const PRESETS: [string, Giro][] = [['Isométrica', GIRO_INICIAL], ['Frente', { elev: 0, azim: -90 }], ['Lateral', { elev: 0, azim: 0 }], ['Planta', { elev: 89, azim: -90 }]];
+const COLOR = '#4b5a2a';
 
 export const Esquemas: React.FC<{ tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[]; vistas: Vista[]; activo: boolean }> =
   ({ tipo, datos, hipotesis, vistas, activo }) => {
-    const [elegida, setElegida] = useState<string>('planta');
-    const [giro, setGiro] = useState<Giro>(GIRO_INICIAL);
+    const [pestana, setPestana] = useState<Pestana3D>('3d');
+    const [elegida, setElegida] = useState('planta');
     const [abierto, setAbierto] = useState(true);
-    const [estado, setEstado] = useState<{ svg: string; error: string; cargando: boolean }>({ svg: '', error: '', cargando: false });
-    const turno = useRef(0);
-    const vista = vistas.find((v) => v.clave === elegida)?.clave ?? vistas[0]?.clave;
-    const clave = JSON.stringify([tipo, datos, hipotesis, vista, vista === '3d' ? giro : null]);
-
-    useEffect(() => {
-      if (!activo || !abierto || !vista) return;
-      const mio = ++turno.current;
-      setEstado((e) => ({ ...e, cargando: true }));
-      pedirEsquema(tipo, datos, hipotesis, vista, vista === '3d' ? giro : undefined).then(
-        (svg) => { if (mio === turno.current) setEstado({ svg, error: '', cargando: false }); },
-        (e) => { if (mio === turno.current) setEstado({ svg: '', error: e instanceof Error ? e.message : String(e), cargando: false }); },
-      );
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [clave, activo, abierto]);
-
-    const girar = (d: Partial<Giro>) => setGiro((g) => ({
-      elev: Math.max(-10, Math.min(89, g.elev + (d.elev ?? 0))), azim: ((g.azim + (d.azim ?? 0) + 540) % 360) - 180,
-    }));
-    const boton = (activa: boolean) => `px-2.5 py-1 rounded-lg text-xs border ${activa ? 'bg-[#1f3a5f] text-white border-[#1f3a5f]' : 'bg-white text-slate-600 border-slate-300'}`;
+    const planas = vistas.filter((v) => v.clave !== '3d');
+    const vista = planas.find((v) => v.clave === elegida)?.clave ?? planas[0]?.clave;
+    const entrada = JSON.stringify([activo, abierto, pestana, tipo, datos, hipotesis]);
+    const escena = usePedido<Escena>(activo && abierto && pestana === '3d' ? () => pedirEscena(tipo, datos, hipotesis) : null, entrada);
+    const esquema = usePedido<string>(activo && abierto && pestana === 'esquemas' && vista ? () => pedirEsquema(tipo, datos, hipotesis, vista) : null, entrada + vista);
 
     return (
       <details open={abierto} onToggle={(e) => setAbierto((e.target as HTMLDetailsElement).open)} className="bg-white rounded-xl border border-slate-200 p-4">
-        <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Esquemas: planta, cortes, cargas y 3D</summary>
-        <div className="flex flex-wrap gap-1 mt-3" role="tablist">
-          {vistas.map((v) => (
-            <button key={v.clave} type="button" role="tab" aria-selected={v.clave === vista} className={boton(v.clave === vista)} onClick={() => setElegida(v.clave)}>{v.etiqueta}</button>
-          ))}
-        </div>
-        {vista === '3d' && (
-          <div className="flex flex-wrap items-center gap-1 mt-2 text-xs text-slate-600">
-            {PRESETS.map(([n, g]) => <button key={n} type="button" className={boton(giro.elev === g.elev && giro.azim === g.azim)} onClick={() => setGiro(g)}>{n}</button>)}
-            <span className="ml-2">Girar:</span>
-            <button type="button" className={boton(false)} aria-label="Girar a la izquierda" onClick={() => girar({ azim: -20 })}>⟲</button>
-            <button type="button" className={boton(false)} aria-label="Girar a la derecha" onClick={() => girar({ azim: 20 })}>⟳</button>
-            <button type="button" className={boton(false)} aria-label="Ver más desde arriba" onClick={() => girar({ elev: 15 })}>▲</button>
-            <button type="button" className={boton(false)} aria-label="Ver más de costado" onClick={() => girar({ elev: -15 })}>▼</button>
-          </div>
-        )}
-        <div className={`mt-3 min-h-[12rem] ${estado.cargando ? 'opacity-60' : ''}`}>
-          {estado.error && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">{estado.error}</p>}
-          {!estado.svg && !estado.error && <p className="text-xs text-slate-500">Dibujando… (la primera vez se baja el módulo de gráficos, unos 12 MB; después queda guardado)</p>}
-          {estado.svg && <div className="[&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[75vh] overflow-x-auto" dangerouslySetInnerHTML={{ __html: estado.svg }} />}
+        <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Modelo 3D y esquemas</summary>
+        <div className="mt-3 space-y-3">
+          <Pestanas3D activa={pestana} color={COLOR} onElegir={setPestana} />
+          {pestana === '3d' && (
+            <>
+              {escena.error && <p className="text-sm text-red-700">No se pudo armar el modelo: {escena.error}</p>}
+              <Visor3D escena={escena.valor} cargando={escena.cargando || !activo} />
+              <AyudaVisor>El hormigón va translúcido para ver la armadura.</AyudaVisor>
+            </>
+          )}
+          {pestana === 'esquemas' && (
+            <>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Esquema">
+                {planas.map((v) => (
+                  <button key={v.clave} type="button" aria-pressed={v.clave === vista} onClick={() => setElegida(v.clave)} style={v.clave === vista ? { background: COLOR, borderColor: COLOR } : undefined}
+                    className={`px-2.5 py-1 rounded-lg text-xs border ${v.clave === vista ? 'text-white' : 'bg-white text-slate-600 border-slate-300'}`}>{v.etiqueta}</button>
+                ))}
+              </div>
+              <div className={`min-h-[240px] ${esquema.cargando ? 'opacity-60' : ''}`}>
+                {esquema.error && <p className="text-sm text-red-700">No se pudo dibujar el esquema: {esquema.error}</p>}
+                {!esquema.valor && !esquema.error && <p className="text-sm text-slate-500">Dibujando… (la primera vez se cargan los gráficos, unos 12 MB; después quedan guardados)</p>}
+                {esquema.valor && <div className="overflow-x-auto [&>svg]:w-full [&>svg]:h-auto [&>svg]:max-h-[75vh]" dangerouslySetInnerHTML={{ __html: limpiarSvg(esquema.valor) }} />}
+              </div>
+            </>
+          )}
         </div>
       </details>
     );

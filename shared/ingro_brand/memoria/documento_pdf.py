@@ -96,8 +96,10 @@ class _Entrada:
 class Documento:
     def __init__(self, titulo: str, subtitulo: str = "CIRSOC 102-25 — Acción del viento sobre las construcciones",
                  proyecto: DatosProyecto | None = None, producto: str = PRODUCTO,
-                 palabras_clave: Sequence[str] = ()) -> None:
+                 palabras_clave: Sequence[str] = (), clase: str = "Memoria de cálculo", aviso: str = "") -> None:
         self.producto = producto
+        self.clase = clase
+        self.aviso = aviso or AVISO_RESPONSABILIDAD
         self.palabras_clave = tuple(palabras_clave)
         self.titulo = titulo
         self.subtitulo = subtitulo
@@ -155,7 +157,7 @@ class Documento:
     def _campo(self, fig: Figure, x_mm: float, arriba_mm: float, clave: str, valor: str) -> None:
         """Dato apilado: rótulo chico gris arriba y valor en negrita debajo."""
         fig.text(self.x(fig, x_mm), self.y(fig, arriba_mm), clave, fontsize=7.2, color=GRIS, va="top")
-        fig.text(self.x(fig, x_mm), self.y(fig, arriba_mm + 3.6), valor, fontsize=9.6, weight="bold",
+        fig.text(self.x(fig, x_mm), self.y(fig, arriba_mm + 3.6), valor, parse_math=False, fontsize=9.6, weight="bold",
                  color="#111111", va="top")
 
     def _titulo_bloque(self, fig: Figure, arriba_mm: float, texto: str) -> None:
@@ -182,7 +184,7 @@ class Documento:
             fig.text(self.x(fig, izq), self.y(fig, 22), AUTOR, fontsize=26, weight="bold", color="#111111", va="top")
 
         # Título del documento.
-        fig.text(self.x(fig, izq), self.y(fig, 54), "MEMORIA DE CÁLCULO", fontsize=11, weight="bold", color=GRIS,
+        fig.text(self.x(fig, izq), self.y(fig, 54), self.clase.upper(), fontsize=11, weight="bold", color=GRIS,
                  va="top")
         fig.text(self.x(fig, izq), self.y(fig, 62), self.titulo,
                  fontsize=letra_que_entra(self.titulo, ancho_util, 24, 12, negrita=True), weight="bold", color=AZUL, va="top")
@@ -230,14 +232,14 @@ class Documento:
                 if n % 2 == 0:
                     self._caja(fig, izq, y - 1.2, ancho_util, 6.8, "#f1f4f8")
                 fig.text(self.x(fig, izq + 3), self.y(fig, y + 0.4), clave, fontsize=9, color=AZUL_MEDIO, va="top")
-                fig.text(self.x(fig, der - 3), self.y(fig, y + 0.2), valor, fontsize=10, color=AZUL, ha="right",
+                fig.text(self.x(fig, der - 3), self.y(fig, y + 0.2), valor, parse_math=False, fontsize=10, color=AZUL, ha="right",
                          weight="bold", va="top")
                 y += 6.8
             y += 4
         if nota:
             fig.text(self.x(fig, izq), self.y(fig, y), nota, fontsize=8, color=GRIS, va="top", wrap=True)
         if y <= pie + 4:                             # si no hay lugar, está igual en «Alcance y limitaciones»
-            fig.text(0.5, self.y(fig, A4_MM[1] - MARGEN_INFERIOR_MM - 2), AVISO_RESPONSABILIDAD, fontsize=7.5,
+            fig.text(0.5, self.y(fig, A4_MM[1] - MARGEN_INFERIOR_MM - 2), self.aviso, fontsize=7.5,
                      color="#888888", style="italic", ha="center", va="bottom")
         self.seccion("Carátula")
         return fig
@@ -386,7 +388,7 @@ class Documento:
                 self._imagen(fig, (x0, self.y(fig, 10 + alto_mm), self.x(fig, ancho_mm), alto_mm / alto), logo)
             else:
                 fig.text(x0, self.y(fig, 10), AUTOR, fontsize=12, weight="bold", va="top")
-            fig.text(x1, self.y(fig, 10), f"Memoria de cálculo — {self.titulo}", fontsize=8.5, weight="bold",
+            fig.text(x1, self.y(fig, 10), f"{self.clase} — {self.titulo}", fontsize=8.5, weight="bold",
                      color=AZUL, ha="right", va="top")
             segunda = " · ".join(p for p in (self.proyecto.obra, self.proyecto.comitente) if p) or self.subtitulo
             fig.text(x1, self.y(fig, 14.2), segunda, fontsize=7.5, color=GRIS, ha="right", va="top")
@@ -411,7 +413,7 @@ class Documento:
         for n, pagina in enumerate(orden, start=1):
             self._membrete(pagina.fig, n, total, pagina.portada)
 
-        metadatos = {"Title": f"Memoria de cálculo — {self.titulo}", "Author": self.proyecto.calculista or AUTOR,
+        metadatos = {"Title": f"{self.clase} — {self.titulo}", "Author": self.proyecto.calculista or AUTOR,
                      "Subject": self.subtitulo, "Creator": self.producto,
                      "Keywords": " ".join(p for p in (*self.palabras_clave, self.proyecto.obra) if p)}
         with PdfPages(ruta, metadata=metadatos) as pdf:

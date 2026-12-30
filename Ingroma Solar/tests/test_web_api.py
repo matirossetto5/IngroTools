@@ -146,3 +146,27 @@ def test_graficos_del_escritorio_en_svg():
     for o in r["ofertas"]:
         assert [g["titulo"] for g in o["graficos"]] == ["Consumo y generación por mes", "Flujo de fondos"]
     assert all(g["svg"].startswith("<svg") for o in r["ofertas"] for g in o["graficos"])
+
+
+@pytest.mark.parametrize("formato, firma", [("pdf", b"%PDF"), ("docx", b"PK")])
+def test_exporta_la_propuesta(formato, firma):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("docx")
+    import base64
+    d = dict(_defectos(), cliente="Juana Pérez", lugar="Casa de campo", empresa="Ingro SRL")
+    r = json.loads(web_api.exportar(formato, json.dumps({"datos": d, "clima": None, "oferta": "Ahorro básico"})))
+    assert r["ok"] and base64.b64decode(r["base64"]).startswith(firma)
+    r = json.loads(web_api.exportar(formato, json.dumps({"datos": d, "clima": None, "oferta": "No existe"})))
+    assert not r["ok"] and "opción" in r["error"]
+
+
+def test_la_propuesta_exportada_dice_lo_mismo_que_la_html():
+    from engine.reports.quick_common import propuesta
+    entrada = {"datos": dict(_defectos(), cliente="Juana Pérez"), "clima": None}
+    oferta = web_api._cotizar(entrada)[0].offers[1]
+    html = json.loads(web_api.calcular("rapida", json.dumps(entrada)))["ofertas"][1]["propuesta_html"]
+    m = propuesta(web_api._propuesta(entrada, oferta))
+    assert m.clase == "Propuesta de energía solar" and m.proyecto.comitente == "Juana Pérez"
+    for b in m.bloques:
+        for fila in b.filas[1:]:
+            assert all(celda.partition(" (≈")[0] in html for celda in fila), fila

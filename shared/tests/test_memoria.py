@@ -212,3 +212,23 @@ def test_la_memoria_en_html_y_texto_no_necesita_matplotlib():
               "m = Memoria('T', 'S', 'P'); m.agregar('texto', 'hola'); assert 'hola' in a_html(m) and 'hola' in a_texto(m)")
     r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": ":".join(sys.path)})
     assert r.returncode == 0, r.stderr
+
+
+def test_dos_signos_pesos_no_son_una_formula(tmp_path):
+    m = _memoria(1)
+    m.agregar("tabla", filas=[["Concepto", "Valor"], ["Inversión", "US$ 2.475 (≈ $ 3.588.750)"]])
+    m.agregar("texto", "Cuesta US$ 10 al dólar de $ 1.450.")
+    m.agregar("nota", "De $ 5 a $ 9.")
+    exportar_pdf(m, str(tmp_path / "m.pdf"))
+    texto = " ".join(" ".join(p.get_text() for p in pymupdf.open(str(tmp_path / "m.pdf"))).split())
+    for t in ("US$ 2.475 (≈ $ 3.588.750)", "US$ 10 al dólar de $ 1.450.", "De $ 5 a $ 9."):
+        assert t in texto
+
+
+def test_un_documento_que_no_es_memoria_lleva_su_nombre(tmp_path):
+    m = Memoria("Sistema de 3 kWp", clase="Propuesta de energía solar", aviso="Estimación preliminar.")
+    m.agregar("titulo", "Propuesta")
+    exportar_pdf(m, str(tmp_path / "m.pdf"))
+    textos = [p.get_text() for p in pymupdf.open(str(tmp_path / "m.pdf"))]
+    assert "PROPUESTA DE ENERGÍA SOLAR" in textos[0] and "Estimación preliminar." in textos[0]
+    assert not any("memoria de cálculo" in t.lower() or "ayuda de cálculo" in t for t in textos)

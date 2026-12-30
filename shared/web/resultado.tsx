@@ -8,6 +8,14 @@ export const Insignia: React.FC<{ ok: boolean }> = ({ ok }) => (
   <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded text-white whitespace-nowrap ${ok ? 'bg-green-700' : 'bg-red-700'}`}>{ok ? 'VERIFICA' : 'NO VERIFICA'}</span>
 );
 
+// Primera línea del resultado: si verifica y qué gobierna. Después van los esquemas y recién ahí el detalle.
+export const Veredicto: React.FC<{ ok: boolean; children: React.ReactNode }> = ({ ok, children }) => (
+  <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+    <Insignia ok={ok} />
+    <span className="text-slate-700">{children}</span>
+  </div>
+);
+
 export const ErrorCalculo: React.FC<{ children: React.ReactNode; incompleto?: boolean }> = ({ children, incompleto }) => (
   <div role="alert" className={`rounded-xl border text-sm p-3 ${incompleto ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-red-200 bg-red-50 text-red-700'}`}>{children}</div>
 );

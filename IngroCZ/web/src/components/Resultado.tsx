@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
 import type { Exportar } from '@comun/exportar';
-import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
+import { ErrorCalculo, Insignia, Memoria, SinResultado, Veredicto } from '@comun/resultado';
 import { Esquemas, GraficosCombinacion, SelectorDiagrama, useSeleccionDiagrama } from './Diagramas';
 import type { Resultado, Tramo } from '../types';
 
@@ -52,10 +52,9 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
 const Resumen: React.FC<{ tramos: Tramo[] }> = ({ tramos }) => {
   const peor = tramos.reduce((a, b) => ((b.ratio ?? Infinity) > (a.ratio ?? Infinity) ? b : a));
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <Insignia ok={tramos.every((t) => t.verifica)} />
-      <span className="text-slate-700">Gobierna {peor.gobernante}{tramos.length > 1 ? ` (${peor.titulo})` : ''} — ratio <b>{ratio(peor.ratio)}</b></span>
-    </div>
+    <Veredicto ok={tramos.every((t) => t.verifica)}>
+      Gobierna {peor.gobernante}{tramos.length > 1 ? ` (${peor.titulo})` : ''} — ratio <b>{ratio(peor.ratio)}</b>
+    </Veredicto>
   );
 };
 

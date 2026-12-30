@@ -5,8 +5,9 @@ import type { Identificacion } from '@comun/obra';
 import { Avisos, ErrorCalculo, Memoria, SinResultado } from '@comun/resultado';
 import { pedirEscena, pedirEsquema } from '../python';
 import type { Resultado, Vistas } from '../types';
-import { PanelVistas, limpiarSvg } from './Vistas';
-import { escenaAPng } from './Visor3D';
+import { limpiarSvg } from '@comun/vistas';
+import { PanelVistas } from './Vistas';
+import { escenaAPng } from '@comun/Visor3D';
 
 const opcionesDefecto = (vistas?: Vistas) => Object.fromEntries((vistas?.opciones ?? []).map((o) => [o.k, o.valores[0]]));
 

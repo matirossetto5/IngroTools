@@ -80,7 +80,9 @@ class _Cursor:
                 self.y += 6
         return pasa
 
-    def texto(self, x_mm: float, s: str, **kw) -> None:
+    def texto(self, x_mm: float, s: str, formula: bool = False, **kw) -> None:
+        """`formula`: el texto es mathtext. Si no, un par de «$» (US$ 10 a $ 1.450) se leería como una ecuación."""
+        kw["parse_math"] = formula
         self.fig.text(self.doc.x(self.fig, x_mm), self.doc.y(self.fig, self.y), s, va="top", **kw)
 
 
@@ -162,7 +164,7 @@ def _tabla(doc: Documento, cur: _Cursor, b: Bloque, izq: float, ancho: float) ->
             derecha = derecha and (est != "rubro" or es_numero(" ".join(lineas)))
             for k, linea in enumerate(lineas):
                 fig.text(doc.x(fig, x + mm - 1.5) if derecha else doc.x(fig, x + 1.5),
-                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, fontsize=_LETRA_TABLA, va="top",
+                         doc.y(fig, cur.y + 0.9 + 3.7 * k), linea, parse_math=False, fontsize=_LETRA_TABLA, va="top",
                          ha="right" if derecha else "left", color="#ffffff" if i == 0 else "#222222",
                          weight="bold" if (i == 0 or est) else "normal")
             x += mm
@@ -272,7 +274,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             sangria = (len(b.texto) - len(b.texto.lstrip(" "))) * 1.4
             color = _COLORES[t]
             if usa_math:
-                cur.texto(izq + 2 + sangria, expr, fontsize=letra_que_entra(expr, ancho - 2 - sangria, 10.6, 5), color=color, weight="bold" if t == "resultado" else "normal")
+                cur.texto(izq + 2 + sangria, expr, formula=True, fontsize=letra_que_entra(expr, ancho - 2 - sangria, 10.6, 5), color=color, weight="bold" if t == "resultado" else "normal")
             else:
                 cur.texto(izq + 2 + sangria, mk.to_plain(b.texto.strip()), fontsize=7.8, fontfamily="monospace",
                           color=color, weight="bold" if t == "resultado" else "normal")
@@ -282,7 +284,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             alto = 10.5 if usa_math else 5.2
             cur.necesita(alto)
             if usa_math:
-                cur.texto(izq + 6, b.extra, fontsize=letra_que_entra(b.extra, ancho - 6, 10, 5), color=_COLORES["calculo"])
+                cur.texto(izq + 6, b.extra, formula=True, fontsize=letra_que_entra(b.extra, ancho - 6, 10, 5), color=_COLORES["calculo"])
             else:
                 cur.texto(izq + 6, b.texto, fontsize=7.8, fontfamily="monospace", color=_COLORES["calculo"])
             cur.y += alto
@@ -313,7 +315,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
                               doc.x(fig, ancho_mm), alto_mm / doc._mm(fig)[1]), b.imagen)
             cur.y += alto_mm + 1
             for linea in _leyenda(b, ancho):
-                fig.text(0.5, doc.y(fig, cur.y), linea, ha="center", va="top", fontsize=_LETRA_LEYENDA, color="#555555")
+                fig.text(0.5, doc.y(fig, cur.y), linea, parse_math=False, ha="center", va="top", fontsize=_LETRA_LEYENDA, color="#555555")
                 cur.y += 3.6
             cur.y += 2.4 if b.texto else 0
 
@@ -321,9 +323,9 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
 def exportar_pdf(memoria: Memoria, ruta: str) -> str:
     """Escribe la memoria completa en ``ruta`` y la devuelve."""
     doc = Documento(memoria.titulo, memoria.subtitulo, memoria.proyecto, producto=memoria.producto,
-                    palabras_clave=memoria.palabras_clave)
+                    palabras_clave=memoria.palabras_clave, clase=memoria.clase, aviso=memoria.aviso)
     doc.portada(memoria.datos, memoria.resultados, memoria.nota_caratula)
-    agregar_bloques(doc, list(memoria.bloques))
+    agregar_bloques(doc, list(memoria.bloques), memoria.clase)
     if memoria.alcance:
         doc.pagina_lista("Alcance y limitaciones", memoria.alcance)
     doc.guardar(ruta)

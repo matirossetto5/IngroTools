@@ -30,6 +30,10 @@ VISIT_NOTE = (
     "Estimación preliminar con datos del sitio y de tu factura. El diseño y el precio finales se confirman "
     "después de una visita técnica al lugar."
 )
+ESTIMATE_NOTE = (
+    "La producción y el ahorro son estimaciones con un año climático típico; los valores reales dependen del "
+    "clima de cada año, de las sombras y de cómo uses la energía. " + VISIT_NOTE
+)
 
 
 @dataclass
@@ -48,6 +52,10 @@ class QuickProposalData:
         return f"{self.issue_date:%Y%m%d}-{self.number_suffix}"
 
     @property
+    def valid_until(self) -> dt.date:
+        return self.issue_date + dt.timedelta(days=self.terms.validity_days)
+
+    @property
     def lifetime_years(self) -> int:
         return max(0, len(self.offer.cash_flows) - 1)
 
@@ -60,20 +68,20 @@ def _header(d: QuickProposalData) -> str:
 
 
 def _title(d: QuickProposalData) -> str:
-    valid_until = d.issue_date + dt.timedelta(days=d.terms.validity_days)
     return (
         '<div class="title"><h1>Propuesta de energía solar</h1></div><div class="meta">'
         f"<span>Cliente: <b>{esc(d.client_name or '—')}</b></span>"
         f"<span>Ubicación: <b>{esc(d.site_name)}</b></span>"
         f"<span>Propuesta N.º <b>{esc(d.number)}</b></span>"
         f"<span>Fecha: <b>{d.issue_date:%d/%m/%Y}</b></span>"
-        f"<span>Válida hasta: <b>{valid_until:%d/%m/%Y}</b></span></div>"
+        f"<span>Válida hasta: <b>{d.valid_until:%d/%m/%Y}</b></span></div>"
     )
 
 
-def _tiles(d: QuickProposalData) -> str:
+def tiles(d: QuickProposalData) -> list[tuple[str, str]]:
+    """(valor, qué es) de los cuatro números principales."""
     o = d.offer
-    tiles = [
+    return [
         (f"{num(o.array_kwp, 2)} kWp", f"{o.n_panels} paneles solares"),
         (f"{num(o.annual_production_kwh)} kWh", "energía generada por año"),
         (f"{num(o.coverage * 100)} %", "de tu consumo anual, generado por el sol"),
@@ -82,7 +90,10 @@ def _tiles(d: QuickProposalData) -> str:
             "para recuperar la inversión" if o.payback_years is not None else "no se recupera en 25 años",
         ),
     ]
-    body = "".join(f'<div class="tile"><div class="v">{esc(v)}</div><div class="l">{esc(t)}</div></div>' for v, t in tiles)
+
+
+def _tiles(d: QuickProposalData) -> str:
+    body = "".join(f'<div class="tile"><div class="v">{esc(v)}</div><div class="l">{esc(t)}</div></div>' for v, t in tiles(d))
     return f'<div class="tiles">{body}</div>'
 
 
@@ -97,31 +108,45 @@ def _price(d: QuickProposalData) -> str:
     )
 
 
-def _savings(d: QuickProposalData) -> str:
+def savings_rows(d: QuickProposalData) -> list[tuple[str, str]]:
     o = d.offer
-    flows = o.cash_flows
-    years = list(range(len(flows)))
-    cumulative, acc = [], 0.0
-    for v in flows:
-        acc += v
-        cumulative.append(acc)
-    rows = [
+    return [
         ("Ahorro el primer año", f"$ {num(o.annual_saving_ars)}"),
         ("Por mes, en promedio", f"$ {num(o.monthly_saving_ars)}"),
         (f"Ahorro neto en {_years(d.lifetime_years)}", f"$ {num(o.saving_over_life_ars)}"),
         ("Recupero de la inversión", f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "no se recupera"),
     ]
-    kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span class="good">{esc(b)}</span></div>' for a, b in rows)
+
+
+SAVINGS_NOTE = (
+    "Es lo que dejás de pagar en la factura de luz (y lo que te reconozcan por la energía que inyectes), menos el "
+    "mantenimiento. Está calculado con la tarifa de hoy, sin aumentos ni inflación, para una compra al contado."
+)
+
+
+def _savings(d: QuickProposalData) -> str:
+    flows = d.offer.cash_flows
+    years = list(range(len(flows)))
+    cumulative, acc = [], 0.0
+    for v in flows:
+        acc += v
+        cumulative.append(acc)
+    kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span class="good">{esc(b)}</span></div>' for a, b in savings_rows(d))
     chart = (
         cashflow_chart_svg(years, flows, cumulative, title="Ahorro acumulado (cruza el cero al recuperar la inversión)")
         if len(flows) > 1 else ""
     )
     return (
         "<section><h2>Tu ahorro</h2>"
-        f'<div class="two"><div>{kv}</div><div class="small">Es lo que dejás de pagar en la factura de luz (y lo '
-        "que te reconozcan por la energía que inyectes), menos el mantenimiento. Está calculado con la tarifa de hoy, "
-        "sin aumentos ni inflación, para una compra al contado.</div></div>"
+        f'<div class="two"><div>{kv}</div><div class="small">{SAVINGS_NOTE}</div></div>'
         f'<div class="chart">{chart}</div></section>'
+    )
+
+
+def monthly_note(quote: QuickQuote) -> str:
+    return "Los paneles generan más en verano y menos en invierno. " + (
+        "El consumo mostrado sale de tus facturas." if quote.seasonal else
+        "El consumo se repartió parejo a lo largo del año."
     )
 
 
@@ -134,53 +159,63 @@ def _monthly(d: QuickProposalData) -> str:
         [("Tu consumo", quote.monthly_consumption_kwh), ("Lo que generan los paneles", offer.monthly_production_kwh)],
         title="Consumo y generación, mes a mes", unit="kWh",
     )
-    note = (
-        "Los paneles generan más en verano y menos en invierno. El consumo mostrado sale de tus facturas."
-        if quote.seasonal else
-        "Los paneles generan más en verano y menos en invierno. El consumo se repartió parejo a lo largo del año."
-    )
-    return f'<section><h2>Mes a mes</h2><div class="chart">{chart}</div><p class="small">{esc(note)}</p></section>'
+    return f'<section><h2>Mes a mes</h2><div class="chart">{chart}</div><p class="small">{esc(monthly_note(quote))}</p></section>'
+
+
+OPTION_HEADERS = ("Opción", "Paneles", "Genera", "Inversión", "Ahorro por mes", "Se paga en")
+
+
+def option_rows(d: QuickProposalData) -> list[tuple[bool, tuple[str, ...]]]:
+    """(¿es la elegida?, celdas) de cada opción, en el orden de `OPTION_HEADERS`."""
+    return [
+        (o.name == d.offer.name, (
+            o.name + (" ✔ elegida" if o.name == d.offer.name else ""), f"{o.n_panels} ({num(o.array_kwp, 1)} kWp)",
+            f"{num(o.coverage * 100)} %", f"US$ {num(o.capex_usd)}", f"$ {num(o.monthly_saving_ars)}",
+            f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "—",
+        ))
+        for o in d.quote.offers
+    ]
 
 
 def _options(d: QuickProposalData) -> str:
     rows = []
-    for o in d.quote.offers:
-        chosen = o.name == d.offer.name
-        payback = f"{num(o.payback_years, 1)} años" if o.payback_years is not None else "—"
-        mark = " ✔ elegida" if chosen else ""
+    for chosen, (name, *cells) in option_rows(d):
         style = ' style="background:#f4f6f8;font-weight:600"' if chosen else ""
-        rows.append(
-            f"<tr{style}><td>{esc(o.name + mark)}</td><td class='n'>{o.n_panels} ({num(o.array_kwp, 1)} kWp)</td>"
-            f"<td class='n'>{num(o.coverage * 100)} %</td><td class='n'>US$ {num(o.capex_usd)}</td>"
-            f"<td class='n'>$ {num(o.monthly_saving_ars)}</td><td class='n'>{payback}</td></tr>"
-        )
+        rows.append(f"<tr{style}><td>{esc(name)}</td>" + "".join(f"<td class='n'>{esc(c)}</td>" for c in cells) + "</tr>")
     return (
-        "<section><h2>Comparación de opciones</h2><table><thead><tr><th>Opción</th><th>Paneles</th>"
-        "<th>Genera</th><th>Inversión</th><th>Ahorro por mes</th><th>Se paga en</th></tr></thead>"
+        "<section><h2>Comparación de opciones</h2><table><thead><tr>"
+        + "".join(f"<th>{h}</th>" for h in OPTION_HEADERS) + "</tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table></section>"
     )
 
 
-def _environment(d: QuickProposalData) -> str:
+def environment_rows(d: QuickProposalData) -> list[tuple[str, str]]:
     kg = d.offer.annual_production_kwh * GRID_EMISSION_FACTOR_KG_PER_KWH
-    rows = [
+    return [
         ("CO₂ evitado por año", f"{num(kg / 1000, 1)} t"),
         ("Equivale a plantar", f"{num(kg / CO2_PER_TREE_KG_YEAR)} árboles"),
         ("O a dejar de recorrer en auto", f"{num(kg / CO2_PER_CAR_KM_KG)} km por año"),
     ]
-    kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span>{esc(b)}</span></div>' for a, b in rows)
+
+
+def _environment(d: QuickProposalData) -> str:
+    kv = "".join(f'<div class="kv"><span>{esc(a)}</span><span>{esc(b)}</span></div>' for a, b in environment_rows(d))
     return f'<section><h2>Impacto ambiental</h2><div class="two">{kv}</div></section>'
+
+
+def condition_rows(t: ProposalTerms) -> list[tuple[str, str]]:
+    return [(a, b) for a, b in (
+        ("Validez de la oferta", f"{t.validity_days} días"),
+        ("Forma de pago", t.payment_terms),
+        ("Plazo de instalación", t.installation_time),
+    ) if b]
 
 
 def _conditions(d: QuickProposalData) -> str:
     t = d.terms
     kv = "".join(
         f'<div class="kv"><span>{esc(a)}</span><span>{esc(b)}</span></div>'
-        for a, b in (
-            ("Validez de la oferta", f"{t.validity_days} días"),
-            ("Forma de pago", t.payment_terms),
-            ("Plazo de instalación", t.installation_time),
-        ) if b
+        for a, b in condition_rows(t)
     )
     inc = "".join(f"<li>{esc(x)}</li>" for x in t.includes if x.strip())
     exc = "".join(f"<li>{esc(x)}</li>" for x in t.excludes if x.strip())
@@ -197,11 +232,7 @@ def _footer(d: QuickProposalData) -> str:
     c = d.company
     left = " · ".join(filter(None, [c.name, f"CUIT {c.tax_id}" if c.tax_id else ""]))
     warn = "".join(f'<div class="warn">{esc(n)}</div>' for n in d.quote.warnings)
-    note = (
-        "La producción y el ahorro son estimaciones con un año climático típico; los valores reales dependen del "
-        "clima de cada año, de las sombras y de cómo uses la energía. " + VISIT_NOTE
-    )
-    return f'{warn}<p class="small">{esc(note)}</p><footer><span>{esc(left)}</span><span>{esc(c.professional)}</span></footer>'
+    return f'{warn}<p class="small">{esc(ESTIMATE_NOTE)}</p><footer><span>{esc(left)}</span><span>{esc(c.professional)}</span></footer>'
 
 
 def generate_quick_proposal_html(data: QuickProposalData) -> str:

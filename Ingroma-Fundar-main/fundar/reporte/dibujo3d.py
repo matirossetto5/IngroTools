@@ -28,9 +28,6 @@ from __future__ import annotations
 
 import types
 
-from matplotlib.colors import to_rgb
-from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
-
 from ..calculo.estructural import _posiciones_y_diametros_barras_tronco
 
 # Paleta (coherente con la UI y los esquemas 2D).
@@ -47,8 +44,46 @@ TEXTO = "#1f2937"
 _FACTOR_CARA = {"top": 1.0, "bottom": 0.60, "y": 0.90, "x": 0.78}
 
 
+class Recolector:
+    """Se pasa en lugar del Axes3D para obtener la geometría (volúmenes y armadura) sin dibujarla ni cargar
+    matplotlib: con ella `escena3d.py` arma el modelo que gira en la versión web."""
+
+    def __init__(self) -> None:
+        self.cajas: list[tuple] = []            # (x0, x1, y0, y1, z0, z1, color)
+        self.segmentos: list[tuple[list, float]] = []   # (polilínea, grosor)
+
+
+def _agregar_cajas(ax, cajas: list, alpha: float) -> None:
+    if isinstance(ax, Recolector):
+        ax.cajas += cajas
+        return
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+    caras = [c for x0, x1, y0, y1, z0, z1, color in cajas
+             for c in _caras_caja(x0, x1, y0, y1, z0, z1, color, alpha=alpha)]
+    ax.add_collection3d(Poly3DCollection(
+        [c[0] for c in caras],
+        facecolors=[c[1] for c in caras],
+        edgecolors=[c[2] for c in caras],
+        linewidths=0.7,
+        zsort="average",
+    ))
+
+
+def _agregar_segmentos(ax, segmentos: list, grosor: float) -> None:
+    if isinstance(ax, Recolector):
+        ax.segmentos += [(s, grosor) for s in segmentos]
+        return
+    from mpl_toolkits.mplot3d.art3d import Line3DCollection
+    ax.add_collection3d(Line3DCollection(segmentos, colors=C_ARM, linewidths=grosor))
+
+
+def rgb(color: str) -> tuple[int, int, int]:
+    """«#rrggbb» -> (r, g, b) de 0 a 255."""
+    return int(color[1:3], 16), int(color[3:5], 16), int(color[5:7], 16)
+
+
 def _sombra(color, factor: float, alpha: float = 1.0):
-    r, g, b = to_rgb(color)
+    r, g, b = (c / 255 for c in rgb(color))
     return (r * factor, g * factor, b * factor, alpha)
 
 
@@ -181,7 +216,7 @@ def dibujar_zapata_3d(
     rx = L / 2 + margen
     ry = B / 2 + margen
 
-    caras: list = []
+    cajas: list = []
 
     # Zapata y columna/tronco (únicos volúmenes de la escena: sin terreno).
     # Semitransparentes para que la armadura se vea "dentro" del hormigón.
@@ -191,25 +226,17 @@ def dibujar_zapata_3d(
     # armadura del tronco sigue leyéndose a través del hormigón y no se
     # "oculta".
     alpha_horm = 0.42 if arm else 1.0
-    caras += _caras_caja(-L / 2, L / 2, -B / 2, B / 2, z_fondo, z_top_zap, C_BASE,
-                        alpha=alpha_horm)
-    caras += _caras_caja(pos_x - bx / 2, pos_x + bx / 2,
-                         pos_y - by / 2, pos_y + by / 2,
-                         z_top_zap, z_top_col, C_COL, alpha=alpha_horm)
+    cajas.append((-L / 2, L / 2, -B / 2, B / 2, z_fondo, z_top_zap, C_BASE))
+    cajas.append((pos_x - bx / 2, pos_x + bx / 2, pos_y - by / 2, pos_y + by / 2,
+                  z_top_zap, z_top_col, C_COL))
 
-    coleccion = Poly3DCollection(
-        [c[0] for c in caras],
-        facecolors=[c[1] for c in caras],
-        edgecolors=[c[2] for c in caras],
-        linewidths=0.7,
-        zsort="average",
-    )
-    ax.add_collection3d(coleccion)
+    _agregar_cajas(ax, cajas, alpha_horm)
 
     # Nivel de terreno natural (z=0): solo una línea de referencia fina, sin
     # el volumen de suelo, para poder ubicar Df/h de un vistazo.
-    ax.plot([-rx, rx, rx, -rx, -rx], [-ry, -ry, ry, ry, -ry], [0, 0, 0, 0, 0],
-            color=C_TERRENO, linewidth=1.0, linestyle=(0, (5, 4)))
+    if not isinstance(ax, Recolector):
+        ax.plot([-rx, rx, rx, -rx, -rx], [-ry, -ry, ry, ry, -ry], [0, 0, 0, 0, 0],
+                color=C_TERRENO, linewidth=1.0, linestyle=(0, (5, 4)))
 
     # Malla de armadura inferior (parrilla en ambas direcciones) + superior
     # (levantamiento, B.9, si se adoptó) + armadura del tronco, si ya hay un
@@ -242,8 +269,7 @@ def dibujar_zapata_3d(
                 segs_y.append([(xx, yi, z_barra_y), (xx, yi, z_gancho_y)])
                 segs_y.append([(xx, yf, z_barra_y), (xx, yf, z_gancho_y)])
         if segs_x or segs_y:
-            malla = Line3DCollection(segs_x + segs_y, colors=C_ARM, linewidths=1.6)
-            ax.add_collection3d(malla)
+            _agregar_segmentos(ax, segs_x + segs_y, 1.6)
 
         # Malla superior (armadura de levantamiento, B.9): solo si se
         # adoptó (n_barras_x_top/n_barras_y_top > 0).
@@ -263,8 +289,7 @@ def dibujar_zapata_3d(
                     xx = -L / 2 + recub + (i + 0.5) * (L - 2 * recub) / n_y_top
                     segs_y_top.append([(xx, -B / 2 + recub, z_barra_y_top),
                                         (xx, B / 2 - recub, z_barra_y_top)])
-            malla_top = Line3DCollection(segs_x_top + segs_y_top, colors=C_ARM, linewidths=1.6)
-            ax.add_collection3d(malla_top)
+            _agregar_segmentos(ax, segs_x_top + segs_y_top, 1.6)
 
         # Armadura del tronco: barras longitudinales (desde la parrilla
         # inferior, sobre la que apoyan, hasta el tope de la columna) +
@@ -278,9 +303,12 @@ def dibujar_zapata_3d(
         longitudinales, estribos = _segmentos_armadura_tronco(
             tronco, bx, by, pos_x, pos_y, z_apoyo_tronco, z_top_zap, z_top_col, recub)
         if longitudinales:
-            ax.add_collection3d(Line3DCollection(longitudinales, colors=C_ARM, linewidths=1.6))
+            _agregar_segmentos(ax, longitudinales, 1.6)
         if estribos:
-            ax.add_collection3d(Line3DCollection(estribos, colors=C_ARM, linewidths=1.0))
+            _agregar_segmentos(ax, estribos, 1.0)
+
+    if isinstance(ax, Recolector):
+        return
 
     if cotas:
         dz = 0.06 * (Df + col_sobre)
@@ -359,27 +387,20 @@ def dibujar_base_combinada_3d(
     rx = L / 2 + margen
     ry = B / 2 + margen
 
-    caras: list = []
+    cajas: list = []
     alpha_horm = 0.42 if arm else 1.0
-    caras += _caras_caja(-L / 2, L / 2, -B / 2, B / 2, z_fondo, z_top_zap, C_BASE,
-                        alpha=alpha_horm)
+    cajas.append((-L / 2, L / 2, -B / 2, B / 2, z_fondo, z_top_zap, C_BASE))
     for col, col_sobre in zip(columnas, alturas_tronco):
         z_top_col = z_top_zap + col_sobre
-        caras += _caras_caja(col.pos_x - col.bx / 2, col.pos_x + col.bx / 2,
-                             col.pos_y - col.by / 2, col.pos_y + col.by / 2,
-                             z_top_zap, z_top_col, C_COL, alpha=alpha_horm)
+        cajas.append((col.pos_x - col.bx / 2, col.pos_x + col.bx / 2,
+                      col.pos_y - col.by / 2, col.pos_y + col.by / 2,
+                      z_top_zap, z_top_col, C_COL))
 
-    coleccion = Poly3DCollection(
-        [c[0] for c in caras],
-        facecolors=[c[1] for c in caras],
-        edgecolors=[c[2] for c in caras],
-        linewidths=0.7,
-        zsort="average",
-    )
-    ax.add_collection3d(coleccion)
+    _agregar_cajas(ax, cajas, alpha_horm)
 
-    ax.plot([-rx, rx, rx, -rx, -rx], [-ry, -ry, ry, ry, -ry], [0, 0, 0, 0, 0],
-            color=C_TERRENO, linewidth=1.0, linestyle=(0, (5, 4)))
+    if not isinstance(ax, Recolector):
+        ax.plot([-rx, rx, rx, -rx, -rx], [-ry, -ry, ry, ry, -ry], [0, 0, 0, 0, 0],
+                color=C_TERRENO, linewidth=1.0, linestyle=(0, (5, 4)))
 
     if arm:
         db_base = arm.get("d_x") or arm.get("d_y") or 0.016
@@ -414,8 +435,7 @@ def dibujar_base_combinada_3d(
                     segs_trans.append([(xx, yi, z_barra_trans), (xx, yi, z_gancho_trans)])
                     segs_trans.append([(xx, yf, z_barra_trans), (xx, yf, z_gancho_trans)])
         if segs_long or segs_trans:
-            malla = Line3DCollection(segs_long + segs_trans, colors=C_ARM, linewidths=1.6)
-            ax.add_collection3d(malla)
+            _agregar_segmentos(ax, segs_long + segs_trans, 1.6)
 
         z_apoyo_tronco = min(z_fondo + recub + 2 * db_base, z_top_zap - 0.01)
         for col, tr, col_sobre in zip(columnas, troncos, alturas_tronco):
@@ -423,9 +443,12 @@ def dibujar_base_combinada_3d(
                 tr, col.bx, col.by, col.pos_x, col.pos_y,
                 z_apoyo_tronco, z_top_zap, z_top_zap + col_sobre, recub)
             if longitudinales:
-                ax.add_collection3d(Line3DCollection(longitudinales, colors=C_ARM, linewidths=1.6))
+                _agregar_segmentos(ax, longitudinales, 1.6)
             if estribos:
-                ax.add_collection3d(Line3DCollection(estribos, colors=C_ARM, linewidths=1.0))
+                _agregar_segmentos(ax, estribos, 1.0)
+
+    if isinstance(ax, Recolector):
+        return
 
     if cotas:
         dz = 0.06 * (Df + col_sobre_max)

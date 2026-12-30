@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAMARA_INICIAL, base, dentro, encuadre, limitar, pasoGrilla, ve, type Escena } from './visor3d';
-import { limpiarSvg } from './components/Vistas';
+import { CAMARA_INICIAL, base, dentro, encuadre, limitar, pasoGrilla, ve, type Escena } from '@comun/camara3d';
+import { limpiarSvg } from '@comun/vistas';
 
 const escena = (puntos: [number, number, number][]): Escena => ({
   caras: [{ poligono: puntos, color: [200, 200, 200], normal: [0, 0, 1], titulo: '', detalle: '', cuerpo: null, capa: 0, borde: true }],

@@ -45,7 +45,7 @@ correspondan a esa versión (`pyodide-lock.json` dice cuáles).
 
 - Incluye: cálculo en vivo de ambas tipologías (servicio y últimas: capacidad portante, vuelco, deslizamiento,
   flexión, corte, punzonado, anclaje, tronco), resumen por verificación, armaduras adoptadas, combinaciones, cómputo
-  de materiales, esquemas (planta, cortes, cargas y 3D), informe paso a paso (pantalla, descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), guardar y abrir datos
+  de materiales, modelo 3D que se gira con el mouse o el dedo (`fundar/reporte/escena3d.py`), esquemas (planta, cortes, cargas), informe paso a paso (pantalla, descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), guardar y abrir datos
   (`.json`), datos de la obra y uso sin conexión.
 - **PDF y Word**: los arma el exportador del escritorio (`ingro_brand.memoria`, función `exportar` de `web_api.py`). Lo que
   necesita (matplotlib, python-docx: unos 12 MB, en `vendor/`) se baja recién con la primera descarga y queda guardado.

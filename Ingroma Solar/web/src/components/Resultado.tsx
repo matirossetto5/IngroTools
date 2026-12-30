@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
+import { BotonesExportar, type Formato } from '@comun/exportar';
 import { descargar } from '@comun/memoriaArchivo';
 import { ErrorCalculo, SinResultado } from '@comun/resultado';
 import { Boton } from '@comun/ui';
@@ -51,7 +52,7 @@ const GraficosClima: React.FC<{ graficos: Grafico[]; etiqueta: string }> = ({ gr
   );
 };
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; archivo: string; climaTexto: string }> = ({ calculo, archivo, climaTexto }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; archivo: string; climaTexto: string; exportar: (f: Formato, o: Oferta) => Promise<Blob> }> = ({ calculo, archivo, climaTexto, exportar }) => {
   const r = calculo.resultado;
   const [elegida, setElegida] = useState<string | null>(null);
   const marco = useRef<HTMLIFrameElement>(null);
@@ -59,6 +60,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; archi
   if (!r.ok) return <ErrorCalculo>{r.error}</ErrorCalculo>;
   const ofertas = r.ofertas ?? [];
   const oferta = ofertas.find((o) => o.nombre === elegida) ?? ofertas.find((o) => o.recomendada) ?? ofertas[0];
+  const nombre = `${archivo}_${(oferta?.nombre ?? '').toLowerCase().replace(/\s+/g, '_')}`;
   const imprimir = () => { marco.current?.contentWindow?.focus(); marco.current?.contentWindow?.print(); };
   return (
     <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
@@ -81,9 +83,10 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; archi
         <section className="bg-white rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h2 className="text-sm font-semibold text-slate-700">Propuesta para el cliente — {oferta.nombre}</h2>
-            <div className="flex gap-2">
-              <Boton onClick={imprimir}>Imprimir / guardar PDF</Boton>
-              <Boton onClick={() => descargar(`${archivo}_${oferta.nombre.toLowerCase().replace(/\s+/g, '_')}.html`, new Blob([oferta.propuesta_html], { type: 'text/html;charset=utf-8' }))}>Descargar HTML</Boton>
+            <div className="flex flex-wrap gap-2">
+              <BotonesExportar nombre={nombre} exportar={(f) => exportar(f, oferta)} />
+              <Boton onClick={imprimir}>Imprimir</Boton>
+              <Boton onClick={() => descargar(`${nombre}.html`, new Blob([oferta.propuesta_html], { type: 'text/html;charset=utf-8' }))}>Descargar HTML</Boton>
             </div>
           </div>
           <iframe ref={marco} title="Propuesta" sandbox="allow-same-origin allow-modals" srcDoc={oferta.propuesta_html}

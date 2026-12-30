@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CAMARA_INICIAL, VISTAS, dentro, encuadre, limitar, pasoGrilla, ve,
   type Camara, type Cota, type Escena, type Flecha, type P3, type Proyector, type RGB,
-} from '../visor3d';
-import { FlujoViento } from '../flujoViento';
+} from './camara3d';
+import { FlujoViento } from './flujoViento';
 
-// Visor del modelo 3D: pinta en un canvas la misma escena que el escritorio (ui/widgets/visor_3d.py), con el mismo
+// Visor del modelo 3D de Ingrowind y Fundar: pinta en un canvas la escena que arma Python. En Ingrowind es la misma que
+// la del escritorio (ui/widgets/visor_3d.py), con el mismo
 // orden del pintor, sombreado, flechas, cotas, leyenda y ejes. Arrastrar gira; con dos dedos, Shift o botón derecho
 // desplaza; la rueda o el pellizco acercan; doble clic restablece. Tocar o pasar sobre una cara muestra su presión.
 
@@ -78,7 +79,7 @@ function pintar(ctx: CanvasRenderingContext2D, esc: Escena, cam: Camara, ancho: 
     const pol = c.poligono.map(proyectar);
     const n = c.normal;
     const k = 0.78 + 0.26 * Math.max(0, n[0] * luz[0] + n[1] * luz[1] + n[2] * luz[2]);
-    const color = rgba(sombrear(c.color, k));
+    const color = rgba(sombrear(c.color, k), c.alfa);
     trazar(ctx, pol);
     ctx.fillStyle = color;
     ctx.fill();

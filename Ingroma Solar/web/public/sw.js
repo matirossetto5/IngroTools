@@ -3,7 +3,7 @@
 // - Páginas (navegación) y código de cálculo (py/*.zip): red primero, así llega lo corregido; si falla o tarda, la copia guardada.
 // - Resto de archivos propios (js, css, Pyodide, íconos): copia guardada primero, se completa en la primera visita.
 // VERSION cambia sola cuando cambian Pyodide, sus paquetes o los archivos sin huella en el nombre: ahí se descarta lo guardado.
-const VERSION = 'solar-v0f6d17fdbf';
+const VERSION = 'solar-va1e18bfe20';
 // Todas las herramientas comparten dominio (y almacenamiento): cada una borra solo SUS copias viejas (las que empiezan con
 // PREFIJO), nunca las de las otras herramientas, las del menú ni el clima guardado de Solar.
 const PREFIJO = 'solar-v';

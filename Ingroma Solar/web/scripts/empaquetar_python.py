@@ -12,13 +12,14 @@ WEB = Path(__file__).resolve().parents[1]
 SOLAR = WEB.parent
 sys.path.insert(0, str(SOLAR.parent / "shared" / "web"))
 
-from empaquetar import empaquetar  # noqa: E402
+from empaquetar import empaquetar, motor_memorias  # noqa: E402
 
 
 def archivos():
-    yield SOLAR / "web_api.py"
-    yield from sorted((SOLAR / "engine").rglob("*.py"))
+    for ruta in [SOLAR / "web_api.py", *sorted((SOLAR / "engine").rglob("*.py"))]:
+        yield ruta, ruta.relative_to(SOLAR)
+    yield from motor_memorias()
 
 
 if __name__ == "__main__":
-    raise SystemExit(empaquetar(WEB / "public" / "py" / "solar.zip", ((r, r.relative_to(SOLAR)) for r in archivos())))
+    raise SystemExit(empaquetar(WEB / "public" / "py" / "solar.zip", archivos()))

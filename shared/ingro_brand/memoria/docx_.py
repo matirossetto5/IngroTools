@@ -69,7 +69,7 @@ def _encabezado_y_pie(documento, memoria: Memoria) -> None:
     sec.left_margin = sec.right_margin = Mm(20)
     sec.top_margin, sec.bottom_margin = Mm(25), Mm(20)
     cab = sec.header.paragraphs[0]
-    cab.text = f"INGROMA · Memoria de cálculo — {memoria.titulo}"
+    cab.text = f"INGROMA · {memoria.clase} — {memoria.titulo}"
     for r in cab.runs:
         r.font.size, r.font.bold = Pt(8.5), True
         r.font.color.rgb = RGBColor.from_string("1A3B5D")
@@ -89,7 +89,7 @@ def _encabezado_y_pie(documento, memoria: Memoria) -> None:
 
 def _caratula(documento, memoria: Memoria) -> None:
     t = documento.add_paragraph()
-    r = t.add_run("MEMORIA DE CÁLCULO")
+    r = t.add_run(memoria.clase.upper())
     r.bold, r.font.size = True, Pt(11)
     r.font.color.rgb = RGBColor.from_string("64738A")
     t = documento.add_paragraph()
@@ -236,7 +236,7 @@ def exportar_docx(memoria: Memoria, ruta: str) -> str:
             p = documento.add_paragraph()
             p.add_run(sub).bold = True
             documento.add_paragraph(" ".join(" ".join(lineas).split()))
-    documento.core_properties.title = f"Memoria de cálculo — {memoria.titulo}"
+    documento.core_properties.title = f"{memoria.clase} — {memoria.titulo}"
     documento.core_properties.author = memoria.proyecto.calculista or "INGROMA"
     documento.save(ruta)
     return ruta

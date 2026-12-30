@@ -2,7 +2,7 @@
 
 Versión web instalable (PWA) de **Ingroma Solar** como **cotización rápida**: con la ciudad, el consumo anual (o los 12
 meses), el precio del kWh y, opcionalmente, el techo disponible, arma tres opciones (ahorro básico, recomendada y
-máxima producción) con inversión, ahorro, recupero y la **propuesta para el cliente** (imprimir / guardar PDF / HTML).
+máxima producción) con inversión, ahorro, recupero y la **propuesta para el cliente** (descargar en PDF y Word con el formato de todas las herramientas, imprimir, HTML).
 
 **No hay una segunda copia de las fórmulas.** El cálculo es el mismo código Python de la aplicación de escritorio
 (`../engine`: `engine.quick`, clima, finanzas y propuesta), que corre dentro del navegador con

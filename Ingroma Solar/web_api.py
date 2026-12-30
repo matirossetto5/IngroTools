@@ -327,7 +327,19 @@ def calcular(tipo: str, entrada_json: str) -> str:
         return json.dumps({"ok": False, "error": str(e) or e.__class__.__name__}, ensure_ascii=False)
 
 
-def _calcular(entrada: dict) -> dict:
+def _cotizar(entrada: dict):
+    """Cotización, clima, sitio, empresa y avisos de carga para {datos, clima}. Guarda la última: al descargar la
+    propuesta se pide de nuevo con los mismos datos."""
+    clave = (entrada.get("datos", {}), entrada.get("clima"))
+    if _ultima.get("clave") != clave:
+        _ultima.update(clave=clave, valor=_cotizar_de_cero(entrada))
+    return _ultima["valor"]
+
+
+_ultima: dict = {}
+
+
+def _cotizar_de_cero(entrada: dict):
     datos = entrada.get("datos", {})
     sitio = _sitio(datos)
     avisos_carga: list[str] = []
@@ -367,13 +379,39 @@ def _calcular(entrada: dict) -> dict:
     empresa = CompanyProfile(name=str(datos.get("empresa", "")).strip() or "Ingroma Solar",
                              phone=str(datos.get("telefono", "")).strip(), email=str(datos.get("mail", "")).strip(),
                              professional=str(datos.get("profesional", "")).strip())
+    return cot, clima, sitio, empresa, avisos_carga
+
+
+def _propuesta(entrada: dict, o) -> QuickProposalData:
+    datos = entrada.get("datos", {})
+    cot, _, sitio, empresa, _ = _cotizar(entrada)
+    return QuickProposalData(company=empresa, quote=cot, offer=o, client_name=str(datos.get("cliente", "")).strip(),
+                             site_name=str(datos.get("lugar", "")).strip() or sitio.name, issue_date=dt.date.today())
+
+
+def exportar(formato: str, pedido_json: str) -> str:
+    """La propuesta de una opción en PDF o Word. Pedido: {datos, clima, oferta, figuras: [[título, PNG en base64]]}
+    (los gráficos los dibuja el navegador)."""
+    from engine.reports.quick_common import propuesta  # matplotlib y python-docx: solo al exportar
+    from ingro_brand.memoria import web
+    p = json.loads(pedido_json)
+
+    def armar():
+        oferta = next((o for o in _cotizar(p)[0].offers if o.name == p["oferta"]), None)
+        if oferta is None:
+            raise ValueError("Esa opción ya no está en la cotización")
+        return propuesta(_propuesta(p, oferta), [(t, web.imagen(png)) for t, png in p.get("figuras", [])])
+
+    return web.exportar(armar, formato)
+
+
+def _calcular(entrada: dict) -> dict:
+    cot, clima, sitio, _, avisos_carga = _cotizar(entrada)
     ofertas = []
     for o in cot.offers:
         d = _oferta(o)
         d["graficos"] = _graficos_oferta(cot, o)
-        d["propuesta_html"] = generate_quick_proposal_html(QuickProposalData(
-            company=empresa, quote=cot, offer=o, client_name=str(datos.get("cliente", "")).strip(),
-            site_name=str(datos.get("lugar", "")).strip() or sitio.name, issue_date=dt.date.today()))
+        d["propuesta_html"] = generate_quick_proposal_html(_propuesta(entrada, o))
         ofertas.append(d)
     return {
         "ok": True, "ciudad": sitio.name, "consumo_anual": cot.annual_consumption_kwh, "precio_kwh": cot.price_per_kwh,

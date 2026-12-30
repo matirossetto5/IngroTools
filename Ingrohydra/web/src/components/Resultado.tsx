@@ -1,7 +1,7 @@
 import React from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
 import type { Exportar } from '@comun/exportar';
-import { Avisos, ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
+import { Avisos, ErrorCalculo, Memoria, SinResultado, Veredicto } from '@comun/resultado';
 import type { Esquema, Resultado } from '../types';
 
 // Los esquemas en la memoria impresa (cada uno sin cortarse entre páginas).
@@ -27,12 +27,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
   return (
     <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
       {!r.ok && <ErrorCalculo>{r.error}</ErrorCalculo>}
-      {r.ok && r.resumen && (
-        <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <Insignia ok={r.resumen.verifica} />
-          <span className="text-slate-700">{r.resumen.texto}</span>
-        </div>
-      )}
+      {r.ok && r.resumen && <Veredicto ok={r.resumen.verifica}>{r.resumen.texto}</Veredicto>}
       {r.ok && r.derivados && <p className="text-xs text-slate-500 italic">{r.derivados}</p>}
       {r.ok && <Avisos avisos={r.avisos} />}
       {r.ok && !!r.esquemas?.length && <Esquemas esquemas={r.esquemas} />}

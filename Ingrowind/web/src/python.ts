@@ -1,7 +1,7 @@
 import { python } from '@comun/python';
 import type { Valores } from '@comun/tipologias';
 import type { Resultado } from './types';
-import type { Escena } from './visor3d';
+import type { Escena } from '@comun/camara3d';
 
 export const calcular = (tipo: string, datos: Valores): Promise<Resultado> => python.json('calcular', tipo, JSON.stringify(datos));
 

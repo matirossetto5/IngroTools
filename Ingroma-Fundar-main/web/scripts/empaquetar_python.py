@@ -18,6 +18,7 @@ from empaquetar import empaquetar, motor_memorias  # noqa: E402
 
 SUELTOS = ["web_api.py", "fundar/__init__.py", "fundar/controlador.py", "fundar/reporte/__init__.py",
            "fundar/reporte/informe.py", "fundar/reporte/esquemas.py", "fundar/reporte/dibujo3d.py",
+           "fundar/reporte/escena3d.py",
            "fundar/reporte/comun.py"]
 
 

@@ -163,3 +163,36 @@ def test_exporta_la_memoria(tid):
     for formato, firma in (("pdf", b"%PDF"), ("docx", b"PK")):
         r = json.loads(w.exportar(formato, pedido))
         assert r["ok"] and base64.b64decode(r["base64"]).startswith(firma)
+
+
+@pytest.mark.parametrize("tid", ["aislada", "combinada"])
+def test_modelo_3d_para_el_visor(tid):
+    t = TIPOS[tid]
+    r = json.loads(w.escena(tid, json.dumps({"datos": t["defectos"], "hipotesis": t["hipotesis"]})))
+    assert r["ok"], r.get("error")
+    e = r["escena"]
+    assert {c["titulo"] for c in e["caras"]} == {"Base", "Tronco de columna"}
+    assert len({c["cuerpo"] for c in e["caras"]}) == (2 if tid == "aislada" else 3)
+    z = [p[2] for c in e["caras"] for p in c["poligono"]]
+    assert min(z) == pytest.approx(0)  # apoyado en el piso del visor
+    for c in e["caras"]:  # la normal apunta hacia afuera del recorrido de los vértices
+        a, b, d = (c["poligono"][i] for i in (0, 1, 2))
+        u, v = [b[i] - a[i] for i in range(3)], [d[i] - b[i] for i in range(3)]
+        cruz = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        assert sum(p * q for p, q in zip(cruz, c["normal"], strict=True)) > 0
+    x = [p[0] for c in e["caras"] for p in c["poligono"]]
+    armadura = [n for n in e["lineas"] if n["color"] == [163, 73, 31]]
+    assert len(armadura) > 10
+    assert all(min(x) < p[0] < max(x) and p[2] > 0 for n in armadura for p in (n["a"], n["b"]))
+
+
+def test_el_modelo_3d_no_carga_matplotlib():
+    """En la web el modelo aparece enseguida: matplotlib (12 MB) se baja recién con los esquemas 2D."""
+    import os
+    import subprocess
+    import sys
+    codigo = ("import sys, json; sys.modules['matplotlib'] = None\nimport web_api as w\n"
+              "t = json.loads(w.catalogos())['tipologias'][0]\n"
+              "r = json.loads(w.escena(t['id'], json.dumps({'datos': t['defectos'], 'hipotesis': t['hipotesis']})))\nassert r['ok'], r")
+    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)})
+    assert r.returncode == 0, r.stderr

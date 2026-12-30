@@ -1,10 +1,11 @@
 // Cámara y proyección del modelo 3D: traducción directa de `Camara`, `Proyector` y `encuadre` de
-// reportes/escena_3d.py, para que el navegador muestre lo mismo que el escritorio (ui/widgets/visor_3d.py).
+// Ingrowind/reportes/escena_3d.py, para que el navegador muestre lo mismo que el escritorio (ui/widgets/visor_3d.py).
 
 export type P3 = [number, number, number];
 export type RGB = [number, number, number];
 
-export type Cara = { poligono: P3[]; color: RGB; normal: P3; titulo: string; detalle: string; cuerpo: number | null; capa: number; borde: boolean };
+export type Cara = { poligono: P3[]; color: RGB; normal: P3; titulo: string; detalle: string; cuerpo: number | null; capa: number; borde: boolean;
+  alfa?: number }; // menos de 1: translúcida (hormigón con la armadura a la vista)
 export type Flecha = { desde: P3; hasta: P3; color: RGB; normal: P3 | null; grosor: number; rotulo: string; grupo: number | null };
 export type Cota = { a: P3; b: P3; texto: string; desplazamiento: P3 };
 export type Linea = { a: P3; b: P3; color: RGB; grosor: number };
@@ -65,6 +66,7 @@ const proyector = (c: Camara, centro: P3, escala: number, ox: number, oy: number
 export const puntos = (e: Escena): P3[] => [
   ...e.caras.flatMap((c) => c.poligono),
   ...e.flechas.flatMap((f) => [f.desde, f.hasta]),
+  ...e.lineas.flatMap((l) => [l.a, l.b]),
   ...e.cotas.flatMap((c) => [suma(c.a, c.desplazamiento), suma(c.b, c.desplazamiento)]),
   ...(e.viento ? [e.viento.desde, e.viento.hasta] : []),
 ];

@@ -24,12 +24,12 @@ interface Props {
 }
 
 const SECCIONES = [
+  { id: 'deck-esquemas', label: 'Esquemas' },
+  { id: 'deck-3d', label: 'Vista 3D' },
   { id: 'deck-verificaciones', label: 'Verificaciones' },
   { id: 'deck-montaje', label: 'Montaje y reacciones' },
   { id: 'deck-computo', label: 'Cómputo y costo' },
   { id: 'deck-tabla', label: 'Tabla del fabricante' },
-  { id: 'deck-esquemas', label: 'Esquemas' },
-  { id: 'deck-3d', label: 'Vista 3D' },
   { id: 'deck-detalles', label: 'Detalles Alcor 75' },
 ];
 
@@ -53,6 +53,9 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, memoria, takeof
       </div>
 
       <SectionNav sections={SECCIONES} />
+
+      <Anchor id="deck-esquemas"><DeckSchemesCard inputs={inputs} r={r} /></Anchor>
+      <Anchor id="deck-3d"><Vista3DCard escena={escenaDeck(inputs, r)} /></Anchor>
 
       <Verificaciones id="deck-verificaciones" pieza={`Alcor 75 cal. ${inputs.gauge} — ${r.totalThickness} mm`} checks={r.checks}
         nota="Gobierna la tabla del fabricante, que incluye la adherencia placa-hormigón de sus ensayos. Las complementarias son la justificación teórica de la memoria." />
@@ -108,8 +111,6 @@ const SteelDeckResults: React.FC<Props> = ({ inputs, results: r, memoria, takeof
         </Tarjeta>
       </Anchor>
 
-      <Anchor id="deck-esquemas"><DeckSchemesCard inputs={inputs} r={r} /></Anchor>
-      <Anchor id="deck-3d"><Vista3DCard escena={escenaDeck(inputs, r)} /></Anchor>
       <Anchor id="deck-detalles">
         <CatalogFiguresCard set={alcorFigureSet({ connectors: inputs.connectors, shored: un.required, cantilever: !!r.cantilever })} />
       </Anchor>

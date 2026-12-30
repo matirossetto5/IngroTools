@@ -1,13 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import type { Escena } from '@comun/camara3d';
+import { Visor3D } from '@comun/Visor3D';
+import { AyudaVisor, Pestanas3D, limpiarSvg, usePedido, type Pestana3D } from '@comun/vistas';
 import { pedirEscena, pedirEsquema } from '../python';
 import type { Vistas as VistasDisponibles } from '../types';
-import type { Escena } from '../visor3d';
-import { Visor3D } from './Visor3D';
 
 // Modelo 3D y esquemas 2D del resultado: los mismos que el escritorio. La escena y el SVG los arma Python con los
 // mismos datos del cálculo (que reusa el último resultado); acá solo se elige el caso y se muestran.
-
-type Pestaña = '3d' | 'esquemas';
 
 const Selector: React.FC<{ etiqueta: string; valor: string; opciones: string[]; onChange: (v: string) => void }> =
   ({ etiqueta, valor, opciones, onChange }) => (
@@ -20,27 +19,10 @@ const Selector: React.FC<{ etiqueta: string; valor: string; opciones: string[]; 
     </label>
   );
 
-// Respuesta más nueva gana: si se pide otra cosa antes de que llegue la anterior, la vieja se descarta.
-const usePedido = <T,>(pedir: (() => Promise<T>) | null, clave: string) => {
-  const [estado, setEstado] = useState<{ valor: T | null; error: string; cargando: boolean }>({ valor: null, error: '', cargando: false });
-  const turno = useRef(0);
-  useEffect(() => {
-    if (!pedir) return;
-    const mio = ++turno.current;
-    setEstado((e) => ({ ...e, cargando: true }));
-    pedir().then(
-      (valor) => { if (mio === turno.current) setEstado({ valor, error: '', cargando: false }); },
-      (e) => { if (mio === turno.current) setEstado({ valor: null, error: e instanceof Error ? e.message : String(e), cargando: false }); },
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clave]);
-  return estado;
-};
-
 // `activo` es falso mientras se recalcula: no se piden escenas con datos a medio escribir y queda la anterior.
 export const PanelVistas: React.FC<{ tipo: string; datos: Record<string, string>; vistas: VistasDisponibles; activo: boolean }> =
   ({ tipo, datos, vistas, activo }) => {
-  const [pestaña, setPestaña] = useState<Pestaña>('3d');
+  const [pestaña, setPestaña] = useState<Pestana3D>('3d');
   const [caso3d, setCaso3d] = useState<Record<string, string>>({});
   const [casoEsq, setCasoEsq] = useState<Record<string, string>>({});
   const [opciones, setOpciones] = useState<Record<string, string>>({});
@@ -60,23 +42,11 @@ export const PanelVistas: React.FC<{ tipo: string; datos: Record<string, string>
 
   // Con un solo caso el selector no aporta; las opciones de la nave (GCpi, cubierta) solo cambian las presiones.
   const usaOpciones = vistas.opciones.length > 0 && (actual === 'esquemas' || c3 !== vistas.casos3d[0]);
-  const pestañaBtn = (p: Pestaña, texto: string) => (
-    <button type="button" role="tab" aria-selected={actual === p} onClick={() => setPestaña(p)}
-      className={`px-3 py-1.5 text-sm font-medium border-b-2 -mb-px ${actual === p ? 'border-[#1a3b5d] text-[#1a3b5d]' : 'border-transparent text-slate-500'}`}>
-      {texto}
-    </button>
-  );
-
   return (
     <details open={abierto} onToggle={(e) => setAbierto((e.target as HTMLDetailsElement).open)} className="bg-white rounded-xl border border-slate-200 p-4">
       <summary className="text-sm font-semibold text-slate-700 cursor-pointer">{hayEsquemas ? 'Modelo 3D y esquemas' : 'Modelo 3D'}</summary>
       <div className="mt-3 space-y-3">
-        {hayEsquemas && (
-          <div className="flex gap-1 border-b border-slate-200" role="tablist">
-            {pestañaBtn('3d', 'Modelo 3D')}
-            {pestañaBtn('esquemas', 'Esquemas 2D')}
-          </div>
-        )}
+        {hayEsquemas && <Pestanas3D activa={actual} color="#1a3b5d" onElegir={setPestaña} />}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {actual === '3d' && vistas.casos3d.length > 1 && (
             <Selector etiqueta="Caso" valor={c3} opciones={vistas.casos3d} onChange={(v) => setCaso3d({ ...caso3d, [tipo]: v })} />
@@ -92,10 +62,7 @@ export const PanelVistas: React.FC<{ tipo: string; datos: Record<string, string>
           <>
             {escena.error && <p className="text-sm text-red-700">No se pudo armar el modelo: {escena.error}</p>}
             <Visor3D escena={escena.valor} cargando={escena.cargando || !activo} />
-            <p className="text-[11px] text-slate-500">
-              Arrastrá para girar · dos dedos, Shift o botón derecho para desplazar · rueda o pellizco para acercar · doble clic restablece.
-              Tocá o pasá sobre una cara para ver su presión. Es un esquema de presentación de los resultados: no agrega cálculo.
-            </p>
+            <AyudaVisor>Tocá o pasá sobre una cara para ver su presión. Es un esquema de presentación de los resultados: no agrega cálculo.</AyudaVisor>
           </>
         )}
         {actual === 'esquemas' && (
@@ -112,12 +79,4 @@ export const PanelVistas: React.FC<{ tipo: string; datos: Record<string, string>
       </div>
     </details>
   );
-};
-
-/** Saca el prólogo XML/DOCTYPE del SVG de matplotlib (dentro de HTML sobra) y lo deja escalable. */
-export const limpiarSvg = (svg: string) => {
-  const inicio = svg.indexOf('<svg');
-  let s = inicio >= 0 ? svg.slice(inicio) : svg;
-  s = s.replace(/<svg([^>]*?)\swidth="[^"]*"/, '<svg$1').replace(/<svg([^>]*?)\sheight="[^"]*"/, '<svg$1');
-  return s;
 };

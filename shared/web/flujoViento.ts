@@ -5,7 +5,7 @@
 // se arma de las propias caras de la escena: las que miran hacia arriba dan el techo de cada celda de una grilla en
 // planta y las que miran hacia abajo, el piso (así el viento pasa por debajo de un cartel o una marquesina).
 
-import type { Escena, P3 } from './visor3d';
+import type { Escena, P3 } from './camara3d';
 
 const CELDAS = 56; // lado de la grilla de obstáculos
 const PARTICULAS = 150;

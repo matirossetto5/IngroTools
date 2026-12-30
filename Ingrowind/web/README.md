@@ -11,7 +11,7 @@ falta servidor de cálculo: funciona sin conexión después de la primera visita
 ```
 web/
 ├── src/                 interfaz (React + Tailwind): campos propios del viento, resultados y el visor 3D
-│                        (visor3d.ts + components/Visor3D.tsx, traducción del visor de escritorio a un canvas)
+│                        (shared/web/Visor3D.tsx, traducción del visor de escritorio a un canvas)
 ├── ingro.json           nombre y qué carga el motor de Python (matplotlib, recién con el primer esquema 2D)
 ├── vendor/              ruedas de Pyodide para los esquemas 2D (matplotlib y sus dependencias)
 ├── scripts/             empaquetar_python.py (zip con viento102, ejecutores, escenas 3D y esquemas)

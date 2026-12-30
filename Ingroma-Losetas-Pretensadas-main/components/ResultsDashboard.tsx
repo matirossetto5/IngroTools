@@ -25,11 +25,11 @@ interface Props {
 }
 
 const SECCIONES = [
+  { id: 'shap-esquemas', label: 'Esquemas' },
+  { id: 'shap-3d', label: 'Vista 3D' },
   { id: 'shap-verificaciones', label: 'Verificaciones' },
   { id: 'shap-computo', label: 'Cómputo y costo' },
   { id: 'shap-graficos', label: 'Diagramas y flechas' },
-  { id: 'shap-esquemas', label: 'Esquemas' },
-  { id: 'shap-3d', label: 'Vista 3D' },
   { id: 'shap-detalles', label: 'Detalles de la ficha' },
 ];
 
@@ -60,6 +60,9 @@ const ResultsDashboard: React.FC<Props> = ({ results: r, inputs, memoria, takeof
       </div>
 
       <SectionNav sections={SECCIONES} />
+
+      <Anchor id="shap-esquemas"><ShapSchemesCard inputs={inputs} slab={r.slab} mesh={topping?.mesh} /></Anchor>
+      <Anchor id="shap-3d"><Vista3DCard escena={escenaShap(inputs, r.slab)} /></Anchor>
 
       <Verificaciones id="shap-verificaciones" pieza={designation(inputs.selection.line, r.slab)} checks={r.checks} />
       <Avisos avisos={r.warnings} />
@@ -126,8 +129,6 @@ const ResultsDashboard: React.FC<Props> = ({ results: r, inputs, memoria, takeof
         </Tarjeta>
       </div>
 
-      <Anchor id="shap-esquemas"><ShapSchemesCard inputs={inputs} slab={r.slab} mesh={topping?.mesh} /></Anchor>
-      <Anchor id="shap-3d"><Vista3DCard escena={escenaShap(inputs, r.slab)} /></Anchor>
       <Anchor id="shap-detalles"><CatalogFiguresCard set={shapFigureSet(inputs.geometry.hasTopping, !!r.cantilever)} /></Anchor>
     </div>
   );

@@ -493,6 +493,17 @@ def esquema(tipo: str, datos_json: str, vista: str, opciones_json: str = "{}") -
         return json.dumps({"ok": False, "error": f"No se pudo dibujar esta vista: {exc}"}, ensure_ascii=False)
 
 
+def escena(tipo: str, datos_json: str) -> str:
+    """Modelo 3D (caras, armadura y cotas) para el visor de la página: {ok, escena} o {ok: False, error}."""
+    from fundar.reporte.escena3d import escena as armar
+    try:
+        return json.dumps({"ok": True, "escena": armar(_resolver(tipo, datos_json)[0])}, ensure_ascii=False)
+    except ctrl.EntradaInvalida as exc:
+        return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+    except (ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError, IndexError, AttributeError) as exc:
+        return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+
 def calcular(tipo: str, datos_json: str) -> str:
     """Calcula una fundación. Entrada: {datos, hipotesis}. Salida: estado, resumen de verificaciones, combinaciones,
     armaduras, cómputo, las vistas de esquemas disponibles e informe (HTML y texto)."""

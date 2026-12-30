@@ -15,6 +15,15 @@
     ],
     "ruedas": [
       "pvlib-0.16.1-py3-none-any.whl"
-    ]
+    ],
+    "diferidos": {
+      "exportar": [
+        "matplotlib",
+        "pillow",
+        "lxml",
+        "python_docx-1.2.0-py3-none-any.whl",
+        "typing_extensions-4.15.0-py3-none-any.whl"
+      ]
+    }
   }
 }

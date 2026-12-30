@@ -1,10 +1,16 @@
 import React from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
 import type { Exportar } from '@comun/exportar';
-import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
+import { ErrorCalculo, Insignia, Memoria, SinResultado, Veredicto } from '@comun/resultado';
 import type { Hipotesis } from '@comun/tipologias';
 import { Esquemas, svgsParaImprimir } from './Esquemas';
 import type { Resultado } from '../types';
+
+// Primera línea: si verifica y qué gobierna, así los esquemas quedan a la vista sin perder el resultado.
+const Gobierna: React.FC<{ resumen: NonNullable<Resultado['resumen']>; verifica: boolean }> = ({ resumen, verifica }) => {
+  const peor = resumen.reduce((a, b) => ((b.uso ?? Infinity) > (a.uso ?? Infinity) ? b : a));
+  return <Veredicto ok={verifica}>Gobierna {peor.nombre} — uso <b>{peor.uso === null ? '∞' : `${peor.uso.toFixed(0)} %`}</b></Veredicto>;
+};
 
 export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[]; exportar: Exportar }> =
   ({ calculo, titulo, archivo, obra, encabezado, tipo, datos, hipotesis, exportar }) => {
@@ -13,6 +19,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
     if (!r.ok) return <ErrorCalculo incompleto={r.incompleto}>{r.error}</ErrorCalculo>;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
+        {!!r.resumen?.length && <Gobierna resumen={r.resumen} verifica={!!r.verifica} />}
+        {!!r.vistas?.length && <Esquemas tipo={tipo} datos={datos} hipotesis={hipotesis} vistas={r.vistas} activo={calculo.estado === 'listo'} />}
         <section className={`rounded-xl border p-4 ${r.verifica ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
           <div className="flex items-center gap-2 mb-2">
             <h2 className="text-sm font-semibold text-slate-800 mr-auto">{r.titulo}</h2>
@@ -28,8 +36,6 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
             ))}
           </ul>
         </section>
-
-        {!!r.vistas?.length && <Esquemas tipo={tipo} datos={datos} hipotesis={hipotesis} vistas={r.vistas} activo={calculo.estado === 'listo'} />}
 
         {!!r.armaduras?.length && (
           <section className="bg-white rounded-xl border border-slate-200 p-4">

@@ -7,7 +7,7 @@ import { BarraTipologia, conValores, Formulario, numero, valoresDe, type Valores
 import { EstadoMotor } from '@comun/ui';
 import { PanelResultado } from './components/Resultado';
 import { pedirClima, type OrigenClima, type Tmy } from './clima';
-import { calcular } from './python';
+import { calcular, exportar } from './python';
 import { DOCUMENTO } from './storage';
 import type { Catalogos, Resultado } from './types';
 
@@ -74,7 +74,8 @@ export default function App() {
             <BarraTipologia tipo={tipo} doc={doc} />
             <div className="grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] gap-4 items-start">
               <Formulario tipo={tipo} valores={valores} onChange={(k, v) => cambiar((e) => conValores(e, tipo, { ...valoresDe(e, tipo), [k]: v }))} />
-              <PanelResultado calculo={calculo} archivo="propuesta_solar" climaTexto={clima.buscando ? 'buscando el clima del lugar…' : ORIGEN[clima.origen]} />
+              <PanelResultado calculo={calculo} archivo="propuesta_solar" climaTexto={clima.buscando ? 'buscando el clima del lugar…' : ORIGEN[clima.origen]}
+                exportar={(f, o) => exportar(f, valores, clima.tmy, o)} />
             </div>
           </>
         )}

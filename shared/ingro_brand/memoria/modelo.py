@@ -110,6 +110,8 @@ class Memoria:
     alcance: Sequence[tuple[str, Sequence[str]]] = ()   # «Alcance y limitaciones» (subtítulo, párrafos)
     palabras_clave: Sequence[str] = ()
     nota_caratula: str = ""
+    clase: str = "Memoria de cálculo"              # qué documento es: carátula, encabezado y título del archivo
+    aviso: str = ""                                # pie de la carátula, si no va el de responsabilidad
 
     def agregar(self, tipo: str, texto: str = "", imagen: object = None, **kw) -> None:
         self.bloques.append(Bloque(tipo, texto, imagen, **kw))
