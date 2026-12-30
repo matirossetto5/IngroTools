@@ -225,7 +225,7 @@ function dibujarRotulo(ctx: CanvasRenderingContext2D, x: number, y: number, text
   negrita = false, grande = false, fondo = true) {
   ctx.font = `${negrita ? '600 ' : ''}${grande ? 14 : 12}px ${FUENTE}`;
   const w = ctx.measureText(texto).width + 12, h = (grande ? 14 : 12) * 1.3 + 4;
-  const limite = ctx.canvas.width / (window.devicePixelRatio || 1); // que el rótulo no se salga por los costados
+  const limite = ctx.canvas.width / ctx.getTransform().a; // que el rótulo no se salga por los costados
   let r: Rect = { x: Math.max(2, Math.min(x - w / 2, limite - w - 2)), y: y - h - 4, w, h };
   for (let k = 1; k < 9; k++) { // corre el rótulo hacia arriba y abajo hasta que no pise a otro
     if (!ocupados.some((o) => cruzan(r, o))) break;
@@ -361,6 +361,17 @@ function pintarFlujo(ctx: CanvasRenderingContext2D, esc: Escena, pintado: Pintad
 }
 
 const vistaInicial = (e: Escena): Camara => (e.vista ? { ...CAMARA_INICIAL, giro: e.vista[0], inclinacion: e.vista[1] } : CAMARA_INICIAL);
+
+/** La escena con su vista inicial, como PNG (`data:`), para la memoria en PDF y Word. */
+export const escenaAPng = (escena: Escena, ancho = 1150, alto = 720, escala = 2): string => {
+  const lienzo = document.createElement('canvas');
+  lienzo.width = ancho * escala;
+  lienzo.height = alto * escala;
+  const ctx = lienzo.getContext('2d')!;
+  ctx.setTransform(escala, 0, 0, escala, 0, 0);
+  pintar(ctx, escena, vistaInicial(escena), ancho, alto, null, false);
+  return lienzo.toDataURL('image/png');
+};
 
 export const Visor3D: React.FC<{ escena: Escena | null; cargando?: boolean }> = ({ escena, cargando }) => {
   const caja = useRef<HTMLDivElement>(null);

@@ -49,7 +49,10 @@ def _bloque(d: dict, rasterizar: Callable[[str], object] | None, carpeta: Path |
     if tipo not in _TIPOS:
         raise ValueError(f"Tipo de bloque desconocido en la memoria: {tipo!r}")
     if tipo == "figura":
-        if d.get("svg"):
+        if d.get("png"):                                       # ya dibujada por la página (versión web)
+            from ingro_brand.memoria import web
+            imagen = web.imagen(d["png"])
+        elif d.get("svg"):
             imagen = rasterizar(d["svg"]) if rasterizar is not None else None
         else:
             imagen = _imagen_de_archivo(str(d.get("archivo") or ""), carpeta)
@@ -85,3 +88,9 @@ def memoria_desde_json(texto: str, rasterizar: Callable[[str], object] | None = 
                                revision=p.get("revision", "").strip() or "0"),
         alcance=ALCANCE,
     )
+
+
+def exportar(formato: str, texto: str) -> str:
+    """Versión web (Pyodide): la memoria en PDF o Word. `texto` es el JSON de `MemoriaNeutra` con cada figura en `png`."""
+    from ingro_brand.memoria import web
+    return web.exportar(lambda: memoria_desde_json(texto), formato)

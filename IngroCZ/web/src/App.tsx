@@ -7,7 +7,7 @@ import { BarraTipologia, conHipotesis, conValores, Formulario, Pestanas, valores
 import { EstadoMotor } from '@comun/ui';
 import { TablaHipotesis } from './components/Hipotesis';
 import { PanelResultado } from './components/Resultado';
-import { calcular } from './python';
+import { calcular, exportar } from './python';
 import { DOCUMENTO } from './storage';
 import type { Catalogos, Resultado } from './types';
 
@@ -40,7 +40,7 @@ export default function App() {
                 <TablaHipotesis tiposAccion={cat.tipos_accion} filas={hipotesis} onChange={(filas) => cambiar((e) => conHipotesis(e, tipo, filas))} />
               </div>
               <PanelResultado calculo={calculo} titulo={tipo.titulo} archivo={`memoria_ingrocz_${tipo.id}`} obra={estado.ident.Obra}
-                encabezado={encabezadoObra(estado.ident)} />
+                encabezado={encabezadoObra(estado.ident)} exportar={(f) => exportar(f, tipo.id, valores, hipotesis, estado.ident)} />
             </div>
           </>
         )}

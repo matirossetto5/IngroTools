@@ -45,11 +45,12 @@ correspondan a esa versión (`pyodide-lock.json` dice cuáles).
 
 - Incluye: cálculo en vivo de ambas tipologías (servicio y últimas: capacidad portante, vuelco, deslizamiento,
   flexión, corte, punzonado, anclaje, tronco), resumen por verificación, armaduras adoptadas, combinaciones, cómputo
-  de materiales, esquemas (planta, cortes, cargas y 3D), informe paso a paso (pantalla, imprimir / guardar PDF, texto), guardar y abrir datos
+  de materiales, esquemas (planta, cortes, cargas y 3D), informe paso a paso (pantalla, descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), guardar y abrir datos
   (`.json`), datos de la obra y uso sin conexión.
-- No incluye todavía: la grilla / plano de replanteo, el cómputo total del proyecto
-  con varias fundaciones y la exportación a Word / PDF del escritorio (el PDF sale del diálogo de impresión del
-  navegador). Las ecuaciones apiladas del PDF salen como línea de texto.
+- **PDF y Word**: los arma el exportador del escritorio (`ingro_brand.memoria`, función `exportar` de `web_api.py`). Lo que
+  necesita (matplotlib, python-docx: unos 12 MB, en `vendor/`) se baja recién con la primera descarga y queda guardado.
+- No incluye todavía: la grilla / plano de replanteo, ni el cómputo total del proyecto
+  con varias fundaciones.
 
 ## Publicar
 

@@ -1,14 +1,30 @@
 import React from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
+import { pedirArchivo, type Formato } from '@comun/exportar';
+import type { Identificacion } from '@comun/obra';
 import { Avisos, ErrorCalculo, Memoria, SinResultado } from '@comun/resultado';
-import { pedirEsquema } from '../python';
+import { pedirEscena, pedirEsquema } from '../python';
 import type { Resultado, Vistas } from '../types';
 import { PanelVistas, limpiarSvg } from './Vistas';
+import { escenaAPng } from './Visor3D';
+
+const opcionesDefecto = (vistas?: Vistas) => Object.fromEntries((vistas?.opciones ?? []).map((o) => [o.k, o.valores[0]]));
+
+// La memoria en PDF o Word: las vistas 3D se pintan acá (el visor es del navegador) y Python arma el documento.
+const exportarMemoria = async (formato: Formato, tipo: string, datos: Record<string, string>, ident: Identificacion, vistas?: Vistas): Promise<Blob> => {
+  const opciones = opcionesDefecto(vistas);
+  const png: Record<string, string> = {};
+  for (const caso of vistas?.casos3d ?? []) {
+    const escena = await pedirEscena(tipo, datos, caso, opciones);
+    if (escena.caras.length) png[caso] = escenaAPng(escena);
+  }
+  return pedirArchivo(formato, { tipo, datos, ident, opciones, vistas: png });
+};
 
 // Todos los esquemas 2D de la tipología (con las opciones por defecto), para que vayan al final de la memoria impresa
 // como en el escritorio. Uno que no se pueda dibujar se omite.
 const esquemasParaImprimir = async (tipo: string, datos: Record<string, string>, vistas: Vistas): Promise<string> => {
-  const ops = Object.fromEntries(vistas.opciones.map((o) => [o.k, o.valores[0]]));
+  const ops = opcionesDefecto(vistas);
   const partes: string[] = [];
   for (const caso of vistas.esquemas) {
     try {
@@ -20,8 +36,8 @@ const esquemasParaImprimir = async (tipo: string, datos: Record<string, string>,
   return partes.length ? `<h2 style="break-before:page">Esquemas</h2>${partes.join('')}` : '';
 };
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; tipo: string; datos: Record<string, string>; titulo: string; archivo: string; obra: string; encabezado: string }> =
-  ({ calculo, tipo, datos, titulo, archivo, obra, encabezado }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; tipo: string; datos: Record<string, string>; titulo: string; archivo: string; ident: Identificacion; encabezado: string }> =
+  ({ calculo, tipo, datos, titulo, archivo, ident, encabezado }) => {
     const r = calculo.resultado;
     if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
     return (
@@ -49,8 +65,9 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; tipo:
           </details>
         )}
         {r.ok && r.memoria_html && r.memoria_txt && (
-          <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado}
-            figuras={r.vistas?.esquemas.length ? () => esquemasParaImprimir(tipo, datos, r.vistas!) : undefined} />
+          <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={ident.Obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} encabezado={encabezado}
+            figuras={r.vistas?.esquemas.length ? () => esquemasParaImprimir(tipo, datos, r.vistas!) : undefined}
+            exportar={(f) => exportarMemoria(f, tipo, datos, ident, r.vistas)} />
         )}
       </div>
     );

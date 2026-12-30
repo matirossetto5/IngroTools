@@ -70,3 +70,17 @@ def test_las_figuras_se_resuelven_o_se_omiten(tmp_path):
     assert [b.texto for b in m.bloques] == ["esquema", "detalle"]
     assert m.bloques[1].imagen.shape == (3, 4, 4)
     assert memoria_web.memoria_desde_json(texto).bloques == []      # sin rasterizador ni carpeta: se omiten
+
+
+def test_la_web_exporta_con_las_figuras_ya_dibujadas():
+    import base64
+    import io
+
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGB", (60, 30), "white").save(png, "PNG")
+    d = json.loads(JSON)
+    d["bloques"].append({"tipo": "figura", "texto": "Corte", "png": base64.b64encode(png.getvalue()).decode()})
+    assert memoria_web.memoria_desde_json(json.dumps(d)).bloques[-1].imagen.shape == (30, 60, 4)
+    r = json.loads(memoria_web.exportar("pdf", json.dumps(d)))
+    assert r["ok"] and base64.b64decode(r["base64"]).startswith(b"%PDF")

@@ -25,9 +25,14 @@ const arranque = (async () => {
   postMessage({ listo: true });
 })().catch((e) => { postMessage({ falloArranque: String((e && e.message) || e) }); throw e; });
 
+// Los nombres son paquetes de Pyodide (con lo que necesiten); los .whl, ruedas propias.
+const cargar = async (paquetes) => {
+  await pyodide.loadPackage(paquetes.filter((p) => !p.endsWith('.whl')));
+  for (const r of paquetes) if (r.endsWith('.whl')) pyodide.unpackArchive(await bajar(`pyodide/${r}`), 'wheel');
+};
 const cargarDiferidos = (fn) => {
   const paquetes = CONFIG.diferidos[fn];
-  return paquetes && (diferidos[fn] ??= pyodide.loadPackage(paquetes).catch((e) => { diferidos[fn] = null; throw e; }));
+  return paquetes && (diferidos[fn] ??= cargar(paquetes).catch((e) => { diferidos[fn] = null; throw e; }));
 };
 
 self.onmessage = async (ev) => {

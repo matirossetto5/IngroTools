@@ -23,6 +23,7 @@ from ingro_brand.memoria.documento_pdf import (
     GRIS_CLARO,
     Documento,
     _linea,
+    letra_que_entra,
 )
 from ingro_brand.memoria.modelo import MATEMATICOS, Bloque, Memoria, columnas_numericas, es_numero, parrafos
 
@@ -271,7 +272,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             sangria = (len(b.texto) - len(b.texto.lstrip(" "))) * 1.4
             color = _COLORES[t]
             if usa_math:
-                cur.texto(izq + 2 + sangria, expr, fontsize=10.6, color=color, weight="bold" if t == "resultado" else "normal")
+                cur.texto(izq + 2 + sangria, expr, fontsize=letra_que_entra(expr, ancho - 2 - sangria, 10.6, 5), color=color, weight="bold" if t == "resultado" else "normal")
             else:
                 cur.texto(izq + 2 + sangria, mk.to_plain(b.texto.strip()), fontsize=7.8, fontfamily="monospace",
                           color=color, weight="bold" if t == "resultado" else "normal")
@@ -281,7 +282,7 @@ def agregar_bloques(doc: Documento, bloques: list[Bloque], titulo_defecto: str =
             alto = 10.5 if usa_math else 5.2
             cur.necesita(alto)
             if usa_math:
-                cur.texto(izq + 6, b.extra, fontsize=10, color=_COLORES["calculo"])
+                cur.texto(izq + 6, b.extra, fontsize=letra_que_entra(b.extra, ancho - 6, 10, 5), color=_COLORES["calculo"])
             else:
                 cur.texto(izq + 6, b.texto, fontsize=7.8, fontfamily="monospace", color=_COLORES["calculo"])
             cur.y += alto

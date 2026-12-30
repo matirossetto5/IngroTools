@@ -419,3 +419,23 @@ def calcular(tipo: str, datos_json: str) -> str:
     except (ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError, IndexError) as exc:
         return json.dumps({"ok": False, "error": f"{exc}" if isinstance(exc, ValueError) else f"Error de cálculo: {exc}"},
                           ensure_ascii=False)
+
+
+def exportar(formato: str, pedido_json: str) -> str:
+    """La memoria de la correa en PDF o Word, con los esquemas y diagramas: la misma del escritorio (`informe_pdf`), para
+    un proyecto de una sola correa. Pedido: {tipo, datos, hipotesis, ident}."""
+    from ingro_brand.memoria import web
+    from ingrocz.informe_pdf import memoria_proyecto  # matplotlib: solo al exportar
+    from ingrocz.proyecto import CorreaProyecto, Proyecto
+    p = json.loads(pedido_json)
+
+    def armar():
+        obra = web.proyecto(p.get("ident"))
+        correa = CorreaProyecto(1, p["tipo"], "Correa", _caso(p["datos"], p.get("hipotesis", [])))
+        memoria, con_error = memoria_proyecto(Proyecto(obra.obra or f"Correa de {NOMBRES_TIPO_CORREA[p['tipo']].lower()}", [correa]))
+        if con_error:
+            raise ValueError(con_error[0][1])
+        memoria.proyecto = obra
+        return memoria
+
+    return web.exportar(armar, formato)

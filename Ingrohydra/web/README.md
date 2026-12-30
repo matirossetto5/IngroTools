@@ -38,10 +38,10 @@ cd .. && PYTHONPATH=../shared python -m pytest -q tests/test_web_api.py
 ## Qué incluye y qué no (todavía)
 
 - Incluye: las 4 pestañas con cálculo en vivo, los esquemas de canal, captación y perfil de la red, memoria de cálculo
-  (pantalla, imprimir / guardar PDF, texto), memoria completa, guardar y abrir datos (`.json`), deshacer, datos de la
+  (pantalla, descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), memoria completa, guardar y abrir datos (`.json`), deshacer, datos de la
   obra y uso sin conexión.
-- No incluye todavía: la exportación a Word.
-  El PDF sale del diálogo de impresión del navegador (no del motor de escritorio, así que la paginación difiere).
+- **PDF y Word**: los arma el exportador del escritorio (`ingro_brand.memoria`, función `exportar` de `web_api.py`). Lo que
+  necesita (matplotlib, python-docx: unos 12 MB, en `vendor/`) se baja recién con la primera descarga y queda guardado.
 
 ## Publicar
 

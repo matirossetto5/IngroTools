@@ -2,7 +2,7 @@
 // Generado por shared/web/preparar.mjs a partir de shared/web/plantillas/py-worker.js: no editar acá.
 // Mensajes: {id, fn, args} -> {id, resultado} | {id, error}. Al arrancar avisa {listo: true} o {falloArranque}.
 /* global importScripts, loadPyodide */
-const CONFIG = {"paquetes":["numpy"],"ruedas":[],"diferidos":{},"zip":"ingrocz.zip","modulo":"web_api"};
+const CONFIG = {"paquetes":["numpy"],"ruedas":[],"diferidos":{"exportar":["matplotlib","pillow","lxml","python_docx-1.2.0-py3-none-any.whl","typing_extensions-4.15.0-py3-none-any.whl"]},"zip":"ingrocz.zip","modulo":"web_api"};
 importScripts('pyodide/pyodide.js');
 
 const bajar = async (ruta) => {
@@ -25,9 +25,14 @@ const arranque = (async () => {
   postMessage({ listo: true });
 })().catch((e) => { postMessage({ falloArranque: String((e && e.message) || e) }); throw e; });
 
+// Los nombres son paquetes de Pyodide (con lo que necesiten); los .whl, ruedas propias.
+const cargar = async (paquetes) => {
+  await pyodide.loadPackage(paquetes.filter((p) => !p.endsWith('.whl')));
+  for (const r of paquetes) if (r.endsWith('.whl')) pyodide.unpackArchive(await bajar(`pyodide/${r}`), 'wheel');
+};
 const cargarDiferidos = (fn) => {
   const paquetes = CONFIG.diferidos[fn];
-  return paquetes && (diferidos[fn] ??= pyodide.loadPackage(paquetes).catch((e) => { diferidos[fn] = null; throw e; }));
+  return paquetes && (diferidos[fn] ??= cargar(paquetes).catch((e) => { diferidos[fn] = null; throw e; }));
 };
 
 self.onmessage = async (ev) => {

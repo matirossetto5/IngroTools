@@ -5,10 +5,17 @@ principales y una lista de `Bloque`). Se exporta con el mismo formato desde cual
 herramienta: `exportar_pdf`, `exportar_docx`, `a_html`, `a_texto`.
 """
 
-from ingro_brand.memoria.documento_pdf import DatosProyecto, Documento
-from ingro_brand.memoria.modelo import Bloque, Memoria, MATEMATICOS, PREFORMATEADOS
+from ingro_brand.memoria.modelo import Bloque, DatosProyecto, Memoria, MATEMATICOS, PREFORMATEADOS
 
 __all__ = ["Bloque", "DatosProyecto", "Documento", "MATEMATICOS", "Memoria", "PREFORMATEADOS"]
+
+
+def __getattr__(nombre):
+    # `Documento` necesita matplotlib: se carga recién al pedirlo (la web arma el HTML y el texto sin él).
+    if nombre == "Documento":
+        from ingro_brand.memoria.documento_pdf import Documento
+        return Documento
+    raise AttributeError(f"module {__name__!r} has no attribute {nombre!r}")
 
 
 def exportar_pdf(memoria, ruta):

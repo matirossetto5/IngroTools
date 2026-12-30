@@ -7,13 +7,14 @@
     "preparar": "node ../shared/web/preparar.mjs",
     "dev": "npm run preparar && vite",
     "build": "npm run preparar && vite build",
-    "build:web": "npm run preparar && vite build --mode firebase --outDir dist-web",
+    "build:web": "npm run preparar && vite build --mode firebase --outDir dist-web && node ../shared/web/preparar.mjs --destino dist-web && python3 scripts/empaquetar_python.py",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "firebase": "^13.5.0",
     "lucide-react": "^0.562.0",
+    "pyodide": "^0.29.5",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "recharts": "^3.6.0"

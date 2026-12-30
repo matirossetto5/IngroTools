@@ -1,5 +1,6 @@
 import React from 'react';
-import { descargarTexto, imprimirMemoria } from './memoriaArchivo';
+import { BotonesExportar, type Exportar } from './exportar';
+import { descargarTexto, imprimirMemoria, nombreArchivo } from './memoriaArchivo';
 import { Boton } from './ui';
 
 // Piezas del panel de resultados que se repiten en todas las herramientas.
@@ -29,21 +30,23 @@ type PropsMemoria = {
   txt: string;
   encabezado?: string; // HTML con los datos de la obra
   figuras?: () => string | Promise<string>; // esquemas: solo en la versión impresa
+  exportar?: Exportar; // arma el PDF y el Word
 };
 
-export const Memoria: React.FC<PropsMemoria> = ({ titulo, obra = '', archivo, html, txt, encabezado = '', figuras }) => {
+export const Memoria: React.FC<PropsMemoria> = ({ titulo, obra = '', archivo, html, txt, encabezado = '', figuras, exportar }) => {
   const sufijo = obra.trim();
   const imprimir = () => {
     const f = figuras?.() ?? '';
     void imprimirMemoria(sufijo ? `${titulo} — ${sufijo}` : titulo, typeof f === 'string' ? encabezado + html + f : f.then((x) => encabezado + html + x));
   };
-  const nombre = sufijo ? `${archivo}_${sufijo.replace(/[^\p{L}\p{N}]+/gu, '_')}` : archivo;
+  const nombre = nombreArchivo(archivo, obra);
   return (
     <section className="bg-white rounded-xl border border-slate-200 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 className="text-sm font-semibold text-slate-700">{titulo}</h2>
-        <div className="flex gap-2">
-          <Boton onClick={imprimir}>Imprimir / guardar PDF</Boton>
+        <div className="flex flex-wrap gap-2">
+          {exportar && <BotonesExportar nombre={nombre} exportar={exportar} />}
+          <Boton onClick={imprimir}>{exportar ? 'Imprimir' : 'Imprimir / guardar PDF'}</Boton>
           <Boton onClick={() => descargarTexto(`${nombre}.txt`, txt)}>Descargar texto</Boton>
         </div>
       </div>

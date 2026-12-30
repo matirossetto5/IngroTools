@@ -36,8 +36,10 @@ desde `IngroCZ/`.
 - Incluye: perfil de catálogo (C y Z) o manual, acero normalizado o manual, armado simple / espalda con espalda / tubo,
   correa simple o continua con empalme y vanos intermedios, hipótesis de carga y combinaciones de CIRSOC 101,
   todas las verificaciones (pandeo lateral-torsional, corte, interacciones, flecha, biaxial, aplastamiento),
-  solicitaciones gobernantes, esquemas y diagramas, memoria con todos los pasos (imprimir / PDF / texto), guardar y abrir datos y uso sin
+  solicitaciones gobernantes, esquemas y diagramas, memoria con todos los pasos (descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), guardar y abrir datos y uso sin
   conexión.
+- **PDF y Word**: los arma el exportador del escritorio (`ingro_brand.memoria`, función `exportar` de `web_api.py`). Lo que
+  necesita (matplotlib, python-docx: unos 12 MB, en `vendor/`) se baja recién con la primera descarga y queda guardado.
 - No incluye todavía: proyecto con varias correas y cómputo, estudio de
   correas con Excel, ni la propuesta automática de perfil de catálogo.
 

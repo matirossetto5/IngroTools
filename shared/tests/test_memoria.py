@@ -170,3 +170,45 @@ def test_ningun_renglon_ni_leyenda_se_sale_de_la_hoja(tmp_path):
             for x0, _, x1, _, texto, *_ in hoja.get_text("words"):
                 assert x0 >= margen - 1 and x1 <= hoja.rect.width - margen + 1, texto
         assert sum(p.get_text().count("•") for p in pdf) == 2
+
+
+def test_la_caratula_y_las_ecuaciones_entran_en_la_hoja(tmp_path):
+    m = Memoria("Verificación de una losa hueca pretensada con capa de compresión", "x", "X",
+                proyecto=DatosProyecto(obra="Ampliación de la nave industrial del parque logístico de Villa María"),
+                datos=[(f"Dato {i}", str(i)) for i in range(13)], resultados=[(f"Resultado {i}", str(i)) for i in range(5)])
+    m.bloques.append(Bloque("ecuacion", "x", extra="$" + " + ".join(rf"\frac{{M_{{{i}}}}}{{S}}" for i in range(22)) + "$"))
+    exportar_pdf(m, str(tmp_path / "m.pdf"))
+    doc = pymupdf.open(str(tmp_path / "m.pdf"))
+    derecha = doc[0].rect.width - 20 / 25.4 * 72
+    for pagina in doc:
+        assert max(b[2] for b in pagina.get_text("words")) <= derecha + 1
+    aviso = [r for r in doc[0].search_for("Este documento es una ayuda")]
+    ultimo = doc[0].search_for("Resultado 4")[0]
+    assert not aviso or ultimo.y1 < aviso[0].y0
+
+
+def test_exportar_para_la_web_devuelve_el_archivo_o_el_motivo():
+    import base64
+    import json
+
+    from ingro_brand.memoria import web
+    for formato, firma in (("pdf", b"%PDF"), ("docx", b"PK")):
+        r = json.loads(web.exportar(_memoria, formato))
+        assert r["ok"] and base64.b64decode(r["base64"]).startswith(firma)
+
+    def falla():
+        raise ValueError("Falta la luz")
+    assert json.loads(web.exportar(falla, "pdf")) == {"ok": False, "error": "Falta la luz"}
+    p = web.proyecto({"Obra": " Nave ", "Profesional": "Ing. Pérez", "Revisión": ""})
+    assert (p.obra, p.calculista, p.revision) == ("Nave", "Ing. Pérez", "0")
+
+
+def test_la_memoria_en_html_y_texto_no_necesita_matplotlib():
+    """La web arma la memoria en pantalla antes de bajar matplotlib (que carga recién al exportar)."""
+    import subprocess
+    import sys
+    codigo = ("import sys; sys.modules['matplotlib'] = None\n"
+              "from ingro_brand.memoria import Memoria, a_html, a_texto\n"
+              "m = Memoria('T', 'S', 'P'); m.agregar('texto', 'hola'); assert 'hola' in a_html(m) and 'hola' in a_texto(m)")
+    r = subprocess.run([sys.executable, "-c", codigo], capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": ":".join(sys.path)})
+    assert r.returncode == 0, r.stderr

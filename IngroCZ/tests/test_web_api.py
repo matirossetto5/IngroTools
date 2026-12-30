@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -130,3 +131,16 @@ def test_diagramas_conservan_los_extremos_del_motor(armado):
         assert max(map(abs, f["V"])) == pytest.approx(max(abs(v) for v in rv.V), abs=1e-4)
         assert max(map(abs, f["d"])) == pytest.approx(max(abs(v) for v in rv.v_diag) * 1000, abs=1e-3)
     assert set(d["marcas"]) == {tr["clave"] for tr in web["tramos"]}
+
+
+@pytest.mark.parametrize("formato, firma", [("pdf", b"%PDF"), ("docx", b"PK")])
+def test_exporta_la_memoria(formato, firma):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("docx")
+    t = TIPOS["cubierta"]
+    pedido = {"tipo": "cubierta", "datos": t["defectos"], "hipotesis": t["hipotesis"], "ident": {"Obra": "Galpón Ñandú"}}
+    r = json.loads(w.exportar(formato, json.dumps(pedido)))
+    assert r["ok"] and base64.b64decode(r["base64"]).startswith(firma)
+    pedido["datos"] = {**t["defectos"], "separacion_porticos_m": "abc"}
+    r = json.loads(w.exportar(formato, json.dumps(pedido)))
+    assert not r["ok"] and r["error"]

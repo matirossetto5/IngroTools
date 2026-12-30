@@ -10,6 +10,7 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[2]
 WEBS = ["Ingrohydra", "Ingrowind", "Ingroma-Fundar-main", "IngroCZ", "Ingroma Solar"]
+SCRIPTS = [*(f"{w}/web/scripts" for w in WEBS), "Ingroma-Losetas-Pretensadas-main/scripts"]
 
 
 @pytest.fixture
@@ -20,9 +21,9 @@ def empaquetar():
     return modulo
 
 
-@pytest.mark.parametrize("herramienta", WEBS)
-def test_el_paquete_de_cada_web_esta_completo(herramienta):
-    r = subprocess.run([sys.executable, str(RAIZ / herramienta / "web" / "scripts" / "empaquetar_python.py")],
+@pytest.mark.parametrize("carpeta", SCRIPTS)
+def test_el_paquete_de_cada_web_esta_completo(carpeta):
+    r = subprocess.run([sys.executable, str(RAIZ / carpeta / "empaquetar_python.py")],
                        capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout + r.stderr
 

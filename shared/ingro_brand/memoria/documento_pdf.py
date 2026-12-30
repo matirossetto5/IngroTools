@@ -18,14 +18,15 @@ import importlib.util
 import math
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from datetime import date
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+
+from ingro_brand.memoria.modelo import DatosProyecto
 
 A4_MM = (210.0, 297.0)
 MARGEN_LATERAL_MM = 20.0
@@ -48,28 +49,6 @@ _INTERLINEA = 1.32
 _ENTRADAS_INDICE_POR_PAGINA = 44
 
 
-@dataclass
-class DatosProyecto:
-    """Datos de la carátula y del membrete (todos opcionales)."""
-
-    obra: str = ""
-    comitente: str = ""
-    ubicacion: str = ""
-    calculista: str = ""
-    revision: str = "0"
-    fecha: date = field(default_factory=date.today)
-
-    def filas(self) -> list[tuple[str, str]]:
-        filas = [("Obra", self.obra), ("Comitente", self.comitente), ("Ubicación", self.ubicacion),
-                 ("Calculista", self.calculista), ("Revisión", self.revision),
-                 ("Fecha", self.fecha.strftime("%d/%m/%Y"))]
-        return [(k, v) for k, v in filas if v]
-
-    def encabezado(self) -> list[tuple[str, str]]:
-        """Las filas para la pantalla y el .txt (que no tienen carátula), o nada si no se cargó ningún dato de la obra."""
-        return self.filas() if self.obra or self.comitente or self.ubicacion or self.calculista else []
-
-
 @lru_cache(maxsize=2)
 def _logo(alto_mm: float):
     """Isologo INGROMA (RGBA) a 300 dpi para el alto con que se imprime, desde los assets de ``ingro_brand`` y sin
@@ -90,6 +69,14 @@ def _logo(alto_mm: float):
             except Exception:  # noqa: BLE001 -- sin logo el PDF sale igual, con el nombre en texto
                 return None
     return None
+
+
+def letra_que_entra(texto: str, ancho_mm: float, letra: float, minima: float, negrita: bool = False) -> float:
+    """Tamaño de letra (hasta `letra`) con el que un renglón, también una ecuación, entra en `ancho_mm`."""
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextPath
+    ancho = TextPath((0, 0), texto, size=letra, prop=FontProperties(weight="bold" if negrita else "normal")).get_extents().x1
+    return max(minima, min(letra, letra * ancho_mm / (ancho * 25.4 / 72))) if ancho > 0 else letra
 
 
 @dataclass
@@ -197,9 +184,12 @@ class Documento:
         # Título del documento.
         fig.text(self.x(fig, izq), self.y(fig, 54), "MEMORIA DE CÁLCULO", fontsize=11, weight="bold", color=GRIS,
                  va="top")
-        fig.text(self.x(fig, izq), self.y(fig, 62), self.titulo, fontsize=24, weight="bold", color=AZUL, va="top")
+        fig.text(self.x(fig, izq), self.y(fig, 62), self.titulo,
+                 fontsize=letra_que_entra(self.titulo, ancho_util, 24, 12, negrita=True), weight="bold", color=AZUL, va="top")
         fig.text(self.x(fig, izq), self.y(fig, 77), self.subtitulo, fontsize=9.5, color=GRIS, va="top")
         fig.add_artist(_linea(fig, self.x(fig, izq), self.x(fig, izq + 28), self.y(fig, 85), "#e0a526", 2.6))
+
+        pie = A4_MM[1] - MARGEN_INFERIOR_MM - 10     # ahí empieza el aviso de responsabilidad
 
         # Tarjeta de la obra.
         y = 94.0
@@ -208,7 +198,8 @@ class Documento:
             alto = 36
             self._caja(fig, izq, y, ancho_util, alto, "#f1f4f8")
             self._caja(fig, izq, y, 1.8, alto, AZUL)
-            fig.text(self.x(fig, izq + 7), self.y(fig, y + 5), p.obra or "Obra sin nombre", fontsize=15,
+            fig.text(self.x(fig, izq + 7), self.y(fig, y + 5), p.obra or "Obra sin nombre",
+                     fontsize=letra_que_entra(p.obra, ancho_util - 14, 15, 8, negrita=True) if p.obra else 15,
                      weight="bold", color=AZUL, va="top")
             linea = " · ".join(t for t in (p.comitente, p.ubicacion) if t)
             if linea:
@@ -223,10 +214,13 @@ class Documento:
             self._titulo_bloque(fig, y, "Datos de entrada")
             y += 9
             mitad = (len(datos) + 1) // 2
+            # Con muchos datos las filas se juntan un poco, así los resultados no pisan el aviso del pie.
+            libre = pie - y - 7 - (12 + 6.8 * len(resultados) if resultados else 0)
+            paso = max(8.0, min(10.2, libre / mitad))
             for n, (clave, valor) in enumerate(datos):
                 col, fila = divmod(n, mitad)
-                self._campo(fig, izq + 3 + col * (ancho_util / 2 + 2), y + fila * 10.2, clave, valor)
-            y += mitad * 10.2 + 7
+                self._campo(fig, izq + 3 + col * (ancho_util / 2 + 2), y + fila * paso, clave, valor)
+            y += mitad * paso + 7
 
         # Resultados principales: filas con fondo alternado y valores destacados.
         if resultados:
@@ -242,8 +236,9 @@ class Documento:
             y += 4
         if nota:
             fig.text(self.x(fig, izq), self.y(fig, y), nota, fontsize=8, color=GRIS, va="top", wrap=True)
-        fig.text(0.5, self.y(fig, A4_MM[1] - MARGEN_INFERIOR_MM - 2), AVISO_RESPONSABILIDAD, fontsize=7.5,
-                 color="#888888", style="italic", ha="center", va="bottom")
+        if y <= pie + 4:                             # si no hay lugar, está igual en «Alcance y limitaciones»
+            fig.text(0.5, self.y(fig, A4_MM[1] - MARGEN_INFERIOR_MM - 2), AVISO_RESPONSABILIDAD, fontsize=7.5,
+                     color="#888888", style="italic", ha="center", va="bottom")
         self.seccion("Carátula")
         return fig
 

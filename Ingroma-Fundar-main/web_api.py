@@ -516,3 +516,19 @@ def calcular(tipo: str, datos_json: str) -> str:
         return json.dumps({"ok": False, "incompleto": True, "error": str(exc)}, ensure_ascii=False)
     except (ValueError, KeyError, ZeroDivisionError, OverflowError, TypeError, IndexError) as exc:
         return json.dumps({"ok": False, "error": f"Error de cálculo: {exc}"}, ensure_ascii=False)
+
+
+def exportar(formato: str, pedido_json: str) -> str:
+    """La memoria en PDF o Word, con los esquemas y el cómputo: la misma del escritorio (`fundar.reporte.comun`).
+    Pedido: {tipo, datos, hipotesis, ident}."""
+    from fundar.reporte import comun  # matplotlib: solo al exportar
+    from ingro_brand.memoria import web
+    p = json.loads(pedido_json)
+
+    def armar():
+        rz, _ = _resolver(p["tipo"], json.dumps({"datos": p["datos"], "hipotesis": p.get("hipotesis", [])}))
+        memoria = (comun.memoria_combinada if p["tipo"] == "combinada" else comun.memoria_zapata)(rz)
+        memoria.proyecto = web.proyecto(p.get("ident"))
+        return memoria
+
+    return web.exportar(armar, formato)

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
+import type { Exportar } from '@comun/exportar';
 import { Avisos, ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
 import type { Esquema, Resultado } from '../types';
 
@@ -20,7 +21,7 @@ const Esquemas: React.FC<{ esquemas: Esquema[] }> = ({ esquemas }) => (
   </details>
 );
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string }> = ({ calculo, titulo, archivo, obra }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; exportar: Exportar }> = ({ calculo, titulo, archivo, obra, exportar }) => {
   const r = calculo.resultado;
   if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
   return (
@@ -58,7 +59,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
         </div>
       )}
       {r.ok && r.memoria_html && r.memoria_txt && (
-        <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} figuras={() => esquemasHtml(r.esquemas)} />
+        <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} html={r.memoria_html} txt={r.memoria_txt} figuras={() => esquemasHtml(r.esquemas)} exportar={exportar} />
       )}
     </div>
   );

@@ -3,6 +3,15 @@
   "nombre": "Ingrohydra",
   "python": {
     "zip": "ingrohydra.zip",
-    "modulo": "ingrohydra.web_api"
+    "modulo": "ingrohydra.web_api",
+    "diferidos": {
+      "exportar": [
+        "matplotlib",
+        "pillow",
+        "lxml",
+        "python_docx-1.2.0-py3-none-any.whl",
+        "typing_extensions-4.15.0-py3-none-any.whl"
+      ]
+    }
   }
 }

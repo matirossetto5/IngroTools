@@ -12,6 +12,18 @@ from collections.abc import Iterable
 from pathlib import Path
 
 
+# La marca en Qt (`ingro_brand/__init__.py` la carga recién al pedirla): solo la usa el escritorio.
+SOLO_ESCRITORIO = {"ingro_brand.theme"}
+
+
+def motor_memorias() -> Iterable[tuple[Path, Path]]:
+    """El motor común de memorias (PDF, Word, HTML y texto) con el logo de la carátula, para sumar al paquete."""
+    shared = Path(__file__).resolve().parents[1]
+    marca = shared / "ingro_brand"
+    for ruta in [marca / "__init__.py", *sorted((marca / "memoria").glob("*.py")), marca / "assets" / "wordmark-black.webp"]:
+        yield ruta, ruta.relative_to(shared)
+
+
 def _importados(ruta: Path, nombre: Path) -> set[str]:
     """Módulos que puede necesitar el archivo (`nombre` es su lugar en el paquete), también los que importa recién al
     usarlos. De `from a.b import c` salen `a.b` y `a.b.c`: `c` puede ser un módulo."""
@@ -36,7 +48,9 @@ def faltantes(archivos: Iterable[tuple[Path, Path]], a_proposito: Iterable[str] 
     raices = {ruta.parents[len(nombre.parts) - 1] for ruta, nombre in archivos}
     falta = set()
     for ruta, nombre in archivos:
-        for modulo in _importados(ruta, nombre) - set(a_proposito):
+        if nombre.suffix != ".py":
+            continue
+        for modulo in _importados(ruta, nombre) - SOLO_ESCRITORIO - set(a_proposito):
             base = Path(*modulo.split("."))
             for candidato in (base.with_suffix(".py"), base / "__init__.py"):
                 if candidato not in incluidos and any((r / candidato).is_file() for r in raices):

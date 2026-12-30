@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from pathlib import Path
@@ -151,3 +152,14 @@ def test_esquemas_del_tronco_solo_con_tronco_armado():
     claves = [v["clave"] for v in web["vistas"]]
     assert {"tronco_seccion", "tronco_x", "tronco_y"} <= set(claves)
     assert all(json.loads(w.esquema("aislada", entrada, k))["ok"] for k in ("tronco_seccion", "tronco_x"))
+
+
+@pytest.mark.parametrize("tid", ["aislada", "combinada"])
+def test_exporta_la_memoria(tid):
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("docx")
+    t = TIPOS[tid]
+    pedido = json.dumps({"tipo": tid, "datos": t["defectos"], "hipotesis": t["hipotesis"], "ident": {"Obra": "Galpón Ñandú"}})
+    for formato, firma in (("pdf", b"%PDF"), ("docx", b"PK")):
+        r = json.loads(w.exportar(formato, pedido))
+        assert r["ok"] and base64.b64decode(r["base64"]).startswith(firma)

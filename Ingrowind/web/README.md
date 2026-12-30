@@ -50,7 +50,7 @@ cd .. && PYTHONPATH=../shared python -m pytest -q gui/test_web_api.py
 
 - Incluye: las 8 tipologías con cálculo en vivo, norma 2025 y 2005 (con la comparación entre ediciones), velocidad por
   ciudad, tarjetas de resultado, unidad de presión (kN/m², tn/m², kg/m²), memoria de cálculo guiada (pantalla,
-  imprimir / guardar PDF, texto), guardar y abrir datos (`.json`), datos de la obra y uso sin conexión.
+  descargar en PDF y Word con el mismo formato que el escritorio, imprimir, texto), guardar y abrir datos (`.json`), datos de la obra y uso sin conexión.
 - **Modelo 3D** de las 8 tipologías, con los mismos casos que el escritorio (en la nave: geometría y presiones por
   dirección, con GCpi± y cubierta en succión o presión). Las escenas las arma el mismo Python
   (`reportes/escena_3d.py`, `reportes/escenas_tipologias.py`) y el navegador solo las pinta: girar, desplazar,
@@ -58,9 +58,10 @@ cd .. && PYTHONPATH=../shared python -m pytest -q gui/test_web_api.py
 - **Esquemas 2D** (los mismos dibujos de matplotlib del escritorio, en SVG): zonas en planta de la nave, mapa de zonas
   de C&R, cartel (elevación y Caso C) y corte de la cubierta curva. matplotlib (unos 9 MB) se descarga recién con el
   primer esquema y después queda guardado para usar sin conexión; el modelo 3D no lo necesita.
+- **PDF y Word**: los arma el exportador del escritorio (`ingro_brand.memoria`, función `exportar` de `web_api.py`). Lo que
+  necesita (matplotlib, python-docx: unos 12 MB, en `vendor/`) se baja recién con la primera descarga y queda guardado.
 - No incluye todavía: la animación del viento del visor 3D, el asistente de Kzt, el mapa de viento y las citas con
-  enlace al reglamento (son de la interfaz de escritorio), ni la exportación a PDF del motor de escritorio (el PDF
-  sale del diálogo de impresión del navegador, así que la paginación difiere).
+  enlace al reglamento (son de la interfaz de escritorio).
 
 ## Publicar
 

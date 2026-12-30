@@ -26,6 +26,10 @@ export const imprimirMemoria = async (titulo: string, html: string | Promise<str
   setTimeout(() => { if (!w.closed) w.print(); }, 300);
 };
 
+/** Nombre de archivo (sin extensión) con la obra al final. */
+export const nombreArchivo = (archivo: string, obra: string): string =>
+  (obra.trim() ? `${archivo}_${obra.trim().replace(/[^\p{L}\p{N}]+/gu, '_')}` : archivo);
+
 export const descargarTexto = (nombre: string, contenido: string): void => {
   descargar(nombre, new Blob([contenido], { type: 'text/plain;charset=utf-8' }));
 };

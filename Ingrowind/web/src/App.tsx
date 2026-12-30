@@ -52,7 +52,7 @@ export default function App() {
             <div className="grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] gap-4 items-start">
               <Formulario tipo={tipo} cat={cat} valores={valores} derivados={derivados} onChange={editar} />
               <PanelResultado calculo={calculo} tipo={tipo.id} datos={datosCalculo} titulo={tipo.titulo} archivo={`memoria_ingrowind_${tipo.id}`}
-                obra={estado.ident.Obra} encabezado={encabezadoObra(estado.ident)} />
+                ident={estado.ident} encabezado={encabezadoObra(estado.ident)} />
             </div>
           </>
         )}

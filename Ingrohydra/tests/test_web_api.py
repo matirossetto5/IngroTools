@@ -1,6 +1,7 @@
 """La versión web llama a `ingrohydra.web_api` desde el navegador (Pyodide): debe dar los mismos números que el
 cálculo de escritorio y no fallar sin matplotlib."""
 
+import base64
 import json
 
 import pytest
@@ -170,3 +171,21 @@ def test_presion_inversa_y_precios_de_conductales():
              "cantidad": 2, "cotaProyecto": 0, "cotaInicial": -0.8}
     r = _calc("conductales", {"intensidad": 200, "tramos": [tramo], "precios": {"160": "1000", "200": ""}})
     assert "20.0 m" in r["resumen"]["texto"] and "$ 20.000" in r["resumen"]["texto"]
+
+
+def test_exporta_la_memoria_con_los_esquemas():
+    pytest.importorskip("matplotlib")
+    pytest.importorskip("docx")
+    import io
+
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGB", (60, 30), "white").save(png, "PNG")
+    imagen = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+    r = _calc("canales", CANAL_RECT)
+    pedido = {"identificacion": {"Obra": "Galpón Ñandú"}, "memorias": [["Canal", r["segmentos"]]],
+              "figuras": {"Canal": [["Sección del canal", imagen]]}}
+    for formato, firma in (("pdf", b"%PDF"), ("docx", b"PK")):
+        s = json.loads(web_api.exportar(formato, json.dumps(pedido)))
+        assert s["ok"] and base64.b64decode(s["base64"]).startswith(firma)
+    assert not json.loads(web_api.exportar("pdf", "{}"))["ok"]

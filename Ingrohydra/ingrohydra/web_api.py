@@ -7,19 +7,18 @@ JavaScript y Python:
     catalogos()                    -> tablas de referencia para armar los formularios
     calcular(pestana, datos_json)  -> resultados, memoria (HTML y texto) y segmentos
     memoria(datos_json)            -> varias memorias juntas (memoria completa) en HTML y texto
+    exportar(formato, datos_json)  -> la memoria de una o varias pestañas en PDF o Word
 
 Pestañas: "canales", "bajantes", "conductales", "presion". Cada resultado trae sus `esquemas` (los mismos dibujos
 del escritorio, como SVG: `reporte/esquemas_svg.py`).
-Sin dependencias externas: el motor de memorias común necesita matplotlib solo para PDF, que acá no se usa;
-si no está instalado se reemplaza por un sustituto vacío (`_sin_matplotlib`).
+Sin dependencias externas: el motor de memorias común necesita matplotlib y python-docx solo para `exportar`, y el
+navegador los carga recién ahí.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import sys
-import types
 from typing import Any
 
 from .core import bajante as _bajante
@@ -37,42 +36,16 @@ from .procedimientos import bajantes as _p_bajantes
 from .procedimientos import canales as _p_canales
 from .procedimientos import conductales as _p_conductales
 from .procedimientos import presion as _p_presion
+from .reporte import comun as _comun
+from .reporte import esquemas_svg as _esq
+from .reporte import memoria as _m_canal
+from .reporte import memoria_bajantes as _m_bajantes
+from .reporte import memoria_conductales as _m_conductales
+from .reporte import memoria_presion as _m_presion
+
+from ingro_brand import memoria as _motor  # noqa: E402 (`.reporte.comun` deja `shared/` a mano)
 
 PERSONALIZADO = "Personalizado"
-
-
-# ------------------------------------------------------------------ entorno (sin matplotlib)
-def _sin_matplotlib() -> None:
-    """El motor común de memorias importa matplotlib al cargar (solo lo usa para PDF). Si falta, se registran
-    módulos vacíos para que el HTML y el texto funcionen igual."""
-    try:
-        import matplotlib  # noqa: F401
-        return
-    except ImportError:
-        pass
-
-    class _Vacio:
-        def __init__(self, *a, **k):
-            raise RuntimeError("PDF no disponible en la versión web: se usa «Imprimir / guardar como PDF».")
-
-    nombres = ("matplotlib", "matplotlib.backends", "matplotlib.backends.backend_agg",
-               "matplotlib.backends.backend_pdf", "matplotlib.figure")
-    for nombre in nombres:
-        sys.modules.setdefault(nombre, types.ModuleType(nombre))
-    sys.modules["matplotlib.backends.backend_agg"].FigureCanvasAgg = _Vacio
-    sys.modules["matplotlib.backends.backend_pdf"].PdfPages = _Vacio
-    sys.modules["matplotlib.figure"].Figure = _Vacio
-
-
-_sin_matplotlib()
-
-from .reporte import comun as _comun  # noqa: E402
-from .reporte import esquemas_svg as _esq  # noqa: E402
-from .reporte import memoria as _m_canal  # noqa: E402
-from .reporte import memoria_bajantes as _m_bajantes  # noqa: E402
-from .reporte import memoria_conductales as _m_conductales  # noqa: E402
-from .reporte import memoria_presion as _m_presion  # noqa: E402
-from ingro_brand import memoria as _motor  # noqa: E402
 
 
 # ------------------------------------------------------------------ catálogos
@@ -466,3 +439,20 @@ def memoria(datos_json: str) -> str:
                           ensure_ascii=False)
     except (ValueError, KeyError) as exc:
         return json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+
+
+def exportar(formato: str, datos_json: str) -> str:
+    """La memoria en PDF o Word, con los esquemas como en el escritorio. Lo mismo que `memoria`, más
+    ``"figuras": {pestaña: [[leyenda, PNG en base64], ...]}``."""
+    from ingro_brand.memoria import web
+    d = json.loads(datos_json)
+
+    def armar():
+        memorias = [(nombre, [tuple(s) for s in segmentos]) for nombre, segmentos in d.get("memorias", [])]
+        if not memorias:
+            raise ValueError("Primero ejecutá un cálculo.")
+        figuras = {nombre: [(leyenda, web.imagen(png)) for leyenda, png in lista]
+                   for nombre, lista in (d.get("figuras") or {}).items()}
+        return _comun.memoria_completa(memorias, _ident(d), figuras=figuras)
+
+    return web.exportar(armar, formato)

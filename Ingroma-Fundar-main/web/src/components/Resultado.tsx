@@ -1,12 +1,13 @@
 import React from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
+import type { Exportar } from '@comun/exportar';
 import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
 import type { Hipotesis } from '@comun/tipologias';
 import { Esquemas, svgsParaImprimir } from './Esquemas';
 import type { Resultado } from '../types';
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[] }> =
-  ({ calculo, titulo, archivo, obra, encabezado, tipo, datos, hipotesis }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string; tipo: string; datos: Record<string, string>; hipotesis: Hipotesis[]; exportar: Exportar }> =
+  ({ calculo, titulo, archivo, obra, encabezado, tipo, datos, hipotesis, exportar }) => {
     const r = calculo.resultado;
     if (!r) return <SinResultado calculando={calculo.estado === 'calculando'} />;
     if (!r.ok) return <ErrorCalculo incompleto={r.incompleto}>{r.error}</ErrorCalculo>;
@@ -81,7 +82,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
         )}
 
         <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} encabezado={encabezado} html={r.informe_html ?? ''} txt={r.informe_txt ?? ''}
-          figuras={() => svgsParaImprimir(tipo, datos, hipotesis, r.vistas ?? [])} />
+          figuras={() => svgsParaImprimir(tipo, datos, hipotesis, r.vistas ?? [])} exportar={exportar} />
       </div>
     );
   };

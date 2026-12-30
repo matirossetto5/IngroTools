@@ -21,7 +21,7 @@ const Ventana: React.FC<Props> = ({ titulo, onCerrar, ancho = 'max-w-2xl', accio
       onClick={(e) => { if (e.target === caja.current) onCerrar(); }}
       className={`m-auto p-0 w-[calc(100vw-2rem)] ${ancho} max-h-[92vh] rounded-xl shadow-2xl backdrop:bg-slate-900/50 ${className}`}>
       <div className="flex flex-col max-h-[92vh] print:block print:max-h-none">
-        <div className="flex-none flex items-center gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden">
+        <div className="flex-none flex flex-wrap items-center gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50 print:hidden">
           <h2 id="ventana-titulo" className="font-bold text-slate-800 mr-auto">{titulo}</h2>
           {acciones}
           <button type="button" onClick={onCerrar} aria-label="Cerrar" className="p-1 hover:bg-slate-200 rounded-full"><X size={20} className="text-slate-500" /></button>

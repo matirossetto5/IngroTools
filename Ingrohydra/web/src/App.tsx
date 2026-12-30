@@ -12,7 +12,7 @@ import { Bajantes } from './tabs/Bajantes';
 import { Conductales } from './tabs/Conductales';
 import { Presion } from './tabs/Presion';
 import { esquemasHtml, PanelResultado } from './components/Resultado';
-import { calcular, memoriaCompleta } from './python';
+import { calcular, exportar, memoriaCompleta, pedidoMemoria, type Parte } from './python';
 import { DOCUMENTO } from './storage';
 import { PESTANAS, type Catalogos, type Estado, type Pestana, type Resultado } from './types';
 
@@ -26,7 +26,7 @@ export default function App() {
   const { estado, cambiar } = doc;
   const { cat, error } = useCatalogos<Catalogos>();
   const [activa, setActiva] = useState<Pestana>('canales');
-  const [completa, setCompleta] = useState<{ html: string; txt: string; figuras: string } | null>(null);
+  const [completa, setCompleta] = useState<{ html: string; txt: string; partes: Parte[] } | null>(null);
   const [errorCompleta, setErrorCompleta] = useState('');
 
   const listo = cat !== null;
@@ -41,10 +41,10 @@ export default function App() {
   const calculando = PESTANAS.some((p) => calculos[p.id].estado === 'calculando');
 
   const armarCompleta = async () => {
-    const buenas = PESTANAS.map((p) => ({ nombre: p.memoria, r: calculos[p.id].resultado })).filter((x) => x.r?.ok && x.r.segmentos);
-    const r = await memoriaCompleta({ identificacion: estado.ident, memorias: buenas.map((x) => [x.nombre, x.r!.segmentos]) })
+    const partes = PESTANAS.map((p) => ({ nombre: p.memoria, r: calculos[p.id].resultado })).filter((x): x is Parte => !!(x.r?.ok && x.r.segmentos));
+    const r = await memoriaCompleta(pedidoMemoria(estado.ident, partes))
       .catch((e) => ({ ok: false, error: String(e?.message ?? e), memoria_html: '', memoria_txt: '' }));
-    if (r.ok) setCompleta({ html: r.memoria_html!, txt: r.memoria_txt!, figuras: buenas.map((x) => esquemasHtml(x.r!.esquemas)).join('') });
+    if (r.ok) setCompleta({ html: r.memoria_html!, txt: r.memoria_txt!, partes });
     else setErrorCompleta(r.error ?? 'No se pudo armar la memoria.');
   };
 
@@ -66,7 +66,8 @@ export default function App() {
               {activa === 'conductales' && <Conductales d={estado.conductales} cat={cat} onChange={(conductales) => cambiar((e) => ({ ...e, conductales }))} />}
               {activa === 'presion' && <Presion d={estado.presion} cat={cat} onChange={(presion) => cambiar((e) => ({ ...e, presion }))} />}
             </div>
-            <PanelResultado calculo={calculos[activa]} titulo={pest.nombre} archivo={`memoria_ingrohydra_${activa}`} obra={estado.ident.Obra} />
+            <PanelResultado calculo={calculos[activa]} titulo={pest.nombre} archivo={`memoria_ingrohydra_${activa}`} obra={estado.ident.Obra}
+              exportar={(f) => exportar(f, estado.ident, [{ nombre: pest.memoria, r: calculos[activa].resultado! }])} />
           </div>
         )}
 
@@ -75,7 +76,8 @@ export default function App() {
             <Boton variante="primario" disabled={calculando} onClick={armarCompleta}>Memoria completa (todas las pestañas calculadas)</Boton>
             {errorCompleta && <ErrorCalculo>{errorCompleta}</ErrorCalculo>}
             {completa && (
-              <Memoria titulo="Memoria de cálculo — completa" obra={estado.ident.Obra} archivo="memoria_ingrohydra" html={completa.html} txt={completa.txt} figuras={() => completa.figuras} />
+              <Memoria titulo="Memoria de cálculo — completa" obra={estado.ident.Obra} archivo="memoria_ingrohydra" html={completa.html} txt={completa.txt} figuras={() => completa.partes.map((x) => esquemasHtml(x.r.esquemas)).join('')}
+                exportar={(f) => exportar(f, estado.ident, completa.partes)} />
             )}
           </section>
         )}

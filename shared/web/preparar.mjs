@@ -2,6 +2,8 @@
 //  - pyodide/      el intérprete de Python para el navegador (de node_modules) y las ruedas de vendor/. No se versiona.
 //  - py-worker.js  el worker que corre el cálculo
 //  - sw.js         el service worker (uso sin conexión)
+// Con `python.soloWeb` (Entrepisos, que versiona lo compilado) Python no va en public/: `--destino dist-web`, después de
+// compilar, lo deja directo ahí.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -13,24 +15,27 @@ const publica = join(raiz, 'public');
 const config = JSON.parse(readFileSync(join(raiz, 'ingro.json'), 'utf8'));
 const huella = createHash('sha256');
 
-const generar = (nombre, cambios) => {
+const generar = (nombre, cambios, carpeta = publica) => {
   let t = readFileSync(join(plantillas, nombre), 'utf8');
   for (const [k, v] of Object.entries({ __NOMBRE__: config.nombre, ...cambios })) t = t.replaceAll(k, v);
-  writeFileSync(join(publica, nombre), t);
+  if (carpeta) writeFileSync(join(carpeta, nombre), t);
   return t;
 };
 
 if (config.python) {
   const origen = join(raiz, 'node_modules', 'pyodide');
-  const destino = join(publica, 'pyodide');
+  const { soloWeb, ...python } = config.python;
+  const aparte = process.argv.indexOf('--destino');
+  const base = !soloWeb ? publica : aparte > 0 ? join(raiz, process.argv[aparte + 1]) : null;
+  const copiar = (carpeta, f) => { if (base) copyFileSync(join(carpeta, f), join(base, 'pyodide', f)); };
   if (!existsSync(origen)) throw new Error('Falta node_modules/pyodide: correr `npm install`.');
-  mkdirSync(destino, { recursive: true });
-  for (const f of ['pyodide.js', 'pyodide.asm.js', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']) copyFileSync(join(origen, f), join(destino, f));
+  if (base) mkdirSync(join(base, 'pyodide'), { recursive: true });
+  for (const f of ['pyodide.js', 'pyodide.asm.js', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']) copiar(origen, f);
   huella.update(JSON.parse(readFileSync(join(origen, 'package.json'), 'utf8')).version);
   const vendor = join(raiz, 'vendor');
   const ruedas = existsSync(vendor) ? readdirSync(vendor).filter((f) => f.endsWith('.whl')).sort() : [];
-  for (const f of ruedas) { copyFileSync(join(vendor, f), join(destino, f)); huella.update(f); }
-  huella.update(generar('py-worker.js', { __CONFIG__: JSON.stringify({ paquetes: [], ruedas: [], diferidos: {}, ...config.python }) }));
+  for (const f of ruedas) { copiar(vendor, f); huella.update(f); }
+  huella.update(generar('py-worker.js', { __CONFIG__: JSON.stringify({ paquetes: [], ruedas: [], diferidos: {}, ...python }) }, base));
 }
 
 // Archivos sin huella en el nombre: si cambian, las copias guardadas en los dispositivos ya no sirven.

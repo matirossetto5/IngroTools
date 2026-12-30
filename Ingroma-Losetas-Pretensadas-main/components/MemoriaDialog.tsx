@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { FileText, Printer } from 'lucide-react';
+import { aPng, BotonesExportar, pedirArchivo, type Exportar } from '@comun/exportar';
+import { nombreArchivo } from '@comun/memoriaArchivo';
 import { Boton } from '@comun/ui';
 import type { BloqueNeutro, MemoriaNeutra } from '../utils/memoria';
 import Tabla from './Tabla';
@@ -73,6 +75,14 @@ const Firma: React.FC<{ profesional: string; matricula: string }> = ({ profesion
   </div>
 );
 
+// En la página publicada: PDF y Word con el mismo motor que el escritorio, que recibe las figuras ya dibujadas. (La ventana de
+// escritorio los exporta desde su menú Archivo.)
+const exportar = (m: MemoriaNeutra): Exportar => async (formato) => {
+  const bloques = await Promise.all(m.bloques.map(async ({ svg, src, ...b }) =>
+    (svg ? { ...b, png: await aPng({ svg }) } : src ? { ...b, png: await aPng({ src }) } : b)));
+  return pedirArchivo(formato, { ...m, bloques });
+};
+
 const MemoriaDialog: React.FC<{ memoria: MemoriaNeutra; onCerrar: () => void }> = ({ memoria: m, onCerrar }) => {
   const p = m.proyecto;
   const obra = ([
@@ -83,7 +93,11 @@ const MemoriaDialog: React.FC<{ memoria: MemoriaNeutra; onCerrar: () => void }> 
   const cierre = m.bloques.map((b) => b.tipo === 'ok' || b.tipo === 'nok').lastIndexOf(true) + 1;
   return (
     <Ventana titulo="Memoria de cálculo" onCerrar={onCerrar} ancho="max-w-4xl" className="memoria-impresa"
-      acciones={<Boton variante="primario" onClick={() => window.print()} className="flex items-center gap-2"><Printer size={16} /> Imprimir o guardar PDF</Boton>}>
+      acciones={
+        <>
+          {import.meta.env.MODE === 'firebase' && <BotonesExportar nombre={nombreArchivo('memoria_entrepiso', p.obra)} exportar={exportar(m)} />}
+          <Boton onClick={() => window.print()} className="flex items-center gap-2"><Printer size={16} /> Imprimir o guardar PDF</Boton>
+        </>}>
       <style>{ESTILOS_IMPRESION}</style>
       <article className="p-8 print:p-0 text-slate-900">
         <header className="border-b-2 border-slate-800 pb-3 mb-4">

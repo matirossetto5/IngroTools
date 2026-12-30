@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 
 import pytest
@@ -253,3 +254,44 @@ def test_armar_args_igual_al_escritorio(app, ruta, tipo, armar, ediciones):
             w._alturas_sprfv(f)
         esperado, obtenido = vars(pagina.armar_args()), vars(armar(f))
         assert obtenido == esperado, (tipo, edicion)
+
+
+# ---------------------------------------------------------------------------- memoria en PDF y Word
+@pytest.mark.parametrize("tipo", TIPOS)
+def test_exporta_la_memoria_en_pdf(tipo):
+    pytest.importorskip("matplotlib")
+    import io
+
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGB", (60, 30), "white").save(png, "PNG")
+    imagen = base64.b64encode(png.getvalue()).decode()
+    datos = {"_unidad": "kN/m²"}
+    vistas = json.loads(w.calcular(tipo, json.dumps(datos)))["vistas"]
+    pedido = {"tipo": tipo, "datos": datos, "ident": {"Obra": "Galpón Ñandú"}, "vistas": {c: imagen for c in vistas["casos3d"]}}
+    r = json.loads(w.exportar("pdf", json.dumps(pedido)))
+    assert r["ok"], r
+    assert base64.b64decode(r["base64"]).startswith(b"%PDF")
+
+
+def test_exportar_con_datos_invalidos_dice_por_que():
+    r = json.loads(w.exportar("pdf", json.dumps({"tipo": "cartel", "datos": {"v": "abc"}})))
+    assert not r["ok"] and "número válido" in r["error"]
+
+
+def test_cada_vista_va_al_mismo_paso_que_en_el_escritorio():
+    pytest.importorskip("PySide6")
+    from ui.pages.cartel_page import CartelPage
+    from ui.pages.cubierta_aislada_page import CubiertaAisladaPage
+    from ui.pages.cubiertas_curvas_page import CubiertasCurvasPage
+    from ui.pages.edificio_cr_page import EdificioCrPage
+    from ui.pages.otras_estructuras_page import OtrasEstructurasPage
+    from ui.pages.paneles_solares_page import PanelesSolaresPage
+    from ui.pages.silos_page import SilosPage
+    paginas = {"cartel": CartelPage, "cubierta_aislada": CubiertaAisladaPage, "cubiertas_curvas": CubiertasCurvasPage,
+               "edificio_cr": EdificioCrPage, "otras_estructuras": OtrasEstructurasPage,
+               "paneles_solares": PanelesSolaresPage, "silos": SilosPage}
+    assert set(paginas) == set(w.PASO_DE_FIGURA)
+    for tipo, pagina in paginas.items():
+        for caso in ("Caso A", "Caso C", "Paralelo — A", "Normal — A"):
+            assert w.PASO_DE_FIGURA[tipo](caso) == pagina.paso_de_figura(None, caso)

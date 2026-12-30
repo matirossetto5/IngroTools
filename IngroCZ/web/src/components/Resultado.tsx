@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import type { EstadoCalculo } from '@comun/calculo';
+import type { Exportar } from '@comun/exportar';
 import { ErrorCalculo, Insignia, Memoria, SinResultado } from '@comun/resultado';
 import { Esquemas, GraficosCombinacion, SelectorDiagrama, useSeleccionDiagrama } from './Diagramas';
 import type { Resultado, Tramo } from '../types';
@@ -58,8 +59,8 @@ const Resumen: React.FC<{ tramos: Tramo[] }> = ({ tramos }) => {
   );
 };
 
-export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string }> =
-  ({ calculo, titulo, archivo, obra, encabezado }) => {
+export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string; exportar: Exportar }> =
+  ({ calculo, titulo, archivo, obra, encabezado, exportar }) => {
     const r = calculo.resultado;
     const { sel, setSel } = useSeleccionDiagrama(r?.diagramas);
     const figuras = useRef<HTMLDivElement>(null);
@@ -95,7 +96,7 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
           )}
         </div>
         <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} encabezado={encabezado}
-          html={r.informe_html ?? ''} txt={r.informe_txt ?? ''} figuras={figurasHtml} />
+          html={r.informe_html ?? ''} txt={r.informe_txt ?? ''} figuras={figurasHtml} exportar={exportar} />
       </div>
     );
   };

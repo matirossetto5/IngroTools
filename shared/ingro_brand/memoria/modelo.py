@@ -28,13 +28,34 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-
-from ingro_brand.memoria.documento_pdf import DatosProyecto
+from datetime import date
 
 MATEMATICOS = frozenset({"formula", "calculo", "resultado"})
 PREFORMATEADOS = frozenset({"dato", "nota", "ok", "nok"})
 TIPOS = frozenset({"titulo", "seccion", "sub", "texto", "bar", "sep", "figura", "ecuacion", "tabla"}
                   | MATEMATICOS | PREFORMATEADOS)
+
+
+@dataclass
+class DatosProyecto:
+    """Datos de la carátula y del membrete (todos opcionales)."""
+
+    obra: str = ""
+    comitente: str = ""
+    ubicacion: str = ""
+    calculista: str = ""
+    revision: str = "0"
+    fecha: date = field(default_factory=date.today)
+
+    def filas(self) -> list[tuple[str, str]]:
+        filas = [("Obra", self.obra), ("Comitente", self.comitente), ("Ubicación", self.ubicacion),
+                 ("Calculista", self.calculista), ("Revisión", self.revision),
+                 ("Fecha", self.fecha.strftime("%d/%m/%Y"))]
+        return [(k, v) for k, v in filas if v]
+
+    def encabezado(self) -> list[tuple[str, str]]:
+        """Las filas para la pantalla y el .txt (que no tienen carátula), o nada si no se cargó ningún dato de la obra."""
+        return self.filas() if self.obra or self.comitente or self.ubicacion or self.calculista else []
 
 
 @dataclass(frozen=True)

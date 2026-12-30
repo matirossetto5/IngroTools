@@ -1267,6 +1267,17 @@ def _a_svg(dibujar, ancho: float, alto: float) -> str:
     return salida.getvalue()
 
 
+def _dibujo_2d(tipo: str, r, caso: str) -> tuple[Callable, float, float]:
+    """(dibujar(fig), ancho, alto) del esquema 2D de las tipologías que no son la nave."""
+    if tipo == "edificio_cr":
+        return lambda fig: dibujar_mapa_zonas_cr(fig, r, caso if caso in CASOS_CR else CASOS_CR[0]), 10, 6.5
+    if tipo == "cartel":
+        return lambda fig: dibujar_cartel(fig, r), 8, 6.5
+    if tipo == "cubiertas_curvas":
+        return lambda fig: dibujar_curvas(fig, r), 9, 5.5
+    raise KeyError(f"La tipología {tipo} no tiene esquemas 2D")
+
+
 def esquema(tipo: str, datos_json: str, caso: str, opciones_json: str = "{}") -> str:
     """SVG del esquema 2D pedido (zonas en planta de la nave, mapa de zonas de C&R, cartel o corte de la cubierta
     curva). Requiere matplotlib, que el navegador carga la primera vez."""
@@ -1280,10 +1291,93 @@ def esquema(tipo: str, datos_json: str, caso: str, opciones_json: str = "{}") ->
         return _a_svg(lambda fig: visual_edificio.dibujar_esquema_presiones(
             fig, _geo_sprfv(r), r.resultados.get(d), d, gcpi_pos, succion, con_3d=False,
             rumbo_cumbrera=getattr(r.args, "rumbo_cumbrera", None)), 10, 6.5)
-    if tipo == "edificio_cr":
-        return _a_svg(lambda fig: dibujar_mapa_zonas_cr(fig, r, caso if caso in CASOS_CR else CASOS_CR[0]), 10, 6.5)
-    if tipo == "cartel":
-        return _a_svg(lambda fig: dibujar_cartel(fig, r), 8, 6.5)
-    if tipo == "cubiertas_curvas":
-        return _a_svg(lambda fig: dibujar_curvas(fig, r), 9, 5.5)
-    raise KeyError(f"La tipología {tipo} no tiene esquemas 2D")
+    return _a_svg(*_dibujo_2d(tipo, r, caso))
+
+
+# ============================================================================ memoria en PDF y Word
+# La misma memoria del escritorio (``reportes/memoria_comun.py`` y el motor común). Las vistas 3D las pinta el visor del
+# navegador y llegan como PNG; los esquemas 2D los dibuja matplotlib acá.
+
+PASO_DE_FIGURA: dict[str, Callable[[str], str]] = {
+    "edificio_cr": lambda caso: "Presiones de diseño",
+    "cartel": lambda caso: "Caso C" if caso.endswith("C") else "Casos A y B",
+    "cubierta_aislada": lambda caso: "viento PARALELO" if caso.startswith("Paralelo") else "viento NORMAL",
+    "cubiertas_curvas": lambda caso: "Presiones de diseño",
+    "silos": lambda caso: "C&R paredes",
+    "paneles_solares": lambda caso: "Presiones",
+    "otras_estructuras": lambda caso: "SPRFV",
+}
+"""Paso de la memoria donde va cada vista (`paso_de_figura` de cada página del escritorio)."""
+
+
+def _datos_visibles(tipo: str, f: Formulario) -> list[tuple[str, str]]:
+    """(etiqueta, valor) de los campos que se ven en el formulario, para la carátula."""
+    h = a_numero(f.valor("altura"))
+
+    def visible(x: dict) -> bool:  # como `seccionVisible` y `cumple` de shared/web/tipologias.tsx
+        lim = x.get("si_altura") or {}
+        return (all(f.valor(k) in valores for k, valores in (x.get("si") or {}).items())
+                and ("max" not in lim or h is None or h <= lim["max"]) and ("min" not in lim or (h is not None and h > lim["min"])))
+
+    datos = []
+    for campo in (c for s in TIPOLOGIAS[tipo]["spec"] if visible(s) for c in s["campos"] if "k" in c and visible(c)):
+        valor = f.valor(campo["k"]).strip()
+        if campo["tipo"] == "check":
+            valor = "sí" if f.marcado(campo["k"]) else ""
+        elif campo["tipo"] == "combo":
+            valor = dict(campo["opciones"]).get(valor, valor)
+        if valor and not valor.startswith("("):
+            datos.append((campo["etiqueta"], valor))
+    return datos
+
+
+def _imagenes_memoria(tipo: str, r, vistas_3d: dict, opciones_json: str) -> tuple[list, list[str]]:
+    """Figuras (leyenda, imagen) y el paso de la memoria donde va cada una."""
+    if tipo == "edificio_sprfv":
+        if getattr(r, "norma", "2025") == "2005" or not r.resultados:
+            return [], []
+        from reportes.memoria_pdf import imagenes_sprfv
+        # Pide las escenas en este orden: la nave y las presiones de cada dirección.
+        orden = iter([NAVE, *DIRECCIONES])
+        return imagenes_sprfv(r.args, r, *_opciones(opciones_json), lambda _escena: vistas_3d.get(next(orden)))
+    from ingro_brand.memoria import figura_a_array
+    from matplotlib.figure import Figure
+    vistas, paso = _vistas(tipo, r), PASO_DE_FIGURA[tipo]
+    imagenes, destinos = [], []
+    for caso in vistas["esquemas"]:
+        dibujar, ancho, alto = _dibujo_2d(tipo, r, caso)
+        fig = Figure(figsize=(ancho, alto))
+        dibujar(fig)
+        imagenes.append((caso, figura_a_array(fig, dpi=150)))
+        destinos.append(paso(""))
+    for caso in vistas["casos3d"]:
+        if caso in vistas_3d:
+            imagenes.append((caso if caso != "—" else "", vistas_3d[caso]))
+            destinos.append(paso(caso))
+    return imagenes, destinos
+
+
+def exportar(formato: str, pedido_json: str) -> str:
+    """La memoria en PDF o Word. Pedido: {tipo, datos, ident, opciones, vistas: {caso 3D: PNG en base64}}."""
+    from html import unescape
+
+    from ingro_brand.memoria import web
+    from reportes import memoria_comun
+    p = json.loads(pedido_json)
+    tipo = p["tipo"]
+
+    def armar():
+        try:
+            f, res = _ejecutar(tipo, json.dumps(p["datos"]))
+        except ErrorEntrada as exc:
+            raise ValueError(_mensaje(exc)) from exc
+        vistas_3d = {caso: web.imagen(png) for caso, png in (p.get("vistas") or {}).items()}
+        imagenes, destinos = _imagenes_memoria(tipo, res["r"], vistas_3d, json.dumps(p.get("opciones") or {}))
+        return memoria_comun.memoria_de_texto(
+            TIPOLOGIAS[tipo]["titulo"], res["reporte"],
+            _datos_visibles(tipo, Formulario({**f.datos, **res.get("derivados", {})})),
+            [(unescape(t), unescape(v)) for t, v, _ in res["tarjetas"]], web.proyecto(p.get("ident")), imagenes, destinos,
+            "Vistas esquemáticas: flechas normales a cada cara, de largo proporcional a |p| (la presión llega a la cara, "
+            f"la succión sale de ella). Valores en {un.actual()} salvo indicación.")
+
+    return web.exportar(armar, formato)
