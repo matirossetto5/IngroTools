@@ -1,0 +1,61 @@
+# Publica https://ingrotools.web.app solo: cuando un cambio entra a main y pasa todas las pruebas, arma el sitio y lo sube a
+# Firebase Hosting. También a mano: Actions → «Publicar el sitio» → Run workflow.
+# Necesita el secreto FIREBASE_SERVICE_ACCOUNT (clave de una cuenta de servicio de Firebase, en JSON): ver portal/README.md.
+name: Publicar el sitio
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Tests]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# De a una publicación por vez, sin cortar la que está en curso.
+concurrency:
+  group: publicar
+
+jobs:
+  publicar:
+    # Solo lo que se subió a main de este repositorio (nunca un pull request) y con las pruebas en verde.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Está cargada la clave de Firebase
+        env:
+          CARGADA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+        run: |
+          if [ "$CARGADA" != "true" ]; then
+            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT (Settings → Secrets and variables → Actions). Ver portal/README.md."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            */package-lock.json
+            */web/package-lock.json
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Armar el sitio (las seis herramientas y el menú)
+        run: node portal/construir.mjs
+      - name: Publicar en Firebase Hosting
+        working-directory: portal
+        env:
+          CLAVE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase.json"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          (umask 077; printf '%s' "$CLAVE" > "$GOOGLE_APPLICATION_CREDENTIALS")
+          unset CLAVE
+          npx -y firebase-tools@16.0.1 deploy --only hosting --project ingrotools --non-interactive
