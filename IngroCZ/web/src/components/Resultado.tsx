@@ -47,6 +47,17 @@ const TarjetaTramo: React.FC<{ t: Tramo }> = ({ t }) => (
   </section>
 );
 
+// Primera línea: si verifica y qué gobierna, así los esquemas quedan a la vista sin perder el resultado.
+const Resumen: React.FC<{ tramos: Tramo[] }> = ({ tramos }) => {
+  const peor = tramos.reduce((a, b) => ((b.ratio ?? Infinity) > (a.ratio ?? Infinity) ? b : a));
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <Insignia ok={tramos.every((t) => t.verifica)} />
+      <span className="text-slate-700">Gobierna {peor.gobernante}{tramos.length > 1 ? ` (${peor.titulo})` : ''} — ratio <b>{ratio(peor.ratio)}</b></span>
+    </div>
+  );
+};
+
 export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titulo: string; archivo: string; obra: string; encabezado: string }> =
   ({ calculo, titulo, archivo, obra, encabezado }) => {
     const r = calculo.resultado;
@@ -61,13 +72,16 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
     if (!r.ok) return <ErrorCalculo>{r.error}</ErrorCalculo>;
     return (
       <div className={`space-y-4 min-w-0 ${calculo.estado === 'calculando' ? 'opacity-70' : ''}`}>
-        {r.tramos?.map((t) => <TarjetaTramo key={t.clave} t={t} />)}
-        {r.diagramas && (
-          <div ref={figuras} className="space-y-4">
+        <div ref={figuras} className="space-y-4">
+          {!!r.tramos?.length && <Resumen tramos={r.tramos} />}
+          {r.diagramas && (
             <details open className="bg-white rounded-xl border border-slate-200 p-4">
               <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Esquemas: sección, pendiente y elevación</summary>
               <div className="mt-3"><Esquemas d={r.diagramas} /></div>
             </details>
+          )}
+          {r.tramos?.map((t) => <TarjetaTramo key={t.clave} t={t} />)}
+          {r.diagramas && (
             <details open className="bg-white rounded-xl border border-slate-200 p-4">
               <summary className="text-sm font-semibold text-slate-700 cursor-pointer">Diagramas: carga, momento, corte y deformada</summary>
               <div className="mt-3 space-y-3">
@@ -78,8 +92,8 @@ export const PanelResultado: React.FC<{ calculo: EstadoCalculo<Resultado>; titul
                   (solo en la combinación que lo genera). Achurado: parte de la correa fuera del tramo verificado.</p>
               </div>
             </details>
-          </div>
-        )}
+          )}
+        </div>
         <Memoria titulo={`Memoria de cálculo — ${titulo}`} obra={obra} archivo={archivo} encabezado={encabezado}
           html={r.informe_html ?? ''} txt={r.informe_txt ?? ''} figuras={figurasHtml} />
       </div>
